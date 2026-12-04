@@ -307,6 +307,15 @@ jobs:
       - name: Show what resolved
         run: uv pip list
 
+      # The DESeq2 parity test failed here on some runners and not others, by the
+      # same 0.0752 every time, with identical versions: the machine decided. Name
+      # it, and the SIMD paths numpy picked on it, next to what resolved.
+      - name: Describe the machine
+        run: |
+          lscpu | grep -E '^(Model name|Vendor ID|CPU\(s\))'
+          lscpu | grep -o -E 'avx512[a-z_0-9]*' | sort -u | tr '\n' ' '; echo
+          uv run --no-sync python -c "import numpy; numpy.show_runtime()"
+
       - name: Run tests against the newest dependencies
         run: uv run --no-sync pytest tests/ -q
 
