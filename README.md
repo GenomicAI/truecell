@@ -31,6 +31,18 @@ dimensionality reduction, clustering, and marker detection — entirely in Pytho
 > pure-Python, pip-installable alternative that integrates naturally with NumPy, SciPy,
 > and AnnData ecosystems.
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=WI945GTG0CY">
+    <img src="https://img.youtube.com/vi/WI945GTG0CY/maxresdefault.jpg"
+         alt="Watch the video: Can an AI agent run your single-cell analysis? Truecell, Seurat in Python"
+         width="560">
+  </a>
+  <br>
+  🎬 <a href="https://www.youtube.com/watch?v=WI945GTG0CY">Watch the video</a> —
+  <em>Can an AI agent run your single-cell analysis? Truecell, Seurat in Python</em>
+  (<a href="https://www.youtube.com/@GenomicAI">Genomic AI</a> on YouTube)
+</p>
+
 ---
 
 ## Features

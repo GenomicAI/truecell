@@ -189,6 +189,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and that Seurat keeps the spot diameter in its radius slot on purpose.
   - It ends with the items still open after 2.0.0.
 
+- **The README links the project video.** A clickable thumbnail under the introduction
+  opens "Can an AI agent run your single-cell analysis? Truecell, Seurat in Python" on the
+  Genomic AI YouTube channel. The README is the PyPI description, so the PyPI page shows it
+  from the next release.
+
 ## [2.0.0] - 2026-09-18
 
 The release the Frontiers revision asked for. Re-running the paper against 1.2.0
