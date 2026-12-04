@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-05
+
+Six defects found by running the package on a real 46,700-cell colon dataset
+(#140–#145), and an install that holds still. Nothing here changes a result that
+was correct before: each fix touches only the call it names. The one removal is of
+sixteen `truecell.generics` names that raised for every object.
+
 ### Added
 
 - **R's labelled PBMC 3k UMAP, `r_11_umap_labeled.png`.** `pbmc3k_verify.R` drew no
@@ -57,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It is `uv.lock` exported for the runtime extras. `tests/test_constraints.py` keeps it
   in step with the lock, and CI's wheel job installs with it, so the file users get
   is the file CI tests. Plain pip in a clean venv installs exactly the locked versions.
+  Releases from 2.1.0 on carry one; 2.0.0 has none.
+
 - **A CI job on the oldest versions the minimums allow.** "Lowest supported versions
   (3.12)" installs the oldest wheel of each runtime dependency that `pyproject.toml`
   permits and runs the suite, so the minimums are tested rather than assumed.
@@ -101,9 +110,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are now refitted with pydeseq2's own grid and the prior. Where every fit converges
   nothing changes: on this Mac, none of the 13,277 genes in the DE tutorial's DESeq2
   call needed it.
+
 - **`show_versions(as_dict=True)` is plain JSON on scipy 1.13.** Once anything had read
   a Matrix Market file, scipy 1.13 reported its reader's version to threadpoolctl as a
   function, which the report copied.
+
 - **The tests the scheduled fresh-dependency job failed are fixed.** Besides the DESeq2
   fit above, four anndata tests turned every warning into an error, and from pandas 3.1
   anndata 0.13.4 raised a deprecation warning inside itself. They now fail on any
@@ -223,6 +234,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     mismatch in either direction between the module and the api-map's list.
 
 ### Documentation
+
+- **The guided-tour notebook is refreshed against the published 2.0.0.**
+  `tutorials/truecell_guided_tour.ipynb` is the notebook Colab opens, and Colab installs
+  the latest release, so its committed outputs now come from the package a reader
+  actually gets. The notebook is not part of the wheel. The ARI quoted in a comment in
+  `pbmc3k_tutorial.py` is corrected to the measured 0.928.
 
 - **The README's roadmap and `ROADMAP.md` describe 2.0.0.** Both still read as of
   0.9.0.
