@@ -49,6 +49,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Without `sample_col` nothing changes except the docstring, which now says what the
     p-values assume, and `df.attrs['method']`.
 
+- **`constraints.txt`: the exact versions a release was tested with, for pip.** The
+  package keeps `>=` minimums, as the scientific Python libraries do, so a fresh
+  install takes the newest numpy or pandas the day it ships. For an install that does
+  not change, pass a release's file:
+  `pip install "truecell[analysis]==X.Y.Z" -c https://raw.githubusercontent.com/GenomicAI/truecell/vX.Y.Z/constraints.txt`.
+  It is `uv.lock` exported for the runtime extras. `tests/test_constraints.py` keeps it
+  in step with the lock, and CI's wheel job installs with it, so the file users get
+  is the file CI tests. Plain pip in a clean venv installs exactly the locked versions.
+- **A CI job on the oldest versions the minimums allow.** "Lowest supported versions
+  (3.12)" installs the oldest wheel of each runtime dependency that `pyproject.toml`
+  permits and runs the suite, so the minimums are tested rather than assumed.
+
+### Changed
+
+- **The minimum versions are now ones that install and work.** Several were older
+  than any release with Python 3.12 wheels, so no one could get them, and one that
+  could be installed, statsmodels 0.14.0, crashes on numpy 2. They are now the oldest
+  versions that install from wheels on 3.12 and pass the suite: numpy 2.0, scipy 1.13,
+  pandas 2.2.2, statsmodels 0.14.2, scikit-learn 1.4.2, numba 0.60, umap-learn 0.5.6,
+  python-igraph 0.11.2, leidenalg 0.10.2, matplotlib 3.9, scikit-misc 0.3.1 and anndata
+  0.11. No locked version changed.
+
 ### Removed
 
 - **Sixteen names from `truecell.generics`, none of which ever did anything (#142).**
@@ -68,6 +90,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     module-only: 65 became 54.
 
 ### Fixed
+
+- **DESeq2's MAP dispersions no longer depend on the machine.** When L-BFGS-B fails on
+  a gene, pydeseq2 falls back to a grid search but leaves the prior out, so the gene
+  keeps its unshrunk gene-wise dispersion. DESeq2's fallback keeps the prior. Whether
+  L-BFGS-B fails depends on floating point: on some x86 CI runners it failed for one
+  gene of the DESeq2 reference fixture, whose MAP dispersion stayed at 0.0882 where
+  DESeq2 gives 0.0818. That was the 0.0752 log difference the scheduled job reported,
+  identical to 16 digits on every failing Monday. Genes whose MAP fit did not converge
+  are now refitted with pydeseq2's own grid and the prior. Where every fit converges
+  nothing changes: on this Mac, none of the 13,277 genes in the DE tutorial's DESeq2
+  call needed it.
+- **`show_versions(as_dict=True)` is plain JSON on scipy 1.13.** Once anything had read
+  a Matrix Market file, scipy 1.13 reported its reader's version to threadpoolctl as a
+  function, which the report copied.
+- **The tests the scheduled fresh-dependency job failed are fixed.** Besides the DESeq2
+  fit above, four anndata tests turned every warning into an error, and from pandas 3.1
+  anndata 0.13.4 raised a deprecation warning inside itself. They now fail on any
+  warning truecell raises and let through what anndata raises internally. Two ridge-plot
+  layout tests relied on 8 x 5 inches being only just too small, which on matplotlib
+  before 3.11.1 it was not; they use 6 x 3 and read truecell's own warning. On failure
+  the DESeq2 test now reports each fitting step against R and the machine, and the
+  scheduled job prints the CPU.
 
 - **`as_anndata` no longer fails on an object from the standard workflow (#141).**
   `scale_data()` scales only the variable features unless it is given others, so

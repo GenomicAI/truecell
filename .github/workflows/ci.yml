@@ -214,14 +214,14 @@ jobs:
         run: uv build --wheel
 
       - name: Install the wheel into a fresh venv, at the lock's versions
-        # Constrained by `uv.lock`, so a failure here is the wheel's and not a
-        # new upstream release's; `freshdeps` is the job for those.
+        # With `constraints.txt`, the file users pass to pip for an install that
+        # does not change, so this also checks that file installs. It is uv.lock
+        # exported, and tests/test_constraints.py keeps the two in step. A failure
+        # here is the wheel's, not a new upstream release's; `freshdeps` is for those.
         run: |
-          uv export --frozen --all-extras --no-emit-project --no-hashes \
-            --format requirements-txt > "$RUNNER_TEMP/constraints.txt"
           uv venv --python 3.12 "$RUNNER_TEMP/venv"
           uv pip install --python "$RUNNER_TEMP/venv/bin/python" \
-            -c "$RUNNER_TEMP/constraints.txt" "$(ls dist/truecell-*.whl)[analysis,deseq2]"
+            -c constraints.txt "$(ls dist/truecell-*.whl)[analysis,deseq2]"
 
       - name: Copy the tutorials out of the checkout
         # Without the `truecell/` source tree beside them, so only the installed
@@ -317,6 +317,40 @@ jobs:
           uv run --no-sync python -c "import numpy; numpy.show_runtime()"
 
       - name: Run tests against the newest dependencies
+        run: uv run --no-sync pytest tests/ -q
+
+  lowest:
+    name: Lowest supported versions (3.12)
+    # pyproject.toml's `>=` floors are a promise that those versions work, and
+    # nothing tested it: they sat at versions with no Python 3.12 wheels, so no one
+    # could install them, and statsmodels 0.14.0, which the floor allowed, crashes on
+    # numpy 2. This installs the oldest version of each runtime dependency the floors
+    # allow, from wheels only (a version without a 3.12 wheel is not a real floor),
+    # and runs the suite. The dev and docs tools install normally: a floorless one
+    # such as pytest-cov would otherwise resolve to its first release ever.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install the oldest versions pyproject.toml allows
+        run: |
+          uv venv --python 3.12
+          uv pip install --resolution lowest-direct --no-build \
+            -e ".[analysis,anndata,integration,deseq2]"
+          uv pip install -e ".[dev,docs]"
+
+      - name: Show what resolved
+        run: uv pip list
+
+      - name: Run tests against the oldest versions
         run: uv run --no-sync pytest tests/ -q
 
   build:

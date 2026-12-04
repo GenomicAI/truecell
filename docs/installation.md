@@ -36,6 +36,29 @@ On an Apple Silicon Mac, install into an arm64 Python. numba, which `[analysis]`
 needs, publishes no Intel macOS wheels. If truecell crashes, see
 [Troubleshooting](troubleshooting.md).
 
+## An install that does not change
+
+`pip install truecell` takes the newest release of every dependency that meets
+truecell's minimum versions. The scientific Python libraries all work this way,
+which is what lets truecell share an environment with scanpy or anndata, but it
+means a new numpy or pandas reaches you the day it is released. Two CI jobs watch
+for that: one installs the newest of everything each week and runs the test
+suite, and one does the same with the oldest versions the minimums allow, so a
+break is usually found here first and fixed in a patch release.
+
+For an analysis you want to re-run unchanged, install the exact versions a
+release was tested with. Each release from 2.1.0 on carries a `constraints.txt`,
+its `uv.lock` exported for pip. Put the release in both places:
+
+```bash
+pip install "truecell[analysis]==X.Y.Z" \
+    -c https://raw.githubusercontent.com/GenomicAI/truecell/vX.Y.Z/constraints.txt
+```
+
+A constraints file only fixes the version of whatever gets installed and adds
+nothing of its own, so the same file works with any set of extras. `uv pip
+install` takes `-c` too. Record what you ran with `truecell.show_versions()`.
+
 ## From source
 
 A source checkout gets you `main`, including anything merged since the latest

@@ -303,3 +303,39 @@ def test_the_pydeseq2_steps_the_port_relies_on_still_exist():
         assert callable(getattr(DeseqDataSet, name, None)), name
     for name in ("run_wald_test", "_cooks_filtering"):
         assert callable(getattr(DeseqStats, name, None)), name
+
+
+def test_a_map_fit_pydeseq2_gives_up_on_still_gets_the_prior(monkeypatch):
+    """pydeseq2's fallback for a failed MAP fit drops the prior, so the gene keeps its
+    gene-wise estimate. On some x86 runners L-BFGS-B failed for one gene of this
+    fixture, and MAP was 0.075 off DESeq2's in log. Make it fail for every gene, here,
+    in the MAP step only: the fit must still track DESeq2."""
+    import pydeseq2.utils as pydeseq2_utils
+    from pydeseq2.dds import DeseqDataSet
+
+    real_minimize, real_fit_map = pydeseq2_utils.minimize, DeseqDataSet.fit_MAP_dispersions
+
+    def failing_minimize(*args, **kwargs):
+        result = real_minimize(*args, **kwargs)
+        result.success = False
+        return result
+
+    def fit_map_where_lbfgsb_fails(self):
+        monkeypatch.setattr(pydeseq2_utils, "minimize", failing_minimize)
+        try:
+            real_fit_map(self)
+        finally:
+            monkeypatch.setattr(pydeseq2_utils, "minimize", real_minimize)
+
+    monkeypatch.setattr(DeseqDataSet, "fit_MAP_dispersions", fit_map_where_lbfgsb_fails)
+    genes, samples, groups = REF["genes"], np.array(REF["samples"]), np.array(REF["groups"])
+    counts = pd.DataFrame(np.array(REF["counts"], dtype=np.int64), index=genes, columns=samples)
+    order = list(samples[groups == "A"]) + list(samples[groups == "B"])
+    dds, _ = _deseq2.fit(counts.loc[REF["tested_features"], order].T,
+                         np.isin(order, samples[groups == "A"]))
+
+    non_zero = dds.var["non_zero"].to_numpy(dtype=bool)
+    assert not dds.var["_MAP_converged"].to_numpy()[non_zero].any(), "the failure was not simulated"
+    assert len(dds.uns["_map_refitted"]) == int(non_zero.sum())
+    log_map = np.log(dds.var["MAP_dispersions"].to_numpy(dtype=float))
+    assert np.nanmax(np.abs(log_map - np.log(_values("disp_map")))) < 0.02, _steps_against_r(dds)
