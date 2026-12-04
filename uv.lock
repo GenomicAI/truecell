@@ -1,18 +1,18 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
@@ -147,7 +147,7 @@ name = "cffi"
 version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "implementation_name != 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/57/5f/ff100cae70ebe9d8df1c01a00e510e45d9adb5c1fdda84791b199141de97/cffi-2.1.0.tar.gz", hash = "sha256:efc1cdd798b1aaf39b4610bba7aad28c9bea9b910f25c784ccf9ec1fa719d1f9", size = 531036, upload-time = "2026-07-06T21:34:30.382Z" }
 wheels = [
@@ -407,7 +407,7 @@ name = "cryptography"
 version = "49.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cffi", marker = "platform_python_implementation != 'PyPy' and sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "cffi", marker = "platform_python_implementation != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1f/99/d1c90d6041656cc6ee229dc99cd67fd0cd5aec3c5f7d72fffc27cc750054/cryptography-49.0.0.tar.gz", hash = "sha256:f89660a348f4f78a92366240a61404e337586ef7f5909a2fef59ca88ef505493", size = 854345, upload-time = "2026-06-12T20:02:30.512Z" }
 wheels = [
@@ -2262,8 +2262,8 @@ name = "secretstorage"
 version = "3.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cryptography", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
-    { name = "jeepney", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "cryptography" },
+    { name = "jeepney" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1c/03/e834bcd866f2f8a49a85eaff47340affa3bfa391ee9912a952a1faa68c7b/secretstorage-3.5.0.tar.gz", hash = "sha256:f04b8e4689cbce351744d5537bf6b1329c6fc68f91fa666f60a380edddcd11be", size = 19884, upload-time = "2025-11-23T19:02:53.191Z" }
 wheels = [
@@ -2445,33 +2445,33 @@ integration = [
 
 [package.metadata]
 requires-dist = [
-    { name = "anndata", marker = "extra == 'anndata'", specifier = ">=0.10" },
+    { name = "anndata", marker = "extra == 'anndata'", specifier = ">=0.11" },
     { name = "build", marker = "extra == 'dev'" },
     { name = "harmonypy", marker = "extra == 'integration'", specifier = ">=0.0.9" },
-    { name = "leidenalg", marker = "extra == 'analysis'", specifier = ">=0.10" },
-    { name = "matplotlib", marker = "extra == 'analysis'", specifier = ">=3.7" },
+    { name = "leidenalg", marker = "extra == 'analysis'", specifier = ">=0.10.2" },
+    { name = "matplotlib", marker = "extra == 'analysis'", specifier = ">=3.9" },
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },
     { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.5" },
     { name = "mkdocstrings", extras = ["python"], marker = "extra == 'docs'", specifier = ">=0.26" },
     { name = "mypy", marker = "extra == 'dev'" },
-    { name = "numba", marker = "extra == 'analysis'", specifier = ">=0.59" },
-    { name = "numpy", specifier = ">=1.24" },
+    { name = "numba", marker = "extra == 'analysis'", specifier = ">=0.60" },
+    { name = "numpy", specifier = ">=2.0" },
     { name = "packaging", specifier = ">=23.0" },
-    { name = "pandas", specifier = ">=2.0" },
+    { name = "pandas", specifier = ">=2.2.2" },
     { name = "pyarrow", marker = "extra == 'dev'", specifier = ">=16" },
     { name = "pydeseq2", marker = "extra == 'deseq2'", specifier = ">=0.5.4,<0.6" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7" },
     { name = "pytest-cov", marker = "extra == 'dev'" },
-    { name = "python-igraph", marker = "extra == 'analysis'", specifier = ">=0.11" },
+    { name = "python-igraph", marker = "extra == 'analysis'", specifier = ">=0.11.2" },
     { name = "ruff", marker = "extra == 'dev'" },
-    { name = "scikit-learn", marker = "extra == 'analysis'", specifier = ">=1.3" },
-    { name = "scikit-misc", marker = "extra == 'analysis'", specifier = ">=0.3" },
-    { name = "scipy", specifier = ">=1.10" },
+    { name = "scikit-learn", marker = "extra == 'analysis'", specifier = ">=1.4.2" },
+    { name = "scikit-misc", marker = "extra == 'analysis'", specifier = ">=0.3.1" },
+    { name = "scipy", specifier = ">=1.13" },
     { name = "seaborn", marker = "extra == 'analysis'", specifier = ">=0.12" },
-    { name = "statsmodels", marker = "extra == 'analysis'", specifier = ">=0.14" },
+    { name = "statsmodels", marker = "extra == 'analysis'", specifier = ">=0.14.2" },
     { name = "truecell", extras = ["analysis", "anndata", "integration", "deseq2", "dev", "docs"], marker = "extra == 'all'" },
     { name = "twine", marker = "extra == 'dev'" },
-    { name = "umap-learn", marker = "extra == 'analysis'", specifier = ">=0.5" },
+    { name = "umap-learn", marker = "extra == 'analysis'", specifier = ">=0.5.6" },
 ]
 provides-extras = ["analysis", "anndata", "integration", "deseq2", "dev", "docs", "all"]
 

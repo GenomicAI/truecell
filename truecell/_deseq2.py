@@ -95,6 +95,46 @@ def local_dispersion_trend(base_mean, genewise_dispersion, eval_mean,
     return np.exp(fitted).reshape(np.shape(eval_mean))
 
 
+def _refit_failed_map_dispersions(dds) -> None:
+    """Refit, with the prior, the MAP dispersions pydeseq2's optimiser gave up on.
+
+    When L-BFGS-B fails on a gene, pydeseq2's ``fit_alpha_mle`` falls back to
+    ``grid_fit_alpha`` but does not pass it the prior, so the gene gets its gene-wise
+    estimate back rather than a MAP one. DESeq2's fallback grid keeps the prior.
+    Whether L-BFGS-B fails depends on the machine's floating point: on some x86 CI
+    runners it failed for one gene of the reference fixture, which then sat at its
+    gene-wise value, 0.075 in log dispersion from DESeq2's, while this Mac and the
+    other runners shrank it as DESeq2 does.
+
+    Only genes whose MAP fit did not converge are refitted, with pydeseq2's own grid
+    and the prior it meant to use; ``dispersions`` is then rederived by pydeseq2's
+    outlier rule. Where every fit converged, nothing changes.
+    """
+    from pydeseq2.grid_search import grid_fit_alpha
+
+    converged = dds.var["_MAP_converged"].fillna(True).to_numpy(dtype=bool)
+    failed = np.flatnonzero(dds.var["non_zero"].to_numpy(dtype=bool) & ~converged)
+    dds.uns["_map_refitted"] = [str(dds.var_names[i]) for i in failed]
+    if failed.size == 0:
+        return
+    design = dds.obsm["design_matrix"].to_numpy(dtype=float)
+    prior_var = float(np.asarray(dds.uns["prior_disp_var"]).ravel()[0])
+    fitted = dds.var["fitted_dispersions"].to_numpy(dtype=float)
+    map_disp = dds.var["MAP_dispersions"].to_numpy(dtype=float).copy()
+    for i in failed:
+        log_alpha = grid_fit_alpha(
+            np.asarray(dds.X[:, i], dtype=float).ravel(), design,
+            np.asarray(dds.layers["_mu_hat"][:, i], dtype=float).ravel(), fitted[i],
+            dds.min_disp, dds.max_disp, prior_disp_var=prior_var, cr_reg=True,
+            prior_reg=True)
+        map_disp[i] = np.clip(np.exp(log_alpha), dds.min_disp, dds.max_disp)
+    dds.var["MAP_dispersions"] = map_disp
+    dispersions = map_disp.copy()
+    outliers = dds.var["_outlier_genes"].to_numpy(dtype=bool)
+    dispersions[outliers] = dds.var["genewise_dispersions"].to_numpy(dtype=float)[outliers]
+    dds.var["dispersions"] = dispersions
+
+
 def cox_reid_loss(dds, dispersion: np.ndarray, chunk: int = 1000) -> np.ndarray:
     """The loss pydeseq2 minimises for a gene-wise dispersion, one value per gene.
 
@@ -178,6 +218,7 @@ def fit(counts: pd.DataFrame, group1: np.ndarray):
 
     dds.fit_dispersion_prior()
     dds.fit_MAP_dispersions()
+    _refit_failed_map_dispersions(dds)
     dds.fit_LFC()
     dds.calculate_cooks()
 

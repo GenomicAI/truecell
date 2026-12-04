@@ -76,10 +76,13 @@ def test_default_figsize_never_collides(obj, n_features, ncol):
 
 
 def test_too_small_explicit_figsize_warns(obj):
+    # 6 x 3 in is plainly too small for four ridge panels. 8 x 5 was only just too
+    # small, so on matplotlib before 3.11.1, whose text measures a little smaller,
+    # the panels fitted and the warning these two tests check never came.
     plt = pytest.importorskip("matplotlib.pyplot")
     genes = obj.assays["RNA"]._all_feature_names[:4]
     with pytest.warns(UserWarning, match="panels overlap"):
-        fig = tc.ridge_plot(obj, genes, group_by="ct", figsize=(8, 5))
+        fig = tc.ridge_plot(obj, genes, group_by="ct", figsize=(6, 3))
     plt.close(fig)
 
 
@@ -91,8 +94,9 @@ def test_the_suggested_figsize_actually_resolves_it(obj):
     genes = obj.assays["RNA"]._all_feature_names[:4]
 
     with pytest.warns(UserWarning, match="panels overlap") as rec:
-        plt.close(tc.ridge_plot(obj, genes, group_by="ct", figsize=(8, 5)))
-    msg = str(rec[0].message)
+        plt.close(tc.ridge_plot(obj, genes, group_by="ct", figsize=(6, 3)))
+    # matplotlib may warn too ("Tight layout not applied"); read truecell's warning.
+    msg = next(str(w.message) for w in rec if "panels overlap" in str(w.message))
 
     m = re.search(r"Use figsize=\(([\d.]+), ([\d.]+)\)", msg)
     assert m, f"warning carries no parseable figsize: {msg}"

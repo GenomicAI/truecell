@@ -103,6 +103,15 @@ If truecell crashes (a segmentation fault, or a Jupyter kernel that dies), the
 [Troubleshooting](https://genomicai.github.io/truecell/troubleshooting/) page covers
 the known causes, and `truecell.show_versions()` prints what a bug report needs.
 
+For an install that does not change when numpy or pandas release, pin a release
+to the versions it was tested with, from 2.1.0 on
+([why and how](https://genomicai.github.io/truecell/installation/#an-install-that-does-not-change)):
+
+```bash
+pip install "truecell[analysis]==X.Y.Z" \
+    -c https://raw.githubusercontent.com/GenomicAI/truecell/vX.Y.Z/constraints.txt
+```
+
 > **Releases and `main`.** [PyPI](https://pypi.org/project/truecell/) has the
 > latest release, and this README follows `main`.
 > [`CHANGELOG.md`](https://github.com/GenomicAI/truecell/blob/main/CHANGELOG.md)

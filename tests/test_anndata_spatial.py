@@ -10,6 +10,7 @@ import gzip
 import json
 import sys
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -367,6 +368,23 @@ def test_a_cell_no_image_places_is_nan_and_stays_out_of_the_images(tmp_path):
 # obs["fov"] when meta_data already has one
 # ---------------------------------------------------------------------------
 
+@contextmanager
+def _no_warning_from_truecell():
+    """Fail on any warning truecell's code raises, but not on one a dependency raises
+    inside itself.
+
+    The scheduled fresh-dependency CI job failed these tests from 26 October: pandas
+    3.1 deprecated its ``future.infer_string`` option, and anndata 0.13.4 read the
+    option inside its own I/O code, so the warning came from anndata, not from
+    anything truecell does. A pandas warning about a call truecell makes is
+    attributed to truecell's line and still fails.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        warnings.filterwarnings("ignore", module=r"anndata(\.|$)")
+        yield
+
+
 def test_an_existing_fov_column_that_names_the_images_becomes_their_categorical(tmp_path):
     """MERSCOPE's metadata carries its own `fov` (0, 1, 2), which `fov_column="fov"`
     names the images after. It is written, without a warning, as the categorical in
@@ -376,8 +394,7 @@ def test_an_existing_fov_column_that_names_the_images_becomes_their_categorical(
     that."""
     obj = _write_merscope(tmp_path / "merscope", fov_column="fov")
     assert obj.meta_data["fov"].dtype.kind == "i"
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    with _no_warning_from_truecell():
         adata = as_anndata(obj)
     assert list(adata.obs["fov"].cat.categories) == obj.image_names()
     assert adata.obs["fov"].astype(str).tolist() == obj.meta_data["fov"].astype(str).tolist()
@@ -393,8 +410,7 @@ def test_an_existing_fov_column_that_names_something_else_is_kept_with_a_warning
         adata = as_anndata(obj)
     assert adata.obs["fov"].tolist() == ["run1"] * 6
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    with _no_warning_from_truecell():
         adata = as_anndata(obj, fov_key="image")
     assert adata.obs["image"].tolist() == ["slide"] * 6
     assert from_anndata(adata, fov_key="image").image_names() == ["slide"]
@@ -412,8 +428,7 @@ def test_one_loaded_image_beside_the_platform_fov_column_comes_back_under_fov_ke
     with pytest.warns(UserWarning, match="does not name the images"):
         as_anndata(obj)
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    with _no_warning_from_truecell():
         adata = as_anndata(obj, fov_key="image")
     back = from_anndata(_h5ad(adata, tmp_path), assay=obj.active_assay, fov_key="image")
     _assert_same_space(back, obj)

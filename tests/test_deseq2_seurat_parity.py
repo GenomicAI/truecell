@@ -103,6 +103,39 @@ def test_bonferroni_counts_every_feature(markers):
                                   np.minimum(markers["p_val"].to_numpy() * n, 1.0))
 
 
+def _steps_against_r(dds):
+    """Where the fit leaves DESeq2, step by step, for the assertion message.
+
+    The scheduled fresh-dependency job failed the MAP check on some Linux runners and
+    not others, always by exactly 0.0752092851927686 in log dispersion, and never with
+    the locked versions or on macOS: a fit with two outcomes, chosen by the machine.
+    One number cannot say which step chose. This reports each step's largest log
+    difference from R, the prior variance, the genes MAP is furthest off on, and
+    the machine, so the next failure names its cause.
+    """
+    import platform
+
+    def worst(ours, key):
+        diff = np.abs(np.log(np.asarray(ours, dtype=float)) - np.log(_values(key)))
+        return np.nanmax(diff), diff
+
+    lines = []
+    for label, column, key in (("gene-wise", "genewise_dispersions", "disp_gene_est"),
+                               ("trend", "fitted_dispersions", "disp_fit"),
+                               ("MAP", "MAP_dispersions", "disp_map")):
+        lines.append(f"{label}: max |log ours - log R| = {worst(dds.var[column], key)[0]:.6g}")
+    lines.append(f"prior variance: ours {float(dds.uns['prior_disp_var']):.6g}, "
+                 f"R {float(np.asarray(INTERNALS['disp_prior_var']).ravel()[0]):.6g}")
+    _, diff = worst(dds.var["MAP_dispersions"], "disp_map")
+    for i in np.argsort(np.nan_to_num(diff, nan=-1.0))[::-1][:3]:
+        lines.append(
+            f"  {dds.var_names[i]}: MAP ours {dds.var['MAP_dispersions'].iloc[i]:.6g} R {_values('disp_map')[i]:.6g}"
+            f" | gene-wise ours {dds.var['genewise_dispersions'].iloc[i]:.6g} R {_values('disp_gene_est')[i]:.6g}"
+            f" | trend ours {dds.var['fitted_dispersions'].iloc[i]:.6g} R {_values('disp_fit')[i]:.6g}")
+    lines.append(f"machine: {platform.machine()} {platform.processor() or ''} {platform.platform()}")
+    return "\n".join(lines)
+
+
 def test_the_fit_tracks_deseq2_step_by_step():
     """Size factors exactly; dispersions to the optimiser's difference, measured at
     6e-3 (MAP) in log units. The Cook's NaNs land on the same genes."""
@@ -115,7 +148,7 @@ def test_the_fit_tracks_deseq2_step_by_step():
     np.testing.assert_allclose(dds.obs["size_factors"].to_numpy(),
                                np.array(INTERNALS["size_factors"], dtype=float), rtol=1e-12)
     log_map = np.log(dds.var["MAP_dispersions"].to_numpy(dtype=float))
-    assert np.nanmax(np.abs(log_map - np.log(_values("disp_map")))) < 0.02
+    assert np.nanmax(np.abs(log_map - np.log(_values("disp_map")))) < 0.02, _steps_against_r(dds)
     assert int(dds.var["_outlier_genes"].sum()) == int(np.nansum(_values("disp_outlier")))
     nan_pattern = np.isnan(stats.p_values.to_numpy(dtype=float)).tolist()
     assert nan_pattern == np.isnan(_values("pvalue")).tolist()
@@ -270,3 +303,39 @@ def test_the_pydeseq2_steps_the_port_relies_on_still_exist():
         assert callable(getattr(DeseqDataSet, name, None)), name
     for name in ("run_wald_test", "_cooks_filtering"):
         assert callable(getattr(DeseqStats, name, None)), name
+
+
+def test_a_map_fit_pydeseq2_gives_up_on_still_gets_the_prior(monkeypatch):
+    """pydeseq2's fallback for a failed MAP fit drops the prior, so the gene keeps its
+    gene-wise estimate. On some x86 runners L-BFGS-B failed for one gene of this
+    fixture, and MAP was 0.075 off DESeq2's in log. Make it fail for every gene, here,
+    in the MAP step only: the fit must still track DESeq2."""
+    import pydeseq2.utils as pydeseq2_utils
+    from pydeseq2.dds import DeseqDataSet
+
+    real_minimize, real_fit_map = pydeseq2_utils.minimize, DeseqDataSet.fit_MAP_dispersions
+
+    def failing_minimize(*args, **kwargs):
+        result = real_minimize(*args, **kwargs)
+        result.success = False
+        return result
+
+    def fit_map_where_lbfgsb_fails(self):
+        monkeypatch.setattr(pydeseq2_utils, "minimize", failing_minimize)
+        try:
+            real_fit_map(self)
+        finally:
+            monkeypatch.setattr(pydeseq2_utils, "minimize", real_minimize)
+
+    monkeypatch.setattr(DeseqDataSet, "fit_MAP_dispersions", fit_map_where_lbfgsb_fails)
+    genes, samples, groups = REF["genes"], np.array(REF["samples"]), np.array(REF["groups"])
+    counts = pd.DataFrame(np.array(REF["counts"], dtype=np.int64), index=genes, columns=samples)
+    order = list(samples[groups == "A"]) + list(samples[groups == "B"])
+    dds, _ = _deseq2.fit(counts.loc[REF["tested_features"], order].T,
+                         np.isin(order, samples[groups == "A"]))
+
+    non_zero = dds.var["non_zero"].to_numpy(dtype=bool)
+    assert not dds.var["_MAP_converged"].to_numpy()[non_zero].any(), "the failure was not simulated"
+    assert len(dds.uns["_map_refitted"]) == int(non_zero.sum())
+    log_map = np.log(dds.var["MAP_dispersions"].to_numpy(dtype=float))
+    assert np.nanmax(np.abs(log_map - np.log(_values("disp_map")))) < 0.02, _steps_against_r(dds)

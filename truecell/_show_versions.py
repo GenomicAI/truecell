@@ -255,7 +255,27 @@ def _threadpools() -> list[dict[str, Any]] | None:
         from threadpoolctl import threadpool_info
     except ImportError:
         return None
-    return threadpool_info()
+    return [{key: _plain(value) for key, value in pool.items()} for pool in threadpool_info()]
+
+
+def _plain(value: Any) -> Any:
+    """A threadpoolctl field as plain JSON.
+
+    Not every library reports plain values. scipy 1.13's fast Matrix Market reader,
+    loaded once anything has read an .mtx file, gives its version as a function,
+    which made ``show_versions(as_dict=True)`` unserialisable. A callable is asked
+    for its value; anything else that is not JSON is written as text.
+    """
+    if callable(value):
+        try:
+            value = value()
+        except Exception:  # noqa: BLE001  (a diagnostics report must not raise)
+            return repr(value)
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return str(value)
 
 
 def _environment() -> dict[str, str]:
