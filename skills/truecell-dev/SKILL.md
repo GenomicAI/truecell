@@ -64,11 +64,16 @@ every later import below a statement. That is one deliberate line per file, not
 
 ## CI
 
-`ci.yml` — matrix `3.12` / `3.13`. 3.12 is the floor `requires-python` declares,
-and the bottom leg is the only thing that proves the floor still works. 3.14 is
-deliberately absent: `harmonypy` publishes manylinux wheels only through cp313,
-and letting the resolver avoid a source build makes it backtrack to harmonypy
-0.2.0, which drags in torch.
+`ci.yml` — matrix `3.12` / `3.13` / `3.14`. 3.12 is the floor `requires-python`
+declares, and the bottom leg is the only thing that proves the floor still works.
+3.14 needed `harmonypy` 2.1.0, the first release with cp314 wheels; before it a
+3.14 leg built harmonypy from source or backtracked to 0.2.0 and its torch stack.
+`pyproject.toml` asks for 2.1.0 only on 3.14 and later, so `uv.lock` carries both
+versions and 3.12 and 3.13 install what they always did.
+
+3.15 is not supported yet: about twenty locked versions (numpy, scipy, pandas,
+scikit-learn, numba) and h5py and harmonypy have no 3.15 wheel, so there is no
+`--locked` install to test.
 
 The floor tracks [SPEC 0](https://scientific-python.org/specs/spec-0000/) —
 numpy/scipy/pandas/scikit-learn's own three-year window — not CPython's longer

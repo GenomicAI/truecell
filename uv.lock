@@ -634,6 +634,14 @@ wheels = [
 name = "harmonypy"
 version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version == '3.13.*' and sys_platform == 'win32'",
+    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
+    "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'emscripten'",
+    "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+]
 dependencies = [
     { name = "numpy" },
 ]
@@ -647,6 +655,37 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fc/11/487157aa3d666f114635226dfdfae4779a5ae80b4cd2214181ef5ed8067e/harmonypy-2.0.0-cp313-cp313-macosx_11_0_x86_64.whl", hash = "sha256:f22c53c2bb77357856aed808e6e975496496c305ecee44c17d1b90855533e7e4", size = 158510, upload-time = "2026-04-26T15:38:47.309Z" },
     { url = "https://files.pythonhosted.org/packages/9a/62/ca941cc5316accf915de57305e7a85891c2d69588b1c78ad4e05ff51ad3e/harmonypy-2.0.0-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:08d802dd410cb02562205e1bedfdab22000c72b97e4469fec9decb01cb629d63", size = 4700381, upload-time = "2026-04-26T15:38:48.729Z" },
     { url = "https://files.pythonhosted.org/packages/0d/9c/15595ef2944c7f6c6740dc2501409972082ef1d512f9a9f9b24e091207a2/harmonypy-2.0.0-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:05f79d49dc7e0332ed6a0b0303f726a4e870defe971e2687c40a8de1ce53098b", size = 10498578, upload-time = "2026-04-26T15:38:50.552Z" },
+]
+
+[[package]]
+name = "harmonypy"
+version = "2.1.0"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.15' and sys_platform == 'win32'",
+    "python_full_version >= '3.15' and sys_platform == 'emscripten'",
+    "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
+    "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+]
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c5/5c/5824bb681062b5369602e633786233cd6423b5e42793c9d6009b29f0ba36/harmonypy-2.1.0.tar.gz", hash = "sha256:e255c927848564b2198c4b6d09de9402f5ab10e92dcb1be6f8a49164190b4a5c", size = 61069, upload-time = "2026-10-06T00:13:00.886Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9c/b6/99d2fb3a0fb76206fb1d7cf6e42c451b9b28db596588b9c5ec6dbf3efc03/harmonypy-2.1.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:db6c32b29b2590ace35cd3ae8aaf91cb9e7817e0df4802cc3b21371998310da3", size = 185460, upload-time = "2026-10-06T00:12:38.249Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/99/f13d6ec16802244cb3e5adb1666b2824cebe1cf240858903a79e5ad5b22d/harmonypy-2.1.0-cp312-cp312-macosx_11_0_x86_64.whl", hash = "sha256:083c624394a4ebe6db6e46729c92e0689187918347c931a7365e8a4d2f06e11e", size = 221862, upload-time = "2026-10-06T00:12:39.66Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/cb/479cdf791bd53e190506685bf2b4ffc420b0eca037be77835bed681780f3/harmonypy-2.1.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:653fdac4727358af5f1a08ea80d1d54dc285e27b4d36ccf2334facab6cbd8c25", size = 219290, upload-time = "2026-10-06T00:12:41.05Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/6b/b70139646ebc3fbf88b3013dc9d6385ca87e65019708f4d214e1c2b445e1/harmonypy-2.1.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:d9ee215bdf93387ccbf88e2fcc80a0a5748eba55c3caece26f222da1809ad5d9", size = 239074, upload-time = "2026-10-06T00:12:42.444Z" },
+    { url = "https://files.pythonhosted.org/packages/73/d2/b92f495a3cd82de70a0f50153d2f0f2bf268d73496a5b62e36e6aa3c23af/harmonypy-2.1.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:dc93d155132273fdad03489ce3f6c93066e9f0ae9c6c64b9d6cbe97f6a211155", size = 185468, upload-time = "2026-10-06T00:12:43.889Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/54/befc6c1b026ab8db93efc0afa71821f6d4fffcaa96017f8b4d8a35d0434d/harmonypy-2.1.0-cp313-cp313-macosx_11_0_x86_64.whl", hash = "sha256:22e836dc9c107e660c4ef3cb0f029c5aed6af6a03299d9fa486b0b2891a6245c", size = 221860, upload-time = "2026-10-06T00:12:45.418Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/24/c2b4a99f94c6412aec8728d7d851138a1dfb3828f7a158a074ef498a9f9c/harmonypy-2.1.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:805a2e963fc097335efba7dcf763938aaca6283e28886e77a68b0ba2dd8b4826", size = 219252, upload-time = "2026-10-06T00:12:46.782Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/36/b6071368b4392e4609b8208e6026042e592ade72c37a68c9b3b196e95e2f/harmonypy-2.1.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:dff6e0e379abd5fe829ec1fbe5110066e22eb5651c426d0a6b0504de19fb5643", size = 238991, upload-time = "2026-10-06T00:12:48.18Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/44/aa1973e1e6ff518afbc2c76efe9a9f09520094ffdae983773772036106c7/harmonypy-2.1.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:a3f821d08f0ae60f82f4a7b31d9da65e6852eb31467d2083ecc150c7add32f6d", size = 185595, upload-time = "2026-10-06T00:12:49.503Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/83/b16aabce01d273ef0ba427d5df13ef1233a83d771560d8df8f026b59459b/harmonypy-2.1.0-cp314-cp314-macosx_11_0_x86_64.whl", hash = "sha256:7118d9fab4cd982fc2d4f9d99c38063eab3c544b6a924c04b878775797e22b7e", size = 221822, upload-time = "2026-10-06T00:12:50.832Z" },
+    { url = "https://files.pythonhosted.org/packages/16/91/304aeb440c385f1f8b3ba44e11c05316a5dcf63e5c7ad00331982669f62c/harmonypy-2.1.0-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:fefe232e1480faa77448b2ff1c380724f24b6d2156911489b80401ef17545c16", size = 219411, upload-time = "2026-10-06T00:12:52.21Z" },
+    { url = "https://files.pythonhosted.org/packages/98/98/b47b6a3ae7d6616ab2936d56a58d5eb6c1e3d05e972cf9c630d08ca31fea/harmonypy-2.1.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9d1fdf942daa0bd286b90abb4c724623b5ed6093a659f0ec7bff3294b41bf05f", size = 239189, upload-time = "2026-10-06T00:12:53.665Z" },
 ]
 
 [[package]]
@@ -2387,7 +2426,8 @@ dependencies = [
 all = [
     { name = "anndata" },
     { name = "build" },
-    { name = "harmonypy" },
+    { name = "harmonypy", version = "2.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14'" },
+    { name = "harmonypy", version = "2.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14'" },
     { name = "leidenalg" },
     { name = "matplotlib" },
     { name = "mkdocs" },
@@ -2440,14 +2480,16 @@ docs = [
     { name = "mkdocstrings", extra = ["python"] },
 ]
 integration = [
-    { name = "harmonypy" },
+    { name = "harmonypy", version = "2.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14'" },
+    { name = "harmonypy", version = "2.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14'" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "anndata", marker = "extra == 'anndata'", specifier = ">=0.11" },
     { name = "build", marker = "extra == 'dev'" },
-    { name = "harmonypy", marker = "extra == 'integration'", specifier = ">=0.0.9" },
+    { name = "harmonypy", marker = "python_full_version >= '3.14' and extra == 'integration'", specifier = ">=2.1.0" },
+    { name = "harmonypy", marker = "python_full_version < '3.14' and extra == 'integration'", specifier = ">=0.0.9" },
     { name = "leidenalg", marker = "extra == 'analysis'", specifier = ">=0.10.2" },
     { name = "matplotlib", marker = "extra == 'analysis'", specifier = ">=3.9" },
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },

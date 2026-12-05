@@ -19,6 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 # Tracks SPEC 0, the support window the scientific stack itself follows: three
@@ -50,7 +51,15 @@ analysis = [
     "scikit-misc>=0.3.1",
 ]
 anndata = ["anndata>=0.11"]
-integration = ["harmonypy>=0.0.9"]
+integration = [
+    "harmonypy>=0.0.9; python_version < '3.14'",
+    # 2.0.0 and earlier ship no cp314 wheel (cp39-cp313 only), so on 3.14 the
+    # resolver either builds the C++ extension from source, which needs BLAS and a
+    # CMake-fetched armadillo, or backtracks to 0.2.0 and its torch/CUDA stack.
+    # 2.1.0 is the first release with cp314 wheels on Linux and macOS. 3.15 has no
+    # harmonypy wheel yet, so there the extra builds from source; see installation.md.
+    "harmonypy>=2.1.0; python_version >= '3.14'",
+]
 deseq2 = ["pydeseq2>=0.5.4,<0.6"]
 dev = [
     "pytest>=7",

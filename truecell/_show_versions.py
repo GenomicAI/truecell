@@ -326,6 +326,22 @@ def _start(code: str, *args: str) -> subprocess.Popen[str] | str:
         return f"could not start a child interpreter: {exc}"
 
 
+def _crash_report(stderr: str, limit: int = 30) -> list[str]:
+    """What ``faulthandler`` wrote when a child died on a signal, trimmed to ``limit`` lines.
+
+    It writes ``Fatal Python error: ...`` and the Python traceback first, then, from
+    Python 3.14, the C stack, which runs to dozens of frames. The last lines of that
+    output are therefore the least useful ones, and on 3.15 they pushed the header and
+    the Python traceback out of the window. Start at the header when there is one, and
+    only fall back to the tail for output that is not faulthandler's.
+    """
+    lines = stderr.strip().splitlines()
+    starts = [i for i, line in enumerate(lines) if line.startswith("Fatal Python error")]
+    if starts:
+        return lines[starts[-1]:][:limit]
+    return lines[-20:]
+
+
 def _finish(child: subprocess.Popen[str] | str, deadline: float) -> tuple[Any, str | None]:
     """The JSON a child printed last, or the reason there is none."""
     if isinstance(child, str):
@@ -341,7 +357,7 @@ def _finish(child: subprocess.Popen[str] | str, deadline: float) -> tuple[Any, s
             name = signal.Signals(-child.returncode).name
         except ValueError:
             name = f"signal {-child.returncode}"
-        return None, "\n".join([f"crashed with {name}", *stderr.strip().splitlines()[-20:]])
+        return None, "\n".join([f"crashed with {name}", *_crash_report(stderr)])
     lines = stdout.strip().splitlines()
     if child.returncode != 0 or not lines:
         errors = stderr.strip().splitlines()
