@@ -1456,10 +1456,10 @@ Candidates, not commitments. Each says why it is open.
   the wording should call it a convention truecell does not follow.
 - **`DEenrichRPlot`** is not ported. It calls the enrichR web service, which would
   put a network dependency in the test path (see Mixscape above).
-- **Python 3.15 extras.** 3.14 shipped (harmonypy 2.1.0 has cp314 wheels). 3.15
-  runs the core and `analysis` in the weekly `freshdeps` job; `anndata`, `deseq2`
-  (h5py) and `integration` (harmonypy) wait on cp315 wheels, and so does a locked
-  3.15 leg, which needs a wheel for numpy, scipy, pandas, scikit-learn and numba
-  too (checked 2026-12-05).
+- **Python 3.15** is deferred. 3.14 shipped (harmonypy 2.1.0 has cp314 wheels). On
+  3.15.0rc2 the core and `analysis` pass the suite and a canary leg was green, but
+  `h5py` and `harmonypy` have no cp315 wheel and about twenty locked versions
+  (numpy, scipy, pandas, scikit-learn, numba) have none, so there is no locked leg
+  (checked 2026-12-05).
 - **Type annotations:** 4 `mypy` errors on default settings, and `--strict` not
   started (see *Type annotations* above).

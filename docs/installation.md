@@ -1,6 +1,6 @@
 # Installation
 
-**Python 3.12 or newer.** CI tests 3.12, 3.13 and 3.14; 3.15 is checked weekly, with caveats below.
+**Python 3.12 or newer.** CI tests 3.12, 3.13 and 3.14.
 
 ## From PyPI
 
@@ -102,16 +102,8 @@ armadillo, or let the resolver backtrack to harmonypy 0.2.0 and its torch/CUDA
 stack). The `integration` extra now asks for 2.1.0 on 3.14 and later, and nothing
 changes on 3.12 and 3.13.
 
-**3.15** runs the core and `truecell[analysis]`, and a weekly job installs both
-from freshly resolved dependencies and runs the test suite. Three things are not
-there yet:
-
-- the `anndata` and `deseq2` extras, because `h5py` has no 3.15 wheel;
-- the `integration` extra, because `harmonypy` has none either, so it builds from
-  source (BLAS and CMake) where it builds at all;
-- the lock, `uv.lock` and `constraints.txt`: about twenty of the locked versions,
-  numpy, scipy, pandas and scikit-learn among them, have no 3.15 wheel, so a
-  pinned install is not possible. Install without `-c constraints.txt`.
+**3.15** is not tested yet. `h5py` (behind `anndata` and `deseq2`) and `harmonypy`
+have no 3.15 wheels, and neither do about twenty of the locked versions.
 
 ## R, for the comparisons
 

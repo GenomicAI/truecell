@@ -26,9 +26,6 @@ jobs:
         # and later, and `uv.lock` carries both versions, so 3.12 and 3.13 install
         # exactly what they did before.
         #
-        # 3.15 is not here, and cannot be: roughly twenty locked versions, among them
-        # numpy, scipy, pandas, scikit-learn and numba, have no 3.15 wheel, so no
-        # `--locked` install exists to test. It runs in `freshdeps` below instead.
         python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
@@ -282,7 +279,7 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
-      # Every interpreter the `test` matrix has, plus 3.15, for the same reason: an upstream
+      # Every interpreter the `test` matrix has, for the same reason: an upstream
       # release can break one interpreter and not the other, and a canary that
       # only resolves under 3.12 stays green through it. `fail-fast: false`
       # because which legs broke is the diagnosis — one leg red localises the
@@ -290,16 +287,6 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13", "3.14"]
-        extras: ["all"]
-        include:
-          # 3.15 is only testable here: the lock has no 3.15 wheel for numpy, scipy,
-          # pandas, scikit-learn or numba, so it cannot be installed with `--locked`.
-          # It also cannot take every extra yet. h5py (anndata, deseq2) and harmonypy
-          # (integration) ship no cp315 wheel, so those three extras are left out and
-          # their tests skip. Add them back, and fold this entry into the list above,
-          # once the wheels exist; installation.md says the same.
-          - python-version: "3.15"
-            extras: "analysis,dev"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -314,7 +301,7 @@ jobs:
       - name: Install with the lock ignored
         run: |
           uv venv --python ${{ matrix.python-version }}
-          uv pip install -e ".[${{ matrix.extras }}]"
+          uv pip install -e ".[all]"
 
       - name: Show what resolved
         run: uv pip list

@@ -35,15 +35,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differently (about 10% of pixels), and it is about ten times faster per iteration.
   3.14 also gets harmonypy 2.0.2's fix for correcting more than one covariate; on a
   simulation with known batch shifts, 2.0.0 and 2.1.0 left the same residual error.
-- **Python 3.15 runs the core and `truecell[analysis]`, and a weekly job checks it.**
-  It cannot be locked: about twenty locked versions, among them numpy, scipy, pandas,
-  scikit-learn and numba, have no 3.15 wheel, and `h5py` (behind `anndata` and
-  `deseq2`) and `harmonypy` have none either, so those three extras do not install
-  there yet. On a freshly resolved stack the suite gives 1752 passed, 50 skipped (the
-  extras' tests) on 3.15.0rc2, and 14 of the 16 tutorials run to the end; the other two
-  stop at the missing `harmonypy` and `pydeseq2`. All 130 tracked outputs are
-  byte-identical to 3.12 run on the same library versions. See
-  [Installation](https://genomicai.github.io/truecell/installation/).
 
 ### Fixed
 

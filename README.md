@@ -96,10 +96,7 @@ Python release — rather than CPython's longer EOL calendar. On 3.10 or 3.11,
 
 Python 3.14 needs [`harmonypy`](https://pypi.org/project/harmonypy/) 2.1.0 or
 newer, the first release with cp314 wheels; `truecell[integration]` asks for it
-there. **Python 3.15** runs the core and `truecell[analysis]` and is checked
-weekly against freshly resolved dependencies. The `anndata`, `deseq2` and
-`integration` extras wait on 3.15 wheels for `h5py` and `harmonypy`, and
-`uv.lock` has none for 3.15 yet, so it is not part of the locked test matrix.
+there. Python 3.15 is not tested yet: `h5py` and `harmonypy` have no 3.15 wheels.
 
 If truecell crashes (a segmentation fault, or a Jupyter kernel that dies), the
 [Troubleshooting](https://genomicai.github.io/truecell/troubleshooting/) page covers

@@ -71,11 +71,9 @@ declares, and the bottom leg is the only thing that proves the floor still works
 `pyproject.toml` asks for 2.1.0 only on 3.14 and later, so `uv.lock` carries both
 versions and 3.12 and 3.13 install what they always did.
 
-**3.15 is not in that matrix and cannot be**: about twenty locked versions
-(numpy, scipy, pandas, scikit-learn, numba, ...) have no 3.15 wheel, so there is
-no `--locked` install to test. It runs in the scheduled `freshdeps` job, resolved
-fresh, with the `analysis` and `dev` extras only, because h5py (anndata, deseq2)
-and harmonypy ship no cp315 wheel yet. When they do, give 3.15 every extra.
+3.15 is not supported yet: about twenty locked versions (numpy, scipy, pandas,
+scikit-learn, numba) and h5py and harmonypy have no 3.15 wheel, so there is no
+`--locked` install to test.
 
 The floor tracks [SPEC 0](https://scientific-python.org/specs/spec-0000/) —
 numpy/scipy/pandas/scikit-learn's own three-year window — not CPython's longer
