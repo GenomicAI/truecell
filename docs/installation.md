@@ -1,6 +1,6 @@
 # Installation
 
-**Python 3.12 or newer.** CI tests 3.12 and 3.13.
+**Python 3.12 or newer.** CI tests 3.12, 3.13 and 3.14; 3.15 is checked weekly, with caveats below.
 
 ## From PyPI
 
@@ -95,12 +95,23 @@ Published releases stay installable on the versions they declared: on 3.10 or
 3.11, `pip` resolves to **0.2.0**, the last release with `>=3.10`. Nothing breaks
 retroactively.
 
-**3.14 is one package away.** Everything in the dependency set has cp314 wheels
-except `harmonypy`, which publishes manylinux wheels only through cp313. Without
-one, a 3.14 install either builds it from source — needing BLAS and a
-CMake-fetched armadillo — or lets the resolver backtrack to harmonypy 0.2.0,
-which depends on torch and drags in the whole CUDA stack. Neither is worth
-declaring support for, so the CI matrix stops at 3.13 until that wheel exists.
+**3.14** works with everything, including `truecell[integration]`. It needs
+`harmonypy` 2.1.0, the first release with cp314 wheels (2.0.0 and earlier stop at
+cp313, so a 3.14 install built them from source, needing BLAS and a CMake-fetched
+armadillo, or let the resolver backtrack to harmonypy 0.2.0 and its torch/CUDA
+stack). The `integration` extra now asks for 2.1.0 on 3.14 and later, and nothing
+changes on 3.12 and 3.13.
+
+**3.15** runs the core and `truecell[analysis]`, and a weekly job installs both
+from freshly resolved dependencies and runs the test suite. Three things are not
+there yet:
+
+- the `anndata` and `deseq2` extras, because `h5py` has no 3.15 wheel;
+- the `integration` extra, because `harmonypy` has none either, so it builds from
+  source (BLAS and CMake) where it builds at all;
+- the lock, `uv.lock` and `constraints.txt`: about twenty of the locked versions,
+  numpy, scipy, pandas and scikit-learn among them, have no 3.15 wheel, so a
+  pinned install is not possible. Install without `-c constraints.txt`.
 
 ## R, for the comparisons
 

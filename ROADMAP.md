@@ -816,7 +816,8 @@ regime. Don't "simplify" them.
 - **Matrix:** Python 3.12, 3.13 on ubuntu-latest, via `astral-sh/setup-uv`
   (was 3.10–3.12; moved to track [SPEC 0](https://scientific-python.org/specs/spec-0000/),
   which had already retired 3.10 in Oct 2024 and 3.11 in Oct 2025).
-- **Open — add the 3.14 leg when `harmonypy` ships a cp314 wheel.** 3.14 was in
+- **Done (2026-12-05) — the 3.14 leg**, added once `harmonypy` 2.1.0 shipped cp314
+  wheels (see the Unreleased changelog). Why it waited: 3.14 was in
   this change and came out again: it is the *only* package in the set without
   one (manylinux cp39–cp313 only), and both ways around it are worse than
   waiting. Building from source needs BLAS plus a CMake-fetched armadillo that
@@ -1455,7 +1456,10 @@ Candidates, not commitments. Each says why it is open.
   the wording should call it a convention truecell does not follow.
 - **`DEenrichRPlot`** is not ported. It calls the enrichR web service, which would
   put a network dependency in the test path (see Mixscape above).
-- **Python 3.14** waits on a `harmonypy` cp314 wheel. harmonypy 2.0.2 still ships
-  cp39–cp313 only (checked 2026-09-28).
+- **Python 3.15 extras.** 3.14 shipped (harmonypy 2.1.0 has cp314 wheels). 3.15
+  runs the core and `analysis` in the weekly `freshdeps` job; `anndata`, `deseq2`
+  (h5py) and `integration` (harmonypy) wait on cp315 wheels, and so does a locked
+  3.15 leg, which needs a wheel for numpy, scipy, pandas, scikit-learn and numba
+  too (checked 2026-12-05).
 - **Type annotations:** 4 `mypy` errors on default settings, and `--strict` not
   started (see *Type annotations* above).

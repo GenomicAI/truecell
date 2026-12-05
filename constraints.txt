@@ -28,7 +28,9 @@ google-crc32c==1.8.0
     # via zarr
 h5py==3.16.0
     # via anndata
-harmonypy==2.0.0
+harmonypy==2.0.0 ; python_full_version < '3.14'
+    # via truecell
+harmonypy==2.1.0 ; python_full_version >= '3.14'
     # via truecell
 igraph==1.0.0
     # via

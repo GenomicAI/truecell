@@ -18,6 +18,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Python 3.14 is supported, and CI tests it.** The one thing in the way was
+  `harmonypy`: 2.0.0 and earlier ship wheels through cp313 only, so a 3.14 install
+  built it from source (BLAS and a CMake-fetched armadillo) or backtracked to 0.2.0
+  and its torch/CUDA stack. 2.1.0 is the first release with cp314 wheels, and
+  `truecell[integration]` now asks for it on 3.14 and later, keeping `>=0.0.9` below.
+  `uv.lock` and `constraints.txt` carry both, so **3.12 and 3.13 install exactly what
+  they did before.** Measured against 3.12 on the released lock: the suite gives the
+  same counts (1850 passed, 30 skipped on 3.12, 3.13 and 3.14), all 16 tutorials run
+  to the end and print the same numbers, and the 17 handoff files they rewrite are
+  byte-identical. What does change is harmonypy itself: its correction is the same to
+  float32 on one covariate (the ifnb scoreboard and its agreement with R are identical
+  to four decimals), its UMAP-coloured figures in the integration tutorial lay out
+  differently (about 10% of pixels), and it is about ten times faster per iteration.
+  3.14 also gets harmonypy 2.0.2's fix for correcting more than one covariate; on a
+  simulation with known batch shifts, 2.0.0 and 2.1.0 left the same residual error.
+- **Python 3.15 runs the core and `truecell[analysis]`, and a weekly job checks it.**
+  It cannot be locked: about twenty locked versions, among them numpy, scipy, pandas,
+  scikit-learn and numba, have no 3.15 wheel, and `h5py` (behind `anndata` and
+  `deseq2`) and `harmonypy` have none either, so those three extras do not install
+  there yet. On a freshly resolved stack the suite gives 1752 passed, 50 skipped (the
+  extras' tests) on 3.15.0rc2, and 14 of the 16 tutorials run to the end; the other two
+  stop at the missing `harmonypy` and `pydeseq2`. All 130 tracked outputs are
+  byte-identical to 3.12 run on the same library versions. See
+  [Installation](https://genomicai.github.io/truecell/installation/).
+
+### Fixed
+
+- **`show_versions()` kept the wrong end of a crash report.** When a probe died on a
+  signal it kept the last 20 lines of the child's stderr, and from Python 3.14
+  `faulthandler` appends a C stack of dozens of frames after the Python traceback. On
+  3.15 the 20 lines were all C stack: the `Fatal Python error` header and the Python
+  line that crashed were dropped. It now starts at the header.
+
 ### Changed
 
 - **The `dev` extra needs twine 7 or later.** hatchling 1.33 writes core metadata 2.5,

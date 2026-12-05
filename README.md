@@ -88,16 +88,18 @@ dimensionality reduction, clustering, and marker detection — entirely in Pytho
 
 Truecell is published on [PyPI](https://pypi.org/project/truecell/) — `pip install truecell` just works.
 
-**Requires Python 3.12 or newer**, and CI tests 3.12 and 3.13. The floor follows
+**Requires Python 3.12 or newer**, and CI tests 3.12, 3.13 and 3.14. The floor follows
 [SPEC 0](https://scientific-python.org/specs/spec-0000/), the support window
 numpy, scipy, pandas and scikit-learn themselves keep — three years past each
 Python release — rather than CPython's longer EOL calendar. On 3.10 or 3.11,
 `pip` resolves to **0.2.0**, the last release that declared `>=3.10`.
 
-Python 3.14 is not yet tested: [`harmonypy`](https://pypi.org/project/harmonypy/)
-ships manylinux wheels only through cp313, and the alternatives are a source
-build needing BLAS or a resolver backtrack that pulls in torch. Everything else
-in the dependency set already has 3.14 wheels, so this is one package away.
+Python 3.14 needs [`harmonypy`](https://pypi.org/project/harmonypy/) 2.1.0 or
+newer, the first release with cp314 wheels; `truecell[integration]` asks for it
+there. **Python 3.15** runs the core and `truecell[analysis]` and is checked
+weekly against freshly resolved dependencies. The `anndata`, `deseq2` and
+`integration` extras wait on 3.15 wheels for `h5py` and `harmonypy`, and
+`uv.lock` has none for 3.15 yet, so it is not part of the locked test matrix.
 
 If truecell crashes (a segmentation fault, or a Jupyter kernel that dies), the
 [Troubleshooting](https://genomicai.github.io/truecell/troubleshooting/) page covers
@@ -437,7 +439,7 @@ and the current release is **2.0.0**. Milestones:
 | v0.7.0 | Spatial — Xenium/Visium/CosMx/MERSCOPE loaders, niche/neighbourhood analysis, `find_spatially_variable_features` (Moran's I + markvariogram), `image_*` plots, `VisiumV2` tissue images, `spatial_*` H&E plots ✅ *(released in 0.9.0 — see Tutorial 5)* |
 | v0.8.0 | Scale — `SketchData`/`ProjectData` (leverage-score sketching) ✅; BPCells-style lazy on-disk matrices (`LazyMatrix`) ✅ *(released in 0.9.0)* |
 | v0.9.0 | Specialized — `HTODemux` ✅ + `MULTIseqDemux` ✅ (cell hashing); Mixscape ✅ (`CalcPerturbSig` + `RunMixscape` + `MixscapeLDA` + `PlotPerturbScore` + `MixscapeHeatmap`, CRISPR screens) — **released in 0.9.0** |
-| v0.10.0 | Infrastructure — PyPI ✅, GitHub Actions CI ✅ (3.12–3.13 matrix, wheel build + clean-install verification, coverage), [`CHANGELOG.md`](https://github.com/GenomicAI/truecell/blob/main/CHANGELOG.md) ✅, `mypy` in CI ✅, the [documentation site](https://genomicai.github.io/truecell/) ✅ |
+| v0.10.0 | Infrastructure — PyPI ✅, GitHub Actions CI ✅ (3.12–3.13 matrix, since extended to 3.14, wheel build + clean-install verification, coverage), [`CHANGELOG.md`](https://github.com/GenomicAI/truecell/blob/main/CHANGELOG.md) ✅, `mypy` in CI ✅, the [documentation site](https://genomicai.github.io/truecell/) ✅ |
 
 The releases since then have been about fidelity to Seurat rather than new milestones:
 
@@ -459,7 +461,7 @@ uv sync --all-extras --locked
 uv run pytest tests/ -q
 ```
 
-About 1,700 tests; CI runs them on Python 3.12 and 3.13.
+About 1,700 tests; CI runs them on Python 3.12, 3.13 and 3.14.
 
 A further smoke suite runs the tutorials end to end against real data. It is opt-in:
 it needs the cached datasets and takes minutes. CI runs the part that needs only

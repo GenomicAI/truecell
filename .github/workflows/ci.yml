@@ -19,15 +19,17 @@ jobs:
         # 3.12 is the floor `requires-python` declares; the bottom leg is the
         # only thing that proves that floor still works.
         #
-        # 3.14 is deliberately absent despite being released and otherwise
-        # working: `harmonypy` publishes manylinux wheels for cp39-cp313 only,
-        # so a 3.14 leg falls back to building it from source, which needs BLAS
-        # and a CMake-fetched armadillo that ubuntu-latest does not have.
-        # Letting the resolver avoid that is worse — it backtracks to harmonypy
-        # 0.2.0, which depends on torch and drags in the whole CUDA stack.
-        # Everything else in the dependency set already has cp314 wheels. Add
-        # the leg once harmonypy ships one; see ROADMAP.md.
-        python-version: ["3.12", "3.13"]
+        # 3.14 is here because harmonypy 2.1.0 ships cp314 wheels. Until then this
+        # leg could not be added: a 3.14 install built harmonypy from source (BLAS
+        # and a CMake-fetched armadillo that ubuntu-latest lacks) or backtracked to
+        # 0.2.0 and its torch/CUDA stack. pyproject.toml now asks for 2.1.0 on 3.14
+        # and later, and `uv.lock` carries both versions, so 3.12 and 3.13 install
+        # exactly what they did before.
+        #
+        # 3.15 is not here, and cannot be: roughly twenty locked versions, among them
+        # numpy, scipy, pandas, scikit-learn and numba, have no 3.15 wheel, so no
+        # `--locked` install exists to test. It runs in `freshdeps` below instead.
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -280,14 +282,24 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
-      # Both legs, for the same reason the `test` matrix has both: an upstream
+      # Every interpreter the `test` matrix has, plus 3.15, for the same reason: an upstream
       # release can break one interpreter and not the other, and a canary that
       # only resolves under 3.12 stays green through it. `fail-fast: false`
       # because which legs broke is the diagnosis — one leg red localises the
       # breakage to that interpreter, both red points at the package itself.
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14"]
+        extras: ["all"]
+        include:
+          # 3.15 is only testable here: the lock has no 3.15 wheel for numpy, scipy,
+          # pandas, scikit-learn or numba, so it cannot be installed with `--locked`.
+          # It also cannot take every extra yet. h5py (anndata, deseq2) and harmonypy
+          # (integration) ship no cp315 wheel, so those three extras are left out and
+          # their tests skip. Add them back, and fold this entry into the list above,
+          # once the wheels exist; installation.md says the same.
+          - python-version: "3.15"
+            extras: "analysis,dev"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -302,7 +314,7 @@ jobs:
       - name: Install with the lock ignored
         run: |
           uv venv --python ${{ matrix.python-version }}
-          uv pip install -e ".[all]"
+          uv pip install -e ".[${{ matrix.extras }}]"
 
       - name: Show what resolved
         run: uv pip list

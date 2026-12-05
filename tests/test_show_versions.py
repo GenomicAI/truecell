@@ -138,6 +138,27 @@ def test_a_probe_that_crashes_is_reported_not_raised(monkeypatch):
     assert "failed: crashed with SIGSEGV" in sv._format(report)
 
 
+def test_a_long_c_stack_does_not_push_the_faulthandler_header_out():
+    """3.15 prints a longer C stack than 3.14, and the last 20 lines lost the header.
+
+    Version independent on purpose: a fake dump with a 60-frame C stack, so the
+    check does not wait for the interpreter that happens to overflow the window.
+    """
+    dump = ["Fatal Python error: Segmentation fault", "",
+            "Current thread 0x1 (most recent call first):",
+            '  File "<string>", line 2 in <module>', "",
+            "Current thread's C stack trace (most recent call first):",
+            *(f"  Binary file \"/lib/libpython\", at frame{i}+0x1 [0x{i:x}]" for i in range(60))]
+    noise = ["some warning printed before the crash"]
+    kept = sv._crash_report("\n".join([*noise, *dump]))
+    assert kept[0] == "Fatal Python error: Segmentation fault"
+    assert any('line 2 in <module>' in line for line in kept)   # the Python traceback survived
+    assert len(kept) <= 30
+    assert "some warning" not in "\n".join(kept)               # nothing from before the header
+    # Output that is not faulthandler's keeps its tail, as before.
+    assert sv._crash_report("\n".join(f"line {i}" for i in range(50))) == [f"line {i}" for i in range(30, 50)]
+
+
 def test_two_copies_of_the_openmp_runtime_are_counted_by_file(tmp_path):
     sklearn, torch = tmp_path / "sklearn-libomp.dylib", tmp_path / "torch-libomp.dylib"
     sklearn.touch()
