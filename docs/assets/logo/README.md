@@ -43,11 +43,14 @@ Every one has an `-inverse` twin. The rule is simple: the plain file is for a
 **dark** page (cream tile, cream ink). Neither is "the dark version of the logo"
 — they are the same logo, prepared for the two grounds.
 
-The one place both twins appear at once is the repository README, whose lockup
-is a `<picture>`: GitHub has a dark mode, and the reader picks the ground.
+`truecell-lockup-card.svg` is the exception: the plain lockup on a cream ground of
+its own, for a page whose theme we do not control. The repository README uses it,
+because a `<picture>` switches on the *browser's* colour scheme rather than
+GitHub's theme (and PyPI drops `<picture>`), so a light GitHub page could get the
+cream-ink lockup on white.
 
 Raster exports: `truecell-mark-{512,256,128}.png`, `truecell-hex-512.png`,
-`truecell-lockup-1200.png` and `truecell-lockup-inverse-1200.png`,
+`truecell-lockup-1200.png`, `truecell-lockup-inverse-1200.png` and `truecell-lockup-card-1200.png`,
 `apple-touch-icon.png` (180), and `favicon-{48,32,16}.png`. All are RGBA.
 
 ## Palette

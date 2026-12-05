@@ -1,15 +1,13 @@
 <!-- The image URLs are absolute on purpose. This file is also the PyPI long
      description, where it is rendered on its own and a relative path resolves
-     against pypi.org rather than against the repository. PyPI's sanitizer also
-     drops `<picture>` and `<source>`, so the `<img>` has to stand on its own:
-     GitHub gets the dark-mode switch, PyPI gets the light lockup. -->
+     against pypi.org rather than against the repository. The lockup is a card
+     with its own cream ground, not a light/dark `<picture>` pair: the
+     `prefers-color-scheme` a `<picture>` follows is the browser's, not GitHub's
+     theme, so a light GitHub page could be handed the cream-ink lockup, and
+     PyPI drops `<picture>` anyway. -->
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)"
-            srcset="https://raw.githubusercontent.com/GenomicAI/truecell/main/docs/assets/logo/truecell-lockup-inverse-1200.png">
-    <img src="https://raw.githubusercontent.com/GenomicAI/truecell/main/docs/assets/logo/truecell-lockup-1200.png"
-         alt="truecell" width="420">
-  </picture>
+  <img src="https://raw.githubusercontent.com/GenomicAI/truecell/main/docs/assets/logo/truecell-lockup-card-1200.png"
+       alt="truecell" width="420">
 </p>
 
 # Truecell — Python Single-Cell Genomics Toolkit

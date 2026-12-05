@@ -41,6 +41,7 @@ import argparse
 import math
 import pathlib
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -347,8 +348,30 @@ def lockup(shape="tile", on_dark=False, word="truecell", solid=False) -> str:
     )
 
 
+def lockup_card(word="truecell") -> str:
+    """The lockup on a ground of its own, for a page whose theme we do not control.
+
+    The README is read on GitHub, where the ``prefers-color-scheme`` that a
+    ``<picture>`` follows is the *browser's*, not GitHub's: a light GitHub page in
+    a dark-preference browser got the cream-ink lockup on white, and PyPI drops
+    ``<picture>`` altogether. A cream card behind the plain lockup reads the same
+    on every page.
+    """
+    svg = lockup("tile", word=word)
+    inner = svg.split("\n", 1)[1].rsplit("</svg>", 1)[0].strip()
+    w = float(re.search(r'viewBox="0 0 ([\d.]+) 100"', svg).group(1))
+    m = 22.0
+    return _svg(
+        f"0 0 {w + 2 * m:.1f} {100 + 2 * m:.1f}",
+        f'<rect width="{w + 2 * m:.1f}" height="{100 + 2 * m:.1f}" rx="26" fill="{CREAM}"/>\n'
+        f'  <g transform="translate({m},{m})">\n  {inner}\n  </g>',
+        word,
+    )
+
+
 # --- outputs -----------------------------------------------------------------
 SVGS = {
+    "truecell-lockup-card.svg":      lambda: lockup_card(),
     # primary: the pointillist mark
     "truecell-mark.svg":             lambda: mark("tile"),
     "truecell-mark-inverse.svg":     lambda: mark("tile", on_dark=True),
@@ -386,6 +409,7 @@ PNGS = {
     # mode; the `<picture>` there switches between these two.
     "truecell-lockup-1200.png": ("truecell-lockup.svg", 1200, None),
     "truecell-lockup-inverse-1200.png": ("truecell-lockup-inverse.svg", 1200, None),
+    "truecell-lockup-card-1200.png": ("truecell-lockup-card.svg", 1200, None),
 }
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
