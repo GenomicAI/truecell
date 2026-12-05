@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The `dev` extra needs twine 7 or later.** hatchling 1.33 writes core metadata 2.5,
+  and the twine 6.2.0 the lock held rejected the 2.1.0 files at upload with
+  "'2.5' is not a valid metadata version". Twine 7.0.0 accepts them. Only the
+  lock's twine entry moved.
+
 ## [2.1.0] - 2026-12-05
 
 Six defects found by running the package on a real 46,700-cell colon dataset
