@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The licence names its copyright holders properly.** `LICENSE` read
+  "Copyright (c) 2026 Shanika Amarasoma" only; it now reads "Shanika Amarasoma,
+  Nuzla Ismail and the truecell contributors (Genomic AI)". The licence terms
+  (MIT) are unchanged.
 - **The `dev` extra needs twine 7 or later.** hatchling 1.33 writes core metadata 2.5,
   and the twine 6.2.0 the lock held rejected the 2.1.0 files at upload with
   "'2.5' is not a valid metadata version". Twine 7.0.0 accepts them. Only the
