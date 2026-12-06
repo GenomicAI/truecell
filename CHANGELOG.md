@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-06
+
+Python 3.14 support, a corrected licence line, and two small fixes. Nothing here
+changes a result on 3.12 or 3.13: the lock forks `harmonypy` by Python version, so
+those two install exactly what they did in 2.1.0.
+
 ### Added
 
 - **Python 3.14 is supported, and CI tests it.** The one thing in the way was
