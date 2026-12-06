@@ -766,7 +766,7 @@ regime. Don't "simplify" them.
 
 ### PyPI publication — ✅ delivered
 - `pip install truecell` works: published as [`truecell`](https://pypi.org/project/truecell/),
-  currently 2.0.0 (`build` + `twine` added to `[dev]` extras; published to
+  currently 2.2.0 (`build` + `twine` added to `[dev]` extras; published to
   TestPyPI then PyPI; verified with a clean-venv install + import + mini-pipeline
   smoke test)
 - ~~Still open: replace the hard-coded `__version__` string~~ — ✅ delivered:
@@ -813,11 +813,11 @@ regime. Don't "simplify" them.
 
 ### GitHub Actions CI — ✅ delivered
 - **File:** `.github/workflows/ci.yml`
-- **Matrix:** Python 3.12, 3.13 on ubuntu-latest, via `astral-sh/setup-uv`
+- **Matrix:** Python 3.12, 3.13, 3.14 on ubuntu-latest, via `astral-sh/setup-uv`
   (was 3.10–3.12; moved to track [SPEC 0](https://scientific-python.org/specs/spec-0000/),
   which had already retired 3.10 in Oct 2024 and 3.11 in Oct 2025).
 - **Done (2026-12-05) — the 3.14 leg**, added once `harmonypy` 2.1.0 shipped cp314
-  wheels (see the Unreleased changelog). Why it waited: 3.14 was in
+  wheels (released in 2.2.0). Why it waited: 3.14 was in
   this change and came out again: it is the *only* package in the set without
   one (manylinux cp39–cp313 only), and both ways around it are worse than
   waiting. Building from source needs BLAS plus a CMake-fetched armadillo that

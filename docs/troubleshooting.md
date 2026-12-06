@@ -143,5 +143,4 @@ It should print `arm64`. For a translated interpreter, `show_versions()` reports
 truecell does not support the free-threaded build.
 `pip install "truecell[analysis]"` fails on 3.14t: in September 2026, igraph and
 leidenalg published no free-threaded wheels, and their source builds fail against
-its headers. The regular 3.14 build installed and ran the home-page block, but CI
-does not test 3.14 yet; see [Installation](installation.md#why-the-floor-is-312).
+its headers. The regular 3.14 build is supported, and CI tests it from 2.2.0 on; see [Installation](installation.md#why-the-floor-is-312).

@@ -422,7 +422,7 @@ See **[`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md)
 development plan, and **[`CHANGELOG.md`](https://github.com/GenomicAI/truecell/blob/main/CHANGELOG.md)**
 for what has actually shipped. The two are not the same thing: these milestones are planning
 labels, not release versions. Every milestone below is released, the last of them in 0.9.0,
-and the current release is **2.0.0**. Milestones:
+and the current release is **2.2.0**. Milestones:
 
 | Milestone | Focus |
 |-----------|-------|
@@ -444,6 +444,8 @@ The releases since then have been about fidelity to Seurat rather than new miles
 | 1.1.0 | Plotting parity with Seurat, with fixes to the categorical palette, `vln_plot` and `aggregate_expression`; CI installs from `uv.lock` |
 | 1.2.0 | The last unblocked API gaps: all nine `find_markers` tests, `prep_sct_find_markers`, `diet_truecell`, `find_neighbors(return_neighbor=True)` |
 | 2.0.0 | Defaults brought to Seurat 5's, and a test that fails on any undocumented difference. A major version because default results change |
+| 2.1.0 | Six defects found on a real 46,700-cell colon dataset, `composition_test(sample_col=)`, and a `constraints.txt` with every release |
+| 2.2.0 | Python 3.14 support; no result changes on 3.12 or 3.13 |
 
 What is still open is listed at the end of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md), under *After 2.0.0*.
 

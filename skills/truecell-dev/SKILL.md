@@ -42,10 +42,10 @@ tests in.
 ## The checks
 
 ```bash
-pytest tests/ -q          # 1701 passed, 33 skipped in CI at b2f0561
-ruff check truecell       # what CI runs: 644 findings at b2f0561
+pytest tests/ -q          # 1846 passed, 34 skipped in CI at 50f464c (2.2.0)
+ruff check truecell       # what CI runs: 642 findings at 50f464c
 ruff check .              # the whole repo (tests/ and tutorials/ ignore E402 by scope)
-mypy                      # 4 errors in 2 files at b2f0561, 59 source files
+mypy                      # 4 errors in 2 files at 50f464c, 59 source files
 mkdocs build --strict     # the docs check CI runs
 ```
 
@@ -113,6 +113,7 @@ likeliest difference between a red leg and a green one.
 
 `main` is protected. A PR needs four passing checks: `test (3.12)`,
 `test (3.13)`, `Build and verify the distributions`, `Build the site`.
+`test (3.14)` runs on every PR but is not (yet) a required check.
 
 ## The fidelity apparatus
 
