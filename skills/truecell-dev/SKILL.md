@@ -109,6 +109,11 @@ tried locally reproduced. When it fails, read `show_versions()` in the leg's log
 before the traceback: the threading layer and the OpenMP runtimes are the
 likeliest difference between a red leg and a green one.
 
+A leg with **zero steps and no runner** is not a result: GitHub had no macOS
+arm64 runner free and cancelled it after about 15 minutes. `macos-canary-retry.yml`
+re-runs only such legs, 30 minutes later, up to three times; a leg that ran and
+failed is never re-run.
+
 `docs.yml` builds with `--strict` and deploys to Pages.
 
 `main` is protected. A PR needs four passing checks: `test (3.12)`,

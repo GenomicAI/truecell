@@ -1,0 +1,65 @@
+name: macOS canary retry
+
+# The macOS canary's red runs have so far all been GitHub capacity, not code:
+# a leg that never got a macOS arm64 runner is cancelled after about 15 minutes
+# with zero steps run ("The job was not acquired by Runner of type hosted ...
+# Due to capacity constraints"). Every such leg passed when re-run later.
+#
+# This re-runs those legs, and only those, after a wait, up to three times.
+# A leg that got a runner and then failed is a real result: nothing is
+# re-run, and the run stays red. So does a run still short of runners after
+# the last attempt, which is rare but possible when capacity is low for hours.
+#
+# It only calls the API: no checkout, no code from the triggering run is
+# executed, so it is safe for runs triggered by pull requests too.
+on:
+  workflow_run:
+    workflows: ["macOS canary"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: Re-run legs that never got a runner
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Classify the failed legs
+        id: classify
+        run: |
+          jobs=$(gh api --paginate \
+            "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+                  | "\(.steps | length)\t\(.runner_name // "")\t\(.conclusion)\t\(.name)"')
+          echo "Attempt $ATTEMPT of run $RUN_ID, legs that did not pass:"
+          echo "$jobs"
+          # A leg that ran any step (or was given a runner) failed for real.
+          real=$(echo "$jobs" | awk -F'\t' 'NF && ($1 > 0 || $2 != "")')
+          if [ -n "$real" ]; then
+            echo "A leg failed after it ran: a real result, not re-running."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$jobs" ]; then
+            echo "No failed legs found: nothing to re-run."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Every failed leg never got a runner: capacity, re-running."
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for macOS capacity to recover
+        if: steps.classify.outputs.retry == 'true'
+        run: sleep 1800
+
+      - name: Re-run the legs that never got a runner
+        if: steps.classify.outputs.retry == 'true'
+        run: gh run rerun "$RUN_ID" --failed --repo "$REPO"
