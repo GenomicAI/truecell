@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The macOS canary retries legs that never got a runner.** Every red canary run
+  so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
+  after about 15 minutes with no step run. A new workflow re-runs only those legs,
+  30 minutes later, up to three times. A leg that ran and failed is left red.
+
 ## [2.2.0] - 2026-12-06
 
 Python 3.14 support, a corrected licence line, and two small fixes. Nothing here
