@@ -205,6 +205,7 @@ See **[`tutorials/README.md`](https://github.com/GenomicAI/truecell/blob/main/tu
 | 16 | [Out of Core — `LazyMatrix` vs BPCells](https://github.com/GenomicAI/truecell/blob/main/tutorials/lazy_vignette.md) | 2,700 PBMCs · 10x Genomics | Advanced |
 | 17 | [Visium — the Spatial Container](https://github.com/GenomicAI/truecell/blob/main/tutorials/visium_vignette.md) | 2,695 spots · 10x mouse brain | Spatial |
 | 18 | [Anchor Internals — CCA & RPCA](https://github.com/GenomicAI/truecell/blob/main/tutorials/anchors_vignette.md) | 2,400 cells · ifnb | Advanced |
+| 19 | [A runnable application example — counts to deliverables](https://github.com/GenomicAI/truecell/blob/main/tutorials/run_scrna_pipline.md) | 10x dir / `.h5ad` / built-in PBMC 3k | Application |
 
 ```bash
 # Tutorial 1 — PBMC 3k
@@ -245,6 +246,11 @@ python tutorials/xenium_svf_tutorial.py && python tutorials/generate_svf_plots.p
 
 # Tutorial 15 — The DE test suite (downloads ~24 MB, shared with Tutorial 1)
 python tutorials/pbmc3k_de_tutorial.py && python tutorials/generate_de_plots.py
+
+# Runnable application example — counts in, deliverable files out
+python tutorials/run_scrna_pipeline.py                                  # built-in PBMC 3k
+python tutorials/run_scrna_pipeline.py --input path/to/10x_matrix_dir  # your own 10x data
+python tutorials/run_scrna_pipeline.py --input data.h5ad --h5ad       # AnnData in, AnnData out
 ```
 
 ---
