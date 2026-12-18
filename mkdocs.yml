@@ -33,6 +33,8 @@ exclude_docs: |
   tutorials/figures*/*_store*/
   tutorials/figures*/*.lazy/
   tutorials/**/__pycache__/
+  # Default output folder of tutorials/run_scrna_pipeline.py (also gitignored).
+  tutorials/output/
   # The benchmark harness's raw measurements and its per-child stdout — the data
   # behind PERFORMANCE.md, which quotes what matters. Nothing on the site links
   # to the JSON, and there are two full sweeps of it.
@@ -231,6 +233,8 @@ nav:
           - tutorials/lazy_vignette.md
       - Performance:
           - tutorials/benchmark/PERFORMANCE.md
+      - Examples:
+          - tutorials/run_scrna_pipeline.md
   - API reference:
       - api/index.md
       - api/objects.md

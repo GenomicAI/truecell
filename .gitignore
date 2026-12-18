@@ -48,6 +48,9 @@ site/
 truecell_data/
 ~/.truecell_data/
 
+# Default output folder of tutorials/run_scrna_pipeline.py
+tutorials/output/
+
 # Regenerable tutorial intermediates (kept out of the repo; figures are committed)
 tutorials/figures_hashing/r_calls.csv
 tutorials/figures_mixscape/r_calls.csv

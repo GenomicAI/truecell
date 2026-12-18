@@ -35,25 +35,26 @@ still produced.
 
 | Function | Line | What it does |
 |---|---|---|
-| `parse_args()` | 66 | Parse every CLI flag: QC thresholds, reduction, markers and output switches. |
-| `load_object()` | 109 | Build a Truecell object from one of the three supported input kinds. |
-| `_from_h5ad()` | 140 | Read `.h5ad`, prefer the `counts` layer, and recompute `nFeature_RNA` / `nCount_RNA`. |
-| `filter_cells()` | 166 | QC on nFeature_RNA and mitochondrial percentage; return the new object. |
-| `analyse()` | 184 | The standard Seurat pipeline, in truecell's spelling. |
-| `write_results()` | 207 | Run marker detection and write every deliverable into `--output-dir`. |
-| `main()` | 303 | Wire load → QC → analysis → outputs together and print a summary per step. |
+| `parse_args()` | 68 | Parse every CLI flag: QC thresholds, reduction, markers and output switches. |
+| `load_object()` | 114 | Build a Truecell object from one of the three supported input kinds. |
+| `_from_h5ad()` | 145 | Read `.h5ad`, prefer the `counts` layer, and recompute `nFeature_RNA` / `nCount_RNA`. |
+| `filter_cells()` | 171 | QC on nFeature_RNA and mitochondrial percentage; return the new object. |
+| `analyse()` | 189 | The standard Seurat pipeline, in truecell's spelling. |
+| `write_results()` | 212 | Run marker detection and write every deliverable into `--output-dir`. |
+| `main()` | 292 | Wire load → QC → analysis → outputs together and print a summary per step. |
 
 ## Four easy traps
 
-- **`dims` is 0-based**: `range(10)` is Seurat's `1:10`.
+- **`dims` is 0-based in the API**: `range(10)` is Seurat's `1:10`. The
+  script's `--dims` flag is a count, so `--dims 10` passes `range(10)`.
 - **Almost every function mutates in place and returns `None`**: writing
   `obj = truecell.normalize_data(obj)` leaves you with `None`; `subset()` is the
   exception and returns a new object.
 - **`scale_data` scales every feature**, not just the HVGs, so `scale.data` is
   as wide as `var` and survives `as_anndata()`.
-- **`diet_truecell`'s `dimreducs` / `graphs` are keep-lists**: `graphs=[]` keeps
-  no graph at all; passing nothing removes every reduction and graph, which is
-  Seurat's behaviour too.
+- **`.h5ad` input skips the creation filters**: `--min-cells` and
+  `--min-features` apply only when the script builds the object from a 10x
+  matrix; an AnnData file is taken as it is, and only the QC filter runs.
 
 ## Complete source
 
@@ -71,7 +72,9 @@ Inputs
                           features/genes TSV).
 * ``--input FILE.h5ad`` : an AnnData file. ``X`` should hold raw counts; a
                           ``counts`` layer, if present, is used instead.
-                          Needs ``truecell[anndata]``.
+                          Needs ``truecell[anndata]``. ``--min-cells`` and
+                          ``--min-features`` do not apply: the object is taken
+                          as it is, and only the QC filter below runs.
 * no ``--input``        : the built-in PBMC 3k dataset, downloaded on first
                           use into ``~/.truecell_data/`` (~24 MB).
 
@@ -93,8 +96,8 @@ Usage
     python tutorials/run_scrna_pipeline.py --input data.h5ad --h5ad
     python tutorials/run_scrna_pipeline.py --no-umap --output-dir /tmp/my_run
 
-See ``tutorials/README.md`` for the full flag list and the reasoning behind each
-step. Most truecell functions mutate the object in place and return ``None``;
+Run with ``--help`` for the full flag list; ``tutorials/run_scrna_pipeline.md``
+walks through each step. Most truecell functions mutate the object in place and return ``None``;
 ``subset`` is the exception and returns a new object.
 """
 from __future__ import annotations
@@ -137,9 +140,11 @@ def parse_args() -> argparse.Namespace:
                    help="where the deliverables are written")
     # Object creation and QC
     p.add_argument("--min-cells", type=int, default=3,
-                   help="drop genes detected in fewer than N cells")
+                   help="drop genes detected in fewer than N cells "
+                        "(10x and built-in input only)")
     p.add_argument("--min-features", type=int, default=200,
-                   help="drop cells with fewer than N genes (at creation)")
+                   help="drop cells with fewer than N genes at creation "
+                        "(10x and built-in input only)")
     p.add_argument("--min-genes", type=int, default=200,
                    help="lower nFeature_RNA bound in the QC filter")
     p.add_argument("--max-genes", type=int, default=2500,
@@ -152,7 +157,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--n-hvg", type=int, default=2000, help="number of variable features")
     p.add_argument("--n-pcs", type=int, default=50, help="PCs to compute")
     p.add_argument("--dims", type=int, default=10,
-                   help="leading PCs for the graph and UMAP (0-based, like Python)")
+                   help="number of leading PCs for the graph and UMAP: 10 means "
+                        "PCs 1-10, Seurat's dims = 1:10")
     p.add_argument("--resolution", type=float, default=0.5, help="clustering resolution")
     p.add_argument("--seed", type=int, default=42, help="PCA / UMAP / clustering seed")
     # Markers and outputs
@@ -322,21 +328,6 @@ def write_results(
         except ImportError as exc:
             print(f"  --h5ad skipped ({exc}); install \"truecell[anndata]\"")
 
-    # A full object is mostly reproducible bulk (counts, scale.data, graphs).
-    # diet_truecell keeps only what a collaborator needs; dimreducs and graphs
-    # are keep-lists, so an empty graphs list means "keep no graphs".
-    slim = truecell.diet_truecell(
-        obj,
-        layers=["counts", "data"],
-        dimreducs=[name for name in ("pca", "umap") if name in obj.reductions],
-        graphs=[],
-    )
-    slim_info = {
-        "cells": len(slim.cell_names()),
-        "layers": list(truecell.generics.layers(slim)),
-        "reductions": list(slim.reductions),
-    }
-
     clusters = Counter(str(i) for i in obj.idents)
     summary = {
         "input": source,
@@ -352,7 +343,6 @@ def write_results(
         "cluster_sizes": dict(sorted(clusters.items())),
         "markers": len(markers),
         "umap": umap_ok,
-        "slim_object": slim_info,
         "output_dir": str(out.resolve()),
         "outputs": files,
     }
@@ -389,5 +379,5 @@ if __name__ == "__main__":
 
 ---
 
-Source: `tutorials/run_scrna_pipeline.py` · Documentation: `tutorials/README.md` ·
-This example is the final row of the [Tutorials table in the root README](../README.md#tutorials).
+Source: [`run_scrna_pipeline.py`](run_scrna_pipeline.py) · The R-verified
+tutorials: [`tutorials/README.md`](README.md)

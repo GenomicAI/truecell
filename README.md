@@ -205,7 +205,11 @@ See **[`tutorials/README.md`](https://github.com/GenomicAI/truecell/blob/main/tu
 | 16 | [Out of Core — `LazyMatrix` vs BPCells](https://github.com/GenomicAI/truecell/blob/main/tutorials/lazy_vignette.md) | 2,700 PBMCs · 10x Genomics | Advanced |
 | 17 | [Visium — the Spatial Container](https://github.com/GenomicAI/truecell/blob/main/tutorials/visium_vignette.md) | 2,695 spots · 10x mouse brain | Spatial |
 | 18 | [Anchor Internals — CCA & RPCA](https://github.com/GenomicAI/truecell/blob/main/tutorials/anchors_vignette.md) | 2,400 cells · ifnb | Advanced |
-| 19 | [A runnable application example — counts to deliverables](https://github.com/GenomicAI/truecell/blob/main/tutorials/run_scrna_pipline.md) | 10x dir / `.h5ad` / built-in PBMC 3k | Application |
+
+Not a fidelity check, but a template for your own data: the
+[end-to-end example](https://github.com/GenomicAI/truecell/blob/main/tutorials/run_scrna_pipeline.md)
+takes a 10x folder, an `.h5ad` file or the built-in PBMC 3k and writes cell
+metadata, marker tables, plots and a `summary.json`.
 
 ```bash
 # Tutorial 1 — PBMC 3k
