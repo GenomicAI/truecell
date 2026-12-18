@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`docs/parity.md`, a table of every Seurat export.** All 309 named exports of
-  Seurat 6.0.1 are classified as ported (125), partly covered (24), planned with a
-  milestone (103) or not applicable with a reason (57). `tools/seurat_parity.py`
+- **`docs/parity.md`, a table of every Seurat export.** All 327 exports of
+  Seurat 6.0.1, functions, S4 classes and operators, are classified as ported (137),
+  partly covered (31), planned with a milestone (99) or not applicable with a
+  reason (60). `tools/seurat_parity.py`
   generates the page from `tests/data/seurat_parity.json`, and
   `tests/test_seurat_parity.py` fails when Seurat exports a function nobody has
   classified or a classification names something truecell lacks, so a new Seurat
@@ -39,10 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The R references now run against Seurat 6.0.1.** They were taken on 5.5.1, and
   Seurat has since released 5.6.0 (threaded numerical backends), 6.0.0 (scSLIDE,
   10x Atera) and 6.0.1. All 18 tutorials were re-run and every R output compared
-  with the 5.5.1 output. Normalisation, variable features, PCA values, every
-  `FindMarkers` value and the SCT model are identical; what moved (CCA anchor
-  scores, R's cluster labels, sketched leverage, Moran's I p-values, `Radius()` on a
-  `VisiumV2`) is listed in `docs/fidelity.md`. `tests/data/seurat_formals.json` was
+  with the 5.5.1 output, then repeated with 5.5.1 rebuilt side by side to be sure the
+  differences come from the version. Normalisation, variable features, PCA values,
+  the SCT model and eight of nine `FindMarkers` tests agree to 1.6e-10; the `LR`
+  test's p-values differ by up to 6.4e-5 without crossing any threshold. What moved
+  (CCA anchors, R's cluster labels, sketched leverage, `Radius()` on a `VisiumV2`) is
+  listed in `docs/fidelity.md`, as is the Moran's I p-value spread, which is run-to-run
+  noise in R and not a version effect. `tests/data/seurat_formals.json` was
   refreshed (seven formals changed) and `tests/test_default_parity.py` pins 6.0.1.
   The Visium parity test asserted that `Radius()` returns `NULL`, which Seurat fixed
   in 5.6.0; it asserts the 6.0.1 behaviour now.

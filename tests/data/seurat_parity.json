@@ -1,6 +1,80 @@
 {
  "seurat": "6.0.1",
  "entries": {
+  "%iff%": {
+   "status": "not_applicable",
+   "note": "R helper operator for if-then-NULL; no Python counterpart needed"
+  },
+  "%||%": {
+   "status": "not_applicable",
+   "note": "R null-coalescing operator; Python has `or` and defaults"
+  },
+  ".__C__AnchorSet": {
+   "status": "partial",
+   "truecell": "IntegrationAnchors",
+   "note": "truecell has separate integration and transfer anchor classes"
+  },
+  ".__C__Assay": {
+   "status": "ported",
+   "truecell": "Assay"
+  },
+  ".__C__BridgeReferenceSet": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  ".__C__DimReduc": {
+   "status": "ported",
+   "truecell": "DimReduc"
+  },
+  ".__C__Graph": {
+   "status": "ported",
+   "truecell": "Graph"
+  },
+  ".__C__IntegrationAnchorSet": {
+   "status": "ported",
+   "truecell": "IntegrationAnchors"
+  },
+  ".__C__IntegrationData": {
+   "status": "not_applicable",
+   "note": "R slot holder for anchor internals; IntegrationAnchors keeps them as attributes"
+  },
+  ".__C__JackStrawData": {
+   "status": "ported",
+   "truecell": "JackStrawData"
+  },
+  ".__C__ModalityWeights": {
+   "status": "partial",
+   "truecell": "find_multi_modal_neighbors",
+   "note": "per-cell weights are written to meta_data as <assay>.weight; there is no class"
+  },
+  ".__C__Neighbor": {
+   "status": "ported",
+   "truecell": "Neighbor"
+  },
+  ".__C__Seurat": {
+   "status": "ported",
+   "truecell": "Truecell"
+  },
+  ".__C__SeuratCommand": {
+   "status": "ported",
+   "truecell": "TruecellCommand"
+  },
+  ".__C__SpatialImage": {
+   "status": "ported",
+   "truecell": "SpatialImage"
+  },
+  ".__C__TransferAnchorSet": {
+   "status": "ported",
+   "truecell": "TransferAnchors"
+  },
+  ".__C__VisiumV1": {
+   "status": "not_applicable",
+   "note": "the Space Ranger 1 class Seurat 5 replaced; load_visium builds VisiumV2 only"
+  },
+  ".__C__VisiumV2": {
+   "status": "ported",
+   "truecell": "VisiumV2"
+  },
   "AddAzimuthResults": {
    "status": "not_applicable",
    "note": "belongs to the Azimuth package, not Seurat proper"
@@ -134,7 +208,8 @@
   },
   "CountSketch": {
    "status": "planned",
-   "milestone": "M6"
+   "milestone": "M6",
+   "note": "exists internally as sketch._count_sketch, not public"
   },
   "CreateAssayObject": {
    "status": "ported",
@@ -323,7 +398,8 @@
   },
   "FoldChange": {
    "status": "planned",
-   "milestone": "M1"
+   "milestone": "M1",
+   "note": "computed inside find_markers, not public"
   },
   "FontSize": {
    "status": "not_applicable",
@@ -367,8 +443,9 @@
    "truecell": "get_tissue_coordinates"
   },
   "GetTransferPredictions": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "partial",
+   "truecell": "transfer_data",
+   "note": "transfer_data returns the predictions as a table; there is no accessor for stored ones"
   },
   "GroupCorrelation": {
    "status": "planned",
@@ -387,8 +464,9 @@
    "milestone": "M1"
   },
   "HVFInfo": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "partial",
+   "truecell": "find_variable_features",
+   "note": "the statistics are written to the assay under HVFInfo's column names; there is no HVFInfo() accessor"
   },
   "HarmonyIntegration": {
    "status": "ported",
@@ -506,12 +584,14 @@
    "note": "used inside the CCA path"
   },
   "LabelClusters": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "partial",
+   "truecell": "dim_plot",
+   "note": "dim_plot(label=True, repel=True) labels clusters; no standalone call (M1)"
   },
   "LabelPoints": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "partial",
+   "truecell": "_repel.place_labels",
+   "note": "the label placer behind dim_plot(repel=True); no standalone call (M1)"
   },
   "LeverageScore": {
    "status": "ported",
@@ -761,7 +841,8 @@
   },
   "ProjectDim": {
    "status": "planned",
-   "milestone": "M1"
+   "milestone": "M1",
+   "note": "done inside the anchor code, not public"
   },
   "ProjectDimReduc": {
    "status": "planned",
@@ -989,8 +1070,9 @@
    "truecell": "sctransform"
   },
   "SVFInfo": {
-   "status": "planned",
-   "milestone": "M4"
+   "status": "partial",
+   "truecell": "find_spatially_variable_features",
+   "note": "the statistics come back as the table the function returns; there is no SVFInfo() accessor"
   },
   "SampleUMI": {
    "status": "planned",
@@ -1037,8 +1119,9 @@
    "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
   },
   "SetQuantile": {
-   "status": "not_applicable",
-   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+   "status": "ported",
+   "truecell": "plotting._set_quantile",
+   "note": "internal; the \"q05\" / \"q95\" cutoffs work in feature_plot"
   },
   "SeuratAxes": {
    "status": "not_applicable",
@@ -1137,7 +1220,8 @@
   },
   "TopCells": {
    "status": "planned",
-   "milestone": "M1"
+   "milestone": "M1",
+   "note": "used internally by dim_heatmap, not public"
   },
   "TopFeatures": {
    "status": "planned",
@@ -1179,7 +1263,7 @@
   },
   "UpdateSymbolList": {
    "status": "not_applicable",
-   "note": "queries the HGNC web service, which would put a network call in the test path"
+   "note": "queries the HGNC web service; module scoring uses a no-network stand-in instead"
   },
   "VST": {
    "status": "partial",

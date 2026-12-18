@@ -34,25 +34,31 @@ leverage-score sketch is drawn. All 18 tutorials were re-run on 6.0.1 and their 
 output compared file by file with the 5.5.1 output (148 handoff files, kept
 outside the repository).
 
-**Identical, to 1e-9 or better:** LogNormalize and CLR, variable features, the
-PCA and ICA values (a component's *sign* flipped in 7 of PBMC 3k's columns and 13 in
-the dimensionality-reduction tutorial, which a sign-free comparison ignores), every
-value from all nine `FindMarkers` tests (bit for bit, in the exact hex files),
-the SCT model, WNN weights, cell-cycle calls, the Xenium and Lazy anchors, and the
-observed Moran's I.
+**Unchanged to floating point** (differences of 1e-9 relative or less, most of them
+1e-12 or less; relative means |x − y| / max(|x|, |y|)): LogNormalize and CLR,
+variable features, the PCA and ICA values (a component's *sign* flipped in 7 of PBMC 3k's
+columns and 13 in the dimensionality-reduction tutorial, which a sign-free comparison
+ignores), the SCT model, WNN weights, cell-cycle scores, the Xenium and Lazy anchors
+and the observed Moran's I. Eight of the nine `FindMarkers` tests are in this group
+too, with differences of at most 1.6e-10 (`roc`'s `avg_diff`); a few columns are
+bit-identical, most are not.
+
+**Small but not floating point:** the `LR` test's p-values. 560 of 13,714 differ,
+by up to 6.4e-5 relative. None crosses 0.05, 0.01 or 1e-5, and the order of the top
+100 genes by p-value is unchanged.
 
 **Moved, and why it does not change a result:**
 
 | What | Size | Cause |
 |---|---|---|
-| Row order of `t`, `LR` and `bimod` tables | Order only; values identical | Rows whose p-value underflows to exactly 0 tie, and the tie order changed. truecell's order matched neither version. |
-| CCA anchors (ifnb) | 2,814 → 2,815; mean score −1.5e-4 | Threaded anchor scoring |
-| RPCA anchor scores | ≤ 4.4e-5 relative | Same |
-| R's clusters on ifnb | ARI between the two Seurat versions 0.95–0.99 | New nearest-neighbour backend. The truecell-against-R concordance table is unchanged to four digits. |
-| R's t-SNE layout | Different layout | The embedding starts from the PCA, whose signs flipped. Comparison is by shared neighbours, so nothing fails. |
+| Row order of `t`, `LR` and `bimod` tables | Order only; values as above | Rows whose p-value underflows to exactly 0 tie, and the tie order changed. truecell's order matched neither version. |
+| CCA anchors (ifnb) | 2,814 → 2,815; mean score 0.51946 → 0.51938 | 5.6.0 rewrote the anchor-scoring code (the runs used one thread, so it is not threading) |
+| RPCA anchor scores | Same 649 anchors; mean score 0.56843 → 0.56848 | Same |
+| R's clusters on ifnb | ARI between the two Seurat versions 0.95–0.99 | Probably the new nearest-neighbour backend (not isolated). The truecell-against-R concordance table is unchanged to four digits. |
+| R's t-SNE layout | Different layout | Probably the flipped PCA signs it starts from (not isolated). Comparison is by shared neighbours, so nothing fails. |
 | Reference-mapping scores (panc8) | 21 of 2,394 moved by more than 0.01, largest 0.118; 1 label changed | Anchor scoring |
 | Sketched leverage, sampled cells | Exact leverage identical (rank correlation 1.0); 2,285 of 4,000 sampled cells shared | 6.0.0's blocked random projection. Seeded results differ from 5.5.1 by design. |
-| Moran's I p-values (Xenium) | 17 changed, largest 0.044 | 5.6.0's cell-matching fix |
+| Moran's I p-values (Xenium) | Differ on every run, 14–19 rows, up to 0.8 relative | Not a version effect: `Rfast2::moranI` takes its p-values from unseeded random permutations. The observed values are identical. |
 | SCT `min_variance` | recorded as 0.04, not `"umi_median"` | 6.0.0 resolves the floor before storing it |
 | `Radius()` on a `VisiumV2` | `NULL` → 0.0077 | Fixed in 5.6.0 ([#10454](https://github.com/satijalab/seurat/pull/10454)) |
 

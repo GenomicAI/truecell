@@ -1446,7 +1446,7 @@ Candidates, not commitments. Each says why it is open.
   tutorials were re-run on 6.0.1, `tests/data/seurat_formals.json` was refreshed, and
   `docs/parity.md` now lists every Seurat export with what truecell does about it.
   What moved is recorded in `docs/fidelity.md`. The parity table names what is left:
-  103 exports planned across six milestones.
+  99 exports planned across six milestones.
 - **The Visium radius wording.** Some docs and skills call Seurat's
   diameter-in-a-radius-slot a Seurat error: `skills/truecell-from-seurat`,
   `skills/truecell-spatial`, `skills/truecell-dev` and `tutorials/README.md`. It is
