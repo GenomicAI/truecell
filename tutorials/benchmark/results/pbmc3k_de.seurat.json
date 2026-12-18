@@ -3,8 +3,8 @@
     "cpu": "Apple M5 Pro",
     "cores": "18",
     "memory_gb": 51.5,
-    "platform": "macOS-27.0-arm64-arm-64bit",
-    "timestamp": "2026-09-18T18:55:33"
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "timestamp": "2026-12-18T23:00:28"
   },
   "blas": {
     "r": "R version 4.6.1 (2026-06-24)",
@@ -18,110 +18,110 @@
       "repeat": 1,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 31.281569004058838,
-      "process_peak_rss_mb": 2387.484375,
-      "baseline_rss_mb": 0.125,
-      "n_samples": 455,
+      "wall_seconds": 28.009006023406982,
+      "process_peak_rss_mb": 2334.765625,
+      "baseline_rss_mb": 0.359375,
+      "n_samples": 401,
       "steps": [
         {
           "step": "library_load",
-          "t0": 1789737870.949205,
-          "t1": 1789737872.204263,
-          "seconds": 1.255058,
+          "t0": 1797609572.640374,
+          "t1": 1797609573.710898,
+          "seconds": 1.070524,
           "anchor": null,
-          "peak_rss_mb": 418.21875,
-          "rss_start_mb": 64.25,
-          "delta_rss_mb": 353.96875
+          "peak_rss_mb": 387.953125,
+          "rss_start_mb": 66.0625,
+          "delta_rss_mb": 321.890625
         },
         {
           "step": "prep",
-          "t0": 1789737872.208214,
-          "t1": 1789737874.194419,
-          "seconds": 1.986205,
+          "t0": 1797609573.714975,
+          "t1": 1797609575.175897,
+          "seconds": 1.460922,
           "anchor": 9,
-          "peak_rss_mb": 1005.0,
-          "rss_start_mb": 420.296875,
-          "delta_rss_mb": 584.703125
+          "peak_rss_mb": 726.390625,
+          "rss_start_mb": 392.328125,
+          "delta_rss_mb": 334.0625
         },
         {
           "step": "de_wilcox",
-          "t0": 1789737874.203585,
-          "t1": 1789737874.254325,
-          "seconds": 0.05074,
+          "t0": 1797609575.18523,
+          "t1": 1797609575.320619,
+          "seconds": 0.135389,
           "anchor": 1254,
-          "peak_rss_mb": 1005.0,
-          "rss_start_mb": 1005.0,
-          "delta_rss_mb": 0.0
+          "peak_rss_mb": 732.46875,
+          "rss_start_mb": 732.359375,
+          "delta_rss_mb": 0.109375
         },
         {
           "step": "de_t",
-          "t0": 1789737874.254394,
-          "t1": 1789737875.018012,
-          "seconds": 0.763618,
+          "t0": 1797609575.320689,
+          "t1": 1797609575.47655,
+          "seconds": 0.155861,
           "anchor": 1254,
-          "peak_rss_mb": 1164.171875,
-          "rss_start_mb": 1033.3125,
-          "delta_rss_mb": 130.859375
+          "peak_rss_mb": 867.703125,
+          "rss_start_mb": 787.15625,
+          "delta_rss_mb": 80.546875
         },
         {
           "step": "de_bimod",
-          "t0": 1789737875.01808,
-          "t1": 1789737875.744141,
-          "seconds": 0.726061,
+          "t0": 1797609575.476617,
+          "t1": 1797609575.612337,
+          "seconds": 0.13572,
           "anchor": 1254,
-          "peak_rss_mb": 995.203125,
-          "rss_start_mb": 900.84375,
-          "delta_rss_mb": 94.359375
+          "peak_rss_mb": 857.3125,
+          "rss_start_mb": 774.15625,
+          "delta_rss_mb": 83.15625
         },
         {
           "step": "de_LR",
-          "t0": 1789737875.744213,
-          "t1": 1789737878.251823,
-          "seconds": 2.50761,
+          "t0": 1797609575.612408,
+          "t1": 1797609578.064838,
+          "seconds": 2.45243,
           "anchor": 1254,
-          "peak_rss_mb": 1105.78125,
-          "rss_start_mb": 1007.921875,
-          "delta_rss_mb": 97.859375
+          "peak_rss_mb": 1079.3125,
+          "rss_start_mb": 870.65625,
+          "delta_rss_mb": 208.65625
         },
         {
           "step": "de_negbinom",
-          "t0": 1789737878.251888,
-          "t1": 1789737884.674106,
-          "seconds": 6.422218,
+          "t0": 1797609578.064902,
+          "t1": 1797609584.318929,
+          "seconds": 6.254027,
           "anchor": 1254,
-          "peak_rss_mb": 1143.609375,
-          "rss_start_mb": 1092.859375,
-          "delta_rss_mb": 50.75
+          "peak_rss_mb": 1084.953125,
+          "rss_start_mb": 1079.3125,
+          "delta_rss_mb": 5.640625
         },
         {
           "step": "de_roc",
-          "t0": 1789737884.674181,
-          "t1": 1789737886.344621,
-          "seconds": 1.67044,
+          "t0": 1797609584.319,
+          "t1": 1797609585.121882,
+          "seconds": 0.802882,
           "anchor": 1254,
-          "peak_rss_mb": 1178.296875,
-          "rss_start_mb": 1169.765625,
-          "delta_rss_mb": 8.53125
+          "peak_rss_mb": 1098.875,
+          "rss_start_mb": 1084.953125,
+          "delta_rss_mb": 13.921875
         },
         {
           "step": "de_MAST",
-          "t0": 1789737886.3447,
-          "t1": 1789737892.229316,
-          "seconds": 5.884616,
+          "t0": 1797609585.121969,
+          "t1": 1797609590.590012,
+          "seconds": 5.468043,
           "anchor": 1254,
-          "peak_rss_mb": 1829.21875,
-          "rss_start_mb": 1178.296875,
-          "delta_rss_mb": 650.921875
+          "peak_rss_mb": 1605.125,
+          "rss_start_mb": 1067.953125,
+          "delta_rss_mb": 537.171875
         },
         {
           "step": "de_DESeq2",
-          "t0": 1789737892.229465,
-          "t1": 1789737902.120064,
-          "seconds": 9.890599,
+          "t0": 1797609590.590153,
+          "t1": 1797609600.507001,
+          "seconds": 9.916848,
           "anchor": 2347,
-          "peak_rss_mb": 2387.484375,
-          "rss_start_mb": 1829.65625,
-          "delta_rss_mb": 557.828125
+          "peak_rss_mb": 2331.8125,
+          "rss_start_mb": 1605.15625,
+          "delta_rss_mb": 726.65625
         }
       ],
       "log": "tutorials/benchmark/logs/pbmc3k_de.seurat.1.log"
@@ -132,110 +132,110 @@
       "repeat": 2,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 31.431775093078613,
-      "process_peak_rss_mb": 2401.625,
-      "baseline_rss_mb": 0.71875,
-      "n_samples": 457,
+      "wall_seconds": 27.901438236236572,
+      "process_peak_rss_mb": 2335.421875,
+      "baseline_rss_mb": 0.109375,
+      "n_samples": 399,
       "steps": [
         {
           "step": "library_load",
-          "t0": 1789737902.229802,
-          "t1": 1789737903.487255,
-          "seconds": 1.257453,
+          "t0": 1797609600.649603,
+          "t1": 1797609601.715613,
+          "seconds": 1.06601,
           "anchor": null,
-          "peak_rss_mb": 419.71875,
-          "rss_start_mb": 66.46875,
-          "delta_rss_mb": 353.25
+          "peak_rss_mb": 385.9375,
+          "rss_start_mb": 66.28125,
+          "delta_rss_mb": 319.65625
         },
         {
           "step": "prep",
-          "t0": 1789737903.491219,
-          "t1": 1789737905.469218,
-          "seconds": 1.977999,
+          "t0": 1797609601.719676,
+          "t1": 1797609603.17962,
+          "seconds": 1.459944,
           "anchor": 9,
-          "peak_rss_mb": 1004.40625,
-          "rss_start_mb": 419.71875,
-          "delta_rss_mb": 584.6875
+          "peak_rss_mb": 726.328125,
+          "rss_start_mb": 392.1875,
+          "delta_rss_mb": 334.140625
         },
         {
           "step": "de_wilcox",
-          "t0": 1789737905.478163,
-          "t1": 1789737905.529347,
-          "seconds": 0.051184,
+          "t0": 1797609603.188503,
+          "t1": 1797609603.322155,
+          "seconds": 0.133652,
           "anchor": 1254,
-          "peak_rss_mb": 1004.40625,
-          "rss_start_mb": 1004.40625,
-          "delta_rss_mb": 0.0
+          "peak_rss_mb": 732.40625,
+          "rss_start_mb": 732.296875,
+          "delta_rss_mb": 0.109375
         },
         {
           "step": "de_t",
-          "t0": 1789737905.529435,
-          "t1": 1789737906.324289,
-          "seconds": 0.794854,
+          "t0": 1797609603.32222,
+          "t1": 1797609603.476381,
+          "seconds": 0.154161,
           "anchor": 1254,
-          "peak_rss_mb": 1149.125,
-          "rss_start_mb": 1032.765625,
-          "delta_rss_mb": 116.359375
+          "peak_rss_mb": 866.359375,
+          "rss_start_mb": 783.734375,
+          "delta_rss_mb": 82.625
         },
         {
           "step": "de_bimod",
-          "t0": 1789737906.324354,
-          "t1": 1789737907.055291,
-          "seconds": 0.730937,
+          "t0": 1797609603.476452,
+          "t1": 1797609603.612027,
+          "seconds": 0.135575,
           "anchor": 1254,
-          "peak_rss_mb": 988.65625,
-          "rss_start_mb": 874.5625,
-          "delta_rss_mb": 114.09375
+          "peak_rss_mb": 858.96875,
+          "rss_start_mb": 783.578125,
+          "delta_rss_mb": 75.390625
         },
         {
           "step": "de_LR",
-          "t0": 1789737907.055364,
-          "t1": 1789737909.507207,
-          "seconds": 2.451843,
+          "t0": 1797609603.612098,
+          "t1": 1797609606.025027,
+          "seconds": 2.412929,
           "anchor": 1254,
-          "peak_rss_mb": 1092.609375,
-          "rss_start_mb": 1006.484375,
-          "delta_rss_mb": 86.125
+          "peak_rss_mb": 1079.21875,
+          "rss_start_mb": 870.578125,
+          "delta_rss_mb": 208.640625
         },
         {
           "step": "de_negbinom",
-          "t0": 1789737909.507269,
-          "t1": 1789737915.804146,
-          "seconds": 6.296877,
+          "t0": 1797609606.025096,
+          "t1": 1797609612.266996,
+          "seconds": 6.2419,
           "anchor": 1254,
-          "peak_rss_mb": 1143.375,
-          "rss_start_mb": 1092.609375,
-          "delta_rss_mb": 50.765625
+          "peak_rss_mb": 1084.796875,
+          "rss_start_mb": 1079.21875,
+          "delta_rss_mb": 5.578125
         },
         {
           "step": "de_roc",
-          "t0": 1789737915.804215,
-          "t1": 1789737917.465489,
-          "seconds": 1.661274,
+          "t0": 1797609612.267061,
+          "t1": 1797609613.067625,
+          "seconds": 0.800564,
           "anchor": 1254,
-          "peak_rss_mb": 1170.046875,
-          "rss_start_mb": 1169.53125,
-          "delta_rss_mb": 0.515625
+          "peak_rss_mb": 1098.734375,
+          "rss_start_mb": 1084.796875,
+          "delta_rss_mb": 13.9375
         },
         {
           "step": "de_MAST",
-          "t0": 1789737917.465572,
-          "t1": 1789737923.423568,
-          "seconds": 5.957996,
+          "t0": 1797609613.067711,
+          "t1": 1797609618.532496,
+          "seconds": 5.464785,
           "anchor": 1254,
-          "peak_rss_mb": 1829.765625,
-          "rss_start_mb": 1178.75,
-          "delta_rss_mb": 651.015625
+          "peak_rss_mb": 1605.1875,
+          "rss_start_mb": 1029.5625,
+          "delta_rss_mb": 575.625
         },
         {
           "step": "de_DESeq2",
-          "t0": 1789737923.42372,
-          "t1": 1789737933.551325,
-          "seconds": 10.127605,
+          "t0": 1797609618.532631,
+          "t1": 1797609628.409822,
+          "seconds": 9.877191,
           "anchor": 2347,
-          "peak_rss_mb": 2401.625,
-          "rss_start_mb": 1829.765625,
-          "delta_rss_mb": 571.859375
+          "peak_rss_mb": 2331.796875,
+          "rss_start_mb": 1605.203125,
+          "delta_rss_mb": 726.59375
         }
       ],
       "log": "tutorials/benchmark/logs/pbmc3k_de.seurat.2.log"

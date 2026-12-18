@@ -1,0 +1,508 @@
+{
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": "18",
+    "memory_gb": 51.5,
+    "platform": "macOS-27.0-arm64-arm-64bit",
+    "timestamp": "2026-09-18T13:51:07"
+  },
+  "blas": {
+    "r": "R version 4.6.1 (2026-06-24)",
+    "blas": "/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib",
+    "lapack": "/Library/Frameworks/R.framework/Versions/4.6/Resources/lib/libRlapack.dylib"
+  },
+  "runs": [
+    {
+      "bench": "pbmc3k_core",
+      "arm": "seurat",
+      "repeat": 1,
+      "threads": null,
+      "exit_code": 0,
+      "wall_seconds": 6.929731130599976,
+      "process_peak_rss_mb": 1994.59375,
+      "baseline_rss_mb": 0.125,
+      "n_samples": 99,
+      "steps": [
+        {
+          "step": "library_load",
+          "t0": 1789719646.797637,
+          "t1": 1789719648.007073,
+          "seconds": 1.209436,
+          "anchor": null,
+          "peak_rss_mb": 480.21875,
+          "rss_start_mb": 76.328125,
+          "delta_rss_mb": 403.890625
+        },
+        {
+          "step": "read_counts",
+          "t0": 1789719648.01484,
+          "t1": 1789719648.6046,
+          "seconds": 0.58976,
+          "anchor": 2700,
+          "peak_rss_mb": 576.640625,
+          "rss_start_mb": 489.265625,
+          "delta_rss_mb": 87.375
+        },
+        {
+          "step": "create_object",
+          "t0": 1789719648.607745,
+          "t1": 1789719648.868896,
+          "seconds": 0.261151,
+          "anchor": 13714,
+          "peak_rss_mb": 665.265625,
+          "rss_start_mb": 629.703125,
+          "delta_rss_mb": 35.5625
+        },
+        {
+          "step": "qc_metrics",
+          "t0": 1789719648.957879,
+          "t1": 1789719648.971544,
+          "seconds": 0.013665,
+          "anchor": 2.216642,
+          "peak_rss_mb": 665.265625,
+          "rss_start_mb": 665.265625,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "normalize",
+          "t0": 1789719648.971625,
+          "t1": 1789719649.111652,
+          "seconds": 0.140027,
+          "anchor": 4625433,
+          "peak_rss_mb": 700.296875,
+          "rss_start_mb": 700.296875,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "hvg_vst",
+          "t0": 1789719649.111743,
+          "t1": 1789719649.244047,
+          "seconds": 0.132304,
+          "anchor": 2000,
+          "peak_rss_mb": 727.3125,
+          "rss_start_mb": 700.65625,
+          "delta_rss_mb": 26.65625
+        },
+        {
+          "step": "scale_hvg",
+          "t0": 1789719649.244575,
+          "t1": 1789719649.390297,
+          "seconds": 0.145722,
+          "anchor": 2000,
+          "peak_rss_mb": 864.0625,
+          "rss_start_mb": 727.3125,
+          "delta_rss_mb": 136.75
+        },
+        {
+          "step": "scale_all_genes",
+          "t0": 1789719649.390376,
+          "t1": 1789719650.015507,
+          "seconds": 0.625131,
+          "anchor": 13714,
+          "peak_rss_mb": 1628.765625,
+          "rss_start_mb": 864.0625,
+          "delta_rss_mb": 764.703125
+        },
+        {
+          "step": "rescale_hvg",
+          "t0": 1789719650.015575,
+          "t1": 1789719650.145201,
+          "seconds": 0.129626,
+          "anchor": 2000,
+          "peak_rss_mb": 1653.59375,
+          "rss_start_mb": 1628.765625,
+          "delta_rss_mb": 24.828125
+        },
+        {
+          "step": "pca",
+          "t0": 1789719650.145277,
+          "t1": 1789719650.439051,
+          "seconds": 0.293774,
+          "anchor": 6.8737,
+          "peak_rss_mb": 1985.8125,
+          "rss_start_mb": 1695.1875,
+          "delta_rss_mb": 290.625
+        },
+        {
+          "step": "neighbours_exact",
+          "t0": 1789719650.439132,
+          "t1": 1789719650.49779,
+          "seconds": 0.058658,
+          "anchor": 198616,
+          "peak_rss_mb": 1987.734375,
+          "rss_start_mb": 1987.734375,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "neighbours_annoy",
+          "t0": 1789719650.497869,
+          "t1": 1789719650.824546,
+          "seconds": 0.326677,
+          "anchor": 198484,
+          "peak_rss_mb": 1994.59375,
+          "rss_start_mb": 1994.375,
+          "delta_rss_mb": 0.21875
+        },
+        {
+          "step": "cluster_louvain",
+          "t0": 1789719650.824628,
+          "t1": 1789719650.939135,
+          "seconds": 0.114507,
+          "anchor": 9,
+          "peak_rss_mb": 1366.5,
+          "rss_start_mb": 1366.5,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "umap",
+          "t0": 1789719650.939211,
+          "t1": 1789719653.087507,
+          "seconds": 2.148296,
+          "anchor": 2700,
+          "peak_rss_mb": 1369.3125,
+          "rss_start_mb": 1366.5,
+          "delta_rss_mb": 2.8125
+        },
+        {
+          "step": "find_all_markers",
+          "t0": 1789719653.093278,
+          "t1": 1789719653.631233,
+          "seconds": 0.537955,
+          "anchor": 3514,
+          "peak_rss_mb": 1436.71875,
+          "rss_start_mb": 997.765625,
+          "delta_rss_mb": 438.953125
+        }
+      ],
+      "log": "tutorials/benchmark/logs/pbmc3k_core.seurat.1.log"
+    },
+    {
+      "bench": "pbmc3k_core",
+      "arm": "seurat",
+      "repeat": 2,
+      "threads": null,
+      "exit_code": 0,
+      "wall_seconds": 6.887845277786255,
+      "process_peak_rss_mb": 1993.65625,
+      "baseline_rss_mb": 0.125,
+      "n_samples": 98,
+      "steps": [
+        {
+          "step": "library_load",
+          "t0": 1789719653.727698,
+          "t1": 1789719654.936023,
+          "seconds": 1.208325,
+          "anchor": null,
+          "peak_rss_mb": 487.171875,
+          "rss_start_mb": 77.421875,
+          "delta_rss_mb": 409.75
+        },
+        {
+          "step": "read_counts",
+          "t0": 1789719654.943633,
+          "t1": 1789719655.523327,
+          "seconds": 0.579694,
+          "anchor": 2700,
+          "peak_rss_mb": 576.53125,
+          "rss_start_mb": 487.171875,
+          "delta_rss_mb": 89.359375
+        },
+        {
+          "step": "create_object",
+          "t0": 1789719655.526523,
+          "t1": 1789719655.788031,
+          "seconds": 0.261508,
+          "anchor": 13714,
+          "peak_rss_mb": 665.171875,
+          "rss_start_mb": 629.515625,
+          "delta_rss_mb": 35.65625
+        },
+        {
+          "step": "qc_metrics",
+          "t0": 1789719655.877011,
+          "t1": 1789719655.890706,
+          "seconds": 0.013695,
+          "anchor": 2.216642,
+          "peak_rss_mb": 700.203125,
+          "rss_start_mb": 700.203125,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "normalize",
+          "t0": 1789719655.890793,
+          "t1": 1789719656.030774,
+          "seconds": 0.139981,
+          "anchor": 4625433,
+          "peak_rss_mb": 700.203125,
+          "rss_start_mb": 700.203125,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "hvg_vst",
+          "t0": 1789719656.030855,
+          "t1": 1789719656.163507,
+          "seconds": 0.132652,
+          "anchor": 2000,
+          "peak_rss_mb": 719.484375,
+          "rss_start_mb": 700.5625,
+          "delta_rss_mb": 18.921875
+        },
+        {
+          "step": "scale_hvg",
+          "t0": 1789719656.164014,
+          "t1": 1789719656.309315,
+          "seconds": 0.145301,
+          "anchor": 2000,
+          "peak_rss_mb": 863.21875,
+          "rss_start_mb": 863.21875,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "scale_all_genes",
+          "t0": 1789719656.309392,
+          "t1": 1789719656.932505,
+          "seconds": 0.623113,
+          "anchor": 13714,
+          "peak_rss_mb": 1652.734375,
+          "rss_start_mb": 863.21875,
+          "delta_rss_mb": 789.515625
+        },
+        {
+          "step": "rescale_hvg",
+          "t0": 1789719656.932593,
+          "t1": 1789719657.06234,
+          "seconds": 0.129747,
+          "anchor": 2000,
+          "peak_rss_mb": 1652.765625,
+          "rss_start_mb": 1652.734375,
+          "delta_rss_mb": 0.03125
+        },
+        {
+          "step": "pca",
+          "t0": 1789719657.062407,
+          "t1": 1789719657.340146,
+          "seconds": 0.277739,
+          "anchor": 6.8737,
+          "peak_rss_mb": 1985.046875,
+          "rss_start_mb": 1652.765625,
+          "delta_rss_mb": 332.28125
+        },
+        {
+          "step": "neighbours_exact",
+          "t0": 1789719657.340227,
+          "t1": 1789719657.397882,
+          "seconds": 0.057655,
+          "anchor": 198616,
+          "peak_rss_mb": 1986.96875,
+          "rss_start_mb": 1986.96875,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "neighbours_annoy",
+          "t0": 1789719657.397953,
+          "t1": 1789719657.721731,
+          "seconds": 0.323778,
+          "anchor": 198484,
+          "peak_rss_mb": 1993.65625,
+          "rss_start_mb": 1993.65625,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "cluster_louvain",
+          "t0": 1789719657.721807,
+          "t1": 1789719657.835196,
+          "seconds": 0.113389,
+          "anchor": 9,
+          "peak_rss_mb": 1365.84375,
+          "rss_start_mb": 1365.828125,
+          "delta_rss_mb": 0.015625
+        },
+        {
+          "step": "umap",
+          "t0": 1789719657.835268,
+          "t1": 1789719659.976495,
+          "seconds": 2.141227,
+          "anchor": 2700,
+          "peak_rss_mb": 1368.703125,
+          "rss_start_mb": 1365.84375,
+          "delta_rss_mb": 2.859375
+        },
+        {
+          "step": "find_all_markers",
+          "t0": 1789719659.982345,
+          "t1": 1789719660.519473,
+          "seconds": 0.537128,
+          "anchor": 3514,
+          "peak_rss_mb": 1436.265625,
+          "rss_start_mb": 997.140625,
+          "delta_rss_mb": 439.125
+        }
+      ],
+      "log": "tutorials/benchmark/logs/pbmc3k_core.seurat.2.log"
+    },
+    {
+      "bench": "pbmc3k_core",
+      "arm": "seurat",
+      "repeat": 3,
+      "threads": null,
+      "exit_code": 0,
+      "wall_seconds": 6.912468910217285,
+      "process_peak_rss_mb": 1994.203125,
+      "baseline_rss_mb": 0.234375,
+      "n_samples": 99,
+      "steps": [
+        {
+          "step": "library_load",
+          "t0": 1789719660.617765,
+          "t1": 1789719661.843366,
+          "seconds": 1.225601,
+          "anchor": null,
+          "peak_rss_mb": 474.90625,
+          "rss_start_mb": 75.4375,
+          "delta_rss_mb": 399.46875
+        },
+        {
+          "step": "read_counts",
+          "t0": 1789719661.851557,
+          "t1": 1789719662.422202,
+          "seconds": 0.570645,
+          "anchor": 2700,
+          "peak_rss_mb": 576.484375,
+          "rss_start_mb": 489.109375,
+          "delta_rss_mb": 87.375
+        },
+        {
+          "step": "create_object",
+          "t0": 1789719662.425506,
+          "t1": 1789719662.68426,
+          "seconds": 0.258754,
+          "anchor": 13714,
+          "peak_rss_mb": 665.109375,
+          "rss_start_mb": 629.546875,
+          "delta_rss_mb": 35.5625
+        },
+        {
+          "step": "qc_metrics",
+          "t0": 1789719662.772123,
+          "t1": 1789719662.785821,
+          "seconds": 0.013698,
+          "anchor": 2.216642,
+          "peak_rss_mb": 700.140625,
+          "rss_start_mb": 700.140625,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "normalize",
+          "t0": 1789719662.785898,
+          "t1": 1789719662.926911,
+          "seconds": 0.141013,
+          "anchor": 4625433,
+          "peak_rss_mb": 700.140625,
+          "rss_start_mb": 700.140625,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "hvg_vst",
+          "t0": 1789719662.926988,
+          "t1": 1789719663.058568,
+          "seconds": 0.13158,
+          "anchor": 2000,
+          "peak_rss_mb": 725.984375,
+          "rss_start_mb": 700.46875,
+          "delta_rss_mb": 25.515625
+        },
+        {
+          "step": "scale_hvg",
+          "t0": 1789719663.059081,
+          "t1": 1789719663.204052,
+          "seconds": 0.144971,
+          "anchor": 2000,
+          "peak_rss_mb": 863.890625,
+          "rss_start_mb": 863.890625,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "scale_all_genes",
+          "t0": 1789719663.204129,
+          "t1": 1789719663.837663,
+          "seconds": 0.633534,
+          "anchor": 13714,
+          "peak_rss_mb": 1466.53125,
+          "rss_start_mb": 905.234375,
+          "delta_rss_mb": 561.296875
+        },
+        {
+          "step": "rescale_hvg",
+          "t0": 1789719663.837738,
+          "t1": 1789719663.970611,
+          "seconds": 0.132873,
+          "anchor": 2000,
+          "peak_rss_mb": 1653.40625,
+          "rss_start_mb": 1653.40625,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "pca",
+          "t0": 1789719663.970682,
+          "t1": 1789719664.251467,
+          "seconds": 0.280785,
+          "anchor": 6.8737,
+          "peak_rss_mb": 1985.671875,
+          "rss_start_mb": 1797.421875,
+          "delta_rss_mb": 188.25
+        },
+        {
+          "step": "neighbours_exact",
+          "t0": 1789719664.25154,
+          "t1": 1789719664.309953,
+          "seconds": 0.058413,
+          "anchor": 198616,
+          "peak_rss_mb": 1990.546875,
+          "rss_start_mb": 1985.671875,
+          "delta_rss_mb": 4.875
+        },
+        {
+          "step": "neighbours_annoy",
+          "t0": 1789719664.310026,
+          "t1": 1789719664.634062,
+          "seconds": 0.324036,
+          "anchor": 198484,
+          "peak_rss_mb": 1994.203125,
+          "rss_start_mb": 1990.546875,
+          "delta_rss_mb": 3.65625
+        },
+        {
+          "step": "cluster_louvain",
+          "t0": 1789719664.634142,
+          "t1": 1789719664.748142,
+          "seconds": 0.114,
+          "anchor": 9,
+          "peak_rss_mb": 1366.53125,
+          "rss_start_mb": 1366.4375,
+          "delta_rss_mb": 0.09375
+        },
+        {
+          "step": "umap",
+          "t0": 1789719664.748215,
+          "t1": 1789719666.893193,
+          "seconds": 2.144978,
+          "anchor": 2700,
+          "peak_rss_mb": 1369.34375,
+          "rss_start_mb": 1366.53125,
+          "delta_rss_mb": 2.8125
+        },
+        {
+          "step": "find_all_markers",
+          "t0": 1789719666.898767,
+          "t1": 1789719667.432647,
+          "seconds": 0.53388,
+          "anchor": 3514,
+          "peak_rss_mb": 1436.890625,
+          "rss_start_mb": 941.75,
+          "delta_rss_mb": 495.140625
+        }
+      ],
+      "log": "tutorials/benchmark/logs/pbmc3k_core.seurat.3.log"
+    }
+  ]
+}

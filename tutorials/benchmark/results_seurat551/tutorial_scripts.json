@@ -1,0 +1,184 @@
+{
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": "18",
+    "memory_gb": 51.5,
+    "platform": "macOS-27.0-arm64-arm-64bit",
+    "timestamp": "2026-09-18T18:55:33"
+  },
+  "blas": {
+    "truecell": {
+      "numpy": "2.4.6",
+      "blas": "accelerate",
+      "lapack": "accelerate",
+      "threadpools": []
+    },
+    "seurat": {
+      "r": "R version 4.6.1 (2026-06-24)",
+      "blas": "/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib",
+      "lapack": "/Library/Frameworks/R.framework/Versions/4.6/Resources/lib/libRlapack.dylib"
+    }
+  },
+  "tutorials": {
+    "pbmc3k": {
+      "truecell": {
+        "cmd": "python pbmc3k_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 13.732640981674194,
+        "peak_rss_mb": 2692.546875,
+        "log": "tutorials/benchmark/logs/tutorial.pbmc3k.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript pbmc3k_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 7.338740825653076,
+        "peak_rss_mb": 1844.453125,
+        "log": "tutorials/benchmark/logs/tutorial.pbmc3k.seurat.log"
+      }
+    },
+    "sctransform": {
+      "truecell": {
+        "cmd": "python pbmc3k_sctransform_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 48.98143911361694,
+        "peak_rss_mb": 1669.0625,
+        "log": "tutorials/benchmark/logs/tutorial.sctransform.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript pbmc3k_sctransform_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 54.04784417152405,
+        "peak_rss_mb": 3315.921875,
+        "log": "tutorials/benchmark/logs/tutorial.sctransform.seurat.log"
+      }
+    },
+    "de": {
+      "truecell": {
+        "cmd": "python pbmc3k_de_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 121.00172519683838,
+        "peak_rss_mb": 3063.296875,
+        "log": "tutorials/benchmark/logs/tutorial.de.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript pbmc3k_de_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 304.3869881629944,
+        "peak_rss_mb": 5563.765625,
+        "log": "tutorials/benchmark/logs/tutorial.de.seurat.log"
+      }
+    },
+    "dimreduc": {
+      "truecell": {
+        "cmd": "python pbmc3k_dimreduc_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 7.273384094238281,
+        "peak_rss_mb": 1026.65625,
+        "log": "tutorials/benchmark/logs/tutorial.dimreduc.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript pbmc3k_dimreduc_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 18.88332176208496,
+        "peak_rss_mb": 1204.90625,
+        "log": "tutorials/benchmark/logs/tutorial.dimreduc.seurat.log"
+      }
+    },
+    "objects": {
+      "truecell": {
+        "cmd": "python pbmc3k_objects_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 1.5412039756774902,
+        "peak_rss_mb": 1402.984375,
+        "log": "tutorials/benchmark/logs/tutorial.objects.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript pbmc3k_objects_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 3.9439542293548584,
+        "peak_rss_mb": 2011.015625,
+        "log": "tutorials/benchmark/logs/tutorial.objects.seurat.log"
+      }
+    },
+    "integration": {
+      "truecell": {
+        "cmd": "python ifnb_integration_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 37.57169723510742,
+        "peak_rss_mb": 5474.171875,
+        "log": "tutorials/benchmark/logs/tutorial.integration.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript ifnb_integration_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 42.867697954177856,
+        "peak_rss_mb": 6296.1875,
+        "log": "tutorials/benchmark/logs/tutorial.integration.seurat.log"
+      }
+    },
+    "cellcycle": {
+      "truecell": {
+        "cmd": "python thp1_cellcycle_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 4.8095831871032715,
+        "peak_rss_mb": 3728.0,
+        "log": "tutorials/benchmark/logs/tutorial.cellcycle.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript thp1_cellcycle_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 12.452282905578613,
+        "peak_rss_mb": 15481.875,
+        "log": "tutorials/benchmark/logs/tutorial.cellcycle.seurat.log"
+      }
+    },
+    "svf": {
+      "truecell": {
+        "cmd": "python xenium_svf_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 0.7530591487884521,
+        "peak_rss_mb": 408.296875,
+        "log": "tutorials/benchmark/logs/tutorial.svf.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript xenium_svf_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 5.831531047821045,
+        "peak_rss_mb": 1068.1875,
+        "log": "tutorials/benchmark/logs/tutorial.svf.seurat.log"
+      }
+    },
+    "visium": {
+      "truecell": {
+        "cmd": "python visium_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 2.7676661014556885,
+        "peak_rss_mb": 1614.8125,
+        "log": "tutorials/benchmark/logs/tutorial.visium.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript visium_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 5.6443870067596436,
+        "peak_rss_mb": 2054.890625,
+        "log": "tutorials/benchmark/logs/tutorial.visium.seurat.log"
+      }
+    },
+    "lazy": {
+      "truecell": {
+        "cmd": "python lazy_bpcells_tutorial.py",
+        "exit_code": 0,
+        "wall_seconds": 165.416601896286,
+        "peak_rss_mb": 5648.78125,
+        "log": "tutorials/benchmark/logs/tutorial.lazy.truecell.log"
+      },
+      "seurat": {
+        "cmd": "Rscript lazy_bpcells_verify.R",
+        "exit_code": 0,
+        "wall_seconds": 8.03419804573059,
+        "peak_rss_mb": 4118.140625,
+        "log": "tutorials/benchmark/logs/tutorial.lazy.seurat.log"
+      }
+    }
+  }
+}
