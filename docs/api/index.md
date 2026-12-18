@@ -11,7 +11,7 @@ use. The [generics](generics.md) live on `truecell.generics` —
 (`get_tissue_coordinates`, `as_graph`); the other 54 are not. R's constructors
 (`CreateSeuratObject`, `CreateFOV`, …) are the top-level `create_*` functions, not
 generics. The loaders on [Loading data](io.md) likewise stay on their own
-modules: `truecell.io.read_10x`, `truecell.datasets.pbmc3k`,
+modules: `truecell.io.read_10x` (and the other readers), `truecell.datasets.pbmc3k`,
 `truecell.compat.anndata.as_anndata`.
 
 The docstrings are the primary source. Many of them record a specific decision
@@ -38,7 +38,7 @@ the reason this reference exists rather than a signature dump.
 | `SketchData`, `LeverageScore`, BPCells matrices | `sketch_data`, `leverage_score`, `LazyMatrix` | [Working at scale](scale.md) |
 | `DimPlot`, `FeaturePlot`, `VlnPlot`, `DoHeatmap` | `dim_plot`, `feature_plot`, `vln_plot`, `do_heatmap` | [Plotting](plotting.md) |
 | `Cells`, `Features`, `Idents`, `FetchData`, `LayerData` | `cells`, `features`, `idents`, `fetch_data`, `layer_data` | [Generics](generics.md) |
-| `Read10X`, `SeuratData::` | `read_10x`, `truecell.datasets` | [Loading data](io.md) |
+| `Read10X`, `Read10X_h5`, `ReadMtx`, `ReadSTARsolo`, `ReadParseBio`, `Read10X_probe_metadata`, `SeuratData::` | `read_10x`, `read_10x_h5`, `read_mtx`, `read_starsolo`, `read_parse_bio`, `read_10x_probe_metadata`, `truecell.datasets` | [Loading data](io.md) |
 | `sessionInfo()` (base R) | `show_versions` | [Diagnostics](diagnostics.md) |
 
 ## Reading the signatures

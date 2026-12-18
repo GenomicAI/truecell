@@ -43,7 +43,7 @@ def pbmc3k(
                       (defaults to ~/.truecell_data/pbmc3k)
     force_download  : re-download even if files exist
     """
-    from .io import read_10x
+    from .io import _read_10x_all_features
 
     base = (Path(data_dir) if data_dir is not None
             else Path.home() / ".truecell_data" / "pbmc3k")
@@ -52,7 +52,7 @@ def pbmc3k(
     if force_download or not (matrix_dir / "matrix.mtx").exists():
         _download_10x(_PBMC3K_URLS, base, label="PBMC3k", size_mb=24)
 
-    mat, genes, cells = read_10x(matrix_dir, var_names="gene_symbols")
+    mat, genes, cells = _read_10x_all_features(matrix_dir)
     return mat, genes, cells
 
 
@@ -74,7 +74,7 @@ def pbmc8k(
                       (defaults to ~/.truecell_data/pbmc8k)
     force_download  : re-download even if files exist
     """
-    from .io import read_10x
+    from .io import _read_10x_all_features
 
     base = (Path(data_dir) if data_dir is not None
             else Path.home() / ".truecell_data" / "pbmc8k")
@@ -83,7 +83,7 @@ def pbmc8k(
     if force_download or not (matrix_dir / "matrix.mtx").exists():
         _download_10x(_PBMC8K_URLS, base, label="PBMC8k", size_mb=38)
 
-    mat, genes, cells = read_10x(matrix_dir, var_names="gene_symbols")
+    mat, genes, cells = _read_10x_all_features(matrix_dir)
     return mat, genes, cells
 
 
@@ -421,7 +421,7 @@ def _load_seuratdata_export(name: str, data_dir: Optional[str]):
     """
     import pandas as pd
 
-    from .io import read_10x
+    from .io import _read_10x_all_features
 
     base = Path(data_dir) if data_dir is not None else Path.home() / ".truecell_data" / name
 
@@ -433,7 +433,7 @@ def _load_seuratdata_export(name: str, data_dir: Optional[str]):
             f"    Rscript tutorials/export_seuratdata.R {name}\n"
             f"Expected 10x-style files in {base}."
         )
-    counts, genes, cells = read_10x(base, var_names="gene_symbols")
+    counts, genes, cells = _read_10x_all_features(base)
     meta = pd.read_csv(base / "metadata.csv", index_col=0)
     meta = meta.loc[cells]  # align metadata to the matrix cell order
     return counts, genes, cells, meta

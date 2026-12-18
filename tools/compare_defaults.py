@@ -113,6 +113,11 @@ FUNCTIONS: dict[str, tuple[str, ...]] = {
     "truecell.plot_perturb_score": (f"{S}::PlotPerturbScore",),
     "truecell.mixscape_heatmap": (f"{S}::MixscapeHeatmap",),
     "truecell.io.read_10x": (f"{S}::Read10X",),
+    "truecell.io.read_10x_h5": (f"{S}::Read10X_h5",),
+    "truecell.io.read_mtx": (f"{S}::ReadMtx",),
+    "truecell.io.read_starsolo": (f"{S}::ReadSTARsolo",),
+    "truecell.io.read_parse_bio": (f"{S}::ReadParseBio",),
+    "truecell.io.read_10x_probe_metadata": (f"{S}::Read10X_probe_metadata",),
 }
 
 #: R argument -> truecell argument, where the rename is not the mechanical
@@ -295,6 +300,10 @@ def _split_top_level(text: str) -> list[str]:
     return parts
 
 
+#: The escapes R's deparse() writes inside a string literal.
+_R_ESCAPES = {"t": "\t", "n": "\n", "r": "\r", "0": "\0", "\\": "\\", '"': '"'}
+
+
 def r_value(text: str | None):
     """A deparsed R default as a Python value, or :class:`Unparsed`."""
     if text is None:
@@ -305,7 +314,8 @@ def r_value(text: str | None):
     if text in literals:
         return literals[text]
     if (m := re.fullmatch(r'"(.*)"', text)):
-        return m.group(1)
+        # deparse() writes a tab as the two characters \t, a quote as \", and so on.
+        return re.sub(r'\\(.)', lambda e: _R_ESCAPES.get(e.group(1), e.group(1)), m.group(1))
     if re.fullmatch(r"-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?L?", text):
         return float(text.rstrip("L"))
     if (m := re.fullmatch(r"(-?[\d.]+)\s*/\s*([\d.]+)", text)):

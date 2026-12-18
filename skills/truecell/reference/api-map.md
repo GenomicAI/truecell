@@ -39,8 +39,18 @@ Classes exported: `Truecell`, `Assay`, `Assay5`, `StdAssay`, `DimReduc`, `Graph`
 Not top-level — import from the submodule.
 
 ```python
-from truecell.io import read_10x
-read_10x(data_dir, var_names="gene_symbols", make_unique=True) -> (csc_matrix, genes, cells)
+from truecell.io import read_10x, read_10x_h5, read_mtx, read_starsolo, read_parse_bio, \
+                        read_10x_probe_metadata
+# Each returns (csc_matrix, features, cells), features as rows, or a dict of those
+# where Seurat returns a list: one per feature type (read_10x: "Gene Expression"
+# first, the rest sorted; read_10x_h5: order of appearance) or per HDF5 genome.
+read_10x(data_dir, gene_column=2, cell_column=1, unique_features=True, strip_suffix=False, *, var_names=None, make_unique=None)
+#   data_dir: a directory, a list (barcodes prefixed "1_", "2_") or a dict {name: dir} ("name_")
+read_10x_h5(filename, use_names=True, unique_features=True)          # needs h5py
+read_mtx(mtx, cells, features, cell_column=1, feature_column=2, cell_sep="\t", feature_sep="\t", skip_cell=0, skip_feature=0, mtx_transpose=False, unique_features=True, strip_suffix=False)
+read_starsolo(data_dir, **kwargs)        # kwargs go to read_mtx
+read_parse_bio(data_dir)
+read_10x_probe_metadata(data_dir, filename="raw_probe_bc_matrix.h5")   # DataFrame or None
 
 from truecell.datasets import pbmc3k, pbmc8k, cbmc_citeseq, pbmc_hashing, thp1_eccite, \
                             ifnb, panc8, xenium_mouse_brain, visium_mouse_brain

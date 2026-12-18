@@ -75,6 +75,8 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
 | `DefaultAssay(obj) <- "ADT"` | pass `assay="ADT"` to the call |
 | `Read10X(dir)` | `truecell.io.read_10x(dir)` |
+| `Read10X_h5(file)` | `truecell.io.read_10x_h5(file)` |
+| `ReadMtx`, `ReadSTARsolo`, `ReadParseBio` | `truecell.io.read_mtx`, `read_starsolo`, `read_parse_bio` |
 | `Radius(img)` | `truecell.generics.radius(img)` |
 | `GetTissueCoordinates(obj)` | `truecell.get_tissue_coordinates(obj)` |
 

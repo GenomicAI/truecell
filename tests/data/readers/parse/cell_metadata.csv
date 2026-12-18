@@ -1,0 +1,5 @@
+bc_wells,sample,species,gene_count
+01_02_03__s1,s1,hg38,7
+04_05_06__s1,s1,hg38,6
+07_08_09__s1,s1,hg38,2
+10_11_12__s1,s1,hg38,3
