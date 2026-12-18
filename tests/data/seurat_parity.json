@@ -1,0 +1,1352 @@
+{
+ "seurat": "6.0.1",
+ "entries": {
+  "%iff%": {
+   "status": "not_applicable",
+   "note": "R helper operator for if-then-NULL; no Python counterpart needed"
+  },
+  "%||%": {
+   "status": "not_applicable",
+   "note": "R null-coalescing operator; Python has `or` and defaults"
+  },
+  ".__C__AnchorSet": {
+   "status": "partial",
+   "truecell": "IntegrationAnchors",
+   "note": "truecell has separate integration and transfer anchor classes"
+  },
+  ".__C__Assay": {
+   "status": "ported",
+   "truecell": "Assay"
+  },
+  ".__C__BridgeReferenceSet": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  ".__C__DimReduc": {
+   "status": "ported",
+   "truecell": "DimReduc"
+  },
+  ".__C__Graph": {
+   "status": "ported",
+   "truecell": "Graph"
+  },
+  ".__C__IntegrationAnchorSet": {
+   "status": "ported",
+   "truecell": "IntegrationAnchors"
+  },
+  ".__C__IntegrationData": {
+   "status": "not_applicable",
+   "note": "R slot holder for anchor internals; IntegrationAnchors keeps them as attributes"
+  },
+  ".__C__JackStrawData": {
+   "status": "ported",
+   "truecell": "JackStrawData"
+  },
+  ".__C__ModalityWeights": {
+   "status": "partial",
+   "truecell": "find_multi_modal_neighbors",
+   "note": "per-cell weights are written to meta_data as <assay>.weight; there is no class"
+  },
+  ".__C__Neighbor": {
+   "status": "ported",
+   "truecell": "Neighbor"
+  },
+  ".__C__Seurat": {
+   "status": "ported",
+   "truecell": "Truecell"
+  },
+  ".__C__SeuratCommand": {
+   "status": "ported",
+   "truecell": "TruecellCommand"
+  },
+  ".__C__SpatialImage": {
+   "status": "ported",
+   "truecell": "SpatialImage"
+  },
+  ".__C__TransferAnchorSet": {
+   "status": "ported",
+   "truecell": "TransferAnchors"
+  },
+  ".__C__VisiumV1": {
+   "status": "not_applicable",
+   "note": "the Space Ranger 1 class Seurat 5 replaced; load_visium builds VisiumV2 only"
+  },
+  ".__C__VisiumV2": {
+   "status": "ported",
+   "truecell": "VisiumV2"
+  },
+  "AddAzimuthResults": {
+   "status": "not_applicable",
+   "note": "belongs to the Azimuth package, not Seurat proper"
+  },
+  "AddMetaData": {
+   "status": "ported",
+   "truecell": "Truecell.add_meta_data"
+  },
+  "AddModuleScore": {
+   "status": "ported",
+   "truecell": "add_module_score"
+  },
+  "AggregateExpression": {
+   "status": "ported",
+   "truecell": "aggregate_expression"
+  },
+  "AnnotateAnchors": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "Assays": {
+   "status": "ported",
+   "truecell": "Truecell.assays"
+  },
+  "AugmentPlot": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "AutoPointSize": {
+   "status": "partial",
+   "truecell": "dim_plot",
+   "note": "automatic point size is applied inside the plot functions"
+  },
+  "AverageExpression": {
+   "status": "ported",
+   "truecell": "average_expression"
+  },
+  "BGTextColor": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "BarcodeInflectionsPlot": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "BlackAndWhite": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "BlueAndRed": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "BoldTitle": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "BridgeCellsRepresentation": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "BuildClusterTree": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "BuildNicheAssay": {
+   "status": "ported",
+   "truecell": "build_niche_assay"
+  },
+  "CCAIntegration": {
+   "status": "ported",
+   "truecell": "integrate_layers",
+   "note": "method=\"cca\""
+  },
+  "CalcPerturbSig": {
+   "status": "ported",
+   "truecell": "calc_perturb_sig"
+  },
+  "CalculateBarcodeInflections": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "CaseMatch": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "CellCycleScoring": {
+   "status": "ported",
+   "truecell": "cell_cycle_scoring"
+  },
+  "CellScatter": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "CellSelector": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "Cells": {
+   "status": "ported",
+   "truecell": "Truecell.cell_names"
+  },
+  "CellsByIdentities": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "CenterTitle": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "CollapseEmbeddingOutliers": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "CollapseSpeciesExpressionMatrix": {
+   "status": "partial",
+   "truecell": "datasets.cbmc_citeseq",
+   "note": "done inside the CBMC loader, not exposed"
+  },
+  "ColorDimSplit": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "CombinePlots": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "Command": {
+   "status": "ported",
+   "truecell": "command"
+  },
+  "CountSketch": {
+   "status": "planned",
+   "milestone": "M6",
+   "note": "exists internally as sketch._count_sketch, not public"
+  },
+  "CreateAssayObject": {
+   "status": "ported",
+   "truecell": "create_assay_object"
+  },
+  "CreateCategoryMatrix": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "CreateDimReducObject": {
+   "status": "ported",
+   "truecell": "DimReduc"
+  },
+  "CreateSCTAssayObject": {
+   "status": "partial",
+   "truecell": "sctransform",
+   "note": "built by sctransform"
+  },
+  "CreateSeuratObject": {
+   "status": "ported",
+   "truecell": "create_truecell_object"
+  },
+  "CustomDistance": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "CustomPalette": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "DEenrichRPlot": {
+   "status": "not_applicable",
+   "note": "needs a web service; offline enrichment is planned as B3"
+  },
+  "DarkTheme": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "DefaultAssay": {
+   "status": "ported",
+   "truecell": "Truecell.default_assay"
+  },
+  "DefaultAssay<-": {
+   "status": "ported",
+   "truecell": "Truecell.default_assay"
+  },
+  "DietSeurat": {
+   "status": "ported",
+   "truecell": "diet_truecell"
+  },
+  "DimHeatmap": {
+   "status": "ported",
+   "truecell": "dim_heatmap"
+  },
+  "DimPlot": {
+   "status": "ported",
+   "truecell": "dim_plot"
+  },
+  "DiscretePalette": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "Distances": {
+   "status": "partial",
+   "truecell": "Neighbor"
+  },
+  "DoHeatmap": {
+   "status": "ported",
+   "truecell": "do_heatmap"
+  },
+  "DotPlot": {
+   "status": "ported",
+   "truecell": "dot_plot"
+  },
+  "ElbowPlot": {
+   "status": "ported",
+   "truecell": "elbow_plot"
+  },
+  "Embeddings": {
+   "status": "ported",
+   "truecell": "Truecell.embeddings"
+  },
+  "ExpMean": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "ExpSD": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "ExpVar": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "FastRPCAIntegration": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "FastRowScale": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "FeatureLocator": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "FeaturePlot": {
+   "status": "ported",
+   "truecell": "feature_plot"
+  },
+  "FeatureScatter": {
+   "status": "ported",
+   "truecell": "feature_scatter"
+  },
+  "FetchData": {
+   "status": "ported",
+   "truecell": "Truecell.fetch_data"
+  },
+  "FetchResiduals": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "FilterSlideSeq": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "FindAllMarkers": {
+   "status": "ported",
+   "truecell": "find_all_markers"
+  },
+  "FindBridgeIntegrationAnchors": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "FindBridgeTransferAnchors": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "FindClusters": {
+   "status": "ported",
+   "truecell": "find_clusters"
+  },
+  "FindConservedMarkers": {
+   "status": "ported",
+   "truecell": "find_conserved_markers"
+  },
+  "FindIntegrationAnchors": {
+   "status": "ported",
+   "truecell": "find_integration_anchors"
+  },
+  "FindMarkers": {
+   "status": "ported",
+   "truecell": "find_markers"
+  },
+  "FindMultiModalNeighbors": {
+   "status": "ported",
+   "truecell": "find_multi_modal_neighbors"
+  },
+  "FindNeighbors": {
+   "status": "ported",
+   "truecell": "find_neighbors"
+  },
+  "FindSpatiallyVariableFeatures": {
+   "status": "ported",
+   "truecell": "find_spatially_variable_features"
+  },
+  "FindSubCluster": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "FindTransferAnchors": {
+   "status": "ported",
+   "truecell": "find_transfer_anchors"
+  },
+  "FindVariableFeatures": {
+   "status": "ported",
+   "truecell": "find_variable_features"
+  },
+  "FindmmNN": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "FindsmNN": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "FoldChange": {
+   "status": "planned",
+   "milestone": "M1",
+   "note": "computed inside find_markers, not public"
+  },
+  "FontSize": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "GaussianSketch": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "GeneSymbolThesarus": {
+   "status": "not_applicable",
+   "note": "queries the HGNC web service, which would put a network call in the test path"
+  },
+  "GenerateSampleObject": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "GetAssay": {
+   "status": "ported",
+   "truecell": "Truecell.get_assay"
+  },
+  "GetAssayData": {
+   "status": "ported",
+   "truecell": "Assay5.layer_data",
+   "note": "layer access on the assay"
+  },
+  "GetImage": {
+   "status": "ported",
+   "truecell": "VisiumV2.get_image"
+  },
+  "GetIntegrationData": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "GetResidual": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "GetTissueCoordinates": {
+   "status": "ported",
+   "truecell": "get_tissue_coordinates"
+  },
+  "GetTransferPredictions": {
+   "status": "partial",
+   "truecell": "transfer_data",
+   "note": "transfer_data returns the predictions as a table; there is no accessor for stored ones"
+  },
+  "GroupCorrelation": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "GroupCorrelationPlot": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "HTODemux": {
+   "status": "ported",
+   "truecell": "hto_demux"
+  },
+  "HTOHeatmap": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "HVFInfo": {
+   "status": "partial",
+   "truecell": "find_variable_features",
+   "note": "the statistics are written to the assay under HVFInfo's column names; there is no HVFInfo() accessor"
+  },
+  "HarmonyIntegration": {
+   "status": "ported",
+   "truecell": "integrate_layers",
+   "note": "method=\"harmony\""
+  },
+  "HoverLocator": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "IFeaturePlot": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "ISpatialDimPlot": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "ISpatialFeaturePlot": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "Idents": {
+   "status": "ported",
+   "truecell": "Truecell.idents"
+  },
+  "Idents<-": {
+   "status": "ported",
+   "truecell": "Truecell.set_ident"
+  },
+  "ImageDimPlot": {
+   "status": "ported",
+   "truecell": "image_dim_plot"
+  },
+  "ImageFeaturePlot": {
+   "status": "ported",
+   "truecell": "image_feature_plot"
+  },
+  "Images": {
+   "status": "ported",
+   "truecell": "Truecell.images"
+  },
+  "Index": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "Index<-": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "Indices": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "IntegrateData": {
+   "status": "ported",
+   "truecell": "integrate_data"
+  },
+  "IntegrateEmbeddings": {
+   "status": "ported",
+   "truecell": "integrate_embeddings"
+  },
+  "IntegrateLayers": {
+   "status": "ported",
+   "truecell": "integrate_layers"
+  },
+  "Intensity": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "InteractiveSpatialPlot": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "IsGlobal": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "JS": {
+   "status": "partial",
+   "truecell": "DimReduc.jackstraw"
+  },
+  "JS<-": {
+   "status": "partial",
+   "truecell": "DimReduc.jackstraw"
+  },
+  "JackStraw": {
+   "status": "ported",
+   "truecell": "jack_straw"
+  },
+  "JackStrawPlot": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "JointPCAIntegration": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "Key": {
+   "status": "ported",
+   "truecell": "KeyMixin"
+  },
+  "Key<-": {
+   "status": "ported",
+   "truecell": "KeyMixin"
+  },
+  "L2CCA": {
+   "status": "partial",
+   "truecell": "find_integration_anchors",
+   "note": "used inside the CCA path"
+  },
+  "L2Dim": {
+   "status": "partial",
+   "truecell": "find_integration_anchors",
+   "note": "used inside the CCA path"
+  },
+  "LabelClusters": {
+   "status": "partial",
+   "truecell": "dim_plot",
+   "note": "dim_plot(label=True, repel=True) labels clusters; no standalone call (M1)"
+  },
+  "LabelPoints": {
+   "status": "partial",
+   "truecell": "_repel.place_labels",
+   "note": "the label placer behind dim_plot(repel=True); no standalone call (M1)"
+  },
+  "LeverageScore": {
+   "status": "ported",
+   "truecell": "leverage_score"
+  },
+  "LinkedDimPlot": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "LinkedFeaturePlot": {
+   "status": "planned",
+   "milestone": "M5"
+  },
+  "Load10X_Spatial": {
+   "status": "ported",
+   "truecell": "load_visium"
+  },
+  "LoadAkoya": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "LoadAnnoyIndex": {
+   "status": "not_applicable",
+   "note": "truecell does not use Annoy, so it has no index to save"
+  },
+  "LoadAtera": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "LoadAteraCodewords": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "LoadAteraMolecules": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "LoadAteraSegmentations": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "LoadCurioSeeker": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "LoadHuBMAPCODEX": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "LoadNanostring": {
+   "status": "ported",
+   "truecell": "load_cosmx"
+  },
+  "LoadSTARmap": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "LoadVizgen": {
+   "status": "ported",
+   "truecell": "load_merscope"
+  },
+  "LoadXenium": {
+   "status": "ported",
+   "truecell": "load_xenium"
+  },
+  "Loadings": {
+   "status": "ported",
+   "truecell": "DimReduc.loadings"
+  },
+  "Loadings<-": {
+   "status": "ported",
+   "truecell": "DimReduc.loadings"
+  },
+  "LocalStruct": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "LogNormalize": {
+   "status": "ported",
+   "truecell": "normalize_data",
+   "note": "normalization_method=\"LogNormalize\""
+  },
+  "LogSeuratCommand": {
+   "status": "ported",
+   "truecell": "log_truecell_command"
+  },
+  "LogVMR": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "Luminance": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "MULTIseqDemux": {
+   "status": "ported",
+   "truecell": "multiseq_demux"
+  },
+  "MapQuery": {
+   "status": "ported",
+   "truecell": "map_query"
+  },
+  "MappingScore": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "MetaFeature": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "MinMax": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "Misc": {
+   "status": "ported",
+   "truecell": "Truecell.misc"
+  },
+  "Misc<-": {
+   "status": "ported",
+   "truecell": "Truecell.misc"
+  },
+  "MixingMetric": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "MixscapeHeatmap": {
+   "status": "ported",
+   "truecell": "mixscape_heatmap"
+  },
+  "MixscapeLDA": {
+   "status": "ported",
+   "truecell": "mixscape_lda"
+  },
+  "NNPlot": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "NNtoGraph": {
+   "status": "partial",
+   "truecell": "as_graph"
+  },
+  "Neighbors": {
+   "status": "ported",
+   "truecell": "neighbors"
+  },
+  "NoAxes": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "NoGrid": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "NoLegend": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "NormalizeChiSquared": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "NormalizeData": {
+   "status": "ported",
+   "truecell": "normalize_data"
+  },
+  "PCAPlot": {
+   "status": "ported",
+   "truecell": "dim_plot",
+   "note": "reduction=\"pca\""
+  },
+  "PCASigGenes": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "PCHeatmap": {
+   "status": "ported",
+   "truecell": "dim_heatmap"
+  },
+  "PercentAbove": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "PercentageFeatureSet": {
+   "status": "ported",
+   "truecell": "percentage_feature_set"
+  },
+  "PlotAnnotatedHeatmap": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "PlotClusterTree": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "PlotPerturbScore": {
+   "status": "ported",
+   "truecell": "plot_perturb_score"
+  },
+  "PolyDimPlot": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "PolyFeaturePlot": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "PredictAssay": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "PrepLDA": {
+   "status": "partial",
+   "truecell": "mixscape_lda"
+  },
+  "PrepSCTFindMarkers": {
+   "status": "ported",
+   "truecell": "prep_sct_find_markers"
+  },
+  "PrepSCTIntegration": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "PrepareBridgeReference": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "PrepareSampleObject": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "Project": {
+   "status": "ported",
+   "truecell": "Truecell.project_name"
+  },
+  "Project<-": {
+   "status": "ported",
+   "truecell": "Truecell.project_name"
+  },
+  "ProjectCellEmbeddings": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "ProjectData": {
+   "status": "ported",
+   "truecell": "project_data"
+  },
+  "ProjectDim": {
+   "status": "planned",
+   "milestone": "M1",
+   "note": "done inside the anchor code, not public"
+  },
+  "ProjectDimReduc": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "ProjectIntegration": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "ProjectUMAP": {
+   "status": "ported",
+   "truecell": "project_umap"
+  },
+  "PseudobulkExpression": {
+   "status": "ported",
+   "truecell": "aggregate_expression"
+  },
+  "PurpleAndYellow": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "QuickCorTest": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "RPCAIntegration": {
+   "status": "ported",
+   "truecell": "integrate_layers",
+   "note": "method=\"rpca\""
+  },
+  "Radius": {
+   "status": "ported",
+   "truecell": "FOV.radius"
+  },
+  "Read10X": {
+   "status": "ported",
+   "truecell": "io.read_10x"
+  },
+  "Read10X_Coordinates": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "Read10X_HD_GeoJson": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "Read10X_Image": {
+   "status": "ported",
+   "truecell": "load_visium"
+  },
+  "Read10X_ScaleFactors": {
+   "status": "ported",
+   "truecell": "spatial.visium.read_scale_factors"
+  },
+  "Read10X_Segmentations": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "Read10X_h5": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "Read10X_probe_metadata": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "ReadAkoya": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "ReadAtera": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "ReadMtx": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "ReadNanostring": {
+   "status": "partial",
+   "truecell": "load_cosmx"
+  },
+  "ReadParseBio": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "ReadSTARsolo": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "ReadSlideSeq": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "ReadVitessce": {
+   "status": "planned",
+   "milestone": "M4"
+  },
+  "ReadVizgen": {
+   "status": "partial",
+   "truecell": "load_merscope"
+  },
+  "ReadXenium": {
+   "status": "partial",
+   "truecell": "load_xenium",
+   "note": "no gene/region selection or protein yet (M4)"
+  },
+  "Reductions": {
+   "status": "ported",
+   "truecell": "Truecell.reductions"
+  },
+  "RegroupIdents": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "RelativeCounts": {
+   "status": "ported",
+   "truecell": "normalize_data",
+   "note": "normalization_method=\"RC\""
+  },
+  "RenameCells": {
+   "status": "ported",
+   "truecell": "Truecell.rename_cells"
+  },
+  "RenameIdents": {
+   "status": "ported",
+   "truecell": "Truecell.rename_idents"
+  },
+  "ReorderIdent": {
+   "status": "ported",
+   "truecell": "Truecell.reorder_ident"
+  },
+  "RestoreLegend": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "RidgePlot": {
+   "status": "ported",
+   "truecell": "ridge_plot"
+  },
+  "RotatedAxis": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "RowMergeSparseMatrices": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "RunCCA": {
+   "status": "partial",
+   "truecell": "find_integration_anchors",
+   "note": "the CCA step runs inside the anchor functions; no standalone call"
+  },
+  "RunDiffusionMap": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "RunGraphLaplacian": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "RunICA": {
+   "status": "ported",
+   "truecell": "run_ica"
+  },
+  "RunLDA": {
+   "status": "partial",
+   "truecell": "mixscape_lda"
+  },
+  "RunLeiden": {
+   "status": "ported",
+   "truecell": "find_clusters",
+   "note": "algorithm=4"
+  },
+  "RunMarkVario": {
+   "status": "ported",
+   "truecell": "find_spatially_variable_features",
+   "note": "method=\"markvariogram\""
+  },
+  "RunMixscape": {
+   "status": "ported",
+   "truecell": "run_mixscape"
+  },
+  "RunMoransI": {
+   "status": "ported",
+   "truecell": "find_spatially_variable_features",
+   "note": "method=\"moransi\""
+  },
+  "RunPCA": {
+   "status": "ported",
+   "truecell": "run_pca"
+  },
+  "RunPLS": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "RunSLSI": {
+   "status": "planned",
+   "milestone": "M6"
+  },
+  "RunSPCA": {
+   "status": "ported",
+   "truecell": "run_spca"
+  },
+  "RunTSNE": {
+   "status": "ported",
+   "truecell": "run_tsne"
+  },
+  "RunUMAP": {
+   "status": "ported",
+   "truecell": "run_umap"
+  },
+  "SCTResults": {
+   "status": "partial",
+   "truecell": "sctransform",
+   "note": "models are stored on the assay; no accessor"
+  },
+  "SCTResults<-": {
+   "status": "partial",
+   "truecell": "sctransform",
+   "note": "models are stored on the assay; no accessor"
+  },
+  "SCTransform": {
+   "status": "ported",
+   "truecell": "sctransform"
+  },
+  "SVFInfo": {
+   "status": "partial",
+   "truecell": "find_spatially_variable_features",
+   "note": "the statistics come back as the table the function returns; there is no SVFInfo() accessor"
+  },
+  "SampleUMI": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "SaveAnnoyIndex": {
+   "status": "not_applicable",
+   "note": "truecell does not use Annoy, so it has no index to save"
+  },
+  "ScaleData": {
+   "status": "ported",
+   "truecell": "scale_data"
+  },
+  "ScaleFactors": {
+   "status": "ported",
+   "truecell": "ScaleFactors"
+  },
+  "ScoreJackStraw": {
+   "status": "ported",
+   "truecell": "score_jackstraw"
+  },
+  "SelectIntegrationFeatures": {
+   "status": "ported",
+   "truecell": "select_integration_features"
+  },
+  "SelectIntegrationFeatures5": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "SelectSCTIntegrationFeatures": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "SetAssayData": {
+   "status": "ported",
+   "truecell": "Assay5.set_layer_data"
+  },
+  "SetIdent": {
+   "status": "ported",
+   "truecell": "Truecell.set_ident"
+  },
+  "SetIntegrationData": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "SetQuantile": {
+   "status": "ported",
+   "truecell": "plotting._set_quantile",
+   "note": "internal; the \"q05\" / \"q95\" cutoffs work in feature_plot"
+  },
+  "SeuratAxes": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "SeuratTheme": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "SingleCorPlot": {
+   "status": "not_applicable",
+   "note": "internal plot builder behind a public plot function; truecell has no separate layer for it"
+  },
+  "SingleDimPlot": {
+   "status": "not_applicable",
+   "note": "internal plot builder behind a public plot function; truecell has no separate layer for it"
+  },
+  "SingleExIPlot": {
+   "status": "not_applicable",
+   "note": "internal plot builder behind a public plot function; truecell has no separate layer for it"
+  },
+  "SingleImageMap": {
+   "status": "not_applicable",
+   "note": "internal plot builder behind a public plot function; truecell has no separate layer for it"
+  },
+  "SingleImagePlot": {
+   "status": "not_applicable",
+   "note": "internal plot builder behind a public plot function; truecell has no separate layer for it"
+  },
+  "SingleRasterMap": {
+   "status": "not_applicable",
+   "note": "internal plot builder behind a public plot function; truecell has no separate layer for it"
+  },
+  "SingleSpatialPlot": {
+   "status": "not_applicable",
+   "note": "internal plot builder behind a public plot function; truecell has no separate layer for it"
+  },
+  "SketchData": {
+   "status": "ported",
+   "truecell": "sketch_data"
+  },
+  "SketchDataByGroup": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "SpatialDimPlot": {
+   "status": "ported",
+   "truecell": "spatial_dim_plot"
+  },
+  "SpatialFeaturePlot": {
+   "status": "ported",
+   "truecell": "spatial_feature_plot"
+  },
+  "SpatialPlot": {
+   "status": "partial",
+   "truecell": "spatial_dim_plot",
+   "note": "spatial_feature_plot for features; no stroke_alpha yet (M4)"
+  },
+  "SpatialTheme": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "SpatiallyVariableFeatures": {
+   "status": "partial",
+   "truecell": "find_spatially_variable_features",
+   "note": "returned as a table, not stored under this accessor"
+  },
+  "SplitObject": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "StashIdent": {
+   "status": "ported",
+   "truecell": "Truecell.stash_ident"
+  },
+  "Stdev": {
+   "status": "ported",
+   "truecell": "DimReduc.stdev"
+  },
+  "SubsetByBarcodeInflections": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "TSNEPlot": {
+   "status": "ported",
+   "truecell": "dim_plot",
+   "note": "reduction=\"tsne\""
+  },
+  "Tool": {
+   "status": "ported",
+   "truecell": "Truecell.tool"
+  },
+  "Tool<-": {
+   "status": "ported",
+   "truecell": "Truecell.set_tool"
+  },
+  "TopCells": {
+   "status": "planned",
+   "milestone": "M1",
+   "note": "used internally by dim_heatmap, not public"
+  },
+  "TopFeatures": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "TopNeighbors": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "TrajDETest": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "TransferData": {
+   "status": "ported",
+   "truecell": "transfer_data"
+  },
+  "TransferSketchLabels": {
+   "status": "partial",
+   "truecell": "project_data",
+   "note": "project_data(refdata=...)"
+  },
+  "UMAPPlot": {
+   "status": "ported",
+   "truecell": "dim_plot",
+   "note": "reduction=\"umap\""
+  },
+  "UnSketchEmbeddings": {
+   "status": "planned",
+   "milestone": "M1"
+  },
+  "UpdateSCTAssays": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "UpdateSeuratObject": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "UpdateSymbolList": {
+   "status": "not_applicable",
+   "note": "queries the HGNC web service; module scoring uses a no-network stand-in instead"
+  },
+  "VST": {
+   "status": "partial",
+   "truecell": "find_variable_features",
+   "note": "selection_method=\"vst\""
+  },
+  "VariableFeaturePlot": {
+   "status": "ported",
+   "truecell": "variable_feature_plot"
+  },
+  "VariableFeatures": {
+   "status": "ported",
+   "truecell": "variable_features"
+  },
+  "VariableFeatures<-": {
+   "status": "ported",
+   "truecell": "Assay5.variable_features"
+  },
+  "VizDimLoadings": {
+   "status": "ported",
+   "truecell": "viz_dim_loadings"
+  },
+  "VlnPlot": {
+   "status": "ported",
+   "truecell": "vln_plot"
+  },
+  "WhichCells": {
+   "status": "ported",
+   "truecell": "Truecell.which_cells"
+  },
+  "WhiteBackground": {
+   "status": "not_applicable",
+   "note": "ggplot2 theme or palette helper; truecell styles matplotlib through set_theme / get_theme"
+  },
+  "as.CellDataSet": {
+   "status": "not_applicable",
+   "note": "Monocle 2 object, which Monocle itself retired"
+  },
+  "as.Graph": {
+   "status": "ported",
+   "truecell": "as_graph"
+  },
+  "as.Neighbor": {
+   "status": "partial",
+   "truecell": "Neighbor"
+  },
+  "as.Seurat": {
+   "status": "partial",
+   "truecell": "compat.anndata.from_anndata",
+   "note": "AnnData only"
+  },
+  "as.SingleCellExperiment": {
+   "status": "partial",
+   "truecell": "compat.anndata.as_anndata",
+   "note": "AnnData replaces SingleCellExperiment"
+  },
+  "as.sparse": {
+   "status": "not_applicable",
+   "note": "low-level numeric helper that numpy / scipy already provide"
+  },
+  "components": {
+   "status": "not_applicable",
+   "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
+  },
+  "cppls_ondisk": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "getThreads": {
+   "status": "planned",
+   "milestone": "M3"
+  },
+  "kernelpls": {
+   "status": "planned",
+   "milestone": "M2"
+  },
+  "scalefactors": {
+   "status": "ported",
+   "truecell": "ScaleFactors"
+  },
+  "setThreads": {
+   "status": "planned",
+   "milestone": "M3"
+  }
+ }
+}

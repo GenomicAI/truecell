@@ -70,19 +70,23 @@ Ratio **2.000000**. truecell keeps its value, and
 `test_truecell_radius_is_half_seurats_on_purpose` pins the divergence so a later
 "parity fix" cannot quietly introduce the bug.
 
-### 2. `Radius()` returns `NULL` on a `VisiumV2`
+### 2. `Radius()` returned `NULL` on a `VisiumV2` (fixed in Seurat 5.6)
 
 ```r
-> Radius(img)
+> Radius(img)                              # Seurat 5.5.1
 NULL
 > Radius(img@boundaries[["centroids"]])
 [1] 89.47199
 ```
 
-`methods("Radius")` lists Centroids, STARmap, SlideSeq, SpatialImage and
-**VisiumV1** — there is no `Radius.VisiumV2`. The value is stored and reachable
-one level down, but the accessor on Seurat 5's own current-generation Visium
-class returns nothing. truecell's `VisiumV2.radius()` answers.
+On 5.5.1, `methods("Radius")` listed Centroids, STARmap, SlideSeq, SpatialImage and
+**VisiumV1** — there was no `Radius.VisiumV2`. The value was stored and reachable
+one level down, but the accessor on Seurat 5's own current-generation Visium class
+returned nothing. Seurat 5.6.0 added the method
+([satijalab/seurat#10454](https://github.com/satijalab/seurat/pull/10454)); on
+6.0.1 `Radius(img)` returns `0.0077`, a rescaled value rather than the stored
+`89.47199`. truecell's `VisiumV2.radius()` answered all along, and returns the
+stored value.
 
 ---
 

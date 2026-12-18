@@ -19,10 +19,11 @@ reading is correct from the *slide*, not from either tool: Visium spots sit on
 a fixed 100 um centre-to-centre grid, so the pixel spacing gives px/um, and
 ``spot_diameter_fullres`` read as a radius describes overlapping spots.
 
-The second finding needs no arithmetic: ``Radius()`` on a ``VisiumV2`` returns
-``NULL``. There are ``Radius`` methods for Centroids, STARmap, SlideSeq,
-SpatialImage and VisiumV1 — but none for VisiumV2, Seurat 5's own current
-Visium class. The value is stored, and reachable on the centroids underneath.
+The second finding needs no arithmetic, and Seurat has since fixed it: on 5.5.1
+``Radius()`` on a ``VisiumV2`` returned ``NULL``, because there were ``Radius``
+methods for Centroids, STARmap, SlideSeq, SpatialImage and VisiumV1 but none for
+VisiumV2. Seurat 5.6.0 added one (satijalab/seurat#10454). The value is stored,
+and reachable on the centroids underneath.
 
 Usage
 -----
@@ -100,7 +101,7 @@ FLOAT_TOLERANCES = {
 # Reported rather than matched — each is a finding or a deliberate difference.
 REPORTED_ONLY = (
     "radius.centroids",             # Seurat stores the diameter here
-    "radius.visium_is_null",        # no Radius.VisiumV2 method exists
+    "radius.visium_is_null",        # no Radius.VisiumV2 method on 5.5.1; there is from 5.6.0
     "radius.has_visiumv2_method",
     "load.default_image_name",      # a filename in R, a resolution word in truecell
     "load.default_filter_matrix",
@@ -303,7 +304,7 @@ def report_concordance(py_anchors=None, r_anchors=None):
 
     matched, differed, reported = compare(py_anchors, r_anchors)
     total = len(matched) + len(differed)
-    print(f"\n{'=' * 74}\ntruecell vs Seurat 5.5.1 — Visium\n{'=' * 74}")
+    print(f"\n{'=' * 74}\ntruecell vs Seurat 6.0.1 — Visium\n{'=' * 74}")
     print(f"  {len(matched)} of {total} compared anchors match "
           f"({len([m for m, t in matched if t == 0.0])} exactly)\n")
     for name, py, r, tol in differed:

@@ -7,8 +7,8 @@ and `Molecules` boundaries, or a `VisiumV2` holding the H&E image and its
 
 !!! warning "`radius` on a Visium FOV"
     Seurat stores `spot_diameter_fullres` in the FOV's `radius` slot — a
-    diameter where a radius is named — and `Radius()` on its own `VisiumV2`
-    returns `NULL`. `load_visium` stores a radius. The slide's fixed 100 µm spot
+    diameter where a radius is named. (`Radius()` on its own `VisiumV2` returned
+    `NULL` until Seurat 5.6.0, and now returns a rescaled value.) `load_visium` stores a radius. The slide's fixed 100 µm spot
     pitch is what settles which reading is right; the working is in
     [the Visium vignette](../tutorials/visium_vignette.md).
 

@@ -592,7 +592,7 @@ def report() -> None:
         return
 
     print("=" * 78)
-    print("truecell vs Seurat 5.5.1 — PBMC 3k guided clustering, end to end")
+    print("truecell vs Seurat 6.0.1 — PBMC 3k guided clustering, end to end")
     print("=" * 78)
 
     pc = pd.read_csv(FIGURES / "py_cell_meta.csv", float_precision="round_trip").set_index("cell")

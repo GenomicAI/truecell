@@ -1057,8 +1057,8 @@ python  tutorials/generate_visium_plots.py
 **What you'll learn:**
 - `load_visium` — Seurat's `Load10X_Spatial`/`Read10X_Image`, including the
   headerless Space Ranger 1.1.0 `tissue_positions_list.csv` layout
-- `VisiumV2.radius()` — reachable where Seurat's own `Radius()` returns `NULL`
-  on its current-generation Visium class
+- `VisiumV2.radius()` — reachable where Seurat's own `Radius()` returned `NULL`
+  on its current-generation Visium class until 5.6.0
 - Why the Visium slide's fixed 100 µm spot pitch settles, from geometry alone
   and without consulting either tool, that Seurat stores a **diameter** in a
   slot named **radius** — and why truecell deliberately does not match that
@@ -1086,7 +1086,7 @@ image came back 255× apart depending on whether matplotlib or Pillow was
 installed, from the same file; and the in-tissue filter, image resolution and
 image key defaults were changed to match Seurat's (`filter_by_tissue=True`,
 `lowres`, `"slice1"`). Seurat's own radius bug — a diameter stored in a slot
-named radius, with `Radius()` returning `NULL` on `VisiumV2` — is reported,
+named radius (and, until 5.6.0, `Radius()` returning `NULL` on `VisiumV2`) — is reported,
 not matched.
 
 ---

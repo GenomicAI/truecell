@@ -1205,7 +1205,7 @@ regime. Don't "simplify" them.
     `VisiumV2` returns `NULL`** — `methods("Radius")` has Centroids, STARmap,
     SlideSeq, SpatialImage and VisiumV1, but no VisiumV2.
     **Upstream since:** Seurat fixed the `NULL` in satijalab/seurat#10454
-    (merged 2026-09-08, not yet in a release; 5.5.1 still returns `NULL`). The
+    (merged 2026-09-08, released in 5.6.0; 5.5.1 returned `NULL`). The
     diameter is deliberate upstream: Seurat changed to it in 5.1.0
     (satijalab/seurat#8420) and its own tests assert it. So that one is a Seurat
     convention truecell does not follow, not a Seurat bug. Neither was reported
@@ -1442,13 +1442,11 @@ Candidates, not commitments. Each says why it is open.
   `spatial_dim_plot` use a plain `sorted()`, so they ignore a categorical's order and
   put "10" before "2", unlike the other group plots. Changing it would move committed
   spatial figures.
-- **Seurat's next release.** Seurat's `main` has fixes that are not in 5.5.1, the
-  version every R reference here was taken on, to functions the tutorials compare
-  against: `Radius()` on a `VisiumV2` (#10454), `FindSpatiallyVariableFeatures` and
-  `RunMarkVario` (#10504, #10505), and `AddModuleScore` on on-disk assays (#10448).
-  When it is released, re-run the tutorials that call them. The Visium tutorial
-  reports the `Radius()` result rather than matching it, so nothing fails, but its
-  text will need to say the `NULL` is fixed.
+- **Seurat 6.0.1 — done (2026-12-18).** Seurat 5.6.0, 6.0.0 and 6.0.1 are out. All 18
+  tutorials were re-run on 6.0.1, `tests/data/seurat_formals.json` was refreshed, and
+  `docs/parity.md` now lists every Seurat export with what truecell does about it.
+  What moved is recorded in `docs/fidelity.md`. The parity table names what is left:
+  99 exports planned across six milestones.
 - **The Visium radius wording.** Some docs and skills call Seurat's
   diameter-in-a-radius-slot a Seurat error: `skills/truecell-from-seurat`,
   `skills/truecell-spatial`, `skills/truecell-dev` and `tutorials/README.md`. It is

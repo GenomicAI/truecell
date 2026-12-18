@@ -212,7 +212,7 @@ def report():
         print("No Seurat anchors found. Run `Rscript tutorials/anchors_verify.R` first.")
         return 1
     print("=" * 78)
-    print("Anchor agreement — truecell vs Seurat 5.5.1")
+    print("Anchor agreement — truecell vs Seurat 6.0.1")
     print("=" * 78)
     print(f"{'reduction':<10}{'Seurat':>9}{'truecell':>9}{'shared':>9}"
           f"{'recall':>9}{'prec':>8}{'score r':>10}{'same':>8}")

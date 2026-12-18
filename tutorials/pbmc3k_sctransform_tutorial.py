@@ -319,7 +319,7 @@ def report():
     py, r = py.loc[shared], r.loc[shared]
 
     print("=" * 74)
-    print("truecell vs Seurat 5.5.1 — the SCTransform model, per gene")
+    print("truecell vs Seurat 6.0.1 — the SCTransform model, per gene")
     print("=" * 74)
     print(f"  genes modelled: truecell {len(py)}  R {len(r)}  shared {len(shared)}\n")
 

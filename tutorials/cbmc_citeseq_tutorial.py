@@ -383,7 +383,7 @@ def report():
         return
 
     print("=" * 74)
-    print("truecell vs Seurat 5.5.1 — CITE-seq: CLR, WNN weights, annotation")
+    print("truecell vs Seurat 6.0.1 — CITE-seq: CLR, WNN weights, annotation")
     print("=" * 74)
 
     # ---- 1. the CLR transform, which depends on nothing stochastic ----------

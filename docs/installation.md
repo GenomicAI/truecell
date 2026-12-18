@@ -113,7 +113,7 @@ that runs the same analysis under Seurat and writes the numbers the Python
 script compares against.
 
 ```r
-install.packages("Seurat")            # 5.5.1 is what the references were taken on
+install.packages("Seurat")            # 6.0.1 is what the comparisons run against
 install.packages("remotes")
 remotes::install_github("satijalab/seurat-data")
 ```

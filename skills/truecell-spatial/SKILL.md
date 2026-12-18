@@ -83,8 +83,9 @@ overlap its neighbour by 31 µm on a slide with a fixed 100 µm pitch — the
 geometry settles it. **truecell's `radius()` returns half of Seurat's, on purpose**,
 and a test pins that divergence so it cannot be "fixed" back.
 
-Also: R's `Radius()` returns `NULL` on a `VisiumV2` (there is no
-`Radius.VisiumV2` method, only `VisiumV1`). truecell's `VisiumV2.radius()` answers.
+Also: R's `Radius()` returned `NULL` on a `VisiumV2` until Seurat 5.6.0, which added
+`Radius.VisiumV2`; it now returns a rescaled value (`0.0077` on the tutorial slide),
+not the stored one. truecell's `VisiumV2.radius()` returns the stored value.
 This is the one tutorial where Seurat is the one that is wrong.
 
 ## Spatial statistics
