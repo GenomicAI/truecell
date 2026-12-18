@@ -22,7 +22,47 @@ python tutorials/pbmc3k_de_tutorial.py --report   # compares; exits non-zero if 
 
 **Order matters, and the tools now enforce it.** Python runs first because it
 writes the handoff the R script reads. The references were taken on
-**Seurat 5.5.1**.
+**Seurat 5.5.1** and every tutorial was re-run on **Seurat 6.0.1** in December 2026;
+[what moved](#what-moved-between-seurat-551-and-601) is below. The comparisons run
+against whatever Seurat is installed, and `tests/test_default_parity.py` pins 6.0.1.
+
+### What moved between Seurat 5.5.1 and 6.0.1
+
+Seurat 5.6.0 rewrote the numerical backends of most core steps (threaded C++ for
+normalisation, PCA, neighbours and anchors) and 6.0.0 changed how a seeded
+leverage-score sketch is drawn. All 18 tutorials were re-run on 6.0.1 and their R
+output compared file by file with the 5.5.1 output (148 handoff files, kept
+outside the repository).
+
+**Identical, to 1e-9 or better:** LogNormalize and CLR, variable features, the
+PCA and ICA values (a component's *sign* flipped in 7 of PBMC 3k's columns and 13 in
+the dimensionality-reduction tutorial, which a sign-free comparison ignores), every
+value from all nine `FindMarkers` tests (bit for bit, in the exact hex files),
+the SCT model, WNN weights, cell-cycle calls, the Xenium and Lazy anchors, and the
+observed Moran's I.
+
+**Moved, and why it does not change a result:**
+
+| What | Size | Cause |
+|---|---|---|
+| Row order of `t`, `LR` and `bimod` tables | Order only; values identical | Rows whose p-value underflows to exactly 0 tie, and the tie order changed. truecell's order matched neither version. |
+| CCA anchors (ifnb) | 2,814 → 2,815; mean score −1.5e-4 | Threaded anchor scoring |
+| RPCA anchor scores | ≤ 4.4e-5 relative | Same |
+| R's clusters on ifnb | ARI between the two Seurat versions 0.95–0.99 | New nearest-neighbour backend. The truecell-against-R concordance table is unchanged to four digits. |
+| R's t-SNE layout | Different layout | The embedding starts from the PCA, whose signs flipped. Comparison is by shared neighbours, so nothing fails. |
+| Reference-mapping scores (panc8) | 21 of 2,394 moved by more than 0.01, largest 0.118; 1 label changed | Anchor scoring |
+| Sketched leverage, sampled cells | Exact leverage identical (rank correlation 1.0); 2,285 of 4,000 sampled cells shared | 6.0.0's blocked random projection. Seeded results differ from 5.5.1 by design. |
+| Moran's I p-values (Xenium) | 17 changed, largest 0.044 | 5.6.0's cell-matching fix |
+| SCT `min_variance` | recorded as 0.04, not `"umi_median"` | 6.0.0 resolves the floor before storing it |
+| `Radius()` on a `VisiumV2` | `NULL` → 0.0077 | Fixed in 5.6.0 ([#10454](https://github.com/satijalab/seurat/pull/10454)) |
+
+**What this does not show.** The tutorials only exercise some of what 5.6 and 6.0
+changed. The cosine-distance fix in `FindNeighbors`, the PCA feature cap,
+per-feature `RunMarkVario`, factor levels in `ProjectData`, SCT re-correction after
+subsetting and the 6.0 image orientation are not covered by any tutorial, so
+truecell may still differ from 6.0.1 there. Each has a line in
+[`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md) as work to
+check.
 
 ### Two kinds of comparison, deliberately
 

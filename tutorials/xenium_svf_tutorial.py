@@ -1,4 +1,4 @@
-"""Spatial statistics and the spatial container — truecell against Seurat 5.5.1.
+"""Spatial statistics and the spatial container — truecell against Seurat 6.0.1.
 
 Wave 2's last side-by-side. It takes the 10x Xenium mouse brain slide (36,602
 cells x 248 genes) and compares two things that the existing Xenium tutorial
@@ -380,7 +380,7 @@ def report_concordance() -> pd.DataFrame:
 def _print_report(table: pd.DataFrame) -> None:
     matched = int(table["match"].sum())
     total = len(table)
-    print(f"\n  Anchors matching Seurat 5.5.1: {matched}/{total}")
+    print(f"\n  Anchors matching Seurat 6.0.1: {matched}/{total}")
     bad = table.loc[~table["match"]]
     if bad.empty:
         print("  Every anchor agrees.")

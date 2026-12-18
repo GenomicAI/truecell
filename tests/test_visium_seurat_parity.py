@@ -21,13 +21,14 @@ import pytest
 TUTORIALS = Path(__file__).resolve().parent.parent / "tutorials"
 FIGURES = TUTORIALS / "figures_visium"
 
-# R: Seurat 5.5.1, Read10X_Image on its own defaults.
+# R: Seurat 6.0.1, Read10X_Image on its own defaults. (Taken on 5.5.1 until 2026-12;
+# the one value that moved is the Radius() line below.)
 # `Rscript tutorials/visium_verify.R` reproduces every one of these.
 SEURAT_N_SPOTS = 2695                     # filter.matrix = TRUE
 SEURAT_N_SPOTS_UNFILTERED = 4992          # every spot on the capture area
 SEURAT_N_FEATURES = 32285
 SEURAT_RADIUS = 89.47199235723474         # == spot_diameter_fullres, the diameter
-SEURAT_RADIUS_ON_VISIUMV2_IS_NULL = True  # no Radius.VisiumV2 method exists
+SEURAT_RADIUS_ON_VISIUMV2_IS_NULL = False  # NULL on 5.5.1; Radius.VisiumV2 exists from 5.6.0
 SEURAT_HVG_OVERLAP = 1995                 # out of 2000
 # R: PCA stdev, max relative difference against Seurat's, measured two ways.
 SEURAT_PCA_REL_OWN_FEATURES = 0.00194     # truecell picks 1995 of the same 2000
@@ -85,10 +86,9 @@ def test_truecell_radius_is_half_seurats_on_purpose():
     assert SEURAT_RADIUS / fov.radius() == pytest.approx(2.0)
 
 
-def test_truecell_exposes_a_radius_where_seurats_visiumv2_returns_null():
+def test_truecell_exposes_a_radius_on_the_visium_class():
     from truecell.spatial.visium import ScaleFactors, VisiumV2
 
-    assert SEURAT_RADIUS_ON_VISIUMV2_IS_NULL, "Seurat 5.5.1 has no Radius.VisiumV2"
     fov = VisiumV2(scale_factors=ScaleFactors(spot=10.0, fiducial=20.0,
                                               hires=0.1, lowres=0.03))
     assert fov.radius() == 5.0          # reachable on the class, not just the centroids
@@ -206,7 +206,7 @@ def test_recorded_run_reproduces_the_transcribed_r_constants():
     assert r["obj.n_features"] == SEURAT_N_FEATURES
     assert r["radius.centroids"] == SEURAT_RADIUS
     assert bool(r["radius.visium_is_null"]) is SEURAT_RADIUS_ON_VISIUMV2_IS_NULL
-    assert bool(r["radius.has_visiumv2_method"]) is False
+    assert bool(r["radius.has_visiumv2_method"]) is (not SEURAT_RADIUS_ON_VISIUMV2_IS_NULL)
 
 
 @pytest.mark.skipif(not (FIGURES / "py_anchors.json").exists(),

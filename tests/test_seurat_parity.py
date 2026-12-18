@@ -1,0 +1,69 @@
+"""Every function Seurat exports has been classified, and the claims are true.
+
+``tests/data/seurat_exports.json`` is Seurat's own export list, dumped by
+``python tools/seurat_parity.py --refresh``. When a new Seurat release adds a
+function, the first test here fails until someone decides what truecell does about
+it, which is the point: a release should not slip past unread.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import seurat_parity as sp
+
+MILESTONES = {"M1", "M2", "M3", "M4", "M5", "M6"}
+
+
+def test_the_reference_is_the_seurat_the_port_targets():
+    exports, parity = sp.load()
+    assert exports["seurat"] == parity["seurat"] == "6.0.1"
+
+
+def test_every_export_is_classified_and_every_claim_holds():
+    assert sp.problems() == []
+
+
+def test_planned_work_names_a_milestone_that_exists():
+    _, parity = sp.load()
+    bad = {n: e["milestone"] for n, e in parity["entries"].items()
+           if e["status"] == "planned" and e["milestone"] not in MILESTONES}
+    assert not bad
+
+
+def test_the_page_is_what_the_data_says():
+    page = (ROOT / "docs" / "parity.md").read_text()
+    assert page == sp.render(), "run: python tools/seurat_parity.py --write"
+
+
+def test_an_unclassified_export_is_reported(monkeypatch):
+    # The guard has to fail when it should: a new Seurat export nobody classified.
+    exports, parity = sp.load()
+    exports["exports"] = exports["exports"] + ["BrandNewSeuratFunction"]
+    monkeypatch.setattr(sp, "load", lambda: (exports, parity))
+    assert any("BrandNewSeuratFunction" in line for line in sp.problems())
+
+
+def test_a_claim_about_a_function_truecell_lacks_is_reported(monkeypatch):
+    exports, parity = sp.load()
+    entries = json.loads(json.dumps(parity["entries"]))
+    entries["NormalizeData"]["truecell"] = "no_such_function"
+    monkeypatch.setattr(sp, "load", lambda: (exports, {**parity, "entries": entries}))
+    assert any("NormalizeData" in line for line in sp.problems())
+
+
+@pytest.mark.parametrize("name", ["normalize_data", "FOV.radius", "io.read_10x",
+                                  "spatial.visium.read_scale_factors", "Truecell.set_ident"])
+def test_resolve_finds_what_it_is_given(name):
+    assert sp.resolve(name) is not None
+
+
+def test_resolve_refuses_what_does_not_exist():
+    with pytest.raises(LookupError):
+        sp.resolve("not_a_thing.at_all")

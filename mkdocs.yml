@@ -204,6 +204,7 @@ nav:
       - quickstart.md
       - interop.md
       - fidelity.md
+      - parity.md
       - troubleshooting.md
   - Tutorials:
       - tutorials/README.md

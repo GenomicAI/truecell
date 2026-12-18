@@ -1,4 +1,4 @@
-"""The differential-expression test suite — truecell against Seurat 5.5.1.
+"""The differential-expression test suite — truecell against Seurat 6.0.1.
 
 Wave 3's first tutorial, and the last big untested surface in the library:
 ``find_markers`` offers eight statistical tests and **none of them had ever been

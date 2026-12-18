@@ -6,7 +6,7 @@ description: Use when writing, reading, debugging or reviewing Python single-cel
 # truecell
 
 `truecell` is a Python port of [Seurat](https://satijalab.org/seurat/) v5 — the same
-data structures and the same algorithms, checked against R Seurat 5.5.1 test by
+data structures and the same algorithms, checked against R Seurat (5.5.1, re-run on 6.0.1) test by
 test. Python **3.12+**, MIT; `truecell.__version__` is the installed release.
 
 - Docs: <https://genomicai.github.io/truecell/> · Repo: <https://github.com/GenomicAI/truecell>

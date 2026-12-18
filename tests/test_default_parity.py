@@ -36,7 +36,7 @@ def comparison(reference):
 
 
 def test_the_reference_is_the_seurat_the_port_targets(reference):
-    assert (reference["seurat"], reference["seurat_object"]) == ("5.5.1", "5.4.0")
+    assert (reference["seurat"], reference["seurat_object"]) == ("6.0.1", "5.4.0")
 
 
 def test_every_mapped_function_exists_on_both_sides(reference):

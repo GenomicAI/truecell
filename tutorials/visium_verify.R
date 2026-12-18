@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # ---------------------------------------------------------------------------
-# R side of the Visium tutorial: Seurat 5.5.1 on the 10x V1_Mouse_Brain_Sagittal
+# R side of the Visium tutorial: Seurat 6.0.1 on the 10x V1_Mouse_Brain_Sagittal
 # _Anterior Space Ranger 1.1.0 bundle, the same files truecell reads.
 #
 # Emits tutorials/figures_visium/r_anchors.json.
@@ -46,8 +46,9 @@ addn("load.n_spots_unfiltered",
 add("load.image_class", class(img)[1])
 
 # Radius: reported, not matched. Seurat passes scale.factors[["spot"]] --
-# spot_diameter_fullres -- straight into CreateFOV's `radius`, and there is no
-# Radius.VisiumV2 method, so the accessor on the class itself returns NULL.
+# spot_diameter_fullres -- straight into CreateFOV's `radius`. On 5.5.1 there was
+# no Radius.VisiumV2 method, so the accessor on the class itself returned NULL;
+# 5.6.0 added one (satijalab/seurat#10454), which returns a rescaled value.
 addn("radius.centroids", Radius(img@boundaries[["centroids"]]))
 add("radius.visium_is_null", is.null(Radius(img)))
 add("radius.has_visiumv2_method",

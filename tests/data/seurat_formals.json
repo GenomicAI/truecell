@@ -1,5 +1,5 @@
 {
-  "seurat": "5.5.1",
+  "seurat": "6.0.1",
   "seurat_object": "5.4.0",
   "r": "4.6.1",
   "functions": {
@@ -470,6 +470,7 @@
       "vst.flavor": "\"v2\"",
       "conserve.memory": "FALSE",
       "return.only.var.genes": "TRUE",
+      "defer.residual.matrix": "FALSE",
       "seed.use": "1448145",
       "verbose": "TRUE",
       "...": null
@@ -799,6 +800,7 @@
       "nn.method": "\"annoy\"",
       "n.trees": "50",
       "eps": "0",
+      "svd.method": "NULL",
       "verbose": "TRUE"
     },
     "Seurat::FindMultiModalNeighbors": {
@@ -883,7 +885,7 @@
       "axes": "FALSE",
       "combine": "TRUE",
       "coord.fixed": "TRUE",
-      "flip_xy": "TRUE"
+      "flip_xy": "NULL"
     },
     "Seurat::ImageFeaturePlot": {
       "object": null,
@@ -911,7 +913,8 @@
       "overlap": "FALSE",
       "axes": "FALSE",
       "combine": "TRUE",
-      "coord.fixed": "TRUE"
+      "coord.fixed": "TRUE",
+      "flip_xy": "NULL"
     },
     "Seurat::IntegrateData": {
       "anchorset": null,
@@ -981,7 +984,9 @@
       "cell.centroids": "TRUE",
       "molecule.coordinates": "TRUE",
       "segmentations": "NULL",
-      "flip.xy": "FALSE"
+      "flip.xy": "FALSE",
+      "genes": "NULL",
+      "region": "NULL"
     },
     "Seurat::MULTIseqDemux": {
       "object": null,
@@ -1100,7 +1105,7 @@
       "layer": "\"data\"",
       "stack": "FALSE",
       "combine": "TRUE",
-      "fill.by": "\"feature\""
+      "fill.by": "NULL"
     },
     "Seurat::RunMixscape": {
       "object": null,

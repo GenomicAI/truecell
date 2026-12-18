@@ -137,7 +137,7 @@ python tutorials/pbmc3k_de_tutorial.py --report   # compares; exits non-zero if 
 ```
 
 **Order matters and the tools enforce it.** Python first — it writes the handoff
-R reads. References were taken on **Seurat 5.5.1**. Data caches to
+R reads. References were taken on **Seurat 5.5.1** and re-run on **6.0.1** (December 2026). Data caches to
 `~/.truecell_data/` (~770 MB for the full set).
 
 Two datasets (`ifnb`, `panc8`) exist only as curated SeuratData `.rda` objects

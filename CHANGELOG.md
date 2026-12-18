@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`docs/parity.md`, a table of every Seurat export.** All 309 named exports of
+  Seurat 6.0.1 are classified as ported (125), partly covered (24), planned with a
+  milestone (103) or not applicable with a reason (57). `tools/seurat_parity.py`
+  generates the page from `tests/data/seurat_parity.json`, and
+  `tests/test_seurat_parity.py` fails when Seurat exports a function nobody has
+  classified or a classification names something truecell lacks, so a new Seurat
+  release shows up as a red test.
+
 - **An end-to-end example script.** `tutorials/run_scrna_pipeline.py` runs QC,
   normalisation, PCA, clustering, UMAP and marker genes on a 10x folder, an
   `.h5ad` file or the built-in PBMC 3k, and writes cell metadata, marker tables,
@@ -27,6 +35,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Contributed by Jing Lin (#159).
 
 ### Changed
+
+- **The R references now run against Seurat 6.0.1.** They were taken on 5.5.1, and
+  Seurat has since released 5.6.0 (threaded numerical backends), 6.0.0 (scSLIDE,
+  10x Atera) and 6.0.1. All 18 tutorials were re-run and every R output compared
+  with the 5.5.1 output. Normalisation, variable features, PCA values, every
+  `FindMarkers` value and the SCT model are identical; what moved (CCA anchor
+  scores, R's cluster labels, sketched leverage, Moran's I p-values, `Radius()` on a
+  `VisiumV2`) is listed in `docs/fidelity.md`. `tests/data/seurat_formals.json` was
+  refreshed (seven formals changed) and `tests/test_default_parity.py` pins 6.0.1.
+  The Visium parity test asserted that `Radius()` returns `NULL`, which Seurat fixed
+  in 5.6.0; it asserts the 6.0.1 behaviour now.
 
 - **The macOS canary retries legs that never got a runner.** Every red canary run
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
