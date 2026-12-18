@@ -1,8 +1,24 @@
 # Loading data
 
-## From 10x output
+## From count-matrix files
+
+Seurat's `Read10X` family, each on `truecell.io`. Every reader returns
+`(matrix, feature_names, cell_names)`, features as rows, or a `dict` of those where
+Seurat returns a list. All six are checked against Seurat 6.0.1 on planted cases
+(duplicate names, a feature named `NA`, several runs, several feature types and
+genomes); see `tests/test_readers_vs_seurat.py`.
 
 ::: truecell.io.read_10x
+
+::: truecell.io.read_10x_h5
+
+::: truecell.io.read_mtx
+
+::: truecell.io.read_starsolo
+
+::: truecell.io.read_parse_bio
+
+::: truecell.io.read_10x_probe_metadata
 
 ## Bundled datasets
 

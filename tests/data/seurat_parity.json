@@ -904,12 +904,12 @@
    "milestone": "M4"
   },
   "Read10X_h5": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "io.read_10x_h5"
   },
   "Read10X_probe_metadata": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "io.read_10x_probe_metadata"
   },
   "ReadAkoya": {
    "status": "planned",
@@ -920,20 +920,21 @@
    "milestone": "M4"
   },
   "ReadMtx": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "io.read_mtx",
+   "note": "Local files only; Seurat also downloads URLs."
   },
   "ReadNanostring": {
    "status": "partial",
    "truecell": "load_cosmx"
   },
   "ReadParseBio": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "io.read_parse_bio"
   },
   "ReadSTARsolo": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "io.read_starsolo"
   },
   "ReadSlideSeq": {
    "status": "planned",

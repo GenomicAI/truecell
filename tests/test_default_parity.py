@@ -93,3 +93,14 @@ def test_a_deprecated_alias_does_not_stand_in_for_the_formal_it_renames(monkeypa
     mismatches, stats = cd.compare(reference)
     assert stats["compared"] > 0
     assert (name, "layer") not in {m.key for m in mismatches}
+
+
+@pytest.mark.parametrize("deparsed, value", [
+    ('"\\t"', "\t"),            # ReadMtx(cell.sep = "\t"), as deparse() writes it
+    ('"a\\\\b"', "a\\b"),
+    ('"say \\"hi\\""', 'say "hi"'),
+    ('"plain"', "plain"),
+])
+def test_r_string_escapes_are_decoded(deparsed, value):
+    """deparse() escapes a tab as two characters; read raw, "\\t" never equals a tab."""
+    assert cd.r_value(deparsed) == value

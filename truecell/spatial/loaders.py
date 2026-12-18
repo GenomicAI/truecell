@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ..io import read_10x
+from ..io import _read_10x_all_features
 from .centroids import _auto_radius
 from .fov import create_fov, create_fovs
 
@@ -187,7 +187,7 @@ def load_xenium(
             f"{mtx_dir} not found. load_xenium expects the unpacked "
             "cell_feature_matrix/ MTX directory."
         )
-    counts, feats, cells = read_10x(mtx_dir)
+    counts, feats, cells = _read_10x_all_features(mtx_dir)
 
     if not keep_controls:
         types = _feature_types(mtx_dir)
@@ -283,7 +283,7 @@ def load_visium(
     mtx_dir = _first_existing(path, ["filtered_feature_bc_matrix", "raw_feature_bc_matrix"])
     if mtx_dir is None:
         raise FileNotFoundError(f"No filtered_feature_bc_matrix/ in {path}.")
-    counts, feats, cells = read_10x(mtx_dir)
+    counts, feats, cells = _read_10x_all_features(mtx_dir)
 
     pos_file = _first_existing(path / "spatial",
                                ["tissue_positions.csv", "tissue_positions_list.csv"])

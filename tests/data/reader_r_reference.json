@@ -1,0 +1,522 @@
+{
+  "seurat": "6.0.1",
+  "read10x_reader": "read.delim",
+  "cases": {
+    "read10x_v3": {
+      "kind": "list",
+      "names": ["Gene Expression", "Antibody Capture", "CRISPR Guide Capture"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [7, 5],
+          "values": [
+            [1, 2, 3, 4, 5],
+            [2, 0, 1, 1, 1],
+            [0, 0, 1, 3, 0],
+            [0, 4, 0, 3, 0],
+            [1, 0, 1, 1, 1],
+            [0, 0, 0, 1, 1],
+            [1, 2, 2, 1, 0]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3-TotalSeqB", "CD4-TotalSeqB"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [2, 5],
+          "values": [
+            [4, 0, 2, 0, 2],
+            [1, 0, 2, 0, 2]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["sgCD3E-1"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [1, 5],
+          "values": [
+            [0, 2, 0, 5, 0]
+          ]
+        }
+      ]
+    },
+    "read10x_v3_strip": {
+      "kind": "list",
+      "names": ["Gene Expression", "Antibody Capture", "CRISPR Guide Capture"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+          "colnames": ["AAACCTGA", "AAACGGGC", "AAAGATGC", "AACACGTA", "AACCATGG"],
+          "dim": [7, 5],
+          "values": [
+            [1, 2, 3, 4, 5],
+            [2, 0, 1, 1, 1],
+            [0, 0, 1, 3, 0],
+            [0, 4, 0, 3, 0],
+            [1, 0, 1, 1, 1],
+            [0, 0, 0, 1, 1],
+            [1, 2, 2, 1, 0]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3-TotalSeqB", "CD4-TotalSeqB"],
+          "colnames": ["AAACCTGA", "AAACGGGC", "AAAGATGC", "AACACGTA", "AACCATGG"],
+          "dim": [2, 5],
+          "values": [
+            [4, 0, 2, 0, 2],
+            [1, 0, 2, 0, 2]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["sgCD3E-1"],
+          "colnames": ["AAACCTGA", "AAACGGGC", "AAAGATGC", "AACACGTA", "AACCATGG"],
+          "dim": [1, 5],
+          "values": [
+            [0, 2, 0, 5, 0]
+          ]
+        }
+      ]
+    },
+    "read10x_v3_ids": {
+      "kind": "list",
+      "names": ["Gene Expression", "Antibody Capture", "CRISPR Guide Capture"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["ENSG01", "ENSG02", "ENSG03", "ENSG04", "ENSG05", "ENSG06", "ENSG07"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [7, 5],
+          "values": [
+            [1, 2, 3, 4, 5],
+            [2, 0, 1, 1, 1],
+            [0, 0, 1, 3, 0],
+            [0, 4, 0, 3, 0],
+            [1, 0, 1, 1, 1],
+            [0, 0, 0, 1, 1],
+            [1, 2, 2, 1, 0]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["ADT01", "ADT02"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [2, 5],
+          "values": [
+            [4, 0, 2, 0, 2],
+            [1, 0, 2, 0, 2]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["GUIDE1"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [1, 5],
+          "values": [
+            [0, 2, 0, 5, 0]
+          ]
+        }
+      ]
+    },
+    "read10x_v3_not_unique": {
+      "kind": "list",
+      "names": ["Gene Expression", "Antibody Capture", "CRISPR Guide Capture"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": null,
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [7, 5],
+          "values": [
+            [1, 2, 3, 4, 5],
+            [2, 0, 1, 1, 1],
+            [0, 0, 1, 3, 0],
+            [0, 4, 0, 3, 0],
+            [1, 0, 1, 1, 1],
+            [0, 0, 0, 1, 1],
+            [1, 2, 2, 1, 0]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": null,
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [2, 5],
+          "values": [
+            [4, 0, 2, 0, 2],
+            [1, 0, 2, 0, 2]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": null,
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [1, 5],
+          "values": [
+            [0, 2, 0, 5, 0]
+          ]
+        }
+      ]
+    },
+    "read10x_two_named": {
+      "kind": "list",
+      "names": ["Gene Expression", "Antibody Capture", "CRISPR Guide Capture"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+          "colnames": ["first_AAACCTGA-1", "first_AAACGGGC-1", "first_AAAGATGC-1", "first_AACACGTA-1", "first_AACCATGG-1", "second_AAACCTGA-1", "second_AAACGGGC-1", "second_AAAGATGC-1"],
+          "dim": [7, 8],
+          "values": [
+            [1, 2, 3, 4, 5, 1, 2, 3],
+            [2, 0, 1, 1, 1, 1, 0, 0],
+            [0, 0, 1, 3, 0, 2, 0, 0],
+            [0, 4, 0, 3, 0, 0, 0, 0],
+            [1, 0, 1, 1, 1, 0, 0, 1],
+            [0, 0, 0, 1, 1, 0, 0, 0],
+            [1, 2, 2, 1, 0, 0, 0, 0]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3-TotalSeqB", "CD4-TotalSeqB"],
+          "colnames": ["first_AAACCTGA-1", "first_AAACGGGC-1", "first_AAAGATGC-1", "first_AACACGTA-1", "first_AACCATGG-1", "second_AAACCTGA-1", "second_AAACGGGC-1", "second_AAAGATGC-1"],
+          "dim": [2, 8],
+          "values": [
+            [4, 0, 2, 0, 2, 2, 0, 0],
+            [1, 0, 2, 0, 2, 2, 0, 0]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["sgCD3E-1"],
+          "colnames": ["first_AAACCTGA-1", "first_AAACGGGC-1", "first_AAAGATGC-1", "first_AACACGTA-1", "first_AACCATGG-1", "second_AAACCTGA-1", "second_AAACGGGC-1", "second_AAAGATGC-1"],
+          "dim": [1, 8],
+          "values": [
+            [0, 2, 0, 5, 0, 2, 1, 0]
+          ]
+        }
+      ]
+    },
+    "read10x_two_unnamed": {
+      "kind": "list",
+      "names": ["Gene Expression", "Antibody Capture", "CRISPR Guide Capture"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+          "colnames": ["1_AAACCTGA-1", "1_AAACGGGC-1", "1_AAAGATGC-1", "1_AACACGTA-1", "1_AACCATGG-1", "2_AAACCTGA-1", "2_AAACGGGC-1", "2_AAAGATGC-1"],
+          "dim": [7, 8],
+          "values": [
+            [1, 2, 3, 4, 5, 1, 2, 3],
+            [2, 0, 1, 1, 1, 1, 0, 0],
+            [0, 0, 1, 3, 0, 2, 0, 0],
+            [0, 4, 0, 3, 0, 0, 0, 0],
+            [1, 0, 1, 1, 1, 0, 0, 1],
+            [0, 0, 0, 1, 1, 0, 0, 0],
+            [1, 2, 2, 1, 0, 0, 0, 0]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3-TotalSeqB", "CD4-TotalSeqB"],
+          "colnames": ["1_AAACCTGA-1", "1_AAACGGGC-1", "1_AAAGATGC-1", "1_AACACGTA-1", "1_AACCATGG-1", "2_AAACCTGA-1", "2_AAACGGGC-1", "2_AAAGATGC-1"],
+          "dim": [2, 8],
+          "values": [
+            [4, 0, 2, 0, 2, 2, 0, 0],
+            [1, 0, 2, 0, 2, 2, 0, 0]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["sgCD3E-1"],
+          "colnames": ["1_AAACCTGA-1", "1_AAACGGGC-1", "1_AAAGATGC-1", "1_AACACGTA-1", "1_AACCATGG-1", "2_AAACCTGA-1", "2_AAACGGGC-1", "2_AAAGATGC-1"],
+          "dim": [1, 8],
+          "values": [
+            [0, 2, 0, 5, 0, 2, 1, 0]
+          ]
+        }
+      ]
+    },
+    "read10x_v2": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+      "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1 "],
+      "dim": [7, 5],
+      "values": [
+        [1, 2, 3, 4, 5],
+        [0, 2, 3, 0, 0],
+        [2, 3, 0, 0, 0],
+        [0, 4, 0, 0, 0],
+        [0, 4, 0, 0, 0],
+        [0, 0, 0, 1, 1],
+        [3, 2, 1, 0, 2]
+      ]
+    },
+    "read10x_cell_column_1": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+      "colnames": ["s0", "s1", "s2"],
+      "dim": [7, 3],
+      "values": [
+        [1, 2, 3],
+        [0, 0, 3],
+        [1, 1, 7],
+        [0, 2, 0],
+        [0, 0, 0],
+        [1, 2, 3],
+        [2, 0, 3]
+      ]
+    },
+    "read10x_cell_column_2": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+      "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1"],
+      "dim": [7, 3],
+      "values": [
+        [1, 2, 3],
+        [0, 0, 3],
+        [1, 1, 7],
+        [0, 2, 0],
+        [0, 0, 0],
+        [1, 2, 3],
+        [2, 0, 3]
+      ]
+    },
+    "readmtx_csv": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+      "colnames": ["c-A", "c-B", "c-C"],
+      "dim": [7, 3],
+      "values": [
+        [1, 2, 3],
+        [0, 0, 2],
+        [4, 2, 0],
+        [1, 2, 2],
+        [1, 0, 0],
+        [0, 0, 3],
+        [2, 1, 0]
+      ]
+    },
+    "readstarsolo": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+      "colnames": ["AAACCTGA", "AAACGGGC", "AAAGATGC", "AACACGTA", "AACCATGG"],
+      "dim": [7, 5],
+      "values": [
+        [1, 2, 3, 4, 5],
+        [1, 0, 2, 2, 1],
+        [0, 2, 3, 0, 0],
+        [2, 0, 2, 4, 2],
+        [2, 0, 1, 0, 2],
+        [0, 4, 1, 5, 0],
+        [0, 0, 0, 1, 1]
+      ]
+    },
+    "readstarsolo_ids": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["ENSG01", "ENSG02", "ENSG03", "ENSG04", "ENSG05", "ENSG06", "ENSG07"],
+      "colnames": ["AAACCTGA", "AAACGGGC", "AAAGATGC", "AACACGTA", "AACCATGG"],
+      "dim": [7, 5],
+      "values": [
+        [1, 2, 3, 4, 5],
+        [1, 0, 2, 2, 1],
+        [0, 2, 3, 0, 0],
+        [2, 0, 2, 4, 2],
+        [2, 0, 1, 0, 2],
+        [0, 4, 1, 5, 0],
+        [0, 0, 0, 1, 1]
+      ]
+    },
+    "readparsebio": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "ENSG05", "", "MS4A1"],
+      "colnames": ["01_02_03__s1", "04_05_06__s1", "07_08_09__s1", "10_11_12__s1"],
+      "dim": [7, 4],
+      "values": [
+        [1, 2, 0, 1],
+        [2, 2, 0, 3],
+        [3, 0, 0, 0],
+        [4, 2, 0, 0],
+        [5, 2, 1, 0],
+        [6, 2, 0, 0],
+        [7, 1, 3, 2]
+      ]
+    },
+    "read10x_h5_v3": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "MS4A1"],
+      "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+      "dim": [5, 5],
+      "values": [
+        [1, 2, 3, 4, 5],
+        [1, 0, 0, 3, 0],
+        [2, 0, 1, 2, 2],
+        [2, 0, 1, 0, 1],
+        [1, 3, 1, 0, 1]
+      ]
+    },
+    "read10x_h5_v3_ids": {
+      "kind": "matrix",
+      "class": "dgCMatrix",
+      "rownames": ["ENSG01", "ENSG02", "ENSG03", "ENSG04", "ENSG07"],
+      "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+      "dim": [5, 5],
+      "values": [
+        [1, 2, 3, 4, 5],
+        [1, 0, 0, 3, 0],
+        [2, 0, 1, 2, 2],
+        [2, 0, 1, 0, 1],
+        [1, 3, 1, 0, 1]
+      ]
+    },
+    "read10x_h5_protein": {
+      "kind": "list",
+      "names": ["Gene Expression", "Protein Expression"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "MS4A1"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [5, 5],
+          "values": [
+            [1, 2, 3, 4, 5],
+            [1, 0, 0, 0, 0],
+            [0, 0, 1, 0, 2],
+            [2, 0, 1, 0, 1],
+            [0, 3, 1, 0, 1]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3", "CD8"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [2, 5],
+          "values": [
+            [0.5, 0, 1, 0.5, 0.25],
+            [0.25, 0, 0, 0.25, 0]
+          ]
+        }
+      ]
+    },
+    "read10x_h5_interleaved": {
+      "kind": "list",
+      "names": ["Gene Expression", "Antibody Capture", "CRISPR Guide Capture"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "NA", "unnamed", "MS4A1"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [7, 5],
+          "values": [
+            [1, 2, 3, 4, 5],
+            [1, 0, 0, 3, 0],
+            [2, 0, 1, 0, 0],
+            [0, 3, 0, 0, 1],
+            [1, 4, 4, 0, 4],
+            [2, 2, 1, 0, 4],
+            [0, 0, 0, 0, 2]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3-TotalSeqB", "CD4-TotalSeqB"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [2, 5],
+          "values": [
+            [2, 0, 0, 2, 0],
+            [0, 2, 2, 0, 1]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["sgCD3E-1"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [1, 5],
+          "values": [
+            [2, 0, 4, 2, 1]
+          ]
+        }
+      ]
+    },
+    "read10x_h5_v2": {
+      "kind": "list",
+      "names": ["hg19", "mm10"],
+      "items": [
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["CD3E", "DUP", "DUP.2", "DUP.1", "MS4A1"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [5, 5],
+          "values": [
+            [1, 2, 3, 4, 5],
+            [0, 2, 3, 0, 0],
+            [0, 0, 0, 2, 0],
+            [0, 1, 0, 0, 0],
+            [0, 0, 1, 2, 1]
+          ]
+        },
+        {
+          "kind": "matrix",
+          "class": "dgCMatrix",
+          "rownames": ["cd3e", "dup", "dup.2", "dup.1", "ms4a1"],
+          "colnames": ["AAACCTGA-1", "AAACGGGC-1", "AAAGATGC-1", "AACACGTA-1", "AACCATGG-1"],
+          "dim": [5, 5],
+          "values": [
+            [1, 2, 3, 4, 5],
+            [0, 0, 1, 0, 2],
+            [2, 1, 0, 0, 0],
+            [1, 2, 0, 3, 1],
+            [1, 0, 3, 0, 0]
+          ]
+        }
+      ]
+    },
+    "probe_metadata": {
+      "kind": "data.frame",
+      "columns": ["probe.name", "probe.region"],
+      "values": {
+        "probe.name": ["CD3E", "DUP", "DUP", "DUP.1", "MS4A1"],
+        "probe.region": ["unspliced", "spliced", "unspliced", "spliced", "unspliced"]
+      }
+    },
+    "probe_metadata_absent": null
+  },
+  "null_cases": ["probe_metadata_absent"]
+}
