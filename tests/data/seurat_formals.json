@@ -1120,6 +1120,10 @@
       "data.dir": null,
       "...": null
     },
+    "Seurat::RegroupIdents": {
+      "object": null,
+      "metadata": null
+    },
     "Seurat::RidgePlot": {
       "object": null,
       "features": null,
@@ -1227,6 +1231,30 @@
       "information": "NULL",
       "plot_segmentations": "FALSE"
     },
+    "Seurat::SplitObject": {
+      "object": null,
+      "split.by": "\"ident\""
+    },
+    "Seurat::TopCells": {
+      "object": null,
+      "dim": "1",
+      "ncells": "20",
+      "balanced": "FALSE",
+      "...": null
+    },
+    "Seurat::TopFeatures": {
+      "object": null,
+      "dim": "1",
+      "nfeatures": "20",
+      "projected": "FALSE",
+      "balanced": "FALSE",
+      "...": null
+    },
+    "Seurat::TopNeighbors": {
+      "object": null,
+      "cell": null,
+      "n": "5"
+    },
     "Seurat::TransferData": {
       "anchorset": null,
       "refdata": null,
@@ -1304,6 +1332,20 @@
       "min.cells": "0",
       "min.features": "0",
       "...": null
+    },
+    "SeuratObject:::HVFInfo.Seurat": {
+      "object": null,
+      "method": "NULL",
+      "status": "FALSE",
+      "assay": "NULL",
+      "selection.method": "deprecated()",
+      "...": null
+    },
+    "SeuratObject::CellsByIdentities": {
+      "object": null,
+      "idents": "NULL",
+      "cells": "NULL",
+      "return.null": "FALSE"
     },
     "SeuratObject::CreateAssay5Object": {
       "counts": "NULL",

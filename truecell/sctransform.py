@@ -702,6 +702,10 @@ def sctransform(
     # *regularized* coefficients, which is what R stores here too (the
     # unregularized step-1 fits are separate `step1_*` columns there).
     detection_rate = np.diff(counts_csr.indptr) / float(N)
+    # `variance` is sctransform's own feature attribute, the row variance of the
+    # counts over every cell, and the middle column of Seurat's HVFInfo on an SCT
+    # assay.
+    sct.meta_data["variance"] = pd.Series(gene_var, index=genes)
     sct.meta_data["residual_variance"] = pd.Series(res_var, index=genes)
     sct.meta_data["residual_mean"] = pd.Series(res_mean, index=genes)
     sct.meta_data["theta"] = pd.Series(theta_r, index=genes)

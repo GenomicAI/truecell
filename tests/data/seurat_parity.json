@@ -178,8 +178,8 @@
    "truecell": "Truecell.cell_names"
   },
   "CellsByIdentities": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "cells_by_identities"
   },
   "CenterTitle": {
    "status": "not_applicable",
@@ -466,9 +466,9 @@
    "milestone": "M1"
   },
   "HVFInfo": {
-   "status": "partial",
-   "truecell": "find_variable_features",
-   "note": "the statistics are written to the assay under HVFInfo's column names; there is no HVFInfo() accessor"
+   "status": "ported",
+   "truecell": "hvf_info",
+   "note": "truecell keeps only the latest selection method's statistics"
   },
   "HarmonyIntegration": {
    "status": "ported",
@@ -958,8 +958,8 @@
    "truecell": "Truecell.reductions"
   },
   "RegroupIdents": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "regroup_idents"
   },
   "RelativeCounts": {
    "status": "ported",
@@ -1193,8 +1193,8 @@
    "note": "returned as a table, not stored under this accessor"
   },
   "SplitObject": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "split_object"
   },
   "StashIdent": {
    "status": "ported",
@@ -1222,17 +1222,17 @@
    "truecell": "Truecell.set_tool"
   },
   "TopCells": {
-   "status": "planned",
-   "milestone": "M1",
-   "note": "used internally by dim_heatmap, not public"
+   "status": "ported",
+   "truecell": "top_cells"
   },
   "TopFeatures": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "top_features"
   },
   "TopNeighbors": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "top_neighbors",
+   "note": "takes a cell name, not a row number"
   },
   "TrajDETest": {
    "status": "planned",

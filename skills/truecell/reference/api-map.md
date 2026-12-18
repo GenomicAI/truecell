@@ -18,6 +18,8 @@ contract 1 in the parent skill.
 | `DietSeurat` | `diet_truecell` |
 | `CreateAssayObject` | `create_assay_object` / `create_assay5_object` |
 | `Seurat`, `Assay`, `Assay5`, `DimReduc`, `Graph`, `Neighbor` | same class names |
+| `SplitObject`, `CellsByIdentities`, `RegroupIdents` | `split_object`, `cells_by_identities`, `regroup_idents` |
+| `TopFeatures`, `TopCells`, `TopNeighbors`, `HVFInfo` | `top_features`, `top_cells`, `top_neighbors`, `hvf_info` |
 
 ```python
 create_truecell_object(counts, assay="RNA", min_cells=0, min_features=0,
@@ -29,6 +31,17 @@ create_assay5_object(counts=None, data=None, min_cells=0, min_features=0,
                      feature_names=None, cell_names=None, key="rna_") -> Assay5
 log_truecell_command(object_, func_name, params=None, assay=None, reduction=None) -> TruecellCommand
 as_graph(x, cell_names=None, assay_used=None, weighted=True) -> Graph
+
+# Object helpers (top level). Orders follow Seurat: split_object by first
+# appearance, cells_by_identities by level (or the idents/cells you pass).
+split_object(obj, split_by="ident") -> dict[str, Truecell]     # missing values dropped
+cells_by_identities(obj, idents=None, cells=None, return_null=False) -> dict[str, list[str]]
+regroup_idents(obj, metadata) -> Truecell                          # in place
+top_features(reduction, dim=1, nfeatures=20, projected=False, balanced=False)
+top_cells(reduction, dim=1, ncells=20, balanced=False)
+#   reduction = obj.reductions["pca"]; dim is 1-based; balanced -> {"positive": [...], "negative": [...]}
+top_neighbors(neighbor, cell, n=5) -> list[str]                    # cell is a name
+hvf_info(obj, method=None, status=False, assay=None) -> DataFrame  # status adds variable, rank
 ```
 
 Classes exported: `Truecell`, `Assay`, `Assay5`, `StdAssay`, `DimReduc`, `Graph`,
