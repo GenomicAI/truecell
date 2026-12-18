@@ -26,6 +26,21 @@ writes the handoff the R script reads. The references were taken on
 [what moved](#what-moved-between-seurat-551-and-601) is below. The comparisons run
 against whatever Seurat is installed, and `tests/test_default_parity.py` pins 6.0.1.
 
+### Seurat's own fixes, checked one at a time
+
+The tutorials only exercise part of what Seurat 5.6 and 6.0 changed. Each of these was
+measured in R under both versions, and then against truecell.
+
+| Seurat change | In R | truecell |
+|---|---|---|
+| `ProjectData` keeps factor levels (6.0.0) | 5.5.1 returned strings; 6.0.1 returns a factor with the source's levels, order and unused levels | **Was wrong, fixed:** a categorical label now comes back categorical, with its levels and `ordered` |
+| `PrepSCTFindMarkers` skip rule (6.0.0) | 5.5.1 skipped after a subset lowered the minimum depth and left stale counts (547.5 kept, minimum now 437); 6.0.1 re-corrects | **Was wrong, fixed:** same rule, and `subset` now trims each model's cell table the way `subset.SCTAssay` does, which the rule needs |
+| `RunPCA` caps components and drops absent features (5.6.0) | 8 features, `npcs = 20` gives 7 components in both versions | Already matched; now pinned by a test |
+| `ImageDimPlot` / `ImageFeaturePlot` orientation (6.0.0) | 5.5.1 swapped x and y; 6.0.1 draws x horizontally with y reversed | Already matched; now pinned by a test |
+| `FindNeighbors` cosine distance (5.6.0) | Euclidean distances identical in both versions; cosine distances changed about 2.6-fold | No cosine metric to fix: `find_neighbors` is exact Euclidean only, listed as partial in the parity table |
+| `FindSpatiallyVariableFeatures` edge cases (5.6.0) | 6.0.1 drops constant features and warns when none vary, and errors on mismatched cells | Errors on an unknown method and on fewer than three cells. Keeps constant features as rows; **not compared against R** |
+| `TransferData` with a named `refdata` | Fixed on Seurat's `main`, after 6.0.1 | Nothing to compare against yet |
+
 ### What moved between Seurat 5.5.1 and 6.0.1
 
 Seurat 5.6.0 rewrote the numerical backends of most core steps (threaded C++ for

@@ -780,8 +780,9 @@ def prep_sct_find_markers(
     ``counts`` becomes the recorrected matrix and ``data`` its ``log1p``.
 
     It returns early, unchanged, in the two cases R does: when only one model is
-    stored, and when every model's recorded ``median_umi`` already sits above
-    the minimum observed one.
+    stored, and when every model's recorded ``median_umi`` already equals the
+    minimum observed one (Seurat 6.0; 5.5.1 tested ``>``, which skipped after a subset
+    had lowered the minimum and so left stale counts).
 
     Parameters
     ----------
@@ -820,7 +821,14 @@ def prep_sct_find_markers(
     observed = {n: float(np.median(m["cell_attributes"]["umi"]))
                 for n, m in models.items()}
     min_median_umi = float(min(observed.values()))
-    if all(float(m["median_umi"]) > min_median_umi for m in models.values()):
+    # Seurat 6.0.0 changed this from `>` to `==`. 5.5.1 skipped whenever every stored
+    # depth was above the observed minimum, which is exactly the state after a subset
+    # removes the shallowest cells: the minimum falls, the stored values stay put, and
+    # the counts were left corrected to a depth no cell has any more. It also never
+    # skipped after a first call (every stored depth then *equals* the minimum), which
+    # re-ran an idempotent correction for nothing. Equality is exact on purpose: the
+    # stored depth is a copy of the minimum, not a recomputation of it.
+    if all(float(m["median_umi"]) == min_median_umi for m in models.values()):
         if verbose:
             print("Minimum UMI unchanged. Skipping re-correction.")
         return seurat

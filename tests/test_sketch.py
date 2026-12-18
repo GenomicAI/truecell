@@ -346,6 +346,49 @@ def test_project_data_votes_over_neighbours_not_anchors():
     assert acc > 0.85
 
 
+def _with_categorical_celltype(obj, ordered):
+    """Replace ``celltype`` by a categorical whose order is not alphabetical and
+    which carries a level no cell has, the two things Seurat 5.5.1 lost."""
+    present = list(dict.fromkeys(obj.meta_data["celltype"].astype(str)))
+    levels = list(reversed(sorted(present))) + ["unused"]
+    obj.meta_data["celltype"] = pd.Categorical(
+        obj.meta_data["celltype"].astype(str), categories=levels, ordered=ordered)
+    return levels
+
+
+@pytest.mark.parametrize("ordered", [False, True])
+def test_project_data_keeps_the_levels_of_a_categorical_label(ordered):
+    """Seurat 6.0.0: "ProjectData and TransferSketchLabels preserve factor levels and
+    ordering in projected labels". On 5.5.1 the result was plain strings; on 6.0.1 it is
+    a factor with the source's levels, in the source's order, unused levels included,
+    and ``ordered`` carried over (``TransferLablesNN``: ``factor(levels = levels(ref),
+    ordered = is.ordered(ref))``). Recorded from R on pbmc3k:
+    ``levels(o$lab)`` is ``zeta,beta,alpha,unused`` for a source of the same levels."""
+    obj, _ = _clustered_object(sizes=(80, 80, 80))
+    levels = _with_categorical_celltype(obj, ordered)
+    sk = sketch_data(obj, ncells=90, seed=0)
+    run_pca(sk, n_pcs=20)
+
+    project_data(obj, sk, refdata={"predicted": "celltype"}, project_umap=False)
+
+    out = obj.meta_data["predicted"]
+    assert isinstance(out.dtype, pd.CategoricalDtype)
+    assert list(out.cat.categories) == levels
+    assert out.cat.ordered is ordered
+    assert out.isna().sum() == 0
+
+
+def test_project_data_leaves_a_plain_label_a_plain_label():
+    """The factor rule is conditional: a character source stays character, as in R."""
+    obj, _ = _clustered_object(sizes=(60, 60))
+    sk = sketch_data(obj, ncells=60, seed=0)
+    run_pca(sk, n_pcs=10)
+
+    project_data(obj, sk, refdata={"predicted": "celltype"}, project_umap=False)
+
+    assert not isinstance(obj.meta_data["predicted"].dtype, pd.CategoricalDtype)
+
+
 def test_project_data_accepts_a_bare_column_name():
     """R expands a bare string to {col: col}; a raw array is not accepted."""
     obj, _ = _clustered_object(sizes=(60, 60))
