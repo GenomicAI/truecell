@@ -59,6 +59,7 @@ import warnings
 from typing import Optional, Union
 
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 
 from .dimreduc import DimReduc
@@ -559,5 +560,15 @@ def _transfer_from_sketch(full, sketch, full_reduction: str, refdata,
             np.add.at(scores, (np.arange(emb.shape[0]), onehot[neighbours[:, j]].argmax(1)),
                       weights[:, j])
 
-        meta[out_col] = np.asarray(classes, dtype=object)[scores.argmax(axis=1)]
+        predicted = np.asarray(classes, dtype=object)[scores.argmax(axis=1)]
+        source = sketch_meta[src_col]
+        if isinstance(source.dtype, pd.CategoricalDtype):
+            # Seurat 6.0.0 (TransferLablesNN): a factor in gives a factor out, with the
+            # source's levels in the source's order, unused ones included, and `ordered`
+            # carried over. 5.5.1 returned plain strings. The vote itself is unchanged: ties
+            # still go to the alphabetically first class, as `which.max` over the columns of
+            # `CreateCategoryMatrix` does.
+            predicted = pd.Categorical(predicted, categories=source.cat.categories,
+                                       ordered=source.cat.ordered)
+        meta[out_col] = predicted
         meta[f"{out_col}.score"] = scores.max(axis=1)

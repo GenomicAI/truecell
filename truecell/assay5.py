@@ -467,6 +467,12 @@ class StdAssay(KeyMixin, ABC):
         )
         new._var_features = [f for f in self._var_features if f in keep_feat]
         new._scaled_features = [f for f in self._scaled_features if f in keep_feat]
+        if cells is not None and self.misc.get("SCTModel.list"):
+            kept = _subset_sct_models(self.misc["SCTModel.list"], keep_cell)
+            if kept:
+                new.misc["SCTModel.list"] = kept
+            else:
+                new.misc.pop("SCTModel.list", None)
         # Carry the split provenance across: without it a subset of a split
         # assay can never be rejoined, and `join_layers` would report success
         # having done nothing, because it would find no stems to group.
@@ -627,6 +633,28 @@ class StdAssay(KeyMixin, ABC):
             f"  Layers: {layer_names}\n"
             f"  Default layer: {self.default_layer!r}"
         )
+
+
+def _subset_sct_models(models, keep_cells: set):
+    """Trim each SCT model's cell table to the cells that remain.
+
+    Seurat's ``subset.SCTAssay`` does this after the base subset: every model's
+    ``cell.attributes`` is cut to the cells still in the assay, and a model left with
+    no cells is removed. The stored ``median_umi`` is not touched, which is what lets
+    ``PrepSCTFindMarkers`` notice that the observed depth has since changed.
+    Without it the observed medians stayed those of the full object, so a subset
+    could never lower the minimum and the re-correction was skipped.
+    """
+    if not models:
+        return models
+    out = {}
+    for name, model in models.items():
+        table = model["cell_attributes"]
+        table = table.loc[table.index.isin(keep_cells)]
+        if len(table) == 0:
+            continue
+        out[name] = {**model, "cell_attributes": table}
+    return out
 
 
 def _merge_sct_models(all_assays, add_cell_ids):

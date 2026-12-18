@@ -369,12 +369,14 @@
    "truecell": "find_multi_modal_neighbors"
   },
   "FindNeighbors": {
-   "status": "ported",
-   "truecell": "find_neighbors"
+   "status": "partial",
+   "truecell": "find_neighbors",
+   "note": "exact Euclidean search only; annoy.metric \"cosine\", \"manhattan\" and \"hamming\" are not offered (M1)"
   },
   "FindSpatiallyVariableFeatures": {
    "status": "ported",
-   "truecell": "find_spatially_variable_features"
+   "truecell": "find_spatially_variable_features",
+   "note": "keeps constant features as rows; Seurat 6.0.1 drops them and warns when none vary (not compared against R)"
   },
   "FindSubCluster": {
    "status": "planned",

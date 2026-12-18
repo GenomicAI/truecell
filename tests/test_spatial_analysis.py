@@ -191,6 +191,40 @@ def test_image_plots_return_figures(spatial_seurat):
     assert len(fig1.axes) >= 2          # one panel per FOV (+ maybe colourbar)
 
 
+@pytest.mark.parametrize("plot", ["image_dim_plot", "image_feature_plot"])
+def test_image_plots_put_x_horizontal_and_y_downward(plot):
+    """Seurat 6.0 changed the default orientation of ``ImageDimPlot`` / ``ImageFeaturePlot``.
+
+    Measured in R on three cells at (10, 10), (90, 10) and (50, 80): 5.5.1 plotted
+    ``x = (10, 10, 80)``, ``y = (10, 90, 50)``, the axes swapped by ``flip_xy = TRUE``;
+    6.0.1 plots ``x = (10, 90, 50)`` and ``y = (-10, -10, -80)`` on a reversed y scale,
+    so the first cell is top-left, the second top-right and the third bottom-middle.
+    truecell already draws x horizontally with y increasing downward, which is the 6.0
+    orientation, so a port of ``flip_xy`` must not be bolted on as the default.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import truecell
+    from truecell.preprocessing import normalize_data
+
+    cells = ["a", "b", "c"]
+    obj = create_truecell_object(sp.csc_matrix(np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])),
+                                 assay="Xenium", feature_names=["g1", "g2"], cell_names=cells)
+    coords = pd.DataFrame({"x": [10.0, 90.0, 50.0], "y": [10.0, 10.0, 80.0], "cell": cells})
+    obj.images = create_fovs(coords, fov=np.array(["fov"] * 3))
+    obj.meta_data["grp"] = ["A", "B", "C"]
+    normalize_data(obj, assay="Xenium")
+
+    fig = (truecell.image_dim_plot(obj, group_by="grp") if plot == "image_dim_plot"
+           else truecell.image_feature_plot(obj, "g1"))
+    ax = fig.axes[0]
+    points = np.vstack([c.get_offsets() for c in ax.collections if len(c.get_offsets())])
+    by_x = {tuple(p) for p in np.round(points, 6).tolist()}
+    assert by_x == {(10.0, 10.0), (90.0, 10.0), (50.0, 80.0)}, "x and y must not be swapped"
+    assert ax.yaxis_inverted(), "y must increase downward"
+    assert not ax.xaxis_inverted()
+
+
 # ---------------------------------------------------------------------------
 # from_anndata spatial round-trip (the P0 regression)
 # ---------------------------------------------------------------------------

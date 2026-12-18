@@ -321,3 +321,20 @@ def test_anchor_matrix_refuses_a_partial_feature_set():
     absent = [f for f in a.assays["RNA"].features() if f not in set(scaled)][:3]
     with pytest.raises(ValueError, match="row-for-row"):
         _anchor_feature_matrix(a, scaled[:5] + absent, "scale.data")
+
+
+def test_run_pca_caps_the_components_at_what_the_features_allow():
+    """Seurat 5.6.0: `RunPCA` no longer fails when `npcs` exceeds the features it has.
+
+    Measured in R on PBMC 3k: eight features and `npcs = 20` return 2,700 x 7
+    embeddings in both 5.5.1 and 6.0.1, 5.5.1 with an "ARPACK did not converge"
+    warning. One fewer than the features, because the centred matrix has one fewer
+    non-trivial direction than it has columns. 6.0.1 also drops a requested feature the
+    layer does not carry (a name that is not a gene) and names it in a message.
+    """
+    obj = _obj()
+    scaled = list(obj.assays["RNA"]._scaled_features)[:8]
+    run_pca(obj, n_pcs=20, features=scaled, reduction_name="few")
+    emb = obj.reductions["few"].embeddings()
+    assert emb.shape == (N_CELLS, 7)
+    assert obj.reductions["few"].loadings().shape == (8, 7)
