@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An end-to-end example script.** `tutorials/run_scrna_pipeline.py` runs QC,
+  normalisation, PCA, clustering, UMAP and marker genes on a 10x folder, an
+  `.h5ad` file or the built-in PBMC 3k, and writes cell metadata, marker tables,
+  plots and a `summary.json`. Unlike the tutorials it makes no comparison with R.
+  Contributed by Jing Lin (#159).
+
 ### Changed
 
 - **The macOS canary retries legs that never got a runner.** Every red canary run

@@ -206,6 +206,11 @@ See **[`tutorials/README.md`](https://github.com/GenomicAI/truecell/blob/main/tu
 | 17 | [Visium — the Spatial Container](https://github.com/GenomicAI/truecell/blob/main/tutorials/visium_vignette.md) | 2,695 spots · 10x mouse brain | Spatial |
 | 18 | [Anchor Internals — CCA & RPCA](https://github.com/GenomicAI/truecell/blob/main/tutorials/anchors_vignette.md) | 2,400 cells · ifnb | Advanced |
 
+Not a fidelity check, but a template for your own data: the
+[end-to-end example](https://github.com/GenomicAI/truecell/blob/main/tutorials/run_scrna_pipeline.md)
+takes a 10x folder, an `.h5ad` file or the built-in PBMC 3k and writes cell
+metadata, marker tables, plots and a `summary.json`.
+
 ```bash
 # Tutorial 1 — PBMC 3k
 python tutorials/pbmc3k_tutorial.py && python tutorials/generate_plots.py
@@ -245,6 +250,11 @@ python tutorials/xenium_svf_tutorial.py && python tutorials/generate_svf_plots.p
 
 # Tutorial 15 — The DE test suite (downloads ~24 MB, shared with Tutorial 1)
 python tutorials/pbmc3k_de_tutorial.py && python tutorials/generate_de_plots.py
+
+# Runnable application example — counts in, deliverable files out
+python tutorials/run_scrna_pipeline.py                                  # built-in PBMC 3k
+python tutorials/run_scrna_pipeline.py --input path/to/10x_matrix_dir  # your own 10x data
+python tutorials/run_scrna_pipeline.py --input data.h5ad --h5ad       # AnnData in, AnnData out
 ```
 
 ---
