@@ -1,0 +1,165 @@
+{
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": "18",
+    "memory_gb": 51.5,
+    "platform": "macOS-27.0-arm64-arm-64bit",
+    "timestamp": "2026-09-18T14:14:56"
+  },
+  "blas": {
+    "numpy": "2.4.6",
+    "blas": "accelerate",
+    "lapack": "accelerate",
+    "threadpools": []
+  },
+  "runs": [
+    {
+      "bench": "ifnb_integration",
+      "arm": "truecell",
+      "repeat": 1,
+      "threads": null,
+      "exit_code": 0,
+      "wall_seconds": 26.199431896209717,
+      "process_peak_rss_mb": 5430.515625,
+      "baseline_rss_mb": 2.359375,
+      "n_samples": 367,
+      "steps": [
+        {
+          "step": "import",
+          "t0": 1789721044.6766798,
+          "t1": 1789721045.131317,
+          "seconds": 0.4546370506286621,
+          "anchor": null,
+          "peak_rss_mb": 142.296875,
+          "rss_start_mb": 2.359375,
+          "delta_rss_mb": 139.9375
+        },
+        {
+          "step": "read_counts",
+          "t0": 1789721045.13138,
+          "t1": 1789721045.361017,
+          "seconds": 0.22963690757751465,
+          "anchor": 13999,
+          "peak_rss_mb": 411.6875,
+          "rss_start_mb": 149.8125,
+          "delta_rss_mb": 261.875
+        },
+        {
+          "step": "prep_to_pca",
+          "t0": 1789721045.361061,
+          "t1": 1789721046.873924,
+          "seconds": 1.5128629207611084,
+          "anchor": 8.7871,
+          "peak_rss_mb": 2634.53125,
+          "rss_start_mb": 532.46875,
+          "delta_rss_mb": 2102.0625
+        },
+        {
+          "step": "harmony",
+          "t0": 1789721046.873985,
+          "t1": 1789721048.1400478,
+          "seconds": 1.2660627365112305,
+          "anchor": 13999,
+          "peak_rss_mb": 2639.28125,
+          "rss_start_mb": 2634.53125,
+          "delta_rss_mb": 4.75
+        },
+        {
+          "step": "integrate_cca",
+          "t0": 1789721048.140521,
+          "t1": 1789721067.0257568,
+          "seconds": 18.88523578643799,
+          "anchor": 13999,
+          "peak_rss_mb": 5430.515625,
+          "rss_start_mb": 2639.28125,
+          "delta_rss_mb": 2791.234375
+        },
+        {
+          "step": "integrate_rpca",
+          "t0": 1789721067.02585,
+          "t1": 1789721070.757092,
+          "seconds": 3.7312419414520264,
+          "anchor": 13999,
+          "peak_rss_mb": 4476.609375,
+          "rss_start_mb": 3391.3125,
+          "delta_rss_mb": 1085.296875
+        }
+      ],
+      "log": "tutorials/benchmark/logs/ifnb_integration.truecell.1.log"
+    },
+    {
+      "bench": "ifnb_integration",
+      "arm": "truecell",
+      "repeat": 2,
+      "threads": null,
+      "exit_code": 0,
+      "wall_seconds": 25.9706449508667,
+      "process_peak_rss_mb": 5416.21875,
+      "baseline_rss_mb": 1.421875,
+      "n_samples": 370,
+      "steps": [
+        {
+          "step": "import",
+          "t0": 1789721070.8769789,
+          "t1": 1789721071.348448,
+          "seconds": 0.4714691638946533,
+          "anchor": null,
+          "peak_rss_mb": 147.0,
+          "rss_start_mb": 1.421875,
+          "delta_rss_mb": 145.578125
+        },
+        {
+          "step": "read_counts",
+          "t0": 1789721071.3485172,
+          "t1": 1789721071.585776,
+          "seconds": 0.2372589111328125,
+          "anchor": 13999,
+          "peak_rss_mb": 464.25,
+          "rss_start_mb": 147.0,
+          "delta_rss_mb": 317.25
+        },
+        {
+          "step": "prep_to_pca",
+          "t0": 1789721071.585821,
+          "t1": 1789721073.121366,
+          "seconds": 1.5355451107025146,
+          "anchor": 8.7871,
+          "peak_rss_mb": 2630.609375,
+          "rss_start_mb": 530.609375,
+          "delta_rss_mb": 2100.0
+        },
+        {
+          "step": "harmony",
+          "t0": 1789721073.121403,
+          "t1": 1789721074.400481,
+          "seconds": 1.2790780067443848,
+          "anchor": 13999,
+          "peak_rss_mb": 2637.421875,
+          "rss_start_mb": 2637.25,
+          "delta_rss_mb": 0.171875
+        },
+        {
+          "step": "integrate_cca",
+          "t0": 1789721074.4009879,
+          "t1": 1789721092.982986,
+          "seconds": 18.581998109817505,
+          "anchor": 13999,
+          "peak_rss_mb": 5416.21875,
+          "rss_start_mb": 2637.421875,
+          "delta_rss_mb": 2778.796875
+        },
+        {
+          "step": "integrate_rpca",
+          "t0": 1789721092.983068,
+          "t1": 1789721096.7286882,
+          "seconds": 3.7456202507019043,
+          "anchor": 13999,
+          "peak_rss_mb": 4451.25,
+          "rss_start_mb": 3379.015625,
+          "delta_rss_mb": 1072.234375
+        }
+      ],
+      "log": "tutorials/benchmark/logs/ifnb_integration.truecell.2.log"
+    }
+  ]
+}

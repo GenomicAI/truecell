@@ -3,8 +3,8 @@
     "cpu": "Apple M5 Pro",
     "cores": "18",
     "memory_gb": 51.5,
-    "platform": "macOS-27.0-arm64-arm-64bit",
-    "timestamp": "2026-09-18T13:49:38"
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "timestamp": "2026-12-18T22:38:16"
   },
   "blas": {
     "r": "R version 4.6.1 (2026-06-24)",
@@ -18,60 +18,60 @@
       "repeat": 1,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 1.734557867050171,
-      "process_peak_rss_mb": 652.25,
-      "baseline_rss_mb": 0.125,
+      "wall_seconds": 1.7038488388061523,
+      "process_peak_rss_mb": 558.5625,
+      "baseline_rss_mb": 1.328125,
       "n_samples": 25,
       "steps": [
         {
           "step": "library_load",
-          "t0": 1789719573.450806,
-          "t1": 1789719574.651865,
-          "seconds": 1.201059,
+          "t0": 1797608291.464536,
+          "t1": 1797608292.52918,
+          "seconds": 1.064644,
           "anchor": null,
-          "peak_rss_mb": 487.484375,
-          "rss_start_mb": 77.921875,
-          "delta_rss_mb": 409.5625
+          "peak_rss_mb": 393.109375,
+          "rss_start_mb": 88.734375,
+          "delta_rss_mb": 304.375
         },
         {
           "step": "blas_setup",
-          "t0": 1789719574.65443,
-          "t1": 1789719574.817051,
-          "seconds": 0.162621,
+          "t0": 1797608292.531845,
+          "t1": 1797608292.767923,
+          "seconds": 0.236078,
           "anchor": 2000,
-          "peak_rss_mb": 518.90625,
-          "rss_start_mb": 487.484375,
-          "delta_rss_mb": 31.421875
+          "peak_rss_mb": 424.203125,
+          "rss_start_mb": 393.109375,
+          "delta_rss_mb": 31.09375
         },
         {
           "step": "blas_gemm",
-          "t0": 1789719574.820433,
-          "t1": 1789719574.954073,
-          "seconds": 0.13364,
+          "t0": 1797608292.771476,
+          "t1": 1797608292.894345,
+          "seconds": 0.122869,
           "anchor": 2006.143,
-          "peak_rss_mb": 588.3125,
-          "rss_start_mb": 580.0,
-          "delta_rss_mb": 8.3125
+          "peak_rss_mb": 493.625,
+          "rss_start_mb": 485.296875,
+          "delta_rss_mb": 8.328125
         },
         {
           "step": "blas_svd",
-          "t0": 1789719574.954314,
-          "t1": 1789719574.97474,
-          "seconds": 0.020426,
+          "t0": 1797608292.894584,
+          "t1": 1797608292.914868,
+          "seconds": 0.020284,
           "anchor": 67.223,
-          "peak_rss_mb": 652.234375,
-          "rss_start_mb": 652.234375,
+          "peak_rss_mb": 558.5625,
+          "rss_start_mb": 558.5625,
           "delta_rss_mb": 0.0
         },
         {
           "step": "blas_crossprod_chol",
-          "t0": 1789719574.974833,
-          "t1": 1789719575.095955,
-          "seconds": 0.121122,
+          "t0": 1797608292.914956,
+          "t1": 1797608293.029387,
+          "seconds": 0.114431,
           "anchor": 63.745,
-          "peak_rss_mb": 652.25,
-          "rss_start_mb": 652.234375,
-          "delta_rss_mb": 0.015625
+          "peak_rss_mb": 558.5625,
+          "rss_start_mb": 558.5625,
+          "delta_rss_mb": 0.0
         }
       ],
       "log": "tutorials/benchmark/logs/blas_probe.seurat.1.log"
@@ -82,60 +82,60 @@
       "repeat": 2,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 1.7456648349761963,
-      "process_peak_rss_mb": 652.484375,
-      "baseline_rss_mb": 0.125,
+      "wall_seconds": 1.6662099361419678,
+      "process_peak_rss_mb": 555.859375,
+      "baseline_rss_mb": 0.109375,
       "n_samples": 25,
       "steps": [
         {
           "step": "library_load",
-          "t0": 1789719575.185862,
-          "t1": 1789719576.392833,
-          "seconds": 1.206971,
+          "t0": 1797608293.147021,
+          "t1": 1797608294.192243,
+          "seconds": 1.045222,
           "anchor": null,
-          "peak_rss_mb": 487.953125,
-          "rss_start_mb": 77.625,
-          "delta_rss_mb": 410.328125
+          "peak_rss_mb": 387.90625,
+          "rss_start_mb": 69.375,
+          "delta_rss_mb": 318.53125
         },
         {
           "step": "blas_setup",
-          "t0": 1789719576.395483,
-          "t1": 1789719576.55979,
-          "seconds": 0.164307,
+          "t0": 1797608294.194776,
+          "t1": 1797608294.427799,
+          "seconds": 0.233023,
           "anchor": 2000,
-          "peak_rss_mb": 519.03125,
-          "rss_start_mb": 487.953125,
-          "delta_rss_mb": 31.078125
+          "peak_rss_mb": 424.90625,
+          "rss_start_mb": 389.96875,
+          "delta_rss_mb": 34.9375
         },
         {
           "step": "blas_gemm",
-          "t0": 1789719576.563159,
-          "t1": 1789719576.696449,
-          "seconds": 0.13329,
+          "t0": 1797608294.431319,
+          "t1": 1797608294.553454,
+          "seconds": 0.122135,
           "anchor": 2006.143,
-          "peak_rss_mb": 588.453125,
-          "rss_start_mb": 580.140625,
-          "delta_rss_mb": 8.3125
+          "peak_rss_mb": 481.640625,
+          "rss_start_mb": 424.90625,
+          "delta_rss_mb": 56.734375
         },
         {
           "step": "blas_svd",
-          "t0": 1789719576.696724,
-          "t1": 1789719576.71745,
-          "seconds": 0.020726,
+          "t0": 1797608294.553699,
+          "t1": 1797608294.574091,
+          "seconds": 0.020392,
           "anchor": 67.223,
-          "peak_rss_mb": 652.484375,
-          "rss_start_mb": 588.453125,
-          "delta_rss_mb": 64.03125
+          "peak_rss_mb": 513.3125,
+          "rss_start_mb": 513.3125,
+          "delta_rss_mb": 0.0
         },
         {
           "step": "blas_crossprod_chol",
-          "t0": 1789719576.717536,
-          "t1": 1789719576.840485,
-          "seconds": 0.122949,
+          "t0": 1797608294.574178,
+          "t1": 1797608294.687088,
+          "seconds": 0.11291,
           "anchor": 63.745,
-          "peak_rss_mb": 652.484375,
-          "rss_start_mb": 652.484375,
-          "delta_rss_mb": 0.0
+          "peak_rss_mb": 555.859375,
+          "rss_start_mb": 513.3125,
+          "delta_rss_mb": 42.546875
         }
       ],
       "log": "tutorials/benchmark/logs/blas_probe.seurat.2.log"
@@ -146,60 +146,60 @@
       "repeat": 3,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 1.7711949348449707,
-      "process_peak_rss_mb": 655.375,
-      "baseline_rss_mb": 0.125,
-      "n_samples": 25,
+      "wall_seconds": 1.6509041786193848,
+      "process_peak_rss_mb": 555.8125,
+      "baseline_rss_mb": 0.796875,
+      "n_samples": 24,
       "steps": [
         {
           "step": "library_load",
-          "t0": 1789719576.9381,
-          "t1": 1789719578.159734,
-          "seconds": 1.221634,
+          "t0": 1797608294.814,
+          "t1": 1797608295.849955,
+          "seconds": 1.035955,
           "anchor": null,
-          "peak_rss_mb": 484.5,
-          "rss_start_mb": 67.09375,
-          "delta_rss_mb": 417.40625
+          "peak_rss_mb": 387.9375,
+          "rss_start_mb": 70.109375,
+          "delta_rss_mb": 317.828125
         },
         {
           "step": "blas_setup",
-          "t0": 1789719578.162402,
-          "t1": 1789719578.325259,
-          "seconds": 0.162857,
+          "t0": 1797608295.852509,
+          "t1": 1797608296.087376,
+          "seconds": 0.234867,
           "anchor": 2000,
-          "peak_rss_mb": 518.84375,
-          "rss_start_mb": 484.5,
-          "delta_rss_mb": 34.34375
+          "peak_rss_mb": 420.484375,
+          "rss_start_mb": 389.90625,
+          "delta_rss_mb": 30.578125
         },
         {
           "step": "blas_gemm",
-          "t0": 1789719578.328678,
-          "t1": 1789719578.462418,
-          "seconds": 0.13374,
+          "t0": 1797608296.090971,
+          "t1": 1797608296.213998,
+          "seconds": 0.123027,
           "anchor": 2006.143,
-          "peak_rss_mb": 579.9375,
-          "rss_start_mb": 579.9375,
-          "delta_rss_mb": 0.0
+          "peak_rss_mb": 481.578125,
+          "rss_start_mb": 451.03125,
+          "delta_rss_mb": 30.546875
         },
         {
           "step": "blas_svd",
-          "t0": 1789719578.462692,
-          "t1": 1789719578.483635,
-          "seconds": 0.020943,
+          "t0": 1797608296.214258,
+          "t1": 1797608296.234892,
+          "seconds": 0.020634,
           "anchor": 67.223,
-          "peak_rss_mb": 611.6875,
-          "rss_start_mb": 611.6875,
+          "peak_rss_mb": 513.265625,
+          "rss_start_mb": 513.265625,
           "delta_rss_mb": 0.0
         },
         {
           "step": "blas_crossprod_chol",
-          "t0": 1789719578.483723,
-          "t1": 1789719578.612905,
-          "seconds": 0.129182,
+          "t0": 1797608296.23498,
+          "t1": 1797608296.347687,
+          "seconds": 0.112707,
           "anchor": 63.745,
-          "peak_rss_mb": 655.375,
-          "rss_start_mb": 611.6875,
-          "delta_rss_mb": 43.6875
+          "peak_rss_mb": 555.8125,
+          "rss_start_mb": 513.265625,
+          "delta_rss_mb": 42.546875
         }
       ],
       "log": "tutorials/benchmark/logs/blas_probe.seurat.3.log"

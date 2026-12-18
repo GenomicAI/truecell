@@ -3,8 +3,8 @@
     "cpu": "Apple M5 Pro",
     "cores": "18",
     "memory_gb": 51.5,
-    "platform": "macOS-27.0-arm64-arm-64bit",
-    "timestamp": "2026-09-18T14:16:18"
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "timestamp": "2026-12-18T23:03:01"
   },
   "blas": {
     "numpy": "2.4.6",
@@ -19,60 +19,60 @@
       "repeat": 1,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 6.155719041824341,
-      "process_peak_rss_mb": 1024.796875,
-      "baseline_rss_mb": 1.09375,
-      "n_samples": 90,
+      "wall_seconds": 6.072907209396362,
+      "process_peak_rss_mb": 1028.25,
+      "baseline_rss_mb": 1.625,
+      "n_samples": 81,
       "steps": [
         {
           "step": "import",
-          "t0": 1789721166.284208,
-          "t1": 1789721166.75332,
-          "seconds": 0.46911191940307617,
+          "t0": 1797609769.643761,
+          "t1": 1797609770.1074162,
+          "seconds": 0.4636552333831787,
           "anchor": null,
-          "peak_rss_mb": 148.578125,
-          "rss_start_mb": 1.09375,
-          "delta_rss_mb": 147.484375
+          "peak_rss_mb": 144.84375,
+          "rss_start_mb": 1.625,
+          "delta_rss_mb": 143.21875
         },
         {
           "step": "read_xenium",
-          "t0": 1789721166.755908,
-          "t1": 1789721166.880588,
-          "seconds": 0.1246800422668457,
+          "t0": 1797609770.1098251,
+          "t1": 1797609770.233052,
+          "seconds": 0.12322688102722168,
           "anchor": 36602,
-          "peak_rss_mb": 253.203125,
-          "rss_start_mb": 148.578125,
-          "delta_rss_mb": 104.625
+          "peak_rss_mb": 280.84375,
+          "rss_start_mb": 144.84375,
+          "delta_rss_mb": 136.0
         },
         {
           "step": "normalize",
-          "t0": 1789721166.8806589,
-          "t1": 1789721166.9052842,
-          "seconds": 0.024625301361083984,
+          "t0": 1797609770.233094,
+          "t1": 1797609770.257856,
+          "seconds": 0.02476191520690918,
           "anchor": 36602,
-          "peak_rss_mb": 297.484375,
-          "rss_start_mb": 297.484375,
+          "peak_rss_mb": 280.84375,
+          "rss_start_mb": 280.84375,
           "delta_rss_mb": 0.0
         },
         {
           "step": "morans_i_2k",
-          "t0": 1789721166.923466,
-          "t1": 1789721166.953278,
-          "seconds": 0.029812097549438477,
+          "t0": 1797609770.275757,
+          "t1": 1797609770.305839,
+          "seconds": 0.030081987380981445,
           "anchor": 248,
-          "peak_rss_mb": 407.703125,
-          "rss_start_mb": 297.484375,
-          "delta_rss_mb": 110.21875
+          "peak_rss_mb": 411.015625,
+          "rss_start_mb": 411.015625,
+          "delta_rss_mb": 0.0
         },
         {
           "step": "morans_i_full",
-          "t0": 1789721166.953326,
-          "t1": 1789721172.359068,
-          "seconds": 5.405741930007935,
+          "t0": 1797609770.305876,
+          "t1": 1797609775.6489458,
+          "seconds": 5.343069791793823,
           "anchor": 248,
-          "peak_rss_mb": 1024.796875,
-          "rss_start_mb": 407.703125,
-          "delta_rss_mb": 617.09375
+          "peak_rss_mb": 1028.25,
+          "rss_start_mb": 411.015625,
+          "delta_rss_mb": 617.234375
         }
       ],
       "log": "tutorials/benchmark/logs/xenium_spatial.truecell.1.log"
@@ -83,60 +83,60 @@
       "repeat": 2,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 6.1680731773376465,
-      "process_peak_rss_mb": 1023.78125,
-      "baseline_rss_mb": 1.265625,
-      "n_samples": 90,
+      "wall_seconds": 6.0893731117248535,
+      "process_peak_rss_mb": 1028.3125,
+      "baseline_rss_mb": 2.3125,
+      "n_samples": 82,
       "steps": [
         {
           "step": "import",
-          "t0": 1789721172.4402943,
-          "t1": 1789721172.8958762,
-          "seconds": 0.4555819034576416,
+          "t0": 1797609775.7168589,
+          "t1": 1797609776.175416,
+          "seconds": 0.45855712890625,
           "anchor": null,
-          "peak_rss_mb": 139.578125,
-          "rss_start_mb": 1.265625,
-          "delta_rss_mb": 138.3125
+          "peak_rss_mb": 144.78125,
+          "rss_start_mb": 2.3125,
+          "delta_rss_mb": 142.46875
         },
         {
           "step": "read_xenium",
-          "t0": 1789721172.898349,
-          "t1": 1789721173.023255,
-          "seconds": 0.12490606307983398,
+          "t0": 1797609776.17786,
+          "t1": 1797609776.3035789,
+          "seconds": 0.1257188320159912,
           "anchor": 36602,
-          "peak_rss_mb": 255.9375,
-          "rss_start_mb": 149.765625,
-          "delta_rss_mb": 106.171875
+          "peak_rss_mb": 279.890625,
+          "rss_start_mb": 144.78125,
+          "delta_rss_mb": 135.109375
         },
         {
           "step": "normalize",
-          "t0": 1789721173.023308,
-          "t1": 1789721173.0478022,
-          "seconds": 0.024494171142578125,
+          "t0": 1797609776.3036292,
+          "t1": 1797609776.327855,
+          "seconds": 0.024225950241088867,
           "anchor": 36602,
-          "peak_rss_mb": 297.390625,
-          "rss_start_mb": 297.390625,
+          "peak_rss_mb": 279.890625,
+          "rss_start_mb": 279.890625,
           "delta_rss_mb": 0.0
         },
         {
           "step": "morans_i_2k",
-          "t0": 1789721173.0657852,
-          "t1": 1789721173.09535,
-          "seconds": 0.029564857482910156,
+          "t0": 1797609776.348274,
+          "t1": 1797609776.3782668,
+          "seconds": 0.02999281883239746,
           "anchor": 248,
-          "peak_rss_mb": 408.515625,
-          "rss_start_mb": 297.390625,
-          "delta_rss_mb": 111.125
+          "peak_rss_mb": 369.84375,
+          "rss_start_mb": 369.84375,
+          "delta_rss_mb": 0.0
         },
         {
           "step": "morans_i_full",
-          "t0": 1789721173.0953972,
-          "t1": 1789721178.53543,
-          "seconds": 5.440032720565796,
+          "t0": 1797609776.378308,
+          "t1": 1797609781.7277398,
+          "seconds": 5.349431753158569,
           "anchor": 248,
-          "peak_rss_mb": 1023.78125,
-          "rss_start_mb": 408.515625,
-          "delta_rss_mb": 615.265625
+          "peak_rss_mb": 1028.3125,
+          "rss_start_mb": 369.84375,
+          "delta_rss_mb": 658.46875
         }
       ],
       "log": "tutorials/benchmark/logs/xenium_spatial.truecell.2.log"

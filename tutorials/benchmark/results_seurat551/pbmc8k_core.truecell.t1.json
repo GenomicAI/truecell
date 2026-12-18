@@ -1,0 +1,449 @@
+{
+  "machine": {
+    "cpu": "Apple M5 Pro",
+    "cores": "18",
+    "memory_gb": 51.5,
+    "platform": "macOS-27.0-arm64-arm-64bit",
+    "timestamp": "2026-09-18T14:05:48"
+  },
+  "blas": {
+    "numpy": "2.4.6",
+    "blas": "accelerate",
+    "lapack": "accelerate",
+    "threadpools": []
+  },
+  "runs": [
+    {
+      "bench": "pbmc8k_core",
+      "arm": "truecell",
+      "repeat": 1,
+      "threads": 1,
+      "exit_code": 0,
+      "wall_seconds": 26.009283781051636,
+      "process_peak_rss_mb": 2541.53125,
+      "baseline_rss_mb": 2.4375,
+      "n_samples": 370,
+      "steps": [
+        {
+          "step": "import",
+          "t0": 1789720470.823775,
+          "t1": 1789720471.273976,
+          "seconds": 0.45020103454589844,
+          "anchor": null,
+          "peak_rss_mb": 142.65625,
+          "rss_start_mb": 2.4375,
+          "delta_rss_mb": 140.21875
+        },
+        {
+          "step": "read_counts",
+          "t0": 1789720471.274032,
+          "t1": 1789720471.413894,
+          "seconds": 0.1398618221282959,
+          "anchor": 8381,
+          "peak_rss_mb": 577.140625,
+          "rss_start_mb": 342.96875,
+          "delta_rss_mb": 234.171875
+        },
+        {
+          "step": "create_object",
+          "t0": 1789720471.4139478,
+          "t1": 1789720471.480213,
+          "seconds": 0.06626510620117188,
+          "anchor": 18340,
+          "peak_rss_mb": 582.203125,
+          "rss_start_mb": 582.203125,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "qc_metrics",
+          "t0": 1789720471.480273,
+          "t1": 1789720471.4913611,
+          "seconds": 0.011088132858276367,
+          "anchor": 3.008575,
+          "peak_rss_mb": 582.203125,
+          "rss_start_mb": 582.203125,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "normalize",
+          "t0": 1789720471.491405,
+          "t1": 1789720471.598478,
+          "seconds": 0.10707306861877441,
+          "anchor": 17833653.695,
+          "peak_rss_mb": 676.453125,
+          "rss_start_mb": 676.421875,
+          "delta_rss_mb": 0.03125
+        },
+        {
+          "step": "hvg_vst",
+          "t0": 1789720471.5985332,
+          "t1": 1789720472.3856,
+          "seconds": 0.7870669364929199,
+          "anchor": 2000,
+          "peak_rss_mb": 1235.34375,
+          "rss_start_mb": 676.453125,
+          "delta_rss_mb": 558.890625
+        },
+        {
+          "step": "scale_hvg",
+          "t0": 1789720472.3856509,
+          "t1": 1789720472.652534,
+          "seconds": 0.26688313484191895,
+          "anchor": 2000,
+          "peak_rss_mb": 1876.703125,
+          "rss_start_mb": 1235.34375,
+          "delta_rss_mb": 641.359375
+        },
+        {
+          "step": "pca",
+          "t0": 1789720472.652587,
+          "t1": 1789720473.3004968,
+          "seconds": 0.6479098796844482,
+          "anchor": 10.6853,
+          "peak_rss_mb": 1876.765625,
+          "rss_start_mb": 1876.703125,
+          "delta_rss_mb": 0.0625
+        },
+        {
+          "step": "neighbours_exact",
+          "t0": 1789720473.300559,
+          "t1": 1789720473.5422359,
+          "seconds": 0.24167680740356445,
+          "anchor": 583657,
+          "peak_rss_mb": 1921.671875,
+          "rss_start_mb": 1880.125,
+          "delta_rss_mb": 41.546875
+        },
+        {
+          "step": "cluster_louvain",
+          "t0": 1789720473.542318,
+          "t1": 1789720474.203006,
+          "seconds": 0.6606879234313965,
+          "anchor": 12,
+          "peak_rss_mb": 2039.109375,
+          "rss_start_mb": 1991.0625,
+          "delta_rss_mb": 48.046875
+        },
+        {
+          "step": "umap",
+          "t0": 1789720474.207951,
+          "t1": 1789720488.2686238,
+          "seconds": 14.060672760009766,
+          "anchor": 8381,
+          "peak_rss_mb": 2336.21875,
+          "rss_start_mb": 2039.109375,
+          "delta_rss_mb": 297.109375
+        },
+        {
+          "step": "umap_unseeded",
+          "t0": 1789720488.268679,
+          "t1": 1789720489.5306492,
+          "seconds": 1.2619702816009521,
+          "anchor": 8381,
+          "peak_rss_mb": 2389.671875,
+          "rss_start_mb": 2338.03125,
+          "delta_rss_mb": 51.640625
+        },
+        {
+          "step": "find_all_markers",
+          "t0": 1789720489.530707,
+          "t1": 1789720496.522999,
+          "seconds": 6.992292165756226,
+          "anchor": 9936,
+          "peak_rss_mb": 2541.53125,
+          "rss_start_mb": 2390.03125,
+          "delta_rss_mb": 151.5
+        }
+      ],
+      "log": "tutorials/benchmark/logs/pbmc8k_core.truecell.1.log"
+    },
+    {
+      "bench": "pbmc8k_core",
+      "arm": "truecell",
+      "repeat": 2,
+      "threads": 1,
+      "exit_code": 0,
+      "wall_seconds": 26.082674980163574,
+      "process_peak_rss_mb": 2420.3125,
+      "baseline_rss_mb": 1.53125,
+      "n_samples": 373,
+      "steps": [
+        {
+          "step": "import",
+          "t0": 1789720496.833405,
+          "t1": 1789720497.272337,
+          "seconds": 0.438931941986084,
+          "anchor": null,
+          "peak_rss_mb": 144.921875,
+          "rss_start_mb": 1.53125,
+          "delta_rss_mb": 143.390625
+        },
+        {
+          "step": "read_counts",
+          "t0": 1789720497.272406,
+          "t1": 1789720497.41233,
+          "seconds": 0.1399238109588623,
+          "anchor": 8381,
+          "peak_rss_mb": 577.234375,
+          "rss_start_mb": 144.921875,
+          "delta_rss_mb": 432.3125
+        },
+        {
+          "step": "create_object",
+          "t0": 1789720497.412382,
+          "t1": 1789720497.477346,
+          "seconds": 0.06496405601501465,
+          "anchor": 18340,
+          "peak_rss_mb": 582.3125,
+          "rss_start_mb": 577.234375,
+          "delta_rss_mb": 5.078125
+        },
+        {
+          "step": "qc_metrics",
+          "t0": 1789720497.477397,
+          "t1": 1789720497.488416,
+          "seconds": 0.011018991470336914,
+          "anchor": 3.008575,
+          "peak_rss_mb": 582.3125,
+          "rss_start_mb": 582.3125,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "normalize",
+          "t0": 1789720497.488466,
+          "t1": 1789720497.593929,
+          "seconds": 0.10546302795410156,
+          "anchor": 17833653.695,
+          "peak_rss_mb": 676.546875,
+          "rss_start_mb": 582.3125,
+          "delta_rss_mb": 94.234375
+        },
+        {
+          "step": "hvg_vst",
+          "t0": 1789720497.5939982,
+          "t1": 1789720498.377643,
+          "seconds": 0.7836449146270752,
+          "anchor": 2000,
+          "peak_rss_mb": 1235.453125,
+          "rss_start_mb": 783.78125,
+          "delta_rss_mb": 451.671875
+        },
+        {
+          "step": "scale_hvg",
+          "t0": 1789720498.377696,
+          "t1": 1789720498.643681,
+          "seconds": 0.26598501205444336,
+          "anchor": 2000,
+          "peak_rss_mb": 1748.84375,
+          "rss_start_mb": 1235.453125,
+          "delta_rss_mb": 513.390625
+        },
+        {
+          "step": "pca",
+          "t0": 1789720498.643755,
+          "t1": 1789720499.2935832,
+          "seconds": 0.6498281955718994,
+          "anchor": 10.6853,
+          "peak_rss_mb": 1876.828125,
+          "rss_start_mb": 1876.765625,
+          "delta_rss_mb": 0.0625
+        },
+        {
+          "step": "neighbours_exact",
+          "t0": 1789720499.293639,
+          "t1": 1789720499.5258088,
+          "seconds": 0.23216986656188965,
+          "anchor": 583657,
+          "peak_rss_mb": 1924.515625,
+          "rss_start_mb": 1876.828125,
+          "delta_rss_mb": 47.6875
+        },
+        {
+          "step": "cluster_louvain",
+          "t0": 1789720499.525894,
+          "t1": 1789720500.166311,
+          "seconds": 0.6404170989990234,
+          "anchor": 12,
+          "peak_rss_mb": 2039.4375,
+          "rss_start_mb": 1993.203125,
+          "delta_rss_mb": 46.234375
+        },
+        {
+          "step": "umap",
+          "t0": 1789720500.171381,
+          "t1": 1789720514.295393,
+          "seconds": 14.124011993408203,
+          "anchor": 8381,
+          "peak_rss_mb": 2334.875,
+          "rss_start_mb": 2040.15625,
+          "delta_rss_mb": 294.71875
+        },
+        {
+          "step": "umap_unseeded",
+          "t0": 1789720514.295444,
+          "t1": 1789720515.608232,
+          "seconds": 1.3127880096435547,
+          "anchor": 8381,
+          "peak_rss_mb": 2388.796875,
+          "rss_start_mb": 2334.875,
+          "delta_rss_mb": 53.921875
+        },
+        {
+          "step": "find_all_markers",
+          "t0": 1789720515.608292,
+          "t1": 1789720522.6279712,
+          "seconds": 7.019679069519043,
+          "anchor": 9936,
+          "peak_rss_mb": 2420.3125,
+          "rss_start_mb": 2388.796875,
+          "delta_rss_mb": 31.515625
+        }
+      ],
+      "log": "tutorials/benchmark/logs/pbmc8k_core.truecell.2.log"
+    },
+    {
+      "bench": "pbmc8k_core",
+      "arm": "truecell",
+      "repeat": 3,
+      "threads": 1,
+      "exit_code": 0,
+      "wall_seconds": 26.027857065200806,
+      "process_peak_rss_mb": 2426.484375,
+      "baseline_rss_mb": 2.28125,
+      "n_samples": 369,
+      "steps": [
+        {
+          "step": "import",
+          "t0": 1789720522.917001,
+          "t1": 1789720523.360897,
+          "seconds": 0.4438960552215576,
+          "anchor": null,
+          "peak_rss_mb": 144.40625,
+          "rss_start_mb": 2.28125,
+          "delta_rss_mb": 142.125
+        },
+        {
+          "step": "read_counts",
+          "t0": 1789720523.3609579,
+          "t1": 1789720523.500949,
+          "seconds": 0.13999104499816895,
+          "anchor": 8381,
+          "peak_rss_mb": 581.328125,
+          "rss_start_mb": 144.40625,
+          "delta_rss_mb": 436.921875
+        },
+        {
+          "step": "create_object",
+          "t0": 1789720523.501001,
+          "t1": 1789720523.567731,
+          "seconds": 0.06673002243041992,
+          "anchor": 18340,
+          "peak_rss_mb": 586.265625,
+          "rss_start_mb": 581.328125,
+          "delta_rss_mb": 4.9375
+        },
+        {
+          "step": "qc_metrics",
+          "t0": 1789720523.567782,
+          "t1": 1789720523.579382,
+          "seconds": 0.011600017547607422,
+          "anchor": 3.008575,
+          "peak_rss_mb": 586.265625,
+          "rss_start_mb": 586.265625,
+          "delta_rss_mb": 0.0
+        },
+        {
+          "step": "normalize",
+          "t0": 1789720523.5794282,
+          "t1": 1789720523.683614,
+          "seconds": 0.10418581962585449,
+          "anchor": 17833653.695,
+          "peak_rss_mb": 680.5625,
+          "rss_start_mb": 680.5,
+          "delta_rss_mb": 0.0625
+        },
+        {
+          "step": "hvg_vst",
+          "t0": 1789720523.683667,
+          "t1": 1789720524.476384,
+          "seconds": 0.7927169799804688,
+          "anchor": 2000,
+          "peak_rss_mb": 1239.4375,
+          "rss_start_mb": 680.5625,
+          "delta_rss_mb": 558.875
+        },
+        {
+          "step": "scale_hvg",
+          "t0": 1789720524.476429,
+          "t1": 1789720524.747485,
+          "seconds": 0.2710559368133545,
+          "anchor": 2000,
+          "peak_rss_mb": 1880.71875,
+          "rss_start_mb": 1239.4375,
+          "delta_rss_mb": 641.28125
+        },
+        {
+          "step": "pca",
+          "t0": 1789720524.747547,
+          "t1": 1789720525.395755,
+          "seconds": 0.6482081413269043,
+          "anchor": 10.6853,
+          "peak_rss_mb": 1880.8125,
+          "rss_start_mb": 1880.71875,
+          "delta_rss_mb": 0.09375
+        },
+        {
+          "step": "neighbours_exact",
+          "t0": 1789720525.395819,
+          "t1": 1789720525.645178,
+          "seconds": 0.249359130859375,
+          "anchor": 583657,
+          "peak_rss_mb": 1976.4375,
+          "rss_start_mb": 1883.046875,
+          "delta_rss_mb": 93.390625
+        },
+        {
+          "step": "cluster_louvain",
+          "t0": 1789720525.645257,
+          "t1": 1789720526.2822511,
+          "seconds": 0.6369941234588623,
+          "anchor": 12,
+          "peak_rss_mb": 2043.671875,
+          "rss_start_mb": 1976.4375,
+          "delta_rss_mb": 67.234375
+        },
+        {
+          "step": "umap",
+          "t0": 1789720526.28704,
+          "t1": 1789720540.36448,
+          "seconds": 14.077440023422241,
+          "anchor": 8381,
+          "peak_rss_mb": 2341.5,
+          "rss_start_mb": 2045.34375,
+          "delta_rss_mb": 296.15625
+        },
+        {
+          "step": "umap_unseeded",
+          "t0": 1789720540.364529,
+          "t1": 1789720541.6505039,
+          "seconds": 1.2859749794006348,
+          "anchor": 8381,
+          "peak_rss_mb": 2394.84375,
+          "rss_start_mb": 2343.625,
+          "delta_rss_mb": 51.21875
+        },
+        {
+          "step": "find_all_markers",
+          "t0": 1789720541.6505642,
+          "t1": 1789720548.660913,
+          "seconds": 7.010348796844482,
+          "anchor": 9936,
+          "peak_rss_mb": 2426.484375,
+          "rss_start_mb": 2395.296875,
+          "delta_rss_mb": 31.1875
+        }
+      ],
+      "log": "tutorials/benchmark/logs/pbmc8k_core.truecell.3.log"
+    }
+  ]
+}

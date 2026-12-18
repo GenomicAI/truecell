@@ -3,8 +3,8 @@
     "cpu": "Apple M5 Pro",
     "cores": "18",
     "memory_gb": 51.5,
-    "platform": "macOS-27.0-arm64-arm-64bit",
-    "timestamp": "2026-09-18T14:09:11"
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "timestamp": "2026-12-18T22:56:08"
   },
   "blas": {
     "numpy": "2.4.6",
@@ -19,60 +19,60 @@
       "repeat": 1,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 33.5147020816803,
-      "process_peak_rss_mb": 1668.828125,
-      "baseline_rss_mb": 1.828125,
-      "n_samples": 477,
+      "wall_seconds": 33.59253692626953,
+      "process_peak_rss_mb": 1671.125,
+      "baseline_rss_mb": 2.015625,
+      "n_samples": 479,
       "steps": [
         {
           "step": "import",
-          "t0": 1789720684.6288419,
-          "t1": 1789720685.0666199,
-          "seconds": 0.4377779960632324,
+          "t0": 1797609301.6110172,
+          "t1": 1797609302.068489,
+          "seconds": 0.4574718475341797,
           "anchor": null,
-          "peak_rss_mb": 146.40625,
-          "rss_start_mb": 1.828125,
-          "delta_rss_mb": 144.578125
+          "peak_rss_mb": 145.0,
+          "rss_start_mb": 2.015625,
+          "delta_rss_mb": 142.984375
         },
         {
           "step": "read_counts",
-          "t0": 1789720685.06668,
-          "t1": 1789720685.109798,
-          "seconds": 0.04311800003051758,
+          "t0": 1797609302.068556,
+          "t1": 1797609302.11051,
+          "seconds": 0.04195404052734375,
           "anchor": 2700,
-          "peak_rss_mb": 245.671875,
-          "rss_start_mb": 146.40625,
-          "delta_rss_mb": 99.265625
+          "peak_rss_mb": 248.4375,
+          "rss_start_mb": 145.0,
+          "delta_rss_mb": 103.4375
         },
         {
           "step": "create_object",
-          "t0": 1789720685.109856,
-          "t1": 1789720685.13537,
-          "seconds": 0.02551412582397461,
+          "t0": 1797609302.110556,
+          "t1": 1797609302.127706,
+          "seconds": 0.017150163650512695,
           "anchor": 13714,
-          "peak_rss_mb": 245.671875,
-          "rss_start_mb": 245.671875,
+          "peak_rss_mb": 248.4375,
+          "rss_start_mb": 248.4375,
           "delta_rss_mb": 0.0
         },
         {
           "step": "sctransform",
-          "t0": 1789720685.135436,
-          "t1": 1789720717.942143,
-          "seconds": 32.80670690536499,
+          "t0": 1797609302.12775,
+          "t1": 1797609335.001159,
+          "seconds": 32.873409032821655,
           "anchor": 3000,
-          "peak_rss_mb": 1668.828125,
-          "rss_start_mb": 245.671875,
-          "delta_rss_mb": 1423.15625
+          "peak_rss_mb": 1671.125,
+          "rss_start_mb": 248.4375,
+          "delta_rss_mb": 1422.6875
         },
         {
           "step": "pca_on_sct",
-          "t0": 1789720717.942208,
-          "t1": 1789720718.075489,
-          "seconds": 0.13328099250793457,
+          "t0": 1797609335.001215,
+          "t1": 1797609335.134356,
+          "seconds": 0.13314104080200195,
           "anchor": 14.3395,
-          "peak_rss_mb": 995.234375,
-          "rss_start_mb": 995.03125,
-          "delta_rss_mb": 0.203125
+          "peak_rss_mb": 998.421875,
+          "rss_start_mb": 996.15625,
+          "delta_rss_mb": 2.265625
         }
       ],
       "log": "tutorials/benchmark/logs/pbmc3k_sctransform.truecell.1.log"
@@ -83,60 +83,60 @@
       "repeat": 2,
       "threads": null,
       "exit_code": 0,
-      "wall_seconds": 33.54053592681885,
-      "process_peak_rss_mb": 1667.46875,
-      "baseline_rss_mb": 1.3125,
-      "n_samples": 477,
+      "wall_seconds": 33.537456035614014,
+      "process_peak_rss_mb": 1670.984375,
+      "baseline_rss_mb": 1.40625,
+      "n_samples": 481,
       "steps": [
         {
           "step": "import",
-          "t0": 1789720718.1442482,
-          "t1": 1789720718.587708,
-          "seconds": 0.44345974922180176,
+          "t0": 1797609335.2040598,
+          "t1": 1797609335.668685,
+          "seconds": 0.46462512016296387,
           "anchor": null,
-          "peak_rss_mb": 141.5,
-          "rss_start_mb": 1.3125,
-          "delta_rss_mb": 140.1875
+          "peak_rss_mb": 140.890625,
+          "rss_start_mb": 1.40625,
+          "delta_rss_mb": 139.484375
         },
         {
           "step": "read_counts",
-          "t0": 1789720718.5877771,
-          "t1": 1789720718.6302762,
-          "seconds": 0.04249906539916992,
+          "t0": 1797609335.66877,
+          "t1": 1797609335.7104168,
+          "seconds": 0.041646718978881836,
           "anchor": 2700,
-          "peak_rss_mb": 240.875,
-          "rss_start_mb": 240.875,
+          "peak_rss_mb": 196.953125,
+          "rss_start_mb": 196.953125,
           "delta_rss_mb": 0.0
         },
         {
           "step": "create_object",
-          "t0": 1789720718.6303282,
-          "t1": 1789720718.6470149,
-          "seconds": 0.016686677932739258,
+          "t0": 1797609335.71047,
+          "t1": 1797609335.7263181,
+          "seconds": 0.015848159790039062,
           "anchor": 13714,
-          "peak_rss_mb": 240.875,
-          "rss_start_mb": 240.875,
-          "delta_rss_mb": 0.0
+          "peak_rss_mb": 295.4375,
+          "rss_start_mb": 196.953125,
+          "delta_rss_mb": 98.484375
         },
         {
           "step": "sctransform",
-          "t0": 1789720718.6470559,
-          "t1": 1789720751.48371,
-          "seconds": 32.83665418624878,
+          "t0": 1797609335.726358,
+          "t1": 1797609368.527972,
+          "seconds": 32.8016140460968,
           "anchor": 3000,
-          "peak_rss_mb": 1667.46875,
-          "rss_start_mb": 240.875,
-          "delta_rss_mb": 1426.59375
+          "peak_rss_mb": 1670.984375,
+          "rss_start_mb": 295.4375,
+          "delta_rss_mb": 1375.546875
         },
         {
           "step": "pca_on_sct",
-          "t0": 1789720751.4837701,
-          "t1": 1789720751.61628,
-          "seconds": 0.13250994682312012,
+          "t0": 1797609368.5280268,
+          "t1": 1797609368.660636,
+          "seconds": 0.13260912895202637,
           "anchor": 14.3395,
-          "peak_rss_mb": 994.734375,
-          "rss_start_mb": 994.515625,
-          "delta_rss_mb": 0.21875
+          "peak_rss_mb": 1002.25,
+          "rss_start_mb": 1002.1875,
+          "delta_rss_mb": 0.0625
         }
       ],
       "log": "tutorials/benchmark/logs/pbmc3k_sctransform.truecell.2.log"

@@ -48,11 +48,12 @@ environment, such as a venv with truecell installed from a wheel, set
 too. Every result file records the host under `machine` and the BLAS each arm
 linked under `blas`.
 
-Three earlier sweeps are kept alongside the current one, each because a claim in
+Four earlier sweeps are kept alongside the current one, each because a claim in
 the report rests on being able to diff against it:
 
 | Directory | What it is | What the diff shows |
 |---|---|---|
+| `results_seurat551/` | the sweep against Seurat 5.5.1, 18 Sep 2026, on this machine and truecell 2.0.0's code | what Seurat 6.0.1 changed. The truecell arm reproduced these numbers (76 anchors identical, no step moved), so only Seurat's arm differs. `python compare_sweeps.py results_seurat551 results --arm seurat` |
 | `results_m4pro/` | truecell 1.0.0 on an Apple M4 Pro, 3 Aug 2026: the sweep the first report was written from | the baseline the two below were measured against. Against `results/` it changes the machine and the release at once, so it is not a controlled comparison of either |
 | `results_refblas/` | the same, before R's BLAS was switched from the reference build it ships with to Accelerate | no result changed anywhere; up to 12.9x off individual steps |
 | `results_predensefix/` | the same, before `find_markers` stopped densifying before it filters | no anchor changed; `find_all_markers` 1.5–3.2x faster on 1/3 to 1/4 of the memory |
