@@ -21,6 +21,9 @@
 eighteen tutorials, and [how the port is checked against R
 Seurat](https://genomicai.github.io/truecell/fidelity/).
 
+📄 **Citing Truecell?** See [Citation](#citation): the paper is in *Frontiers in
+Bioinformatics* ([doi:10.3389/fbinf.2026.1966114](https://doi.org/10.3389/fbinf.2026.1966114)).
+
 **Truecell** is a Python port of the [Seurat](https://satijalab.org/seurat/) single-cell RNA-seq
 analysis framework, implementing Seurat's core data structures, preprocessing pipeline,
 dimensionality reduction, clustering, and marker detection — entirely in Python.
@@ -513,6 +516,33 @@ A green unit suite says nothing about the tutorials on its own.
 | python-igraph | Leiden clustering; `find_clusters(optimizer="igraph")` |
 | leidenalg | Leiden clustering |
 | packaging | Version handling |
+
+---
+
+## Citation
+
+If you use Truecell in published work, please cite the paper that describes it:
+
+> Ismail N, Amarasoma S, Galeas-Pena M and Glover SC (2026).
+> **Truecell reproduces R Seurat's single-cell analysis outputs natively in the Python ecosystem.**
+> *Frontiers in Bioinformatics*, 6, 1966114.
+> https://doi.org/10.3389/fbinf.2026.1966114
+
+```bibtex
+@article{ismail2026truecell,
+  author  = {Ismail, Nuzla and Amarasoma, Shanika and Galeas-Pena, Michelle and Glover, Sarah C.},
+  title   = {Truecell reproduces {R} {Seurat}'s single-cell analysis outputs natively in the {Python} ecosystem},
+  journal = {Frontiers in Bioinformatics},
+  volume  = {6},
+  pages   = {1966114},
+  year    = {2026},
+  doi     = {10.3389/fbinf.2026.1966114}
+}
+```
+
+The article is open access. To cite the exact release you used, add the version from
+`truecell.__version__` (or `pip show truecell`). Truecell is a port of Seurat, so please
+also cite the Seurat papers listed under [Credits](#credits).
 
 ---
 
