@@ -158,18 +158,97 @@ def test_single_model_is_left_alone():
     assert np.array_equal(before, after)
 
 
-def test_skips_when_every_stored_median_is_above_the_minimum():
-    """R's second guard: `all(model_median_umis > min_median_umi)` returns early."""
+def _counts(obj):
+    return obj.assays["SCT"].layers["counts"].tocsc().toarray()
+
+
+def test_skips_when_every_stored_median_already_equals_the_minimum():
+    """R 6.0's second guard: `all(model_median_umis == min_median_umi)` returns early.
+
+    This is the state after a first call, which stamps every model with the minimum.
+    The test counts the work: the second call must not touch the matrix at all.
+    """
+    merged = _two_batch_object()
+    prep_sct_find_markers(merged, verbose=False)
+    marker = merged.assays["SCT"].layers["counts"].tocsc()
+    marker.data = marker.data + 0.0  # same values, so a rewrite would be invisible...
+    merged.assays["SCT"].layers["counts"] = marker
+    prep_sct_find_markers(merged, verbose=False)
+    # ...but a skip keeps this very object, a rewrite replaces it.
+    assert merged.assays["SCT"].layers["counts"] is marker
+
+
+def test_does_not_skip_when_stored_medians_sit_above_the_minimum():
+    """The 5.5.1 rule skipped here. 6.0 corrects: nothing was ever corrected *to* the
+    observed minimum, so the counts are on the wrong scale."""
     merged = _two_batch_object()
     models = merged.assays["SCT"].misc["SCTModel.list"]
     observed_min = min(float(np.median(m["cell_attributes"]["umi"]))
                        for m in models.values())
     for m in models.values():
         m["median_umi"] = observed_min + 1_000_000.0
-    before = merged.assays["SCT"].layers["counts"].tocsc().toarray()
+    before = _counts(merged)
     prep_sct_find_markers(merged, verbose=False)
-    after = merged.assays["SCT"].layers["counts"].tocsc().toarray()
-    assert np.array_equal(before, after)
+    assert not np.array_equal(before, _counts(merged))
+    stamped = {m["median_umi"] for m in
+               merged.assays["SCT"].misc["SCTModel.list"].values()}
+    assert stamped == {observed_min}
+
+
+def test_recorrects_after_a_subset_lowers_the_minimum():
+    """The defect behind the rule change, measured the way R showed it.
+
+    On pbmc3k halves thinned 4x, Seurat 5.5.1 left the counts alone after a subset
+    that dropped the deeper half of the shallow batch (stored 547.5, observed minimum
+    now 437) and 6.0.1 corrected to 437. Here: correct, subset to a lower minimum,
+    correct again, and the counts must move to the new depth.
+    """
+    merged = _two_batch_object(depth_b=4.0)
+    prep_sct_find_markers(merged, verbose=False)
+    models = merged.assays["SCT"].misc["SCTModel.list"]
+    first_min = {m["median_umi"] for m in models.values()}
+    assert len(first_min) == 1
+
+    # keep all of batch b and only the shallower half of batch a (the minimum model)
+    umi_a = models["model1"]["cell_attributes"]["umi"]
+    shallow = list(umi_a.index[umi_a <= umi_a.median()])
+    keep = shallow + [c for c in merged.cell_names() if c.startswith("b")]
+    sub = merged.subset(cells=keep)
+    sub_models = sub.assays["SCT"].misc["SCTModel.list"]
+    new_min = min(float(np.median(m["cell_attributes"]["umi"]))
+                  for m in sub_models.values())
+    assert new_min < next(iter(first_min)), "fixture did not lower the minimum"
+
+    before = _counts(sub)
+    prep_sct_find_markers(sub, verbose=False)
+    assert not np.array_equal(before, _counts(sub))
+    assert {m["median_umi"] for m in
+            sub.assays["SCT"].misc["SCTModel.list"].values()} == {new_min}
+
+
+def test_subset_trims_each_models_cell_table_and_drops_an_emptied_model():
+    """Seurat's `subset.SCTAssay`: cell.attributes cut to the cells that remain, a model
+    with none removed, and the stored `median_umi` untouched."""
+    merged = _two_batch_object()
+    models = merged.assays["SCT"].misc["SCTModel.list"]
+    stored = {n: m["median_umi"] for n, m in models.items()}
+
+    only_a = [c for c in merged.cell_names() if c.startswith("a")][:40]
+    sub = merged.subset(cells=only_a)
+    out = sub.assays["SCT"].misc["SCTModel.list"]
+    assert list(out) == ["model1"], "the model with no cells left must be removed"
+    assert set(out["model1"]["cell_attributes"].index) == set(only_a)
+    assert out["model1"]["median_umi"] == stored["model1"]
+    # the parent is not edited in place
+    assert len(models["model1"]["cell_attributes"]) > len(only_a)
+    assert list(models) == ["model1", "model2"]
+
+
+def test_subset_by_features_leaves_the_models_alone():
+    merged = _two_batch_object()
+    sub = merged.subset(features=merged.feature_names()[:50])
+    assert sub.assays["SCT"].misc["SCTModel.list"] is not None
+    assert list(sub.assays["SCT"].misc["SCTModel.list"]) == ["model1", "model2"]
 
 
 def test_is_idempotent():

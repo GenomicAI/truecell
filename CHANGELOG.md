@@ -56,6 +56,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after about 15 minutes with no step run. A new workflow re-runs only those legs,
   30 minutes later, up to three times. A leg that ran and failed is left red.
 
+### Fixed
+
+Both found by measuring Seurat's own 5.6 and 6.0 fixes one at a time in R, under 5.5.1
+and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
+
+- **`project_data` returned plain strings for a categorical label.** Seurat 6.0.0
+  keeps the source's factor, with its levels in their order, unused levels included,
+  and `ordered`. A categorical column now comes back categorical; a string column
+  stays a string. The vote itself is unchanged.
+- **`prep_sct_find_markers` skipped when it should not, and `subset` left the SCT
+  models stale.** The skip rule was Seurat 5.5.1's: it skipped whenever every stored
+  depth was above the observed minimum, which is the state after a subset removes the
+  shallowest cells, so the counts stayed corrected to a depth no cell had any more.
+  Seurat 6.0 skips only when every stored depth equals the minimum. Separately,
+  `Assay5.subset` copied each model's cell table whole, so a subset could never
+  lower the observed minimum; it now trims the table to the cells that remain and
+  drops a model left with none, as `subset.SCTAssay` does.
+
 ## [2.2.0] - 2026-12-06
 
 Python 3.14 support, a corrected licence line, and two small fixes. Nothing here
