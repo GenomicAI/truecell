@@ -65,6 +65,10 @@ same runs on Linux x86-64.
 | 17 | [Visium — the Spatial Container](visium_vignette.md) | 2,695 spots · 10x V1_Mouse_Brain_Sagittal_Anterior | The Visium loader and container: `Load10X_Spatial`/`Read10X_Image` ↔ `load_visium` · `VisiumV2` · `ScaleFactors` · `Radius` · `GetTissueCoordinates` · `SpatialDimPlot` ↔ `spatial_dim_plot` — **24 of 24 anchors match**, 17 exactly, coordinates to `max\|dx\| = 0`. **The first tutorial where Seurat is the one that's wrong**: it stores `spot_diameter_fullres` in the FOV's `radius`, which the slide's fixed 100 µm pitch shows is a diameter, and `Radius()` on its own `VisiumV2` returns `NULL`. **Caught one truecell bug** (the tissue image came back 255× apart depending on whether matplotlib or Pillow was installed) and **aligned three defaults** to Seurat | Spatial |
 | 18 | [Anchor Internals — CCA & RPCA](anchors_vignette.md) | 2,400 cells · CTRL/STIM · ifnb (Kang 2018) | Both anchor paths at the level of the anchors and embeddings themselves, not the clustering they produce: v4 `FindIntegrationAnchors` ↔ `find_integration_anchors` · `IntegrateData` ↔ `integrate_data` · `RunCCA` · `ReciprocalProject` · `ScoreAnchors` · `FilterAnchors` · `FindWeights`; v5 `IntegrateLayers` ↔ `integrate_layers` · `IntegrateEmbeddings` — **RPCA agrees on 100 % of Seurat's v4 anchors** (649/649) and **30/30 PCs** on the v5 embedding, up from 1/30; CCA v4 anchors **99.9 %**, up from 70.0 %. **Caught eighteen bugs, all fixed** — CCA standardizing vs L2-normalizing, sklearn's randomized SVD drifting reciprocal-PCA's trailing PCs, `integrate_layers` silently running v4's `IntegrateData` behind the v5 `IntegrateEmbeddings` name, and a symmetrized KNN graph plus a missing SNN diagonal | Advanced |
 
+Not in the table because it compares nothing with R: the
+[end-to-end example](#end-to-end-example-your-own-data) is a template for
+running the same pipeline on your own data.
+
 ---
 
 ## Quick Start
@@ -1141,6 +1145,29 @@ running v4's `IntegrateData` behind the v5 `IntegrateEmbeddings` name, and
 corrupt reciprocal PCA, which standardizes per-dimension and is not rotation
 invariant. RPCA now agrees with Seurat on every v4 anchor and all 30 v5
 embedding dimensions, up from 1 of 30.
+
+---
+
+## End-to-end example: your own data
+
+> **Walkthrough:** [`run_scrna_pipeline.md`](run_scrna_pipeline.md)
+
+Not a fidelity check. It runs the standard pipeline (QC, LogNormalize, variable
+features, PCA, neighbours, Louvain clusters, UMAP, Wilcoxon markers) on a 10x
+folder, an `.h5ad` file or the built-in PBMC 3k, and writes files someone else
+can use: `cell_metadata.csv`, `markers_all.csv`, `markers_top.csv`, a UMAP,
+feature and dot plot, `summary.json`, and with `--h5ad` an `analysis.h5ad`.
+
+```bash
+python tutorials/run_scrna_pipeline.py                                  # built-in PBMC 3k
+python tutorials/run_scrna_pipeline.py --input path/to/10x_matrix_dir  # your own 10x data
+python tutorials/run_scrna_pipeline.py --input data.h5ad --h5ad       # AnnData in, AnnData out
+python tutorials/run_scrna_pipeline.py --help                          # every flag
+```
+
+Output goes to `tutorials/output/` unless you pass `--output-dir`. On PBMC 3k it
+ends with 2,638 cells and 9 clusters, as Tutorial 1 does. Contributed by Jing Lin
+(#159).
 
 ---
 

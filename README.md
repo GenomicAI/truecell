@@ -211,6 +211,10 @@ Not a fidelity check, but a template for your own data: the
 takes a 10x folder, an `.h5ad` file or the built-in PBMC 3k and writes cell
 metadata, marker tables, plots and a `summary.json`.
 
+Each line below runs a tutorial's Python side. The R side, and the `--report`
+step that compares the two, are in each tutorial's section of
+[`tutorials/README.md`](https://github.com/GenomicAI/truecell/blob/main/tutorials/README.md).
+
 ```bash
 # Tutorial 1 — PBMC 3k
 python tutorials/pbmc3k_tutorial.py && python tutorials/generate_plots.py
@@ -242,6 +246,12 @@ python tutorials/panc8_reference_mapping_tutorial.py && python tutorials/generat
 # Tutorial 10 — Cell-cycle & module scoring (downloads ~66 MB, shared with Mixscape)
 python tutorials/thp1_cellcycle_tutorial.py && python tutorials/generate_cellcycle_plots.py
 
+# Tutorial 11 — Dimensional-reduction extras (downloads ~8 MB)
+python tutorials/pbmc3k_dimreduc_tutorial.py && python tutorials/generate_dimreduc_plots.py
+
+# Tutorial 12 — Leverage-score sketching (needs the one-time ifnb export, as Tutorial 8)
+python tutorials/ifnb_sketch_tutorial.py && python tutorials/generate_sketch_plots.py
+
 # Tutorial 13 — The object model (downloads ~24 MB, shared with Tutorial 1)
 python tutorials/pbmc3k_objects_tutorial.py && python tutorials/generate_objects_plots.py
 
@@ -250,6 +260,15 @@ python tutorials/xenium_svf_tutorial.py && python tutorials/generate_svf_plots.p
 
 # Tutorial 15 — The DE test suite (downloads ~24 MB, shared with Tutorial 1)
 python tutorials/pbmc3k_de_tutorial.py && python tutorials/generate_de_plots.py
+
+# Tutorial 16 — Out of core (downloads ~24 MB, shared with Tutorial 1)
+python tutorials/lazy_bpcells_tutorial.py && python tutorials/generate_lazy_plots.py
+
+# Tutorial 17 — Visium (downloads ~64 MB)
+python tutorials/visium_tutorial.py && python tutorials/generate_visium_plots.py
+
+# Tutorial 18 — Anchor internals (needs the one-time ifnb export; its figures need the R side)
+python tutorials/anchors_tutorial.py
 
 # Runnable application example — counts in, deliverable files out
 python tutorials/run_scrna_pipeline.py                                  # built-in PBMC 3k
