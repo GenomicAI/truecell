@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import truecell  # noqa: E402
 from truecell.lazy import LazyMatrix, write_lazy_matrix  # noqa: E402
-from truecell.preprocessing import _log_normalize, _loess2, _vst_hvg  # noqa: E402
+from truecell.preprocessing import _log_normalize, _loess_interpolate, _vst_hvg  # noqa: E402
 from truecell.truecell import create_truecell_object  # noqa: E402
 
 
@@ -418,7 +418,7 @@ def test_loess_gives_one_fitted_value_per_distinct_x():
     x, y = _loess_input()
     assert len(np.unique(x)) < len(x), "fixture must contain ties to be a test"
 
-    fitted = _loess2(x, y, frac=0.3)
+    fitted = _loess_interpolate(x, y, span=0.3)
     for value in np.unique(x):
         spread = np.ptp(fitted[x == value])
         assert spread == 0.0, f"x={value} got fitted values spanning {spread:.3e}"
@@ -432,21 +432,30 @@ def test_loess_is_invariant_to_input_row_order():
     inverse[perm] = np.arange(len(x))
 
     np.testing.assert_array_equal(
-        _loess2(x, y, frac=0.3), _loess2(x[perm], y[perm], frac=0.3)[inverse]
+        _loess_interpolate(x, y, span=0.3), _loess_interpolate(x[perm], y[perm], span=0.3)[inverse]
     )
 
 
 def test_loess_does_not_amplify_a_rounding_level_perturbation():
     """A 1e-15 nudge to x moved fitted values by up to 29 %, because it
-    reshuffled tied runs under an unstable sort. Any 1e-14-scale difference —
-    a different BLAS, a different summation order, a different platform —
-    was enough to move the HVG statistics."""
+    reshuffled tied runs under an unstable sort. Any 1e-14-scale difference --
+    a different BLAS, a different summation order, a different platform --
+    was enough to move the HVG statistics.
+
+    The nudge here keeps every tie: R's kd-tree cuts at gaps between distinct
+    values, so a nudge that breaks ties moves R's own fit by ~3e-3, and the
+    port must follow it (tests/test_loess_vs_r.py checks that against R). What
+    must not happen is movement when the ties, and so the tree, are unchanged.
+    """
     x, y = _loess_input()
     rng = np.random.default_rng(2)
-    nudged = x * (1 + rng.choice([-1.0, 1.0], size=x.shape) * 1e-15)
+    values, inverse = np.unique(x, return_inverse=True)
+    factor = 1 + rng.choice([-1.0, 1.0], size=values.shape) * 1e-15
+    nudged = (values * factor)[inverse]
+    assert len(np.unique(nudged)) == len(values), "the nudge must keep every tie"
 
-    base = _loess2(x, y, frac=0.3)
-    moved = _loess2(nudged, y, frac=0.3)
+    base = _loess_interpolate(x, y, span=0.3)
+    moved = _loess_interpolate(nudged, y, span=0.3)
     scale = np.maximum(np.abs(base), np.abs(moved))
     nonzero = scale > 0
     worst = float((np.abs(base - moved)[nonzero] / scale[nonzero]).max())
@@ -467,3 +476,24 @@ def test_hvg_ties_break_by_ascending_index_like_r_order():
             assert list(tied) == sorted(tied), (
                 f"ties at {value} came out as {list(tied)}, not ascending index"
             )
+
+
+@pytest.mark.parametrize("layout", ["sparse", "dense"])
+def test_vst_variance_is_two_pass_like_seurats(layout):
+    """Seurat's SparseRowMeanVarLegacy sums the squared deviations of the
+    non-zeros, then adds (ncells - nnz) * mean^2 for the zeros. truecell used
+    E[x^2] - E[x]^2, which cancels: a gene near 1e6 counts with variance ~1
+    loses about twelve digits that way. The loess fits log10(variance), so the
+    error went straight into variance.expected."""
+    rng = np.random.default_rng(5)
+    n_cells = 300
+    big = 1e6 + rng.integers(0, 4, size=n_cells)               # mean 1e6, var ~1
+    sparse_row = np.where(rng.random(n_cells) < 0.2, rng.integers(1, 9, n_cells), 0)
+    rest = rng.poisson(rng.exponential(2.0, size=(40, 1)), size=(40, n_cells))
+    dense = np.vstack([big, sparse_row, rest]).astype(float)
+    data = sp.csc_matrix(dense) if layout == "sparse" else dense
+
+    _, means, variances, _, _ = _vst_hvg(data, nfeatures=5)
+
+    np.testing.assert_allclose(means, dense.mean(axis=1), rtol=1e-15)
+    np.testing.assert_allclose(variances, dense.var(axis=1, ddof=1), rtol=1e-12)

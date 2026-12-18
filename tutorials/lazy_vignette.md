@@ -36,10 +36,11 @@ The second question turned out to be the interesting one.
 
 ## Result
 
-**14 of 14 compared anchors match**, 7 of them exactly. truecell's out-of-core
+**15 of 15 compared anchors match**, 8 of them exactly. truecell's out-of-core
 pipeline reproduces Seurat's *in-memory* pipeline to ~1e-15 on normalisation,
-mean, variance and scaled data, and selects **1998 of Seurat's 2000** variable
-features.
+mean, variance and scaled data, to 2.6e-13 on the standardized variance, and
+selects **1999 of Seurat's 2000** variable features. The one it doesn't is an
+exact tie at rank 2000 (below).
 
 But the headline is the control, which is Seurat run against itself:
 
@@ -65,21 +66,38 @@ two* below.
 
 ---
 
-## The one real residual
+## The loess, which was the one real residual
 
-`variance.standardized` differs from Seurat by **7.6e-3**. It traces cleanly:
+`variance.standardized` used to differ from Seurat by **7.6e-3**, and it traced
+cleanly to one place. It is proportional to `1 / variance.expected`, that is
+`10^loess_fitted`, and truecell fitted the loess directly at every point. R's
+`loess` does not. Its default `surface = "interpolate"` builds a kd-tree over
+`x`, fits the local quadratic only at the tree's vertices (keeping the slope
+there too), and evaluates everything else by cubic Hermite interpolation between
+the two vertices around it. The two surfaces agree at the vertices and nowhere
+else, by up to **2.5e-2** on pbmc3k's expected variance.
 
-- `variance.standardized` is proportional to `1 / variance.expected`
-- `variance.expected` is `10^loess_fitted`
-- truecell's `_loess2` is a NumPy local-quadratic fit; R's `loess` is the cloess
-  Fortran with kd-tree interpolation
-- the two differ by up to **2.5e-2** on the expected variance
+`_loess_interpolate` now ports that surface from R's `loessf.f` (`ehg126`/
+`ehg124` for the tree, `ehg127` for the vertex fits, `ehg128` for the
+interpolation). It is checked against `stats::loess` directly on eleven inputs
+built to stress the tree (`tests/test_loess_vs_r.py`, 1.4e-14 worst case). On
+this run:
 
-The inputs are not in question — mean and variance agree to **1.5e-13**. This is
-a pre-existing smoother difference and has nothing to do with going out of core.
-It is the reason `vst_selected_head` is reported rather than matched: genes whose
-standardized variance sits within 7.6e-3 of each other reorder, so the *head* of
-the ranked list is not a stable comparison. The *set* is, and 1998/2000 agree.
+| | before | now |
+|---|---|---|
+| `variance.standardized`, head | 7.6e-3 | **2.6e-13** |
+| `variance`, head | 1.5e-13 | **2.3e-16** (now two-pass, like Seurat) |
+| top-20 selected, in order | reported only | **matched** |
+| variable features shared | 1998 / 2000 | **1999 / 2000** |
+
+The last gene is not a residual. HEMGN and GINS2 have identical counts in
+these 2,638 cells (2,623 zeros, fourteen 1s, one 3), so their scores are
+mathematically equal. R computes them one ulp apart, and that ulp puts GINS2 at
+rank 2000. Which of two exactly tied genes R ranks first is decided below the
+last bit of its arithmetic, BLAS included (this machine's R runs its loess on
+Accelerate). Moving R's own `variance.expected` by ±1 ulp reorders 135 positions
+of its own top 2,000 on pbmc3k. No implementation short of a bit-identical one
+can reproduce that tie-break, and either choice is equally correct.
 
 ---
 
@@ -157,6 +175,12 @@ themselves by `y`. Checked against R before being adopted:
 It moved *toward* R. Of the 6 genes it swapped in HVG selection, **all 6 it
 added are ones Seurat picks**, and only 1 of 6 it dropped was — overlap with
 Seurat 99.65 % → **99.90 %**.
+
+`_loess2` has since been retired. vst now uses `_loess_interpolate`, the port of
+R's own interpolating surface described above. A tie-preserving 1e-15 nudge
+moves it by nothing measurable. A nudge that *breaks* ties moves it by ~3e-3,
+because R's kd-tree cuts at gaps between distinct values, and R's own fit moves
+by the same 3e-3 (`tests/test_loess_vs_r.py` checks both against R).
 
 A related one: `argsort(v)[::-1]` breaks ties by *descending* index, where R's
 `head(order(x, decreasing = TRUE), n)` breaks them ascending. Both HVG selectors

@@ -26,7 +26,7 @@ both fixed in the same pull request as this tutorial:
    fixed basis cannot rotate to absorb the scrambled signal, so the permuted
    loadings came out too small and ordinary noise looked extreme against them.
    On the pure-noise PCs 14-20, that put **109-203** of 2000 features below
-   p ≤ 1e-5 where R finds **0-5**.
+   p ≤ 1e-5 where R found **0-5** (on the Seurat 5.5.1 reference).
 2. **The aggregation was the wrong test.** R's ``ScoreJackStraw`` runs
    ``prop.test`` on the count of features below ``score.thresh`` against the
    count expected under a uniform null. Truecell ran a one-sided KS test against
@@ -34,8 +34,8 @@ both fixed in the same pull request as this tutorial:
    all 20 pbmc3k PCs was **8.1e-112**, so no PC ever failed.
 
 Together they made the function unable to do its one job: truecell kept **all 20**
-PCs where Seurat kept 13. After the fix truecell keeps **13-15** depending on the
-seed, against Seurat's deterministic 13, and that spread is asserted by
+PCs where Seurat kept 13. After the fix truecell keeps **13-15** on most seeds,
+against Seurat's deterministic 14, and that spread is asserted by
 :data:`BANDS` rather than described. A third, smaller
 gap is closed too — ``JackStrawData.fake_reduction_scores`` was declared but
 never populated, where R stores the null.
@@ -46,11 +46,10 @@ show where any residual difference comes from.
 
 What remains is permutation scatter, not a defect. R fixes each replicate's seed
 to its loop index, so ``JackStraw`` there returns the same answer on every run;
-truecell seeds from its ``seed`` argument. Over a 60-seed sweep it keeps 12, 13, 14
-or 15 PCs — 2, 28, 11 and 19 seeds respectively — so R's deterministic **13 is
-also truecell's modal answer**, and the worst case is 2 PCs either side. That
-measured spread is what :data:`BANDS` asserts; the scatter is the method's, not
-the port's.
+truecell seeds from its ``seed`` argument. Over a 60-seed sweep it keeps 10 to 16
+PCs — 2, 1, 2, 32, 12, 10 and 1 seeds respectively — with 13 the mode, against
+R's deterministic 14, so the worst case is 4 PCs from R. That measured spread is
+what :data:`BANDS` asserts; the scatter is the method's, not the port's.
 
 ICA and t-SNE need a different yardstick. Independent components are defined
 only up to sign and order, and t-SNE coordinates are not comparable across
@@ -142,29 +141,34 @@ KNN_K = 30                   # neighbourhood size for the structure comparisons
 # in prose: "R's deterministic 13 sits at the bottom of truecell's spread". Prose
 # does not fail, so a regression that landed on 15 read the same as a good run
 # that landed on 15. These are measured, not asserted from one run — a 60-seed
-# sweep of `jack_straw` against the same R reference gave keeps of 12/13/14/15
-# for 2/28/11/19 seeds, and a Jaccard against R's significant set of 0.8125 at
-# worst and 0.8750 at the median.
+# sweep of `jack_straw` against the same R reference gave keeps of
+# 10/11/12/13/14/15/16 for 2/1/2/32/12/10/1 seeds against R's 14, and a Jaccard
+# against R's significant set of 0.75 at worst and 0.867 at the median.
+#
+# Re-measured 2026-12 when vst's loess became R's: the HVG set moved by two
+# genes, R's cutoff moved 13 -> 14 with it, and truecell's spread widened from
+# 12-15 to 10-16. Before that, against R's 13, it was 12/13/14/15 for
+# 2/28/11/19 seeds and the gap band was [0, 2].
 BANDS = {
     "jackstraw_keep_gap": Band(
-        0, 2,
+        0, 4,
         "|truecell - R| over the PC cutoff. R's JackRandom seeds each replicate "
-        "from its loop index so R is deterministic at 13; truecell seeds from its "
-        "`seed` argument and spans 12-15 over 60 seeds, with 13 the mode. A gap "
-        "of 3 is outside anything the permutation scatter produces."),
+        "from its loop index so R is deterministic at 14; truecell seeds from its "
+        "`seed` argument and spans 10-16 over 60 seeds, with 13 the mode. A gap "
+        "of 5 is outside anything the permutation scatter produces."),
     "significant_agreement": Band(
         0.75, 1.0,
-        "Jaccard between the two tools' significant-PC sets: 0.8125 worst and "
-        "0.8750 median over the 60 seeds. The floor sits below the measured "
-        "worst case on purpose — R's own set includes stray post-cutoff PCs "
-        "(15 and 19 in the current reference), so this number moves with R's "
+        "Jaccard between the two tools' significant-PC sets: 0.75 worst and "
+        "0.867 median over the 60 seeds. The floor is the measured worst case "
+        "— R's own set includes a stray post-cutoff PC "
+        "(19 in the current reference), so this number moves with R's "
         "noise tail as well as truecell's, and it is the *cutoff* that the band "
         "above pins."),
     "pca_basis_aligned_through": Band(
-        13, JS_DIMS,
+        14, JS_DIMS,
         "Step 0's precondition, not a result. The per-PC JackStraw comparison "
         "is only like-for-like while the two bases are matched one-to-one and "
-        "in order; it has to reach at least R's cutoff of 13 or the cutoff "
+        "in order; it has to reach at least R's cutoff of 14 or the cutoff "
         "itself is being read off components the two tools number differently."),
     "pca_basis_median_r": Band(
         0.95, 1.0,

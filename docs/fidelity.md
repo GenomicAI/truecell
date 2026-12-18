@@ -141,15 +141,17 @@ Real, understood, and not going away:
 modularity optimiser, so the same graph gives the same partition: every one of 12
 runs on PBMC 3k's SNN graph, and Seurat's 16 clusters on ifnb's RPCA graph, cell
 for cell. End to end each tool builds its own graph, and on PBMC 3k the two
-partitions agree at ARI 0.928, nine clusters on both sides. Where edge weights tie
+partitions agree at ARI 0.979, nine clusters on both sides. Where edge weights tie
 exactly, Seurat's own partition depends on the processor: built for arm64, its C++
 fuses a multiply-add that flips near-tied moves. truecell follows the x86_64 build,
 as it does for `clara`.
 
-**Variable-feature selection jitters at the boundary.** 1,998 of 2,000 genes
-shared on PBMC 3k. The genes that swap sit at ranks 1916–2016, where
-standardized variances differ in the third decimal. Harmless in itself — but it
-changes which genes a later stage sees, which is why references have to be
+**Variable-feature selection breaks exact ties the way the BLAS does.** vst's
+loess is R's own interpolating fit, so standardized variances agree with
+Seurat's to about 1e-13, and 1,999 of 2,000 genes are shared on PBMC 3k. The
+one that swaps is an exact tie: two genes with identical counts, which R orders
+by its last bit, and that bit depends on the BLAS R was linked against. Harmless
+in itself, but it changes which genes a later stage sees, which is why references have to be
 regenerated together rather than piecemeal.
 
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
