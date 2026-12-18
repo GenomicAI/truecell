@@ -1,0 +1,43 @@
+cff-version: 1.2.0
+message: >-
+  If you use Truecell in published work, please cite the paper below. Truecell is a
+  port of Seurat, so please also cite the Seurat papers listed in the README.
+title: Truecell
+type: software
+abstract: >-
+  Truecell is a Python port of the Seurat single-cell RNA-seq analysis framework:
+  Seurat's data structures, preprocessing, dimensionality reduction, clustering,
+  marker detection, integration and spatial analysis, checked against R Seurat.
+authors:
+  - family-names: Amarasoma
+    given-names: Shanika
+  - family-names: Ismail
+    given-names: Nuzla
+repository-code: "https://github.com/GenomicAI/truecell"
+url: "https://genomicai.github.io/truecell/"
+license: MIT
+keywords:
+  - single-cell
+  - RNA-seq
+  - bioinformatics
+  - Seurat
+  - Python
+preferred-citation:
+  type: article
+  authors:
+    - family-names: Ismail
+      given-names: Nuzla
+    - family-names: Amarasoma
+      given-names: Shanika
+    - family-names: Galeas-Pena
+      given-names: Michelle
+    - family-names: Glover
+      given-names: Sarah C.
+  title: "Truecell reproduces R Seurat's single-cell analysis outputs natively in the Python ecosystem"
+  journal: "Frontiers in Bioinformatics"
+  volume: 6
+  start: 1966114
+  year: 2026
+  month: 12
+  doi: "10.3389/fbinf.2026.1966114"
+  url: "https://doi.org/10.3389/fbinf.2026.1966114"
