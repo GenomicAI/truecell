@@ -6,6 +6,7 @@ ScaleData(), and PercentageFeatureSet().
 from __future__ import annotations
 
 import re
+import warnings
 from typing import Optional
 
 import numpy as np
@@ -484,29 +485,38 @@ def _vst_hvg(
         # different feature set (and, through PCA, a different clustering) from
         # the in-memory one. One implementation cannot disagree with itself.
         row_sum = np.zeros(n_genes)
-        row_sum_sq = np.zeros(n_genes)
         for block in _cell_blocks(data, _CELL_BLOCK):
-            vals = block.data.astype(float)
-            row_sum += np.bincount(block.indices, weights=vals, minlength=n_genes)
-            row_sum_sq += np.bincount(block.indices, weights=vals * vals,
-                                      minlength=n_genes)
+            row_sum += np.bincount(block.indices, weights=block.data.astype(float),
+                                   minlength=n_genes)
         means = row_sum / n_cells
-        mean_sq = row_sum_sq / n_cells
+
+        # Two passes, as Seurat's SparseRowMeanVarLegacy does: the squared
+        # deviations of the non-zeros, then (ncells - nnz) * mean^2 for the
+        # zeros it never visits. The one-pass E[x^2] - E[x]^2 it replaced
+        # cancelled to 1.6e-11 on pbmc3k; this agrees with R to 3e-16.
+        dev_sq = np.zeros(n_genes)
+        nnz = np.zeros(n_genes, dtype=np.int64)
+        for block in _cell_blocks(data, _CELL_BLOCK):
+            rows = block.indices
+            nnz += np.bincount(rows, minlength=n_genes)
+            dev = block.data.astype(float) - means[rows]
+            dev_sq += np.bincount(rows, weights=dev * dev, minlength=n_genes)
+        variances = (dev_sq + (n_cells - nnz) * means ** 2) / (n_cells - 1)
     else:
         d = np.asarray(data, dtype=float)
         means = d.mean(axis=1)
-        mean_sq = (d ** 2).mean(axis=1)
-
-    # Sample variance (denominator N-1), matching Seurat's SparseRowVar2.
-    variances = (mean_sq - means ** 2) * (n_cells / (n_cells - 1))
+        # Sample variance (denominator N-1), two-pass like the sparse path.
+        variances = ((d - means[:, None]) ** 2).sum(axis=1) / (n_cells - 1)
 
     valid = variances > 0
     valid_idx = np.where(valid)[0]
     lm_valid = np.log10(means[valid_idx])
     lv_valid = np.log10(variances[valid_idx])
 
-    # Seurat uses loess(degree = 2) for vst; use the local-quadratic fitter.
-    fitted_valid = _loess2(lm_valid, lv_valid, frac=loess_span)
+    # Seurat calls loess(log10(variance) ~ log10(mean), span = loess.span),
+    # whose default surface interpolates over a kd-tree rather than fitting at
+    # every point; `_loess_interpolate` reproduces that surface exactly.
+    fitted_valid = _loess_interpolate(lm_valid, lv_valid, span=loess_span)
 
     expected_var = np.zeros(n_genes)
     expected_var[valid_idx] = 10.0 ** fitted_valid
@@ -555,103 +565,169 @@ def _vst_hvg(
     return top_idx, means, variances, expected_var, var_standardized
 
 
-def _loess_fit(x: np.ndarray, y: np.ndarray, frac: float = 0.3) -> np.ndarray:
-    """Fit a LOESS curve using statsmodels (with robustness iterations).
+def _loess_interpolate(
+    x: np.ndarray, y: np.ndarray, span: float = 0.3, cell: float = 0.2,
+) -> np.ndarray:
+    """Fitted values of R's ``loess(y ~ x, span = span, degree = 2)``, 1-D.
 
-    Returns predicted y values at the input x points (in original order).
-    Uses bisquare robustness iterations to down-weight outliers, matching
-    robust LOESS behavior for HVG detection.
+    R does not fit a local regression at every observation. Its default
+    ``surface = "interpolate"`` (``lowesb`` then ``lowese`` in
+    ``src/library/stats/src/loessf.f``) does three things, each reproduced here:
+
+    1. **kd-tree** (``ehg126``, ``ehg124``). The bounding box is ``range(x)``
+       widened by 0.5 % each side. A cell holding more than
+       ``fc = floor(n * span * cell)`` points is split at the median of its
+       sorted x; when the median sits inside a tied run the cut moves to the
+       nearest gap between distinct values, searching at offsets
+       0, +1, -1, +2, ... A cell whose cut would fall on one of its own
+       boundaries stays a leaf. In one dimension the leaves are the intervals
+       between consecutive vertices, so only the vertex set is needed.
+    2. **Vertex fits** (``ehg139`` → ``ehg127``). At every vertex ``q`` a
+       weighted quadratic is fitted to the ``nf = floor(n * span + 1e-5)``
+       nearest observations with tricube weights on
+       ``sqrt(dist² / rho)``, ``rho`` the ``nf``-th smallest squared distance.
+       The least-squares problem is solved R's way: columns equilibrated, a QR
+       factorisation, then an SVD of R with singular values at or below
+       ``100 * eps * sigma_1`` dropped. Both the value and the slope at ``q``
+       are kept.
+    3. **Cubic Hermite interpolation** (``ehg128``) between the two vertices
+       bounding each observation's leaf, from the vertex values and slopes.
+
+    A direct fit at every observation, which truecell used before, agrees at
+    the vertices and nowhere else: it differed from R by up to 2.5e-2 on
+    pbmc3k's ``variance.expected``. This port agrees to 9.4e-14 there, and R
+    itself is 5.1e-14 from a 50-digit evaluation of the same surface.
+    Weights are all 1 here, as in Seurat's call, and ``family = "gaussian"``
+    means no robustness iterations.
     """
-    try:
-        from statsmodels.nonparametric.smoothers_lowess import lowess
-        return lowess(y, x, frac=frac, it=3, delta=0.0, return_sorted=False)
-    except ImportError:
-        return _loess2(x, y, frac=frac)
-
-
-def _loess2(x: np.ndarray, y: np.ndarray, frac: float = 0.3, batch_size: int = 200) -> np.ndarray:
-    """Degree-2 (local quadratic) LOESS matching R's loess(degree=2, family='gaussian').
-
-    For each query point x₀, fits:
-        ŷ(x₀) = β₀  from  min Σᵢ w(xᵢ)·[yᵢ − β₀ − β₁(xᵢ−x₀) − β₂(xᵢ−x₀)²]²
-    where w is the tricube kernel over the k nearest neighbours (k = ceil(frac·n)).
-
-    The fit is evaluated once per **distinct** x and broadcast back, and each
-    neighbourhood is chosen by distance rather than by position in the sorted
-    array. Both are needed to hold R's invariant that a fitted value is a
-    function of x alone: ties are common here (on pbmc3k 85 % of genes share a
-    ``log10(mean)`` with another gene, the largest run being 627 genes), and
-    windowing by position hands the members of a tied run different
-    neighbourhoods, so their fits differ according to how an unstable sort
-    happened to order them. Neighbourhoods still span observations, duplicates
-    included, which is what ``span`` means to R.
-    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
     n = len(x)
-    k = max(int(np.ceil(frac * n)), 6)
+    nf = min(n, int(np.floor(n * span + 1e-5)))
+    if nf <= 0:
+        raise ValueError("span is too small")
+    if nf - 1 < 3:
+        # loessf.f warning 104: the local quadratic has three coefficients.
+        raise ValueError(f"loess needs more than 3 points in a neighbourhood; got {nf}")
 
-    # Lexicographic, so that a tied run is ordered by y rather than by however
-    # the caller happened to supply it. Without that the window sums accumulate
-    # in a caller-dependent order and the fit moves in its last bits when the
-    # rows are merely permuted.
-    sort_idx = np.lexsort((y, x))
-    xs = x[sort_idx]
-    ys = y[sort_idx]
+    # Work on the data sorted by (x, y), so that the rows of every local fit
+    # arrive in an order that does not depend on how the caller supplied them.
+    # Without it the least-squares sums accumulate in a caller-dependent order
+    # and permuting the rows moves the fit in its last bits.
+    order = np.lexsort((y, x))
+    fitted = np.empty(n)
+    fitted[order] = _loess_interpolate_sorted(x[order], y[order], span, cell, nf)
+    return fitted
 
-    # Query points are the distinct x values; `inverse` maps every observation
-    # back to the fit computed for its own x.
-    xu, inverse = np.unique(x, return_inverse=True)
-    m = len(xu)
-    fitted_u = np.empty(m)
 
-    # Window start per query point, by distance. The optimal start is
-    # non-decreasing in x₀, so one left-to-right sweep finds them all.
-    starts = np.empty(m, dtype=np.intp)
-    left = 0
-    limit = max(n - k, 0)
-    for q in range(m):
-        x0 = xu[q]
-        while left < limit and (x0 - xs[left]) > (xs[left + k] - x0):
-            left += 1
-        starts[q] = left
+def _loess_kd_vertices(xs: np.ndarray, span: float, cell: float) -> np.ndarray:
+    """Sorted vertices of R's loess kd-tree over sorted 1-D ``xs``.
 
-    for b0 in range(0, m, batch_size):
-        b1 = min(b0 + batch_size, m)
-        nb = b1 - b0
+    ``ehg126`` (bounding box) and ``ehg124`` (cell splitting) from
+    ``loessf.f``; see `_loess_interpolate`. In one dimension the leaves are
+    exactly the intervals between consecutive vertices.
+    """
+    n = len(xs)
+    alpha, beta = xs[0], xs[-1]
+    mu = 0.005 * max(beta - alpha, 1e-10 * max(abs(alpha), abs(beta)) + 1e-30)
+    lo_bound, hi_bound = alpha - mu, beta + mu
 
-        lefts = starts[b0:b1]
-        win_idx = lefts[:, np.newaxis] + np.arange(min(k, n))   # (nb, k)
-        xw = xs[win_idx]   # (nb, k)
-        yw = ys[win_idx]   # (nb, k)
-        xi = xu[b0:b1, np.newaxis]   # (nb, 1)
+    fc = int(np.floor(n * (span * cell)))   # ifloor(iv(3) * wv(2)), wv(2) = span*cell
+    cap = max(200, n)                        # ncmax = nvmax
+    vertices = [lo_bound, hi_bound]
+    cells = [(1, n, lo_bound, hi_bound)]     # Fortran's 1-based positions in xs
+    p = 0
+    while p < len(cells):
+        l, u, vlo, vhi = cells[p]
+        p += 1
+        # `diam <= fd` never holds: fd = 0 and every cell has positive width.
+        if u - l + 1 <= fc:
+            continue
+        # R's tree stops growing when it would outrun its preallocated cells
+        # (ncmax) or vertices (nvmax), with a "k-d tree limited by memory"
+        # warning. Only a tiny `cell` gets here.
+        if cap < len(cells) + 2 or cap < len(vertices) + 1:
+            continue
+        m0 = (l + u) // 2
+        m, offset = m0, 0
+        # All ties go with the high son: walk out from the median, at offsets
+        # 0, +1, -1, +2, -2, ..., to the nearest gap between distinct values.
+        # With no gap inside the cell the cut stays at the median.
+        while l <= m0 + offset < u:
+            j = m0 + offset
+            if xs[j - 1] == xs[j]:          # positions j and j+1, 1-based
+                offset = -offset
+                if offset >= 0:
+                    offset += 1
+            else:
+                m = j
+                break
+        split = xs[m - 1]
+        if split == vlo or split == vhi:
+            continue
+        cells.append((l, m, vlo, split))
+        cells.append((m + 1, u, split, vhi))
+        vertices.append(split)
+    return np.sort(np.asarray(vertices))
 
-        # Tricube weights
-        d = np.abs(xw - xi)
-        dmax = np.maximum(d.max(axis=1, keepdims=True), 1e-10)
-        u = d / dmax
-        w = np.maximum(1.0 - u ** 3, 0.0) ** 3   # (nb, k)
 
-        # Local quadratic design matrix: columns = [1, (x-x₀), (x-x₀)²]
-        dx = xw - xi   # (nb, k)
-        A = np.stack([np.ones_like(dx), dx, dx ** 2], axis=2)   # (nb, k, 3)
+def _loess_interpolate_sorted(
+    x: np.ndarray, y: np.ndarray, span: float, cell: float, nf: int,
+) -> np.ndarray:
+    """`_loess_interpolate` on data already sorted by ``(x, y)``."""
+    vert = _loess_kd_vertices(x, span, cell)
 
-        # Weighted normal equations: (AᵀWA)β = AᵀWy
-        Aw = A * w[:, :, np.newaxis]   # (nb, k, 3)
-        AtWA = np.einsum("nki,nkj->nij", Aw, A)   # (nb, 3, 3)
-        AtWy = np.einsum("nki,nk->ni", Aw, yw)    # (nb, 3)
+    # --- 2. value and slope at each vertex (ehg127) -----------------------
+    tol_factor = 100.0 * np.finfo(float).eps   # d1mach(4) = 2^-52
+    vval = np.empty((len(vert), 2))
+    for i, q in enumerate(vert):
+        dist = (x - q) ** 2
+        near = np.argpartition(dist, nf - 1)[:nf]
+        rho = dist[near].max() * max(1.0, span)
+        if not rho > 0:
+            # More than nf observations sit on this vertex. R warns ("zero-width
+            # neighborhood. make span bigger") and carries on with 0/0 weights,
+            # so the vertex, and every point in the two cells it bounds, is NaN.
+            warnings.warn(
+                f"loess: zero-width neighbourhood at {q:g}; make span bigger",
+                RuntimeWarning, stacklevel=3,
+            )
+            vval[i] = np.nan
+            continue
+        dn = dist[near]
+        w = np.sqrt(dn / rho)
+        w = np.sqrt((1.0 - w ** 3) ** 3)
+        dx = x[near] - q
+        b = np.column_stack([w, w * dx, w * dx ** 2])
+        eta = w * y[near]
+        colnor = np.sqrt((b ** 2).sum(axis=0))
+        colnor[colnor <= 0] = 1.0
+        b = b / colnor
+        qmat, rmat = np.linalg.qr(b)
+        qte = qmat.T @ eta
+        uu, sigma, vt = np.linalg.svd(rmat)
+        tol = sigma[0] * tol_factor
+        keep = sigma > tol
+        gamma = np.zeros(3)
+        gamma[keep] = (uu.T @ qte)[keep] / sigma[keep]
+        coef = (vt.T @ gamma) / colnor
+        vval[i] = coef[0], coef[1]
 
-        try:
-            # solve needs RHS as (..., M, 1), returns (..., M, 1)
-            betas = np.linalg.solve(AtWA, AtWy[:, :, np.newaxis])[:, :, 0]  # (nb, 3)
-            fitted_u[b0:b1] = betas[:, 0]
-        except np.linalg.LinAlgError:
-            for j in range(nb):
-                try:
-                    sol, *_ = np.linalg.lstsq(AtWA[j], AtWy[j], rcond=None)
-                    fitted_u[b0 + j] = sol[0]
-                except Exception:
-                    fitted_u[b0 + j] = float(np.average(yw[j], weights=w[j]))
-
-    return fitted_u[inverse]
+    # --- 3. cubic Hermite between the bounding vertices (ehg128) ----------
+    # ehg138 sends z <= xi to the lower son, so a point on a vertex is
+    # evaluated in the cell to its left (at h = 1, which is the vertex value).
+    right = np.searchsorted(vert, x, side="left")
+    right = np.clip(right, 1, len(vert) - 1)
+    left = right - 1
+    v0, v1 = vert[left], vert[right]
+    width = v1 - v0
+    h = (x - v0) / width
+    phi0 = (1 - h) ** 2 * (1 + 2 * h)
+    phi1 = h ** 2 * (3 - 2 * h)
+    psi0 = h * (1 - h) ** 2
+    psi1 = h ** 2 * (h - 1)
+    return (phi0 * vval[left, 0] + phi1 * vval[right, 0]
+            + (psi0 * vval[left, 1] + psi1 * vval[right, 1]) * width)
 
 
 def _expm1_row_moments(data) -> tuple[np.ndarray, np.ndarray]:
@@ -661,9 +737,9 @@ def _expm1_row_moments(data) -> tuple[np.ndarray, np.ndarray]:
     anything: they accumulate ``expm1(x)`` over the row, and `FastLogVMR` takes
     a second pass to sum ``(expm1(x) - rm)^2``, adding ``(ncells - nnz) * rm^2``
     for the zeros it never visits. That is a genuine two-pass sample variance,
-    not the ``E[x^2] - E[x]^2`` shortcut the vst path can afford on counts —
-    ``expm1`` of log-normalized data reaches into the thousands, and the
-    shortcut cancels five significant figures there.
+    as vst's is, not the ``E[x^2] - E[x]^2`` shortcut — ``expm1`` of
+    log-normalized data reaches into the thousands, and the shortcut cancels
+    five significant figures there.
 
     Streamed in cell blocks so an on-disk layer works, matching `_vst_hvg`. The
     accumulation order — genes outer, cells ascending within a gene — is the

@@ -48,15 +48,17 @@ FIGURES.mkdir(exist_ok=True)
 # label from position 7 on: the platelet cluster (14 cells, PPBP 5.85) was
 # captioned "DC" in the annotated UMAP and no cluster carried "Platelet" at all.
 # Before that, 1<->2 and 3<->4 were transposed and the monocyte compartment wore
-# T-cell names. Both shipped. `test_cell_type_map_matches_the_markers` now pins
+# T-cell names. Both shipped. Clusters 1 and 2 are a 481/480-cell pair, so the
+# size order between them is fragile: Memory CD4 T is 1 here and CD14+ Mono is 1
+# in Seurat (478/471); the map follows this pipeline, not Seurat's numbering. `test_cell_type_map_matches_the_markers` now pins
 # the labels *and* the cluster ids against the data, and CI's tutorials job runs
 # it. Run it before changing anything here:
 #
 #   TRUECELL_TUTORIAL_SMOKE=1 pytest tests/test_tutorial_smoke.py -k cell_type
 CELL_TYPE_MAP = {
     "0": "Naive CD4 T",
-    "1": "CD14+ Mono",
-    "2": "Memory CD4 T",
+    "1": "Memory CD4 T",
+    "2": "CD14+ Mono",
     "3": "B",
     "4": "CD8 T",
     "5": "FCGR3A+ Mono",
