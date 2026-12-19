@@ -98,6 +98,7 @@ tutorials/figures_lazy/py_anchors.json
 tutorials/figures_lazy/r_anchors.json
 tutorials/figures_lazy/py_variable_features.txt
 tutorials/figures_lazy/r_variable_features.txt
+tutorials/figures_lazy/r_variable_features_mem.txt
 tutorials/figures_lazy/r_features.txt
 tutorials/figures_lazy/r_hvf*.csv
 tutorials/figures_lazy/*_markers_wilcox.csv

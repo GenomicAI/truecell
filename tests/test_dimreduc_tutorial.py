@@ -431,14 +431,14 @@ def test_prep_leaves_the_real_handoff_alone_when_given_an_out_dir(tmp_path):
 
 
 def test_the_jackstraw_band_admits_the_measured_spread():
-    """R is deterministic at 13; truecell spans 12-15 over a 60-seed sweep.
+    """R is deterministic at 14; truecell spans 10-16 over a 60-seed sweep.
 
     Both ends of that measurement have to sit inside the band, or the tutorial
-    fails on a good run. A gap of 3 has to sit outside, or it fails on nothing.
+    fails on a good run. A gap of 5 has to sit outside, or it fails on nothing.
     """
     band = tut.BANDS["jackstraw_keep_gap"]
-    assert band.holds(abs(12 - 13)) and band.holds(abs(15 - 13))
-    assert not band.holds(abs(16 - 13))
+    assert band.holds(abs(10 - 14)) and band.holds(abs(16 - 14))
+    assert not band.holds(abs(9 - 14))
 
 
 def test_the_basis_band_reaches_at_least_r_s_cutoff():
@@ -446,11 +446,11 @@ def test_the_basis_band_reaches_at_least_r_s_cutoff():
 
     The per-PC JackStraw comparison is only like-for-like while the two bases
     are matched in order, so it has to reach the PC where the cutoff decision is
-    actually made. R's drop-off is at 14, i.e. it keeps 13.
+    actually made. R's drop-off is at 15, i.e. it keeps 14.
     """
     band = tut.BANDS["pca_basis_aligned_through"]
-    assert band.low >= 13
-    assert not band.holds(12)
+    assert band.low >= 14
+    assert not band.holds(13)
 
 
 def test_bands_hold_is_false_when_a_band_is_violated(monkeypatch):

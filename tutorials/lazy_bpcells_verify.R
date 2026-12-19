@@ -190,6 +190,7 @@ add("markers.n_genes", nrow(mk))
 
 write.csv(h_bp, file.path(FIG, "r_hvf_info.csv"))
 writeLines(VariableFeatures(o_bp), file.path(FIG, "r_variable_features.txt"))
+writeLines(VariableFeatures(o_mem), file.path(FIG, "r_variable_features_mem.txt"))
 jsonlite::write_json(anchors, file.path(FIG, "r_anchors.json"),
                      auto_unbox = TRUE, digits = 22, pretty = TRUE)
 cat("\nWrote", file.path(FIG, "r_anchors.json"), "\n")

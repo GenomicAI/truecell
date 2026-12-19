@@ -29,10 +29,13 @@ SEURAT_N_SPOTS_UNFILTERED = 4992          # every spot on the capture area
 SEURAT_N_FEATURES = 32285
 SEURAT_RADIUS = 89.47199235723474         # == spot_diameter_fullres, the diameter
 SEURAT_RADIUS_ON_VISIUMV2_IS_NULL = False  # NULL on 5.5.1; Radius.VisiumV2 exists from 5.6.0
-SEURAT_HVG_OVERLAP = 1995                 # out of 2000
-# R: PCA stdev, max relative difference against Seurat's, measured two ways.
-SEURAT_PCA_REL_OWN_FEATURES = 0.00194     # truecell picks 1995 of the same 2000
-SEURAT_PCA_REL_SHARED_FEATURES = 2.49e-05  # same features -> the PCA itself
+SEURAT_HVG_OVERLAP = 2000                 # out of 2000; 1995 before vst's loess
+#                                           was ported (`_loess_interpolate`)
+# R: PCA stdev, max relative difference against Seurat's. With the features now
+# identical the two ways of measuring it coincide; before the port they were
+# 0.00194 on truecell's own features and 2.49e-05 on Seurat's.
+SEURAT_PCA_REL_OWN_FEATURES = 7.8e-15
+SEURAT_PCA_REL_SHARED_FEATURES = 7.8e-15
 
 # 10x Visium slide geometry. Fixed by the hardware, not by either tool — this is
 # the evidence that decides which reading of spot_diameter_fullres is correct.

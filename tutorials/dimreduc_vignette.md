@@ -20,7 +20,7 @@ are shown side by side.
 > **This tutorial found and fixed two defects.** `jack_straw` built its
 > permutation null the wrong way, and `score_jackstraw` aggregated it with the
 > wrong statistic. Together they made truecell keep **all 20** PCs where Seurat
-> keeps 13 — the function could not do the one thing it exists for. Both are
+> keeps 14 — the function could not do the one thing it exists for. Both are
 > fixed in the same pull request; the [findings](#what-this-tutorial-found) are
 > written up below with before-and-after numbers.
 
@@ -30,12 +30,12 @@ are shown side by side.
 
 | Metric | Result | Band |
 |---|---|---|
-| **PCs kept** (run before the drop-off) | **truecell 14 · R 13** | \|Δ\| ≤ **2** |
-| PCs significant at α = 0.05 | truecell 1-14 · R 1-13 + 15, 19 (Jaccard **0.81**) | ≥ **0.75** |
-| PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | ≥ PC 13 |
-| ICA, matched \|Pearson r\| over 20 components | **0.9991** (worst pair 0.9960) | — |
-| t-SNE, 30-NN retained from PCA | truecell **0.474** · R **0.476** | — |
-| t-SNE, 30-NN shared between the two tools | 0.844 | — |
+| **PCs kept** (run before the drop-off) | **truecell 15 · R 14** | \|Δ\| ≤ **4** |
+| PCs significant at α = 0.05 | truecell 1-15 + 17 · R 1-14 + 19 (Jaccard **0.82**) | ≥ **0.75** |
+| PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | ≥ PC 14 |
+| ICA, matched \|Pearson r\| over 20 components | **0.9997** (worst pair 0.9984) | — |
+| t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.481** | — |
+| t-SNE, 30-NN shared between the two tools | 0.886 | — |
 
 The **Band** column is the point of this revision: those three numbers are
 allowed to move, so `--report` now checks each against a declared range and
@@ -122,7 +122,7 @@ reference built on a different feature set, so this cannot be read as a PCA
 divergence again.
 
 The bands below rest on that: `pca_basis_aligned_through` is declared as a
-**precondition** (≥ 13, R's own cutoff) rather than as a result. A per-PC
+**precondition** (≥ 14, R's own cutoff) rather than as a result. A per-PC
 JackStraw comparison past the point where the two tools number components
 differently is not comparing like with like.
 
@@ -141,7 +141,7 @@ pbmc <- ScoreJackStraw(pbmc, dims = 1:20)
 
 score <- JS(pbmc[["pca"]], slot = "overall")[, "Score"]
 which(score <= 0.05)
-#>  [1]  1  2  3  4  5  6  7  8  9 10 11 12 13 15 19
+#>  [1]  1  2  3  4  5  6  7  8  9 10 11 12 13 14 19
 ```
 
 </td>
@@ -156,7 +156,7 @@ js = jack_straw(obj, dims=20, num_replicate=100)
 scores = score_jackstraw(obj, dims=20)
 
 significant_dims(scores, alpha=0.05)
-#> array([ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14])
+#> array([ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 17])
 ```
 
 </td>
@@ -165,18 +165,23 @@ significant_dims(scores, alpha=0.05)
 
 | PC | truecell score | R score | truecell features ≤ 1e-5 | R features ≤ 1e-5 |
 |---:|---:|---:|---:|---:|
-| 1 | 2.0e-157 | 5.1e-155 | 608 | 600 |
-| 5 | 2.7e-106 | 3.1e-111 | 430 | 448 |
-| 9 | 1.5e-06 | 4.2e-06 | 25 | 23 |
-| 13 | 5.0e-04 | 2.9e-04 | 14 | 15 |
-| **14** | **0.041** | **0.133** | 6 | 4 |
-| 16 | 1.000 | 1.000 | 1 | 1 |
-| 20 | 1.000 | 1.000 | 1 | 1 |
+| 1 | 9.8e-185 | 4.0e-136 | 696 | 536 |
+| 5 | 5.0e-106 | 4.3e-124 | 429 | 494 |
+| 9 | 8.8e-12 | 2.1e-05 | 48 | 20 |
+| 13 | 7.6e-03 | 5.0e-04 | 9 | 14 |
+| 14 | 0.023 | 8.6e-04 | 7 | 13 |
+| **15** | **0.041** | **0.133** | 6 | 4 |
+| 16 | 0.248 | 0.074 | 3 | 5 |
+| 17 | 0.041 | 1.000 | 6 | 1 |
+| 19 | 1.000 | 0.013 | 0 | 8 |
+| 20 | 1.000 | 0.479 | 0 | 2 |
 
-Both tools fall off the same cliff after PC 13. At the tutorial's own seed (42)
-truecell's PC 14 lands at 0.041 — just inside alpha — so it keeps **14** where R
-keeps 13. That single-PC gap is the seed scatter measured below, and it is now
-asserted rather than described.
+Both tools fall off the same cliff after PC 14. At the tutorial's own seed (42)
+truecell's PC 15 lands at 0.041, just inside alpha, so it keeps **15** where R
+keeps 14. That single-PC gap is the seed scatter measured below, and it is
+asserted rather than described. Past the cliff each tool has one stray PC that
+clears alpha on its own (truecell's 17, R's 19): noise-tail draws, which is why
+the significant-set Jaccard is banded loosely.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -205,19 +210,35 @@ recorded five draws as if they were the answer, and the numbers in it have since
 drifted. Sweeping 60 seeds against the same R reference gives the distribution
 instead:
 
-| PCs kept | 12 | 13 | 14 | 15 |
-|---|---|---|---|---|
-| seeds (of 60) | 2 | **28** | 11 | 19 |
+| PCs kept | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
+|---|---|---|---|---|---|---|---|
+| seeds (of 60) | 2 | 1 | 2 | **32** | 12 | 10 | 1 |
 
-R's deterministic **13 is also truecell's modal answer**, and the worst case is two
-PCs either side. That is what `BANDS["jackstraw_keep_gap"]` asserts — `|truecell −
-R| ≤ 2` — and `--report` exits non-zero if it is exceeded. A prose sentence
+Truecell's modal answer is 13 and R's deterministic answer is **14**, one PC
+above the mode, and the worst case is four PCs below R. That is what
+`BANDS["jackstraw_keep_gap"]` asserts (`|truecell − R| ≤ 4`), and `--report`
+exits non-zero if it is exceeded. The band was `≤ 2` until vst's loess was made
+exact (see the CHANGELOG): that moved R's own cutoff from 13 to 14 and truecell's
+spread with it, and the re-run sweep put two seeds at 10. A band is what the
+sweep measures, not what it used to measure.
+
+> **This band is provisional.** Four is the sweep's own worst case, with no
+> margin. And since the loess change truecell's PCs 13–14 score about ten times
+> weaker than R's at the tutorial seed (7.6e-3 and 0.023 against 5.0e-4 and
+> 8.6e-4), so truecell's most common cutoff now sits one PC *below* R's, where
+> it used to equal it. A systematic offset like that may be more than seed
+> scatter. R is deterministic only because `JackRandom` seeds each replicate
+> from its loop index; a matched-seed sweep of R's own null is the
+> distribution-against-distribution check that decides between scatter and a
+> difference in the null, and this band will be re-derived from it.
+
+A prose sentence
 saying "R sits at the bottom of truecell's spread" could not have failed, so a
 regression landing on 15 would have read exactly like a good run landing on 15.
 
 The PCs where the significance *calls* differ are all after the drop-off. R's own
-significant set on the current reference is 1–13 plus stray 15 and 19, which is
-why the Jaccard band (`≥ 0.75`, measured 0.8125 worst and 0.8750 median) sits
+significant set on the current reference is 1–14 plus stray 19, which is
+why the Jaccard band (`≥ 0.75`, measured 0.75 worst and 0.867 median) sits
 lower than the cutoff band is tight: that number moves with R's noise tail as
 well as truecell's, and the cutoff is the thing an analyst acts on.
 
@@ -256,7 +277,7 @@ across all 20 PCs was `8.1e-112`, so nothing ever failed the threshold:
 |---|---|---|---|
 | PC 1 (real signal) | 0 | 2.0e-157 | 5.1e-155 |
 | PC 16 (pure noise) | 1.1e-168 | **1.000** | **1.000** |
-| PCs called significant | **20 of 20** | 14 | 13 |
+| PCs called significant | **20 of 20** | 1-15 + 17 | 1-14 + 19 |
 
 R's `prop.test` is ported exactly rather than approximated — `ScoreJackStraw`'s
 output *is* that p-value — and reproduces R to nine significant figures across
@@ -298,7 +319,7 @@ ica = obj.reductions["ica"].cell_embeddings
 </tr>
 </table>
 
-**Mean matched \|r\| = 0.9991**, worst matched pair 0.9960 — the two runs find the
+**Mean matched \|r\| = 0.9997**, worst matched pair 0.9984 — the two runs find the
 same subspace.
 
 <table>
@@ -343,8 +364,8 @@ run_tsne(obj, dims=range(10), reduction="pca")
 
 | | truecell | R Seurat |
 |---|---|---|
-| 30-NN retained from PCA | **0.474** | **0.476** |
-| 30-NN shared between the tools | 0.844 | |
+| 30-NN retained from PCA | **0.477** | **0.481** |
+| 30-NN shared between the tools | 0.886 | |
 
 Both panels are coloured by *LYZ* rather than by cluster — cluster labels are
 arbitrary integers that would not correspond between tools, whereas this gene's
