@@ -630,9 +630,11 @@ python  tutorials/generate_refmap_plots.py             # Truecell figures → fi
   project the query through the reference's PCA loadings and score the anchors
 - `transfer_data` — Seurat's `TransferData`: a distance-weighted, score-scaled vote
   over the reference labels → `predicted.id` + per-class `prediction.score.*`
-- `map_query` / `project_umap` — Seurat's `MapQuery` / `ProjectUMAP`: run the
-  reference's *fitted* UMAP model in transform-only mode so the query lands on the
-  atlas you already know how to read
+- `map_query` — Seurat's `MapQuery`: correct the query's projection into the
+  reference PCA across the anchors (`ref.pca`), then place it with the
+  reference's *fitted* UMAP model so the query lands on the atlas you already
+  know how to read. `project_umap` (`ProjectUMAP`) places a query without the
+  correction
 - Reading a per-class recall table: where a small single-tech reference annotates
   confidently, and where its rare types are too thin to anchor
 
@@ -653,6 +655,8 @@ python  tutorials/generate_refmap_plots.py             # Truecell figures → fi
 | Same `predicted.id` per cell (truecell vs Seurat) | **99.96 %** (1 cell differs) |
 | truecell accuracy vs ground-truth `celltype` | **98.71 %** |
 | Seurat accuracy vs ground-truth `celltype` | **98.75 %** |
+| `ref.pca` (`MapQuery`'s corrected projection), largest difference | **7e-8** |
+| Same 30 reference cells each query cell is placed from (`ProjectUMAP`) | **2,394 of 2,394** |
 
 With Seurat's defaults (no anchor filter) and exact neighbours on the R side
 (`nn.method = "rann"`, as truecell's are), both tools find the same anchors and
@@ -665,10 +669,15 @@ spread over six abundant types. Seurat's 30 misses are all among them. An earlie
 version of this tutorial compared against a non-default Seurat call and missed a
 query-scaling defect ([#172](https://github.com/GenomicAI/truecell/issues/172)):
 truecell got a one-cell-type query 41 % right where Seurat gets 100 %. It is
-fixed and tested against stored Seurat results. `project_umap` and `map_query`
-still project the query's own scaled data, so the UMAP placement still depends
-on which cells are in the query
-([#173](https://github.com/GenomicAI/truecell/issues/173)).
+fixed and tested against stored Seurat results. So is the UMAP placement
+([#173](https://github.com/GenomicAI/truecell/issues/173)), which projected the
+query's own scaled data and skipped `MapQuery`'s correction across the anchors.
+With exact neighbours on the R side, truecell's `ref.pca` matches Seurat's
+`MapQuery` to 7e-8 on panc8 (values reach 84), every query cell is placed from
+the same 30 reference cells as in Seurat's `ProjectUMAP`, and the same reference
+cell type surrounds 99.7 % of the query cells in the two tools' reference
+UMAPs. `panc8_reference_mapping_verify.R` writes Seurat's side, and the
+tutorial's `--umap` run compares.
 
 ---
 
@@ -1203,8 +1212,8 @@ ends with 2,638 cells and 9 clusters, as Tutorial 1 does. Contributed by Jing Li
 | CCA/RPCA layers | `IntegrateLayers(obj, method=CCAIntegration)` | `integrate_layers(obj, method="cca", group_by="batch")` (or `"rpca"`) |
 | Transfer anchors | `FindTransferAnchors(reference, query, reduction="pcaproject")` | `find_transfer_anchors(reference, query, reduction="pcaproject")` (or `"cca"`) |
 | Transfer labels | `TransferData(anchors, refdata=reference$celltype)` | `transfer_data(anchors, refdata="celltype")` |
-| Project into reference UMAP | `ProjectUMAP(query, reference, reduction.model="umap")` | `project_umap(query, reference)` |
-| Map query (annotate + place) | `MapQuery(anchors, query, reference, refdata=list(id="celltype"))` | `map_query(anchors, refdata="celltype")` |
+| Project into reference UMAP | `ProjectUMAP(query, query.reduction="ref.pca", reference, reference.reduction="pca", reference.dims=<the anchors' dims>, reduction.model="umap")` | `project_umap(query, reference, query_reduction="ref.pca")` (over the anchors' dims, which `ref.pca` records; without `query_reduction` it projects the query's `data` first) |
+| Map query (annotate + place) | `MapQuery(anchors, query, reference, refdata=list(id="celltype"), reference.reduction="pca", reduction.model="umap")` | `map_query(anchors, refdata="celltype")` |
 | Leverage scores | `LeverageScore(obj)` | `leverage_score(obj)` |
 | Sketch a large dataset | `SketchData(obj, ncells=5000, method="LeverageScore")` | `sketch_data(obj, ncells=5000)` |
 | Project sketch → full data | `ProjectData(obj, sketched.assay="sketch", reduction="pca")` | `project_data(full, sketch, refdata={"cluster_full": "seurat_clusters"})` |
@@ -1396,31 +1405,45 @@ from truecell import run_pca, run_umap, find_transfer_anchors, map_query, projec
 
 # The reference needs a fitted PCA + UMAP; run_umap stashes the umap-learn model
 # in reference.reductions["umap"].misc["umap_model"] for transform-only projection.
-# project_umap (and so map_query) still reads the query's own scale.data, so
-# scale the query on the reference's variable features first.
+# The query needs only normalize_data: it is scaled with the reference's means
+# and SDs.
 run_pca(reference)
 run_umap(reference)                       # embeds from "pca", keeps the model
 
 anchors = find_transfer_anchors(reference, query, reduction="pcaproject")
 
 # One call: transfer_data writes predicted.id / prediction.score.* onto the
-# query's metadata, and project_umap places it in the reference UMAP.
+# query's metadata, the query's projection is corrected across the anchors, and
+# the reference's UMAP model places it.
 pred = map_query(anchors, refdata="celltype")
+query.reductions["ref.pca"]               # the corrected projection
 query.reductions["ref.umap"]              # the query, on the reference's UMAP
 
 # Or just the projection, without label transfer:
 project_umap(query, reference)            # -> query.reductions["ref.umap"]
 ```
 
-`project_umap` is itself a two-step map: it projects the query through the
-*reference's* PCA loadings into the reference's PC space, then runs the
-reference's UMAP model's `.transform`. Unlike `find_transfer_anchors`, it
-projects the query's *own* `scale.data` rather than the query's `data` scaled with
-the reference's means and SDs, so where a cell lands still depends on which other
-cells are in the query; issue
-[#173](https://github.com/GenomicAI/truecell/issues/173) makes it match. A query cell that resembles reference
-T cells is pinned near the reference's T-cell island and optimised to sit there —
-so the query overlays the atlas, batch block and all.
+`project_umap` takes three steps, as Seurat's `ProjectUMAP` does. It scales the
+query's `data` with the *reference's* means and SDs and projects it through the
+reference's PCA loadings, as `find_transfer_anchors` does. It finds each query
+cell's 30 nearest reference cells there by cosine distance, `ProjectUMAP`'s
+defaults, whatever metric the UMAP model was trained with (`k_param`,
+`annoy_metric`; `map_query` takes as many as the model was trained with, as
+`MapQuery` does).
+And the model places each query cell from those neighbours. Where a cell lands
+in the PCA does not depend on which other cells are in the query. Its UMAP
+coordinates do: umap-learn drops the neighbour weights below the largest
+weight in the whole query over the number of epochs, samples the others
+against that largest weight, and (for a model trained without a set
+`n_epochs`, as `run_umap`'s) runs 30 epochs instead of 100 above 10,000 query
+cells. They are also sensitive to the last digits of the
+distances, so compare neighbourhoods rather than coordinates. A reference PCA
+gene the query lacks is left out with a warning that names it. On its own, `project_umap` places the query
+batch shift and all; `map_query` first corrects the projection across the
+anchors, as Seurat's `MapQuery` does with `IntegrateEmbeddings`, and searches
+the neighbours over the anchors' dimensions. A query cell that resembles
+reference T cells is pinned near the reference's T-cell island and optimised to
+sit there.
 
 ### Sketching — analysing a million cells through a small subset
 

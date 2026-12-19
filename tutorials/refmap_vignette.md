@@ -73,10 +73,9 @@ Mixscape tutorials: **both tools use the same variable features.** The Python ru
 writes the 2,000 reference HVGs it selected to `figures_refmap/hvg_features.txt`,
 and the R script reads them back — so the only divergences left are the genuinely
 method-level ones (PCA numerics, the anchor/weight kernels, kNN ties). The query
-is only normalised for the transfer: both tools scale it with the *reference's*
-means and SDs inside the anchor search, so each query cell is projected on its
-own, whatever else is in the query. truecell's `project_umap` still reads the
-query's own `scale.data`, so the Python side scales it for the figures.
+is only normalised: both tools scale it with the *reference's* means and SDs,
+in the anchor search and again when they place it in the reference UMAP, so each
+query cell is projected on its own, whatever else is in the query.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -121,7 +120,6 @@ scale_data(reference, assay="RNA")
 run_pca(reference, assay="RNA", n_pcs=30)   # writes hvg file
 
 normalize_data(query, assay="RNA")
-scale_data(query, assay="RNA", features=hvg)  # for project_umap only
 ```
 
 </td></tr>
@@ -223,10 +221,21 @@ cells, bar the one described below.
 </tr>
 </table>
 
-`map_query` / `project_umap` place the query into the reference's fitted UMAP, so
-the SMART-seq2 cells land on the CEL-seq2 atlas. Coloured by the transferred label
-(left) and by the held-out truth (right), the two agree wherever the transfer
-succeeded — the projection is a visual read of the accuracy above:
+`map_query` places the query into the reference's fitted UMAP, so the SMART-seq2
+cells land on the CEL-seq2 atlas. As Seurat's `MapQuery` does, it first corrects
+the query's projection into the reference PCA across the anchors
+(`IntegrateEmbeddings`): each query cell moves by the anchor-weighted offset
+between query and reference cells, which takes out the shift between the two
+technologies. The corrected projection is stored as `ref.pca`, and the
+reference's UMAP model places it as `ref.umap`, from each cell's nearest
+reference cells in `ref.pca`'s dimensions: by cosine distance, as many as the
+model was trained with (30 here), as Seurat's `MapQuery` searches them. On panc8, with exact neighbours
+on the R side, `ref.pca` matches Seurat's to 7e-8 (values reach 84), the
+correction moves single PCA coordinates by up to 23 units, and every query cell is placed
+from the same 30 reference cells as in Seurat. `panc8_reference_mapping_verify.R`
+writes Seurat's side, and the tutorial's `--umap` run compares. Coloured by the transferred label (left) and by the
+held-out truth (right), the two agree wherever the transfer succeeded — the
+projection is a visual read of the accuracy above:
 
 <table>
 <tr><th>Truecell — query projected, predicted label</th><th>Truecell — query projected, true label</th></tr>
@@ -274,9 +283,11 @@ a query right where Seurat gets 100 %
 Seurat step for step, and `tests/test_transfer_vs_seurat.py` checks that on
 balanced, skewed and one-type queries, with the anchor filter on and with
 `reduction = "cca"`, against stored Seurat 6.0.1 results. The UMAP placement
-(`project_umap`, `map_query`) still projects the query's own scaled data, so it
-still depends on which cells are in the query; that is
-[#173](https://github.com/GenomicAI/truecell/issues/173).
+had the same defect, and one more: it projected the query's own scaled data,
+leaving out any reference PCA gene the query had not scaled without a word, and
+it skipped `MapQuery`'s correction across the anchors. It too now follows
+Seurat, and the same test file checks `ref.pca` against Seurat's
+([#173](https://github.com/GenomicAI/truecell/issues/173)).
 
 ---
 
@@ -308,8 +319,8 @@ python  tutorials/generate_refmap_plots.py             # Truecell figures → fi
 | Transfer anchors | `FindTransferAnchors(reference, query, reduction="pcaproject", dims=1:30)` | `find_transfer_anchors(reference, query, reduction="pcaproject", dims=30)` |
 | Transfer labels | `TransferData(anchors, refdata=reference$celltype)` | `transfer_data(anchors, refdata="celltype")` |
 | Impute expression | `TransferData(anchors, refdata=GetAssayData(reference)[genes, ])` | `transfer_data(anchors, refdata=ref_expr, refdata_features=genes)` |
-| Project into reference UMAP | `ProjectUMAP(query, reference, reduction.model="umap")` | `project_umap(query, reference)` |
-| Map query (annotate + place) | `MapQuery(anchors, query, reference, refdata=list(id="celltype"))` | `map_query(anchors, refdata="celltype")` |
+| Project into reference UMAP | `ProjectUMAP(query, query.reduction="ref.pca", reference, reference.reduction="pca", reference.dims=<the anchors' dims>, reduction.model="umap")` | `project_umap(query, reference, query_reduction="ref.pca")` (over the anchors' dims, which `ref.pca` records; without `query_reduction` it projects the query's `data` first) |
+| Map query (annotate + place) | `MapQuery(anchors, query, reference, refdata=list(id="celltype"), reference.reduction="pca", reduction.model="umap")` | `map_query(anchors, refdata="celltype")` |
 | CCA transfer space (cross-modality) | `FindTransferAnchors(..., reduction="cca")` | `find_transfer_anchors(..., reduction="cca")` |
 
 ---

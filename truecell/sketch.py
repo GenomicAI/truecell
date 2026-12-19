@@ -243,12 +243,13 @@ def project_data(
     (optionally) clustered, every full-dataset cell is placed into the sketch's
     coordinate system and, if asked, given the sketch's labels.
 
-    1. **PCA.** Each full cell is pushed through the sketch's PCA loadings — the
-       same "project into a space this cell never helped define" linear map that
-       :func:`truecell.project_umap` uses — and stored as
-       ``full.reductions[full_reduction]``.
+    1. **PCA.** Each full cell's ``layer`` (its own ``scale.data``) is pushed
+       through the sketch's PCA loadings and stored as
+       ``full.reductions[full_reduction]``. Seurat's ``ProjectData`` scales the
+       full data with the sketch's means and SDs instead, as
+       :func:`truecell.project_umap` does (issue #205).
     2. **UMAP** (when ``project_umap`` and the sketch carries a fitted UMAP model):
-       the projected cells are run through the sketch's UMAP via
+       that projection is run through the sketch's UMAP via
        :func:`truecell.project_umap`, stored as ``full.reductions[full_umap_reduction]``.
     3. **Labels** (when ``refdata`` is given): a weighted k-nearest-neighbour vote
        *inside the projected reduction*, where the sketch's own rows are the
@@ -293,7 +294,8 @@ def project_data(
     Truecell
         ``full``, now carrying the projected reduction(s) and any transferred labels.
     """
-    from .mapping import _project_into_reference_pca, project_umap as _project_umap
+    from .mapping import _project_into_reference_pca, _trained_k
+    from .mapping import project_umap as _project_umap
 
     if reduction not in sketch.reductions:
         raise KeyError(
@@ -320,6 +322,10 @@ def project_data(
         and umap_reduction in sketch.reductions
         and sketch.reductions[umap_reduction].misc.get("umap_model") is not None
     ):
+        # As many neighbours as the model was trained with. Seurat places from
+        # TransferSketchLabels' neighbours (annoy, Euclidean, in the
+        # projection): k.weight of them, cut to the model's n_neighbors. #205
+        # does the same.
         _project_umap(
             full,
             sketch,
@@ -327,7 +333,8 @@ def project_data(
             umap_reduction=umap_reduction,
             dims=dims,
             reduction_name=full_umap_reduction,
-            layer=layer,
+            query_reduction=full_reduction,
+            k_param=_trained_k(sketch.reductions[umap_reduction].misc["umap_model"]),
         )
 
     if refdata is not None:

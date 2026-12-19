@@ -33,7 +33,7 @@ anchors (the same distance-weighted, score-scaled Gaussian kernel that
 
 This reuses :class:`truecell.anchors` end to end; only the projection and the
 label/expression transfer are new. ``MapQuery`` / ``ProjectUMAP`` (placing the
-query in the reference UMAP) build on top of this and land separately.
+query in the reference UMAP) build on top of this in :mod:`truecell.mapping`.
 """
 from __future__ import annotations
 
@@ -86,6 +86,10 @@ class TransferAnchors:
       built.
     - ``anchor_features`` — the features the anchors run on.
     - ``dims`` — number of shared dimensions used.
+    - ``dim_indices`` — which ones, 0-based (``range(dims)`` unless ``dims``
+      was given as indices).
+    - ``scale`` — whether the features were scaled to unit variance as well as
+      centred (``find_transfer_anchors``' ``scale``).
     - ``query_embedding`` — ``(n_query_cells × dims)`` — the query cells in the shared
       space, used by :func:`transfer_data` to weight anchors. For
       ``"pcaproject"`` this is the projection *before* L2 normalisation, which is
@@ -106,6 +110,7 @@ class TransferAnchors:
     __slots__ = (
         "anchor_features",
         "anchors",
+        "dim_indices",
         "dims",
         "feature_mean",
         "feature_sd",
@@ -116,6 +121,7 @@ class TransferAnchors:
         "reduction",
         "reference",
         "reference_embedding",
+        "scale",
     )
 
     def __init__(
@@ -132,6 +138,8 @@ class TransferAnchors:
         loadings: np.ndarray | None = None,
         feature_mean: np.ndarray | None = None,
         feature_sd: np.ndarray | None = None,
+        dim_indices: list[int] | None = None,
+        scale: bool = True,
     ) -> None:
         self.anchors = anchors
         self.reference = reference
@@ -148,6 +156,10 @@ class TransferAnchors:
         self.loadings = loadings
         self.feature_mean = feature_mean
         self.feature_sd = feature_sd
+        self.dim_indices = (
+            list(dim_indices) if dim_indices is not None else list(range(dims))
+        )
+        self.scale = scale
 
     def __repr__(self) -> str:  # pragma: no cover - cosmetic
         return (
@@ -192,9 +204,8 @@ def find_transfer_anchors(
        SDs and projected through the reference loadings. The query therefore
        needs no ``scale.data``, and its projection does not depend on which
        other cells are in it: a query of one cell type lands where those cells
-       would land in a mixed query. (:func:`truecell.project_umap` and
-       :func:`truecell.map_query` still project the query's own ``scale.data``;
-       see issue #173.)
+       would land in a mixed query. :func:`truecell.project_umap` and
+       :func:`truecell.map_query` project the query the same way.
     4. Both embeddings are L2-normalised per cell (``l2.norm = TRUE``), and
        anchors are the mutual nearest neighbours in that space, scored by
        shared neighbourhoods.
@@ -207,6 +218,10 @@ def find_transfer_anchors(
     shared space is their CCA (``RunCCA``); the requested ``dims`` are kept and
     then L2-normalised, and :func:`transfer_data` weights on the raw canonical
     vectors, as Seurat does with ``weight.reduction = "cca"``.
+
+    A reference whose active assay is an SCTransform assay is refused, as
+    Seurat refuses it without ``normalization.method = "SCT"``: its ``data`` is
+    not log-normalised expression. truecell has no SCT mode for mapping.
 
     Parameters
     ----------
@@ -277,6 +292,7 @@ def find_transfer_anchors(
             stacklevel=2,
         )
 
+    _refuse_sct(reference, "reference", "find_transfer_anchors")
     features = _transfer_features(reference, query, anchor_features)
     ref_data = _dense_rows(reference, features)
 
@@ -287,6 +303,7 @@ def find_transfer_anchors(
         feature_mean, feature_sd = pca["mean"], pca["sd"]
         ref_data = ref_data[pca["kept"]]
         ref_raw = pca["embeddings"]
+        dim_indices = pca["dims"]
         query_raw = _project_with_stats(
             query, used_features, feature_mean, feature_sd, loadings
         )
@@ -307,6 +324,7 @@ def find_transfer_anchors(
             ref_scaled[keep], query_scaled[keep], max(n_dims) + 1, l2=False
         )
         ref_raw, query_raw = ref_cc[:, n_dims], query_cc[:, n_dims]
+        dim_indices = n_dims
         filter_loadings = cca_loadings[:, n_dims]
 
     if l2_norm:
@@ -345,6 +363,8 @@ def find_transfer_anchors(
         loadings=loadings,
         feature_mean=feature_mean,
         feature_sd=feature_sd,
+        dim_indices=dim_indices,
+        scale=scale,
     )
 
 
@@ -392,25 +412,46 @@ def transfer_data(
     -------
     pandas.DataFrame
     """
+    weights = _transfer_weights(anchors, k_weight, sd_weight, l2_norm)
+    return _transfer(anchors, refdata, weights, refdata_features)
+
+
+# ----------------------------------------------------------------------
+# Internals
+# ----------------------------------------------------------------------
+
+
+def _transfer_weights(
+    anchors: TransferAnchors, k_weight: int, sd_weight: float, l2_norm: bool = False
+) -> np.ndarray:
+    """Each query cell's weights over the anchors (``n_query × n_anchor``).
+
+    ``TransferData``'s, and the ones ``MapQuery`` hands ``IntegrateEmbeddings``.
+    """
     anchor_df = anchors.anchors
     if len(anchor_df) == 0:
         raise ValueError(
             "No anchors between reference and query; cannot transfer. Try a "
             "larger k_anchor, or k_filter=None in find_transfer_anchors."
         )
-
-    query_cells = anchors.query.cell_names()
-    ref_cell1 = anchor_df["cell1"].to_numpy()
-    query_cell2 = anchor_df["cell2"].to_numpy()
-    anchor_scores = anchor_df["score"].to_numpy()
-
     weight_emb = anchors.query_embedding
     if l2_norm:
         weight_emb = _l2_normalize_rows(weight_emb)
-    weights = _anchor_weight_matrix(
-        weight_emb, query_cell2, anchor_scores, k_weight, sd_weight
-    )  # (n_query × n_anchor)
+    return _anchor_weight_matrix(
+        weight_emb, anchor_df["cell2"].to_numpy(), anchor_df["score"].to_numpy(),
+        k_weight, sd_weight,
+    )
 
+
+def _transfer(
+    anchors: TransferAnchors,
+    refdata,
+    weights: np.ndarray,
+    refdata_features: list[str] | None = None,
+) -> pd.DataFrame:
+    """``TransferData`` over weights already computed."""
+    query_cells = anchors.query.cell_names()
+    ref_cell1 = anchors.anchors["cell1"].to_numpy()
     classification = isinstance(refdata, str) or np.ndim(refdata) == 1
     if classification:
         return _transfer_labels(
@@ -421,9 +462,23 @@ def transfer_data(
     )
 
 
-# ----------------------------------------------------------------------
-# Internals
-# ----------------------------------------------------------------------
+def _refuse_sct(obj, role: str, what: str) -> None:
+    """Stop on an SCTransform assay, as Seurat's ``FindTransferAnchors`` does.
+
+    Its ``data`` is not log-normalised expression, and the reference's PCA was
+    run on Pearson residuals. Seurat maps such a reference only with
+    ``normalization.method = "SCT"`` (the query's residuals under the
+    reference's model), which truecell does not offer.
+    """
+    assay = obj.get_assay()
+    if (getattr(assay, "misc", None) or {}).get("SCTModel.list"):
+        raise ValueError(
+            f"The {role}'s active assay ({obj.active_assay!r}) is an SCTransform "
+            f"assay. {what} scales its 'data' as log-normalised expression, which "
+            "it is not; Seurat's FindTransferAnchors stops here too unless "
+            "normalization.method = \"SCT\", which truecell does not offer. Map "
+            "from an assay normalised with normalize_data()."
+        )
 
 
 def _data_feature_names(obj, role: str) -> set[str]:
@@ -437,12 +492,12 @@ def _data_feature_names(obj, role: str) -> set[str]:
             if split:
                 raise ValueError(
                     f"The {role}'s 'data' is split into layers ({_named(split, 3)}). "
-                    "find_transfer_anchors reads one 'data' layer; join them first "
+                    "Reference mapping reads one 'data' layer; join them first "
                     "with the assay's join_layers()."
                 )
             raise ValueError(
-                f"find_transfer_anchors reads the 'data' layer of both objects, and "
-                f"the {role} has none; run normalize_data() first."
+                f"Reference mapping reads the 'data' layer of the reference and the "
+                f"query, and the {role} has none; run normalize_data() first."
             )
         return set(assay.features(layer="data"))
     return set(assay.features())
@@ -508,8 +563,8 @@ def _data_rows(obj, features: list[str]):
         return assay.layer_data("data", features=list(features))
     except KeyError as e:
         raise ValueError(
-            "find_transfer_anchors reads the 'data' layer of both objects; run "
-            "normalize_data() first."
+            "Reference mapping reads the 'data' layer of the reference and the "
+            "query; run normalize_data() first."
         ) from e
 
 
@@ -588,6 +643,7 @@ def _reference_pca(
         "embeddings": scaled.T @ loadings,
         "mean": mu[kept],
         "sd": proj_sd,
+        "dims": use,
     }
 
 
