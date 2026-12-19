@@ -683,9 +683,12 @@ regime. Don't "simplify" them.
   perturbation-response genes; a gene with fewer than `min_de_genes` (5) is all
   NP. (2) On the signature over those genes, a *perturbation vector*
   (mean KO − mean NT) projects every cell to a single perturbation score, and an
-  **iterative 2-component `sklearn.mixture.GaussianMixture`** splits the knockout
-  (KO) mode from the non-perturbed (NP) mode — the vector is recomputed from each
-  new KO set and re-fit until it stabilises (up to `iter_num` rounds). Writes
+  **iterative 2-component normal mixture, `mixtools::normalmixEM` as
+  `RunMixscape` calls it** (NP component pinned at the NT cells' mean and SD,
+  starting weights from a copy of R's generator after `set.seed(1)`), splits the
+  knockout (KO) mode from the non-perturbed (NP) mode — the vector is recomputed
+  from each new KO set and re-fit until it stabilises (up to `iter_num` rounds).
+  THP-1: all 20,729 calls match R, posteriors within 1e-13. Writes
   `mixscape_class` (`"<gene> KO"` / `"<gene> NP"` / `"NT"`, also the active
   identity), `mixscape_class.global`, and `mixscape_class_p_<type>`; per-gene
   bookkeeping stashed in `obj.misc["mixscape"]`.

@@ -42,14 +42,19 @@ perturbation signature, each target gene is handled independently:
 2. **Iterative mixture classification.** Restricted to those DE genes, a
    *perturbation vector* is formed — the mean signature of the currently-KO cells
    minus the mean signature of the NT cells — and every cell is projected onto it
-   to a single **perturbation score**. A two-component Gaussian mixture
-   (``sklearn.mixture.GaussianMixture``) fit to those scores splits the low
-   (non-perturbed, anchored by the NT cells) mode from the high (knockout) mode;
-   a gene cell whose posterior for the high component exceeds 0.5 is called KO.
+   to a single **perturbation score**. Two normals are fit to those scores as
+   ``mixtools::normalmixEM`` fits them for ``RunMixscape``: the first is pinned
+   at the NT cells' mean and SD, the second starts at the KO cells' and is free.
+   A gene cell is called KO when its likelihood under the second exceeds its
+   likelihood under the first; the mixing weights play no part, as in R.
    Because the perturbation vector depends on which cells are currently KO, the
    fit is iterated — recompute the vector from the new KO set, re-project, re-fit
-   — until the KO set stops changing or ``iter_num`` rounds elapse. This is the
-   EM-style refinement that lets the true KO cells define their own axis.
+   — until no call changes or ``iter_num`` rounds elapse. If fewer than
+   ``min_cells`` cells are left KO, the guide's cells are called ``"NP"``.
+   ``normalmixEM`` draws its starting weights at random, and ``RunMixscape``
+   reseeds R's generator with ``set.seed(1)`` before every fit; truecell draws
+   the same numbers from a copy of R's generator, so the fit, and the
+   posteriors, are R's to rounding.
 
 Results are written to ``obj.meta_data`` under Seurat's names: ``mixscape_class``
 (``"<gene> KO"`` / ``"<gene> NP"`` / ``"NT"``), which is also set as the active
@@ -248,7 +253,7 @@ def run_mixscape(
     prtb_type: str = "KO",
     new_class: str = "mixscape_class",
     de_test: str = "wilcox",
-    seed: int = 0,
+    seed: int = 1,
     verbose: bool = False,
 ):
     """Classify perturbed vs. escaping cells per guide (Seurat's ``RunMixscape``).
@@ -257,9 +262,12 @@ def run_mixscape(
     nt.class.name = "NT", de.assay = "RNA", min.de.genes = 5, iter.num = 10,
     prtb.type = "KO")``. Operating on the perturbation signature from
     :func:`calc_perturb_sig`, each target gene's cells are split into knockout
-    (``KO``) and non-perturbed (``NP``) by an iterative two-component Gaussian
-    mixture over their projection onto the gene's perturbation vector (see the
-    module docstring). NT cells stay ``NT``.
+    (``KO``) and non-perturbed (``NP``) by an iterative two-component normal
+    mixture over their projection onto the gene's perturbation vector, the
+    non-perturbed component pinned at the NT cells' mean and SD as
+    ``normalmixEM`` pins it (see the module docstring). NT cells stay ``NT``.
+    Guides whose cells end up fewer than ``min_cells`` KO are labelled ``"NP"``,
+    not ``"<gene> NP"``, as R labels them.
 
     The object is mutated in place: ``mixscape_class`` (also set as the active
     identity), ``mixscape_class.global``, and ``mixscape_class_p_<type>`` metadata
@@ -287,7 +295,9 @@ def run_mixscape(
                       signature's data layer, never a stored scale.data.
     min_de_genes    : a gene needs at least this many DE genes to be testable;
                       otherwise all its cells are NP (Seurat default 5).
-    min_cells       : a gene needs at least this many cells; otherwise NP.
+    min_cells       : a gene needs at least this many cells; otherwise NP. Also
+                      the fewest KO cells a mixture round may leave: below it,
+                      the cells still KO going into the round become ``"NP"``.
     logfc_threshold : ``|avg_log2FC|`` DE cutoff passed to ``find_markers`` (0.25).
     min_pct         : ``min.pct`` DE cutoff passed to ``find_markers`` (0.1, the
                       value ``RunMixscape``'s ``TopDEGenesMixscape`` fixes).
@@ -300,7 +310,11 @@ def run_mixscape(
                       (default ``"mixscape_class"``).
     de_test         : ``find_markers`` test for the gene-vs-NT DE (default
                       ``"wilcox"``).
-    seed            : random state for the Gaussian mixture (determinism).
+    seed            : seed for the copy of R's generator that draws each
+                      mixture's starting weights. Every fit starts from it
+                      afresh, as ``RunMixscape`` reseeds with ``set.seed(1)``
+                      (through ``WhichCells``) before each; the default 1
+                      gives R's numbers.
     verbose         : print each gene's DE-gene count and final KO count.
 
     Returns
@@ -400,12 +414,12 @@ def run_mixscape(
             continue
 
         de_rows = [sig_feat_idx[g] for g in de_genes]
-        ko_pos, post, n_iter, score = _mixscape_em(
-            sig, de_rows, nt_idx, gene_local, iter_num, seed,
+        state, post, n_iter, score = _mixscape_em(
+            sig, de_rows, nt_idx, gene_local, iter_num, min_cells, seed,
             scale=layer == "scale.data",
         )
         info["n_iter"] = n_iter
-        info["n_ko"] = int(len(ko_pos))
+        info["n_ko"] = int((state == "KO").sum())
         # R's gv data.frame: one `pvec` column plus the guide-label column,
         # indexed by cell — what PlotPerturbScore reads back out.
         if score is None:
@@ -422,20 +436,20 @@ def run_mixscape(
                 index=score_cells,
             )
 
-        ko_set = set(int(p) for p in ko_pos)
         for pos, cell in enumerate(gene_local):
-            if pos in ko_set:
+            if state[pos] == "KO":
                 mixscape_class[cell] = f"{gene} {prtb_type}"
                 global_class[cell] = prtb_type
             else:
-                mixscape_class[cell] = f"{gene} NP"
+                # "NP" alone when too few cells stayed KO, as R labels them.
+                mixscape_class[cell] = "NP" if state[pos] == "NP" else f"{gene} NP"
                 global_class[cell] = "NP"
             p_prtb[cell] = post[pos]
         bookkeeping[gene] = info
         if verbose:
             print(
                 f"[mixscape] {gene}: {len(de_genes)} DE genes, "
-                f"{len(ko_set)}/{gene_local.size} {prtb_type} in {n_iter} iters"
+                f"{info['n_ko']}/{gene_local.size} {prtb_type} in {n_iter} iters"
             )
 
     target = seurat.cell_names()
@@ -904,70 +918,243 @@ def _scale_rows(mat, scale_max: float = 10.0) -> np.ndarray:
     return np.minimum(out, scale_max)
 
 
-def _mixscape_em(sig, de_rows, nt_idx, gene_local, iter_num, seed, scale=False):
-    """Iterative 2-component mixture split of one gene's cells into KO / NP.
+class _RRandom:
+    """R's default generator (Mersenne Twister, Inversion), after ``set.seed(seed)``.
 
-    Returns ``(ko_positions, posterior, n_iter, score)`` where ``ko_positions``
-    index into ``gene_local`` (which cells are KO), ``posterior`` is the
-    KO-component posterior for every gene cell (aligned to ``gene_local``), and
-    ``score`` is the *first-iteration* perturbation score for every cell in
-    ``concatenate([nt_idx, gene_local])`` — R's ``pvec``, kept for
-    :func:`~truecell.plotting.plot_perturb_score`. R stores it under
-    ``if (n.iter == 0)``, i.e. from the round where the gene's cells are still
-    taken whole, before any KO/NP split feeds back into the vector; later rounds
-    would shift the axis and no longer match the published density plot.
+    ``normalmixEM`` draws its starting weights with ``runif``, so R's mixture
+    depends on the generator's state. In ``RunMixscape`` that state is the same
+    for every fit: each round calls ``WhichCells``, whose ``seed = 1`` runs
+    ``set.seed(1)``, just before ``normalmixEM``. Seeding is R's (the seed scrambled through the 69069
+    congruential generator, as in :func:`truecell.clustering._r_sample_index`);
+    ``runif``, ``rnorm`` and ``rexp`` are R's ``unif_rand``, ``norm_rand``
+    (inversion) and ``exp_rand``.
     """
-    from sklearn.mixture import GaussianMixture
+
+    _Q = (
+        0.6931471805599453, 0.9333736875190459, 0.9888777961838675,
+        0.9984959252914960040, 0.9998292811061389, 0.9999833164100727,
+        0.9999985508193485, 0.9999998906925558, 0.9999999924734159,
+        0.9999999995283275, 0.9999999999728814, 0.9999999999985598,
+        0.9999999999999289, 0.9999999999999968, 0.9999999999999999,
+        1.0,
+    )
+
+    def __init__(self, seed: int):
+        s = int(seed) & 0xFFFFFFFF
+        for _ in range(50):
+            s = (69069 * s + 1) & 0xFFFFFFFF
+        s = (69069 * s + 1) & 0xFFFFFFFF          # the stream position, reset by R
+        key = np.empty(624, dtype=np.uint32)
+        for k in range(624):
+            s = (69069 * s + 1) & 0xFFFFFFFF
+            key[k] = s
+        self._gen = np.random.MT19937()
+        self._gen.state = {"bit_generator": "MT19937", "state": {"key": key, "pos": 624}}
+
+    def _unif(self) -> float:
+        u = float(self._gen.random_raw()) * 2.3283064365386963e-10
+        return u if u > 0.0 else 0.5 * 2.328306437080797e-10
+
+    def uniform(self, low=0.0, high=1.0, size=1) -> np.ndarray:
+        low = np.broadcast_to(np.asarray(low, dtype=float), (size,))
+        high = np.broadcast_to(np.asarray(high, dtype=float), (size,))
+        return np.array([lo + (hi - lo) * self._unif() for lo, hi in zip(low, high)])
+
+    def normal(self, mean, sd) -> np.ndarray:
+        from scipy.special import ndtri
+
+        out = []
+        for m, s in zip(np.atleast_1d(mean), np.atleast_1d(sd)):
+            big = 134217728
+            u = int(big * self._unif()) + self._unif()
+            out.append(m + s * float(ndtri(u / big)))
+        return np.array(out)
+
+    def exponential(self, scale) -> np.ndarray:
+        return np.array([self._exp_rand() * sc for sc in np.atleast_1d(scale)])
+
+    def _exp_rand(self) -> float:
+        q = self._Q
+        a = 0.0
+        u = self._unif()
+        while u <= 0.0 or u >= 1.0:
+            u = self._unif()
+        while True:
+            u += u
+            if u > 1.0:
+                break
+            a += q[0]
+        u -= 1.0
+        if u <= q[0]:
+            return a + u
+        i = 0
+        umin = self._unif()
+        while True:
+            ustar = self._unif()
+            umin = min(umin, ustar)
+            i += 1
+            if u <= q[i]:
+                break
+        return a + umin * q[0]
+
+
+def _normpost(x, mu, sigma, lam):
+    """mixtools' ``normpost``: posteriors, squared residuals and log-likelihood.
+
+    ``x`` is n, ``mu`` / ``sigma`` / ``lam`` are k. Computed in log space, as the
+    C routine guards its sum against underflow.
+    """
+    res = (x[:, None] - mu[None, :]) ** 2
+    logd = (
+        np.log(lam)[None, :] - np.log(sigma)[None, :]
+        - 0.5 * np.log(2 * np.pi) - res / (2 * sigma[None, :] ** 2)
+    )
+    top = logd.max(axis=1, keepdims=True)
+    w = np.exp(logd - top)
+    tot = w.sum(axis=1, keepdims=True)
+    return w / tot, res, float((top.ravel() + np.log(tot.ravel())).sum())
+
+
+def _normalmix_init(x, rng):
+    """mixtools' ``normalmix.init`` for k = 2 with nothing given (a restart)."""
+    xs = np.sort(x)
+    n = xs.size
+    bins = [xs[max(1, int(np.floor(j * n / 2))) - 1:int(np.ceil((j + 1) * n / 2))]
+            for j in range(2)]
+    s_hyp = np.array([b.std(ddof=1) if b.size > 1 else 0.0 for b in bins])
+    zero = ~(s_hyp > 0)
+    s_hyp[zero] = rng.uniform(0.0, x.std(ddof=1), int(zero.sum()))
+    sigma = 1.0 / rng.exponential(1.0 / s_hyp)
+    mu = rng.normal(np.array([b.mean() for b in bins]), sigma)
+    return _random_lambda(rng), mu, sigma
+
+
+def _random_lambda(rng):
+    """``normalmix.init``'s mixing weights: uniform draws, redrawn while one is < 0.05."""
+    while True:
+        lam = rng.uniform(size=2)
+        lam = lam / lam.sum()
+        if lam.min() >= 0.05:
+            return lam
+
+
+def _normalmix_em_pinned(x, mu, sigma, rng, epsilon=1e-8, maxit=5000, maxrestarts=100):
+    """``mixtools::normalmixEM`` as ``RunMixscape`` calls it.
+
+    Two components; the first has its mean and SD fixed at ``mu[0]`` /
+    ``sigma[0]`` (``mean.constr = c(nt.mu, NA)``, ``sd.constr = c(nt.sd, NA)``),
+    the second starts at ``mu[1]`` / ``sigma[1]`` and is free. With a constraint
+    set, mixtools runs ECM: after the mean step the posteriors and weights are
+    recomputed before the SD step. It stops once the log-likelihood rises by no
+    more than ``epsilon``. The starting weights are random, as mixtools draws
+    them; a free SD falling under 1e-8 restarts from random values.
+
+    Returns ``(mu, sigma, n_restarts)``.
+    """
+    x = np.asarray(x, dtype=float)
+    n = x.size
+    mu0, s0 = float(mu[0]), float(sigma[0])
+    mu = np.array(mu, dtype=float)
+    sigma = np.array(sigma, dtype=float)
+    lam = _random_lambda(rng)
+    restarts = 0
+    while True:
+        post, res, obsloglik = _normpost(x, mu, sigma, lam)
+        diff = epsilon + 1
+        it = 0
+        restart = False
+        while diff > epsilon and it < maxit:
+            lam = post.mean(axis=0)
+            mu[0] = mu0
+            mu[1] = (post[:, 1] * x).sum() / (n * lam[1])
+            post, res, _ = _normpost(x, mu, sigma, lam)      # ECM
+            lam = post.mean(axis=0)
+            sigma[0] = s0
+            sigma[1] = np.sqrt((post[:, 1] * res[:, 1]).sum() / (n * lam[1]))
+            if np.any(sigma < 1e-8) or not np.all(np.isfinite(sigma)):
+                restarts += 1
+                if restarts > maxrestarts:
+                    raise RuntimeError("normalmixEM: too many restarts")
+                lam, mu, sigma = _normalmix_init(x, rng)
+                restart = True
+                break
+            post, res, newloglik = _normpost(x, mu, sigma, lam)
+            diff = newloglik - obsloglik
+            obsloglik = newloglik
+            it += 1
+        if not restart:
+            return mu, sigma, restarts
+
+
+def _mixscape_em(sig, de_rows, nt_idx, gene_local, iter_num, min_cells, seed, scale=False):
+    """One guide's KO / NP split: ``RunMixscape``'s loop, step for step.
+
+    Each round, the perturbation vector is the mean signature of the cells
+    currently called KO minus that of the NT cells, and every cell is projected
+    onto it (``ProjectVec``). :func:`_normalmix_em_pinned` fits two normals to
+    those scores, the first pinned at the NT cells' mean and SD, the second
+    started at the KO cells'. A guide cell's posterior is
+    ``1 / (1 + dnorm(x, NT) / dnorm(x, KO))``: the mixing weights are left out,
+    as R leaves them out. Above 0.5 is KO, below 0.5 is NP, and exactly 0.5 (or
+    a posterior that cannot be computed) keeps the cell's previous call. The loop
+    stops when no call changes or after ``iter_num`` rounds. If fewer than
+    ``min_cells`` cells are KO after a round, the cells that were KO going into
+    it become plain ``"NP"`` and the loop stops, as in R.
+
+    Returns ``(state, posterior, n_iter, score)``, aligned to ``gene_local``:
+    ``state`` is ``"KO"``, ``"gene NP"`` or ``"NP"``; ``posterior`` is the last
+    round's; ``score`` is the first round's projection for every cell in
+    ``concatenate([nt_idx, gene_local])`` (R's ``pvec`` kept at ``n.iter == 0``,
+    which :func:`~truecell.plotting.plot_perturb_score` draws).
+    """
+    from scipy.stats import norm
 
     dat = sig[np.ix_(de_rows, np.concatenate([nt_idx, gene_local]))]
     if scale:
         # RunMixscape, slot = "scale.data": ScaleData on the DE genes over the
-        # guide's cells and the NT cells, once, before the posterior loop.
+        # guide's cells and the NT cells, once, before the loop.
         dat = _scale_rows(dat)
     n_nt = nt_idx.size
     n_gene = gene_local.size
-    nt_cols = np.arange(n_nt)
-    gene_cols = np.arange(n_nt, n_nt + n_gene)
+    nt_mean = dat[:, :n_nt].mean(axis=1)
 
-    ko_pos = np.arange(n_gene)                  # start: all gene cells are KO
+    state = np.full(n_gene, "KO", dtype=object)       # every guide cell starts KO
     post = np.full(n_gene, np.nan)
-    nt_mean = dat[:, nt_cols].mean(axis=1)
-    n_iter = 0
     score = None
-
-    for it in range(1, iter_num + 1):
-        n_iter = it
-        if ko_pos.size == 0:
+    n_iter = 0
+    while n_iter < iter_num:
+        ko_in = state == "KO"
+        vec = dat[:, n_nt:][:, ko_in].mean(axis=1) - nt_mean
+        with np.errstate(divide="ignore", invalid="ignore"):
+            pvec = (vec @ dat) / (vec @ vec)
+        if n_iter == 0:
+            score = pvec.copy()
+        nt_p, gene_p = pvec[:n_nt], pvec[n_nt:]
+        with np.errstate(invalid="ignore"):
+            mu = [nt_p.mean(), gene_p[ko_in].mean()]
+            sd = [nt_p.std(ddof=1), gene_p[ko_in].std(ddof=1)]
+        new = state.copy()
+        if np.all(np.isfinite(mu + sd)) and min(sd) > 0:
+            # A fresh generator per fit: R reseeds through WhichCells each round.
+            m, s, _ = _normalmix_em_pinned(pvec, mu, sd, _RRandom(seed))
+            # dnorm ratio as R computes it: an Inf ratio gives 0, 0/0 gives NaN.
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                post = 1.0 / (1.0 + norm.pdf(gene_p, m[0], s[0]) / norm.pdf(gene_p, m[1], s[1]))
+            new[post > 0.5] = "KO"
+            new[post < 0.5] = "gene NP"
+        else:
+            post = np.full(n_gene, np.nan)
+        if (new == "KO").sum() < min_cells:
+            new[ko_in] = "NP"
+            state = new
+            n_iter += 1
             break
-        vec = dat[:, gene_cols[ko_pos]].mean(axis=1) - nt_mean
-        proj = (vec @ dat).astype(float)        # perturbation score per local cell
-        if it == 1:
-            # R's ProjectVec is (v1 %*% v2) / (v2 %*% v2); the denominator is one
-            # positive constant across cells, so the mixture split is unchanged by
-            # it — but the score is a plotted axis, so scale it as R does.
-            denom = float(vec @ vec)
-            score = proj / denom if denom > 0 else proj.copy()
-        if np.ptp(proj) <= 0:
+        converged = np.array_equal(new, state)
+        state = new
+        n_iter += 1
+        if converged:
             break
-        try:
-            gm = GaussianMixture(n_components=2, random_state=seed).fit(
-                proj.reshape(-1, 1)
-            )
-        except Exception:
-            break
-        ko_comp = int(np.argmax(gm.means_.ravel()))
-        prob_ko = gm.predict_proba(proj.reshape(-1, 1))[:, ko_comp]
-        gene_prob = prob_ko[n_nt:]
-        post = gene_prob
-        new_ko = np.where(gene_prob > 0.5)[0]
-        if new_ko.size == ko_pos.size and np.array_equal(np.sort(new_ko), np.sort(ko_pos)):
-            ko_pos = new_ko
-            break
-        ko_pos = new_ko
-
-    if np.all(np.isnan(post)):
-        post = np.zeros(n_gene)
-    return ko_pos, post, n_iter, score
+    return state, post, n_iter, score
 
 
 def _lda_guide_block(sig, de_rows, nt_idx, gene_local, npcs, scale_max, seed):

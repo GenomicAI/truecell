@@ -179,7 +179,7 @@ def test_first_round_score_projects_the_scaled_signature():
     rng = np.random.default_rng(4)
     sig = rng.normal(size=(6, 30))
     de_rows, nt_idx, gene_local = [0, 2, 5], np.arange(15), np.arange(15, 30)
-    *_, score = _mixscape_em(sig, de_rows, nt_idx, gene_local, 1, 0, scale=True)
+    *_, score = _mixscape_em(sig, de_rows, nt_idx, gene_local, 1, 5, 1, scale=True)
     dat = _scale_rows(sig[np.ix_(de_rows, np.concatenate([nt_idx, gene_local]))])
     vec = dat[:, 15:].mean(axis=1) - dat[:, :15].mean(axis=1)
     np.testing.assert_allclose(score, (vec @ dat) / (vec @ vec), rtol=1e-12)

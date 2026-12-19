@@ -20,7 +20,7 @@ It demonstrates Truecell's three Mixscape functions side by side with Seurat's:
     the technical variation guide assignment is confounded by, and leaving the
     **local perturbation signature**,
   * :func:`truecell.run_mixscape` — Seurat's ``RunMixscape``: per target gene, an
-    iterative two-component Gaussian mixture over the perturbation score splits
+    iterative two-component normal mixture over the perturbation score splits
     KO from NP, so each guide gets a KO *rate* rather than an assumption,
   * :func:`truecell.mixscape_lda` — Seurat's ``MixscapeLDA``: one supervised map on
     which each guide population forms its own cloud, the classic Mixscape LDA plot.
@@ -30,11 +30,11 @@ Why this tutorial exists
 Every Mixscape feature landed after PR #10 and had only been checked against
 synthetic fixtures with a *known* KO/NP truth. This is the first time
 ``calc_perturb_sig`` / ``run_mixscape`` / ``mixscape_lda`` meet real screen data
-with a Seurat reference. Mixscape is a stochastic, multi-stage pipeline (kNN,
-per-gene differential expression, an EM-refined mixture), so the comparison
-target is **not** byte-identical calls but *do the two tools recover the same
-biology*: the same guides called strong-effect, KO/NP/NT proportions in step, and
-per-cell class concordance, all reported by :func:`report_concordance` once
+with a Seurat reference. Mixscape is a multi-stage pipeline (kNN, per-gene
+differential expression, an EM-refined mixture with random starting weights), so
+the first target was *do the two tools recover the same biology*. Each stage now
+follows Seurat's own code, R's random draws included, and the per-cell calls and
+LDA assignments match R's; :func:`report_concordance` reports both once
 ``thp1_mixscape_verify.R`` has run.
 
 Note on the data and the R comparison

@@ -174,6 +174,14 @@ Seurat's `GetMissingPerturb` does (THP-1: 2,000 → 4,193 genes). `mixscape_lda`
 computes such rows without storing them. Keep that `misc` record: without it a
 missing DE gene raises and `calc_perturb_sig` must be re-run.
 
+The KO/NP mixture is `normalmixEM` as `RunMixscape` fits it, R's random
+starting weights included, so the calls match Seurat cell for cell. Two R
+labels to expect: when a round leaves a guide with fewer than `min_cells` KO
+cells, the cells that were KO going into it are labelled plain `"NP"` (not
+`"<gene> NP"`), and the posterior column is NaN,
+not R's 0, for cells no mixture was fit to (NT cells, guides with too few DE
+genes).
+
 `mixscape_lda` writes an `lda` reduction plus `lda_assignments` and
 `LDAP_<class>` columns.
 
