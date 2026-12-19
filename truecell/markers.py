@@ -392,7 +392,11 @@ def find_markers(
                       replicate before the test. ``None`` (default) tests every
                       cell as a replicate, as Seurat's ``DESeq2DETest`` does.
                       Ignored by the other tests.
-    max_cells_per_ident : downsample each group to this many cells
+    max_cells_per_ident : downsample each group to this many cells for the
+                      statistical test only. As in Seurat, ``pct.1``/``pct.2``
+                      and ``avg_log2FC`` are computed on the full groups and do
+                      not move when this does; only which cells the test itself
+                      sees changes.
 
     Returns
     -------
@@ -439,20 +443,19 @@ def find_markers(
             else f"No cells left outside ident {ident_1} to compare against."
         )
 
-    # Optional downsampling
-    if max_cells_per_ident is not None:
-        rng = np.random.default_rng(random_seed)
-        if len(cells_1) > max_cells_per_ident:
-            cells_1 = list(rng.choice(cells_1, max_cells_per_ident, replace=False))
-        if len(cells_2) > max_cells_per_ident:
-            cells_2 = list(rng.choice(cells_2, max_cells_per_ident, replace=False))
-
     # Get expression matrix for all genes (features × cells)
     data, feature_names = _get_expression_matrix(assay_obj, layer)
-
     cell_idx_map = {c: i for i, c in enumerate(cells)}
-    idx_1 = [cell_idx_map[c] for c in cells_1]
-    idx_2 = [cell_idx_map[c] for c in cells_2]
+
+    # Percentages and fold change are computed on the FULL groups, before any
+    # downsampling. `max_cells_per_ident` only shrinks the cells the
+    # statistical test runs on below — in Seurat, `FoldChange` (which also
+    # produces pct.1/pct.2) is called before `WhichCells(..., downsample=...)`
+    # ever subsets anything, so neither moves when the sample size for the
+    # test does. Subsampling first instead changed pct.1 by up to 0.21 and
+    # avg_log2FC without bound on repeated runs over the same data.
+    idx_1_full = [cell_idx_map[c] for c in cells_1]
+    idx_2_full = [cell_idx_map[c] for c in cells_2]
 
     # Column-slice each group and leave it sparse. A lazy layer indexes like a
     # sparse one and hands back a scipy CSC, so it takes the same branch -- the
@@ -462,12 +465,12 @@ def find_markers(
     # `logfc_threshold`) are computable on the sparse matrices, and they are
     # what decides the handful of genes that a dense array is finally built for.
     if sp.issparse(data) or is_lazy(data):
-        sub1 = data[:, idx_1]  # (features × n1)
-        sub2 = data[:, idx_2]  # (features × n2)
+        sub1_full = data[:, idx_1_full]  # (features × n1)
+        sub2_full = data[:, idx_2_full]  # (features × n2)
     else:
-        sub1 = np.asarray(data)[:, idx_1].astype(float)
-        sub2 = np.asarray(data)[:, idx_2].astype(float)
-    n1, n2 = sub1.shape[1], sub2.shape[1]
+        sub1_full = np.asarray(data)[:, idx_1_full].astype(float)
+        sub2_full = np.asarray(data)[:, idx_2_full].astype(float)
+    n1_full, n2_full = sub1_full.shape[1], sub2_full.shape[1]
 
     # Restrict features
     if features is not None:
@@ -479,8 +482,8 @@ def find_markers(
     # Fraction of cells expressing (> 0), rounded as Seurat's `FoldChange` rounds
     # it. `min_pct` below filters on the rounded values, so a gene at 19 of 2,000
     # cells (0.0095, which R rounds to 0.010) passes a 0.01 cutoff in both tools.
-    pct1 = _round_like_r(_row_pct_positive(sub1))
-    pct2 = _round_like_r(_row_pct_positive(sub2))
+    pct1 = _round_like_r(_row_pct_positive(sub1_full))
+    pct2 = _round_like_r(_row_pct_positive(sub2_full))
 
     # Pre-filter: gene must be expressed in at least min_pct of either group
     pct_mask = (pct1 >= min_pct) | (pct2 >= min_pct)
@@ -500,8 +503,8 @@ def find_markers(
     #
     # NOTE: the mean must be taken AFTER expm1, not before — expm1(mean(x)) is the
     # geometric-style mean and systematically compresses fold-changes (Jensen).
-    group1_mean = (_row_expm1_sum(sub1) + PSEUDOCOUNT) / n1
-    group2_mean = (_row_expm1_sum(sub2) + PSEUDOCOUNT) / n2
+    group1_mean = (_row_expm1_sum(sub1_full) + PSEUDOCOUNT) / n1_full
+    group2_mean = (_row_expm1_sum(sub2_full) + PSEUDOCOUNT) / n2_full
     avg_log2fc = np.log2(group1_mean) - np.log2(group2_mean)
 
     # Pre-filter by logfc_threshold. Seurat skips it for DESeq2
@@ -511,9 +514,30 @@ def find_markers(
         combined_mask = combined_mask & fc_mask_arr
 
     test_indices = np.where(combined_mask)[0]
+    del sub1_full, sub2_full  # the mask and avg_log2fc are all that's kept
+
+    # Optional downsampling — only now, and only for the test itself.
+    if max_cells_per_ident is not None:
+        rng = np.random.default_rng(random_seed)
+        if len(cells_1) > max_cells_per_ident:
+            cells_1 = list(rng.choice(cells_1, max_cells_per_ident, replace=False))
+        if len(cells_2) > max_cells_per_ident:
+            cells_2 = list(rng.choice(cells_2, max_cells_per_ident, replace=False))
+
+    idx_1 = [cell_idx_map[c] for c in cells_1]
+    idx_2 = [cell_idx_map[c] for c in cells_2]
+
+    if sp.issparse(data) or is_lazy(data):
+        sub1 = data[:, idx_1]  # (features × n1)
+        sub2 = data[:, idx_2]  # (features × n2)
+    else:
+        sub1 = np.asarray(data)[:, idx_1].astype(float)
+        sub2 = np.asarray(data)[:, idx_2].astype(float)
+    n1, n2 = sub1.shape[1], sub2.shape[1]
 
     # The pre-filters are done, so this is where the dense arrays the per-gene
-    # tests need get built — for the surviving genes only. `deseq2` is excluded
+    # tests need get built — for the surviving genes only, and for whichever
+    # cells (full or downsampled) the test runs on. `deseq2` is excluded
     # because it never looks at them; it aggregates the counts layer itself.
     if test_use != "deseq2" and len(test_indices) > 0:
         mat1 = _dense_rows(sub1, test_indices)  # (tested genes × n1)

@@ -113,6 +113,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_markers`' `max_cells_per_ident` no longer moves `pct.1`,
+  `pct.2` or `avg_log2FC`** (#177). Downsampling ran before percentages and
+  fold change were computed, so both changed with the sample size: on PBMC
+  3k with 50 cells per group, `pct.1` moved by up to 0.21 and `avg_log2FC`
+  by more than 6. Seurat computes `FoldChange` (which produces `pct.1`,
+  `pct.2` and `avg_log2FC`) on the full groups before `WhichCells(...,
+  downsample=...)` subsets anything for the test, so neither value is
+  supposed to depend on `max_cells_per_ident` at all. It no longer does;
+  downsampling now affects only which cells the p-value test itself runs on.
+
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran
