@@ -253,6 +253,23 @@ class Truecell:
         metadata: Union[pd.DataFrame, pd.Series, dict],
         col_name: Optional[str] = None,
     ) -> "Truecell":
+        """Add per-cell metadata, as Seurat's ``AddMetaData``.
+
+        A Series, dict or DataFrame is matched to the cells by name; a cell it
+        does not name gets a missing value, as in Seurat. One that names no
+        cell at all raises, as Seurat stops ("No cell overlap between new meta
+        data and Seurat object"): it added a column of missing values. A list
+        or array is added by position, one entry per cell.
+        """
+        if isinstance(metadata, (pd.Series, pd.DataFrame, dict)):
+            names = metadata.keys() if isinstance(metadata, dict) else metadata.index
+            if not self.meta_data.index.isin(list(names)).any():
+                raise ValueError(
+                    "No cell overlap between new meta data and the object: none of "
+                    f"its {len(names)} names is a cell name (e.g. "
+                    f"{list(names)[:3]}). Pass a list or array to add values by "
+                    f"position."
+                )
         if isinstance(metadata, pd.Series):
             if col_name is None:
                 col_name = metadata.name or "metadata"
@@ -389,13 +406,29 @@ class Truecell:
         ident: Optional[Union[str, list[str]]] = None,
         cells: Optional[list[str]] = None,
     ) -> list[str]:
+        """The cells whose identity is one of ``ident``, as Seurat's
+        ``WhichCells(idents = )``: an identity the object does not have raises,
+        as Seurat stops ("Cannot find the following identities in the
+        object"), rather than matching nothing. Identities are compared as
+        text, so ``0`` finds cluster ``"0"``, as R's ``%in%`` does."""
         all_cells = self.cell_names()
         result = cells or all_cells
 
         if ident is not None:
-            ident_set = {ident} if isinstance(ident, str) else set(ident)
-            ident_series = pd.Series(list(self._active_ident), index=all_cells)
-            result = [c for c in result if str(ident_series.get(c, "")) in ident_set]
+            wanted = [ident] if isinstance(ident, (str, int, np.integer)) else list(ident)
+            current = self._active_ident
+            known = (current.categories if isinstance(current, pd.Categorical)
+                     else pd.unique(np.asarray(current)))
+            levels = {str(level) for level in known}
+            unknown = [i for i in wanted if str(i) not in levels]
+            if unknown:
+                raise KeyError(
+                    "Cannot find the following identities in the object: "
+                    + ", ".join(str(i) for i in unknown)
+                )
+            ident_set = {str(i) for i in wanted}
+            ident_series = pd.Series([str(i) for i in current], index=all_cells)
+            result = [c for c in result if ident_series.get(c, None) in ident_set]
 
         return result
 
@@ -489,7 +522,9 @@ class Truecell:
         levels no retained cell carries (``Idents(x, drop = TRUE)``).
 
         A name in ``cells`` that the object does not have raises ``KeyError``.
-        Seurat drops it silently; a misspelt barcode is better reported.
+        Seurat drops it silently; a misspelt barcode is better reported. An
+        identity in ``idents`` the object does not have raises ``KeyError`` too,
+        as Seurat stops; it used to match no cells.
         """
         if idents is not None:
             cells = self.which_cells(ident=idents, cells=cells)

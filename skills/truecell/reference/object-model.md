@@ -169,6 +169,9 @@ sub = obj.subset(idents=["0", "3"])               # by active identity
 sub = obj.subset(features=gene_list)              # by feature
 ```
 
+A barcode or an identity the object does not have raises `KeyError`, naming
+it (Seurat stops on the identity and drops the barcode).
+
 `subset` returns a new object — this is the one place in the API where not
 rebinding is the bug. QC filtering is normally expressed as a boolean mask over
 `obj.meta_data` turned into a barcode list, since there is no

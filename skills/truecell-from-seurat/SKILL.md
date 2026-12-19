@@ -132,7 +132,9 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 analysis calls. Pass `assay="ADT"` to whichever function needs it.
 
 **`obj$col <- value`** — `obj.meta_data["col"] = value`, or
-`obj.add_meta_data(series, col_name="col")`.
+`obj.add_meta_data(series, col_name="col")`. A Series is matched to the cells
+by name, as a named vector in R; one that names no cell raises, as
+`AddMetaData` stops. Pass a list to add by position.
 
 **Adding an assay:**
 ```r
