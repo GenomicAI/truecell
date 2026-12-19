@@ -584,7 +584,17 @@ documents. The number had drifted — most likely with the graph fixes in #67–
 which moved cells between clusters — and with no band on it, nothing failed.
 That is the same drift the DE tutorial's `deseq2 top50` band *did* catch at the
 time (25 → 22). The bands were re-measured when `find_clusters` became Seurat's
-optimiser, which raised every ARI in the table above.
+optimiser, which raised every ARI in the table above, and again when vst's loess
+became R's. They are now **floors** about 0.05 under each measured value: a
+ceiling below 1 would fail the port for agreeing *more* with Seurat.
+
+Resolution 0.8 is the one value that fell with the loess change (0.943 → 0.898),
+and it comes from the graph, not the clustering. Seurat's `FindClusters`, given
+truecell's own SNN graph, returns truecell's labels exactly, cell for cell, at
+all four resolutions. The gap is one boundary in the CD4 T continuum: Seurat's
+cluster 6 (211 cells, mostly naive CD4 T) is truecell's cluster 8 (113) plus 71
+cells from its memory-CD4 cluster and 26 from its naive-CD4 cluster, while the
+other ten clusters match within a few cells.
 >
 > Where it comes from is traceable: the two runs keep the **same 2,638
 > barcodes** and agree on every per-gene VST statistic to floating point — mean

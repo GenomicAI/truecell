@@ -220,7 +220,19 @@ above the mode, and the worst case is four PCs below R. That is what
 exits non-zero if it is exceeded. The band was `≤ 2` until vst's loess was made
 exact (see the CHANGELOG): that moved R's own cutoff from 13 to 14 and truecell's
 spread with it, and the re-run sweep put two seeds at 10. A band is what the
-sweep measures, not what it used to measure. A prose sentence
+sweep measures, not what it used to measure.
+
+> **This band is provisional.** Four is the sweep's own worst case, with no
+> margin. And since the loess change truecell's PCs 13–14 score about ten times
+> weaker than R's at the tutorial seed (7.6e-3 and 0.023 against 5.0e-4 and
+> 8.6e-4), so truecell's most common cutoff now sits one PC *below* R's, where
+> it used to equal it. A systematic offset like that may be more than seed
+> scatter. R is deterministic only because `JackRandom` seeds each replicate
+> from its loop index; a matched-seed sweep of R's own null is the
+> distribution-against-distribution check that decides between scatter and a
+> difference in the null, and this band will be re-derived from it.
+
+A prose sentence
 saying "R sits at the bottom of truecell's spread" could not have failed, so a
 regression landing on 15 would have read exactly like a good run landing on 15.
 

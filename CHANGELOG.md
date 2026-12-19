@@ -128,6 +128,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reorders 135 of its top 2,000, so no implementation short of a bit-identical
   one, BLAS included, can reproduce it. `_loess2` (the direct fitter) and the
   unused statsmodels `_loess_fit` are removed.
+
+  Knock-on bands, re-measured. The pbmc3k cluster bands are now floors (ARI
+  0.963 / 0.979 / 0.898 / 0.962 at 0.4 / 0.5 / 0.8 / 1.2): the old ±0.05
+  windows put three values within 0.01 of a ceiling, and a ceiling below 1 fails
+  the port for agreeing more with Seurat. 0.8 fell (0.943 → 0.898) because of the
+  graph: Seurat's `FindClusters` on truecell's SNN graph returns truecell's
+  labels exactly at all four resolutions, and the gap is one boundary in the
+  CD4 T continuum. The JackStraw cutoff band widens to |Δ| ≤ 4 *provisionally*:
+  truecell's PCs 13–14 now score ~10× weaker than R's, and a matched-seed sweep
+  of R's own null will settle whether that is scatter. The
+  `test_jackstraw_null_is_calibrated_on_noise_pcs` floor moves 0.40 → 0.30, set
+  from 40-seed sweeps (correct null ≥ 0.348; the fixed-basis defect it guards
+  ≤ 0.263).
 - **vst's `variance` is two-pass, as Seurat's is.** `SparseRowMeanVarLegacy` sums
   squared deviations of the non-zeros and adds `(ncells - nnz) * mean^2`; truecell
   used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about

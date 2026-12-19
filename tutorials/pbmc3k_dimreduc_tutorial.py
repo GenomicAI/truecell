@@ -154,8 +154,13 @@ BANDS = {
         0, 4,
         "|truecell - R| over the PC cutoff. R's JackRandom seeds each replicate "
         "from its loop index so R is deterministic at 14; truecell seeds from its "
-        "`seed` argument and spans 10-16 over 60 seeds, with 13 the mode. A gap "
-        "of 5 is outside anything the permutation scatter produces."),
+        "`seed` argument and spans 10-16 over 60 seeds, with 13 the mode. "
+        "PROVISIONAL: 4 is the sweep's own maximum, with no margin, and since "
+        "vst became exact truecell's PCs 13-14 score ~10x weaker than R's "
+        "(seed 42: 7.6e-3 and 0.023 against 5.0e-4 and 8.6e-4), so the mode "
+        "sits one below R's cutoff where it used to equal it. Whether that is "
+        "seed scatter or a difference in the null is being settled by a "
+        "matched-seed sweep of R's own JackRandom; re-derive this band then."),
     "significant_agreement": Band(
         0.75, 1.0,
         "Jaccard between the two tools' significant-PC sets: 0.75 worst and "
