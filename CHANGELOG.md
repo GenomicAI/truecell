@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **`ROADMAP.md` holds the plan from 2.2.0.** `docs/parity.md` and
+  `tools/seurat_parity.py` name milestones M1 to M6 after `ROADMAP.md`, which did not
+  define them. Its first section now does: the fixes found in a review against
+  Seurat 6.0.1 (issues #172 to #219), an audit of every ported function against R,
+  what is left of M0, milestones M1 to M6 with the exports the parity table plans for
+  each, Part B beyond Seurat (B0 to B4), project engineering, and which work can run
+  at the same time. A table of lanes says which issues touch the same files. The
+  count of planned exports reads 88, as in the parity table, not 99.
+
 ### Added
 
 - **Seurat's object helpers** (M1): `split_object` (`SplitObject`),
