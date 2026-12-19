@@ -563,8 +563,8 @@ class StdAssay(KeyMixin, ABC):
             key=self._key,
             layer_features=new_layer_features,
         )
-        # The default layer is the first assay's, as Seurat's merge keeps
-        # DefaultLayer (counts) whatever the hash seed.
+        # The default layer is the first assay's, as Seurat's merge keeps the
+        # first object's default layer.
         if self.default_layer in merged.layers:
             merged.default_layer = self.default_layer
         # Preserve the scaled-feature bookkeeping when every input agrees.

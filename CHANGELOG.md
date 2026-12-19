@@ -338,8 +338,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same script ended with `counts`, `data` or `scale.data` as the merged
   assay's default layer, and anything reading the default layer differed
   between runs. Both now keep the first object's order, and the merged assay
-  keeps the first assay's default layer, as Seurat's `merge` keeps its layers'
-  order and `counts` as the default (checked in R).
+  keeps the first assay's default layer, as Seurat's `merge` keeps the first
+  object's layer order and default layer (checked in R).
 - **`scale_data(do_center=False)` divided by the wrong number.** It divided
   each gene by its standard deviation, which measures spread around a mean the
   data was never centred on. Every ScaleData path in Seurat 6.0.1 (sparse,

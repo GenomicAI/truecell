@@ -4,9 +4,10 @@ The shared layers, and the shared assays, were gathered in a set, so their
 order after merge, and with it the default layer, changed with Python's hash
 seed: the same script ended with counts, data or scale.data as the default
 layer from one run to the next. Seurat's merge keeps the first object's layers
-in order and counts as the default layer, checked in R 4.6.1 with Seurat 6.0.1
-("counts.1 counts.2 data.1 scale.data.1 data.2 scale.data.2", default
-"counts.1 counts.2").
+in order and the first object's default layer, checked in R 4.6.1 with Seurat
+6.0.1 ("counts.1 counts.2 data.1 scale.data.1 data.2 scale.data.2", default
+"counts.1 counts.2"; with the first object's default set to data, the merged
+default is "data.1 data.2").
 """
 from __future__ import annotations
 
@@ -73,3 +74,26 @@ def test_the_default_layer_is_the_first_objects():
         return o
 
     assert obj("a").merge(obj("b")).get_assay().default_layer == "data"
+
+
+def test_the_default_is_named_not_counted():
+    """A layer only the first assay has, ahead of its default, is not merged;
+    the default must still be counts, not whatever now sits at its position."""
+    import numpy as np
+    import scipy.sparse as sp
+
+    import truecell as tc
+
+    def obj(prefix, extra):
+        layers = {"counts": sp.csc_matrix(np.ones((5, 4)))}
+        if extra:
+            layers = {"aaa": sp.csc_matrix(np.ones((5, 4))), **layers}
+        layers["data"] = sp.csc_matrix(np.ones((5, 4)))
+        assay = tc.Assay5(layers=layers, feature_names=[f"g{i}" for i in range(5)],
+                          cell_names=[f"{prefix}{i}" for i in range(4)])
+        assay.default_layer = "counts"
+        return assay
+
+    merged = obj("a", True).merge(obj("b", False))
+    assert list(merged.layers) == ["counts", "data"]
+    assert merged.default_layer == "counts"
