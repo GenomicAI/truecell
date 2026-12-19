@@ -427,3 +427,47 @@ def test_clara_summation_order_is_load_bearing():
     """
     got = clara(_IEEE_X, k=10, samples=50, sampsize=60) + 1
     assert np.array_equal(got, _IEEE_CL)
+
+
+def _planted_with_empty_barcodes(n_empty):
+    """#203's case: 200 + 200 clean singlets with a little background, and
+    ``n_empty`` barcodes with no hashtag counts at all."""
+    rng = np.random.default_rng(11)
+    tags = np.vstack([np.r_[rng.poisson(150, 200), rng.poisson(2, 200), np.zeros(n_empty)],
+                      np.r_[rng.poisson(2, 200), rng.poisson(150, 200), np.zeros(n_empty)]])
+    obj = create_truecell_object(sp.csc_matrix(tags), feature_names=["T1", "T2"],
+                                 cell_names=[f"c{i}" for i in range(tags.shape[1])], assay="HTO")
+    normalize_data(obj, normalization_method="CLR", margin=1)
+    return obj
+
+
+@pytest.mark.parametrize("kfunc", ["clara", "kmeans"])
+def test_a_cluster_with_zero_counts_stops_as_seurat_does(kfunc):
+    """Seurat 6.0.1 stops on this data with either kfunc; truecell set the
+    cutoff to 0 and called 345 of the 400 clean singlets doublets."""
+    with pytest.raises(ValueError, match="Cells with zero counts exist as a cluster"):
+        hto_demux(_planted_with_empty_barcodes(100), assay="HTO", kfunc=kfunc, verbose=False)
+
+
+@pytest.mark.parametrize("kfunc, doublets", [("clara", 7), ("kmeans", 4)])
+def test_without_the_empty_barcodes_the_calls_are_seurats(kfunc, doublets):
+    """The same cells less the empty barcodes: Seurat 6.0.1 calls 7 doublets with
+    clara and 4 with kmeans, and 393 / 396 singlets."""
+    obj = _planted_with_empty_barcodes(0)
+    hto_demux(obj, assay="HTO", kfunc=kfunc, verbose=False)
+    calls = obj.meta_data["HTO_classification.global"].value_counts().to_dict()
+    assert calls == {"Singlet": 400 - doublets, "Doublet": doublets}
+
+
+@pytest.mark.parametrize("kfunc", ["clara", "kmeans"])
+def test_one_tag_with_no_counts_in_one_cluster_also_stops(kfunc):
+    """No empty barcodes, but the T1 singlets carry no T2 at all: Seurat 6.0.1
+    stops with either kfunc, because T2 averages 0 in that cluster."""
+    rng = np.random.default_rng(5)
+    tags = np.vstack([np.r_[rng.poisson(150, 200), rng.poisson(2, 200)],
+                      np.r_[np.zeros(200), rng.poisson(150, 200)]])
+    obj = create_truecell_object(sp.csc_matrix(tags), feature_names=["T1", "T2"],
+                                 cell_names=[f"c{i}" for i in range(400)], assay="HTO")
+    normalize_data(obj, normalization_method="CLR", margin=1)
+    with pytest.raises(ValueError, match="Cells with zero counts exist as a cluster"):
+        hto_demux(obj, assay="HTO", kfunc=kfunc, verbose=False)

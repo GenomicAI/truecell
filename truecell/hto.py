@@ -125,6 +125,13 @@ def hto_demux(
     -------
     Truecell
         ``seurat``, with the classification metadata and ``hash.ID`` identity.
+
+    Raises
+    ------
+    ValueError
+        "Cells with zero counts exist as a cluster", as Seurat stops, when some
+        cluster has no counts at all for some hashtag: typically barcodes with
+        no hashtag counts. Remove those cells first.
     """
     if kfunc not in ("kmeans", "clara"):
         raise NotImplementedError(
@@ -148,6 +155,15 @@ def hto_demux(
         mask = labels == c
         if mask.any():
             avg[:, c] = expd[:, mask].mean(axis=1)
+    # A cluster with no counts for a hashtag leaves nothing to fit: the cutoff
+    # would be 0 and one background read would call a cell positive, so most
+    # clean singlets became doublets. Seurat stops here.
+    if (avg == 0).any():
+        raise ValueError(
+            "Cells with zero counts exist as a cluster. Remove the cells with no "
+            "hashtag counts (or with none for some hashtag) before hto_demux, as "
+            "Seurat's HTODemux requires."
+        )
 
     # Per-hashtag negative-binomial threshold on its background cluster.
     discrete = np.zeros((n_htos, n_cells), dtype=bool)

@@ -293,6 +293,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RunMixscape`'s loop on a fixed matrix, including the `min_cells` labelling
   and the case where the KO count equals `min_cells`. One mutant (an exact tie
   called NP) is equivalent: it needs the two densities to be equal to the bit.
+- **`hto_demux` stops when a cluster has no counts for a hashtag (#203).** With
+  barcodes that carry no hashtag counts in the input, they form a cluster whose
+  average for every tag is 0. The background fit then had nothing to fit, the
+  cutoff became 0, and one background read made a tag positive: 345 of 400
+  planted clean singlets were called doublets. Seurat's `HTODemux` stops here
+  ("Cells with zero counts exist as a cluster"), and so does `hto_demux` now,
+  saying to remove those cells first. Without them the calls were already
+  Seurat's (7 doublets with `clara`, 4 with `kmeans`, on the planted data).
+
 - **BREAKING: `run_mixscape` and `mixscape_lda` now use every DE gene, and
   `calc_perturb_sig` is Seurat's `PerturbDiff`.** `RunMixscape` and `PrepLDA`
   call `GetMissingPerturb` to compute the signature of any DE gene the `PRTB`

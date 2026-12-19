@@ -110,7 +110,9 @@ tags become `Negative` / `Singlet` / `Doublet`.
 
 Writes: `HTO_maxID`, `HTO_secondID`, `HTO_margin`, `HTO_classification`,
 `HTO_classification.global`, and `hash.ID` (also set as the active identity).
-Cutoffs are stashed in `obj.misc["hto_demux"]`.
+Cutoffs are stashed in `obj.misc["hto_demux"]`. It stops, as `HTODemux` does,
+when a cluster has no counts for some tag ("Cells with zero counts exist as a
+cluster"): drop the barcodes with no hashtag counts first.
 
 **`multiseq_demux`** (Seurat's `MULTIseqDemux`): a Gaussian-KDE threshold placed
 `quantile` of the way between each barcode's background and positive modes.
