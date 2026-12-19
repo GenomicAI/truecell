@@ -118,6 +118,16 @@ RESOLUTION_SWEEP = [0.4, 0.8, 1.2, 0.5]
 #: mostly naive CD4 T) is truecell's cluster 8 (113) plus 71 cells from its
 #: memory-CD4 cluster and 26 from its naive-CD4 cluster. The other ten clusters
 #: match within a few cells. Its floor is set from that value, not the old one.
+#:
+#: `scale_data` clipping only the upper tail, as ScaleData does, moved seed 0 to
+#: 0.945 / 0.957 / 0.966 / 0.942 (from 0.963 / 0.979 / 0.898 / 0.962), and 1.2
+#: to 11 clusters against R's 12. Over 20 clustering seeds the two clips are
+#: indistinguishable at 0.4, 0.5 and 0.8 (paired Wilcoxon p = 0.075 / 0.88 /
+#: 0.48; medians 0.968 / 0.957 / 0.909), and 0.005 lower at 1.2 (median 0.942
+#: vs 0.947, p = 0.040). Seed 0 clears every floor, so none moved. Note that
+#: the 0.5 and 1.2 floors sit inside the 20-seed spread (min 0.920 with either
+#: clip, and 0.902): a change that only reshuffles the clustering's random
+#: stream could fail them. Re-measure with a sweep before acting on a failure.
 CLUSTER_BANDS = {
     "ARI at 0.4": (0.91, 1.0),
     "ARI at 0.5": (0.93, 1.0),

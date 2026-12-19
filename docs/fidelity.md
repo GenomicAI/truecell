@@ -141,7 +141,7 @@ Real, understood, and not going away:
 modularity optimiser, so the same graph gives the same partition: every one of 12
 runs on PBMC 3k's SNN graph, and Seurat's 16 clusters on ifnb's RPCA graph, cell
 for cell. End to end each tool builds its own graph, and on PBMC 3k the two
-partitions agree at ARI 0.979, nine clusters on both sides. Where edge weights tie
+partitions agree at ARI 0.957, nine clusters on both sides. Where edge weights tie
 exactly, Seurat's own partition depends on the processor: built for arm64, its C++
 fuses a multiply-add that flips near-tied moves. truecell follows the x86_64 build,
 as it does for `clara`.

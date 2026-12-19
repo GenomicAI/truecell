@@ -940,9 +940,15 @@ def scale_data(
     ----------
     features      : genes to scale (defaults to variable features)
     vars_to_regress : metadata columns to regress out before scaling
-    do_scale      : standardize variance to 1
-    do_center     : subtract mean
-    scale_max     : clip scaled values at this magnitude
+    do_scale      : divide each gene by its sample SD (ddof=1) or, with
+                    ``do_center=False``, by its root mean square
+                    ``sqrt(sum(x^2) / (n - 1))``, as ScaleData and R's
+                    ``scale()`` do
+    do_center     : subtract each gene's mean
+    scale_max     : clip scaled values from above at this value. Seurat
+                    clips the upper tail only — a gene detected in nearly
+                    every cell keeps z-scores below ``-scale_max`` for the
+                    cells that miss it (R 6.0.1: min -31.6, max 10.0)
     """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
@@ -984,14 +990,26 @@ def scale_data(
         gene_means = sub.mean(axis=1, keepdims=True)
         sub = sub - gene_means
 
-    # Scale (sample SD, ddof=1, matching Seurat's ScaleData)
+    # Scale. Centred, Seurat divides by the sample SD (ddof=1). Uncentred,
+    # every ScaleData path in 6.0.1 divides by the root mean square with the
+    # same n - 1 denominator, sqrt(sum(x^2) / (n - 1)) -- R's scale() rule --
+    # not by the SD of data that was never centred. A constant non-zero gene
+    # therefore scales to a constant near 1, not back to its raw value.
     if do_scale:
-        gene_stds = sub.std(axis=1, ddof=1, keepdims=True)
+        if do_center:
+            gene_stds = sub.std(axis=1, ddof=1, keepdims=True)
+        else:
+            gene_stds = np.sqrt(
+                np.einsum("ij,ij->i", sub, sub)[:, None] / max(sub.shape[1] - 1, 1)
+            )
         gene_stds[gene_stds == 0] = 1.0
         sub = sub / gene_stds
 
-    # Clip
-    sub = np.clip(sub, -scale_max, scale_max)
+    # Clip the upper tail only. Every ScaleData path in Seurat 6.0.1 —
+    # FastRowScale, FastSparseRowScale(WithKnownStats), the block path,
+    # do.scale = FALSE and vars.to.regress — sets `x > scale.max` to
+    # scale.max and leaves the negative tail alone.
+    sub = np.minimum(sub, scale_max)
 
     # Store scaled data
     scaled_sparse = sp.csc_matrix(sub)

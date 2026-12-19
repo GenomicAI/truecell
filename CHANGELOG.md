@@ -141,6 +141,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must match runs whose signature has them all along, for both functions. The
   new rows must follow guide order and other layers must keep their span. A
   missing record must raise, and both defaults are checked.
+- **`scale_data(do_center=False)` divided by the wrong number.** It divided
+  each gene by its standard deviation, which measures spread around a mean the
+  data was never centred on. Every ScaleData path in Seurat 6.0.1 (sparse,
+  dense, block, `vars.to.regress`) divides uncentred data by the root mean
+  square `sqrt(sum(x^2) / (n - 1))`, R's `scale()` rule. On the values 1..5 R
+  gives 0.2697, 0.5394, ... and truecell gave 0.6325, 1.2649, ...; a constant
+  gene scaled to its raw value instead of to a constant near 1.
+  `test_scale_data_clips_the_upper_tail_only` gains four `no_center` paths
+  against R output; dividing by the SD fails two of them and dividing by `n`
+  instead of `n - 1` fails three. No tutorial or internal caller scales
+  uncentred, and the centred branch is unchanged, so no tutorial number or
+  figure moves.
+- **`scale_data` clipped the negative tail.** It ended with
+  `np.clip(x, -scale_max, scale_max)`; every ScaleData path in Seurat 6.0.1
+  (dense, sparse, the `min.cells.to.block` block path, `do.scale = FALSE`,
+  `vars.to.regress`) clips only `x > scale.max`. A gene detected in nearly every
+  cell scores far below −10 in the cells that miss it (−31.6 on a 2,000-cell row
+  in R); truecell flattened those to −10. Checked against Seurat on five paths in
+  `tests/test_analysis_defaults.py`; both the symmetric clip and no clip fail it.
+  The clip is latent on most data: across all 18 tutorials only pbmc3k (6 values),
+  lazy_bpcells (12) and pbmc8k subclustering (82, min −16.0) have a value below −10.
+  lazy_bpcells' report does not change. With vst's loess now R's, pbmc8k
+  subclustering matches Seurat cell for cell at both stages: ARI 1.0000 for the
+  12 global clusters and the 11 T/NK subclusters, the same SNN graph (523,663
+  entries, weights to 2.7e-12) and the same 3,468 T/NK markers. With the
+  symmetric clip it was 0.9975 and 0.9518, with 12 subclusters against 11.
+  pbmc3k's seed-0 ARIs move to 0.945 / 0.957 / 0.966 / 0.942 at 0.4 / 0.5 /
+  0.8 / 1.2 (from 0.963 / 0.979 / 0.898 / 0.962). Over 20 clustering seeds the
+  two clips are indistinguishable at 0.4, 0.5 and 0.8 (paired Wilcoxon p =
+  0.075 / 0.88 / 0.48) and 0.005 lower at 1.2 (median 0.942 vs 0.947, p = 0.040).
+  Seed 0 clears every floor, so no band moved; the sweep does show the 0.5 and
+  1.2 floors sitting inside the seed spread (the 0.5 one with either clip).
+  The quoted numbers and the affected figures were updated.
 - **`mixscape_lda`'s per-guide PCA was not Seurat's `PrepLDA`.** Each guide block
   went through sklearn `PCA`, which centres a second time and switches to a
   randomized solver once a guide has more than 500 DE genes, and the scaled
