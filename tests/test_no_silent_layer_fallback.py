@@ -96,3 +96,15 @@ def test_a_plot_with_no_data_layer_warns_and_uses_counts():
     o = _obj(normalise=False)
     with pytest.warns(RuntimeWarning, match="no 'data' layer; plotting 'counts'"):
         tc.vln_plot(o, ["g1"])
+
+
+def test_run_pca_on_v3_keeps_every_feature_asked_for_in_data():
+    """#233: on v3, run_pca(layer="data", features=...) ran on scale.data's rows
+    and kept only the 46 of 150 requested features that were scaled."""
+    for use_v5 in (True, False):
+        o = _obj(use_v5=use_v5)
+        tc.find_variable_features(o, nfeatures=40)
+        tc.scale_data(o)
+        names = [f"g{i}" for i in range(100)]
+        tc.run_pca(o, n_pcs=4, layer="data", features=names)
+        assert o.reductions["pca"].feature_loadings.shape[0] == 100

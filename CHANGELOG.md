@@ -128,8 +128,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     at 10), whatever its `scale.data` holds. The objects are not changed.
     This holds for v3 assays too, which kept their `scale.data` features
     even when asked for `data`.
-  - `scale=False` builds the anchors from `layer` as it is (on a v3 assay,
-    from `scale.data` whatever `layer` says, #233), for objects already
+  - `scale=False` builds the anchors from `layer` as it is, on v3 and v5
+    assays alike (#233, fixed with #197), for objects already
     scaled on the anchor features. Each pair now runs on the anchor features
     both of its objects hold there, as Seurat's `RunCCA` does, where it ran
     on those every object holds; a warning names the features some pair
@@ -419,7 +419,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now
   shares `top_cells`'s selection.
-- **BREAKING: a missing layer stops instead of another one being used (#197).**
+- **BREAKING: a missing layer stops instead of another one being used (#197, #233).**
   Each case below is now a `ValueError` that names the layer, what the assay
   has, and what makes it (a split layer such as `counts.x` is named too):
   - `find_variable_features(selection_method="vst")` with no `counts` ran on
@@ -429,7 +429,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `run_pca`, `run_ica`, `run_spca` and `jack_straw` with no `scale.data`
     centred `data` and reduced that. Seurat's `RunPCA` stops ("Please run
     ScaleData and retry"). On a v3 assay they also ignored `layer=` and read
-    `scale_data` whenever it existed.
+    `scale_data` whenever it existed, so `run_pca(layer="data", features=...)`
+    kept only the scaled ones and `find_integration_anchors(scale=False,
+    layer="data")` read `scale.data` (#233).
   - `do_heatmap` and `dim_heatmap` with no `scale.data`, and any plot given a
     `layer=` the assay lacks, drew another layer. That included
     `vln_plot(layer="counts")` on split counts, which drew `data`.

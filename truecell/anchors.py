@@ -580,16 +580,13 @@ def _pair_features(
     in a warning. Seurat warns only when fewer than 10 % of them, or fewer than
     50, are left, and does not name them.
     """
-    from .reduction import _layer_feature_names, _layer_read
+    from .reduction import _layer_feature_names
 
+    # Every object is read at `layer`, v3 and v5 alike, or stops (#197, #233).
     present = [set(_layer_feature_names(obj.get_assay(), layer)) for obj in objects]
-    read = [_layer_read(obj.get_assay(), layer) for obj in objects]
 
     def layers_of(indices) -> str:
-        names = list(dict.fromkeys(read[i] for i in indices))
-        if len(names) == 1:
-            return f"the {names[0]!r} layer"
-        return "the " + " / ".join(repr(n) for n in names) + " layers"
+        return f"the {layer!r} layer"
 
     pairs = {}
     for d in range(len(objects)):
@@ -684,9 +681,9 @@ def find_integration_anchors(
                       (set to 0 or None to skip filtering).
     k_score         : neighbourhood size for anchor scoring.
     reference       : index of the reference dataset in ``objects``.
-    layer           : with ``scale=False``, the layer of a v5 assay to draw the
-                      scaled expression from. A v3 assay's ``scale.data`` is
-                      read whatever ``layer`` says (#233).
+    layer           : with ``scale=False``, the layer to draw the scaled
+                      expression from, on v3 and v5 assays alike; a layer an
+                      object lacks is an error.
     seed            : random seed for the PCA/neighbour steps.
     scale           : scale each object on the anchor features first (Seurat's
                       ``scale``). ``False`` uses ``layer`` as it is: only for
