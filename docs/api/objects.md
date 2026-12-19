@@ -48,6 +48,25 @@ every reduction and graph, which is Seurat's behaviour too.
 
 ::: truecell.neighbor.Neighbor
 
+## Splitting, grouping and ranking
+
+Seurat's object helpers, each checked against Seurat 6.0.1 on planted cases in
+`tests/test_object_helpers_vs_seurat.py`, orders and tie-breaking included.
+
+::: truecell.object_helpers.split_object
+
+::: truecell.object_helpers.cells_by_identities
+
+::: truecell.object_helpers.regroup_idents
+
+::: truecell.object_helpers.top_features
+
+::: truecell.object_helpers.top_cells
+
+::: truecell.object_helpers.top_neighbors
+
+::: truecell.object_helpers.hvf_info
+
 ## Supporting structures
 
 ::: truecell.jackstraw.JackStrawData

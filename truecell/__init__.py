@@ -73,6 +73,15 @@ from .spatial import (
     load_xenium,
 )
 from .composition import composition_test
+from .object_helpers import (
+    split_object,
+    cells_by_identities,
+    regroup_idents,
+    top_features,
+    top_cells,
+    top_neighbors,
+    hvf_info,
+)
 from . import generics
 from . import plotting
 from .plotting import (
@@ -197,6 +206,13 @@ __all__ = [
     "find_conserved_markers",
     "aggregate_expression",
     "average_expression",
+    "split_object",
+    "cells_by_identities",
+    "regroup_idents",
+    "top_features",
+    "top_cells",
+    "top_neighbors",
+    "hvf_info",
     "jack_straw",
     "score_jackstraw",
     "sctransform",

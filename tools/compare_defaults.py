@@ -118,6 +118,13 @@ FUNCTIONS: dict[str, tuple[str, ...]] = {
     "truecell.io.read_starsolo": (f"{S}::ReadSTARsolo",),
     "truecell.io.read_parse_bio": (f"{S}::ReadParseBio",),
     "truecell.io.read_10x_probe_metadata": (f"{S}::Read10X_probe_metadata",),
+    "truecell.split_object": (f"{S}::SplitObject",),
+    "truecell.cells_by_identities": (f"{O}::CellsByIdentities",),
+    "truecell.regroup_idents": (f"{S}::RegroupIdents",),
+    "truecell.top_features": (f"{S}::TopFeatures",),
+    "truecell.top_cells": (f"{S}::TopCells",),
+    "truecell.top_neighbors": (f"{S}::TopNeighbors",),
+    "truecell.hvf_info": (f"{O}:::HVFInfo.Seurat",),
 }
 
 #: R argument -> truecell argument, where the rename is not the mechanical

@@ -1401,24 +1401,19 @@ def _dim_heatmap_cells(scores: np.ndarray, cells: int, balanced: bool) -> np.nda
     first, and drops the one cell both ends reach when they meet in the middle.
     Unbalanced takes the ``cells`` largest ``|score|``, in ascending score. R's
     ``round`` sends a half to its even neighbour, as Python's does, so asking for
-    five cells balanced shows four.
+    five cells balanced shows four. The selection is
+    :func:`truecell.object_helpers._top_indices`, the one ``top_cells`` uses.
     """
+    from .object_helpers import _top_indices
+
     scores = np.asarray(scores, dtype=float)
-    n = len(scores)
-    num = min(int(cells), n)
-    if n == 1:
-        balanced = False
-    if balanced:
-        num = round(num / 2)
-        order = np.argsort(-scores, kind="stable")       # order(data, decreasing = TRUE)
-        positive = order[:num]
-        negative = order[::-1][:num]                      # rev(tail(names, num))
-        if num and positive[-1] == negative[-1]:
-            negative = negative[:-1]
-        return np.concatenate([positive, negative[::-1]])  # DimHeatmap reverses it back
-    order = np.argsort(np.abs(scores), kind="stable")[::-1]   # rev(order(abs(data)))
-    top = order[:num]
-    return top[np.argsort(scores[top], kind="stable")]
+    with warnings.catch_warnings():
+        # DimHeatmap caps the count quietly; Top's warning is for direct calls.
+        warnings.simplefilter("ignore", UserWarning)
+        first, negative = _top_indices(scores, int(cells), balanced)
+    if negative is None:
+        return first
+    return np.concatenate([first, negative[::-1]])  # DimHeatmap reverses it back
 
 
 def dim_heatmap(

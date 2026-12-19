@@ -76,6 +76,9 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `DefaultAssay(obj) <- "ADT"` | pass `assay="ADT"` to the call |
 | `Read10X(dir)` | `truecell.io.read_10x(dir)` |
 | `Read10X_h5(file)` | `truecell.io.read_10x_h5(file)` |
+| `SplitObject(obj, split.by = "x")` | `truecell.split_object(obj, split_by="x")` (dict, first-appearance order) |
+| `TopFeatures(obj[["pca"]], dim = 1)` | `truecell.top_features(obj.reductions["pca"], dim=1)` |
+| `HVFInfo(obj)` | `truecell.hvf_info(obj)` |
 | `ReadMtx`, `ReadSTARsolo`, `ReadParseBio` | `truecell.io.read_mtx`, `read_starsolo`, `read_parse_bio` |
 | `Radius(img)` | `truecell.generics.radius(img)` |
 | `GetTissueCoordinates(obj)` | `truecell.get_tissue_coordinates(obj)` |

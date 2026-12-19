@@ -28,6 +28,7 @@ the reason this reference exists rather than a signature dump.
 | `NormalizeData`, `FindVariableFeatures`, `ScaleData`, `SCTransform` | `normalize_data`, `find_variable_features`, `scale_data`, `sctransform` | [Preprocessing](preprocessing.md) |
 | `PrepSCTFindMarkers` | `prep_sct_find_markers` | [Preprocessing](preprocessing.md) |
 | `DietSeurat` | `diet_truecell` | [Objects](objects.md) |
+| `SplitObject`, `CellsByIdentities`, `RegroupIdents`, `TopFeatures`, `TopCells`, `TopNeighbors`, `HVFInfo` | `split_object`, `cells_by_identities`, `regroup_idents`, `top_features`, `top_cells`, `top_neighbors`, `hvf_info` | [Objects](objects.md) |
 | `RunPCA`, `RunUMAP`, `RunTSNE`, `JackStraw` | `run_pca`, `run_umap`, `run_tsne`, `jack_straw` | [Dimensional reduction](dimreduc.md) |
 | `FindNeighbors`, `FindClusters`, `FindMultiModalNeighbors` | `find_neighbors`, `find_clusters`, `find_multi_modal_neighbors` | [Graphs and clustering](clustering.md) |
 | `FindMarkers`, `FindAllMarkers`, `AggregateExpression`, `AverageExpression` | `find_markers`, `find_all_markers`, `aggregate_expression`, `average_expression` | [Differential expression](markers.md) |
