@@ -331,7 +331,7 @@ sketch_data(obj, ncells=5000, method="LeverageScore", features=None, assay=None,
 project_data(full, sketch, reduction="pca", full_reduction="pca.full",
              umap_reduction="umap", full_umap_reduction="ref.umap", refdata=None,
              project_umap=True, dims=None, k_weight=50, sd_weight=1.0,
-             layer="scale.data")
+             layer=None)                                # layer is deprecated
 write_lazy_matrix(matrix, path, *, overwrite=False) -> LazyMatrix
 open_lazy_matrix(path) -> LazyMatrix
 is_lazy(x) -> bool

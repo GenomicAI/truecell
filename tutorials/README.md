@@ -57,7 +57,7 @@ same runs on Linux x86-64.
 | 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap` — same 2,654 anchors as R with exact neighbours, **2,393 of 2,394** labels the same, both ~98.7 % accurate vs ground truth | Advanced |
 | 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase — **95.9 %** per-cell Phase-concordant with R, scores correlate at Pearson ≥ 0.997 | Advanced |
 | 11 | [Dimensional-Reduction Extras](dimreduc_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | PC significance (`JackStraw`/`ScoreJackStraw` ↔ `jack_straw`/`score_jackstraw`) · `RunICA` ↔ `run_ica` · `RunTSNE` ↔ `run_tsne` — JackStraw keeps **14 PCs** to Seurat's 13, inside the measured \|Δ\| ≤ 2 seed band; ICA matched \|r\| **0.9991**; **caught two JackStraw bugs, both fixed** (a too-tight null + the wrong aggregation test) | Advanced |
-| 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer) | Advanced |
+| 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer); a review later found a third, `project_data` scaling with the full data's own means and SDs, also fixed (#205) | Advanced |
 | 13 | [The Object Model Itself](objects_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | The **container**, not an algorithm: `Cells`/`Features` · the v5 layered assay (`Layers`/`LayerData`/`split`/`JoinLayers`) · `Key` · `Embeddings`/`Loadings`/`Stdev` · `Graphs` · `FetchData` · `Idents`/`WhichCells`/`RenameIdents`/`subset` · `Command` — **91 of 91 anchors match exactly**, no tolerance (the two neighbour-graph anchors closed by PR #55); **caught eleven bugs, all fixed** (a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log) | Advanced |
 | 14 | [Spatial Statistics & the Spatial Container](svf_vignette.md) | 36,602 cells · 248 genes · 10x Xenium mouse brain | The spatial **container** and the one spatial **statistic** never checked against R: `LoadXenium` ↔ `load_xenium` · `CreateFOV`/`CreateCentroids`/`CreateSegmentation` ↔ `create_fov`/`create_centroids`/`create_segmentation` · `GetTissueCoordinates` · `Radius` · `FindSpatiallyVariableFeatures` ↔ `find_spatially_variable_features` — **39 of 39 anchors match exactly**; Moran's I to **1.6e-14** and 10/10 of Seurat's top genes, on a slide R cannot hold in memory; **caught three bugs, all fixed** (Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons) | Advanced |
 | 15 | [The Differential-Expression Test Suite](de_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | All **nine** `find_markers` tests against `FindMarkers` — `wilcox` · `t` · `bimod` · `LR` · `negbinom` · `poisson` · `roc` · `MAST` · `DESeq2` — on a shared cell assignment so no clustering difference can pose as a DE difference. **All eight p-value tests reproduce Seurat's top 50 exactly**, `DESeq2` included now that it runs Seurat's per-cell test; `avg_log2FC` to **1.8e-15**; **caught two bugs, both fixed** (Seurat's pseudocount on the group mean instead of the sum, which also changed which genes `logfc_threshold` returned; and a moment-dispersion LRT where Seurat runs an ML-dispersion Wald test) | Advanced |
@@ -829,8 +829,8 @@ python  tutorials/generate_sketch_plots.py
 |---|---:|
 | Leverage, exact regime — per-cell Spearman vs R | **1.000000** (max abs diff 4.0e-6) |
 | Does leverage track rarity? Spearman(mean leverage, type size) | truecell −0.918 · R −0.918 |
-| `project_data` labels — per-cell agreement with R | **94.6 %** (99.2 % on a shared sketch) |
-| `project_data` accuracy vs held-out annotations | truecell 0.9074 · R 0.9029 |
+| `project_data` labels — per-cell agreement with R (Seurat 6.0.1) | **100 %** on R's sketch, exact neighbours (94.4 % with each tool's own sketch) |
+| `project_data` accuracy vs held-out annotations (Seurat 6.0.1) | truecell 0.8985 · R 0.9070, each from its own sketch; 0.9067 each from R's |
 
 **Found and fixed two defects** — `leverage_score` whitened against the full
 matrix rank instead of Seurat's rank-50 truncation, which flattened the
@@ -1457,15 +1457,16 @@ sparse distinctive corner has high leverage (it is the only evidence that corner
 exists) — so leverage sampling keeps the rare states a uniform sample would lose.
 
 ```python
-from truecell import sketch_data, project_data, run_pca, run_umap
+from truecell import sketch_data, project_data, scale_data, run_pca, run_umap
 from truecell.neighbors import find_neighbors
 from truecell.clustering import find_clusters
 
-# full: a large, normalized + scaled object. Draw a leverage-weighted sketch.
+# full: a large, normalized object. Draw a leverage-weighted sketch.
 sketch = sketch_data(full, ncells=5000)   # a standalone object; assay -> "sketch"
 # full.meta_data["leverage.score"] now holds the per-cell scores.
 
 # Do the heavy analysis on the small sketch.
+scale_data(sketch)                        # the sketch, not the full data
 run_pca(sketch, n_pcs=30)
 find_neighbors(sketch, dims=range(30))
 find_clusters(sketch, resolution=0.8)     # -> sketch.meta_data["seurat_clusters"]
@@ -1481,10 +1482,11 @@ full.meta_data["cluster_full"]            # every cell's transferred cluster
 `leverage_score` computes the scores with a sparse **CountSketch** rather than a
 full SVD of the data — the whole reason sketching scales — so it stays cheap on
 millions of cells. `project_data` is the mirror image of reference mapping: the
-sketch plays the role of the reference, and each full cell is pushed through the
-sketch's PCA loadings (and its fitted UMAP model) exactly as `project_umap` places
-a query on an atlas, with `find_transfer_anchors` + `transfer_data` carrying the
-cluster labels across.
+sketch plays the role of the reference. Each full cell is scaled with the
+sketch's means and SDs and pushed through the sketch's PCA loadings, a weighted
+vote over its nearest sketch cells carries the cluster labels across (Seurat's
+`TransferSketchLabels`, no anchors), and the sketch's UMAP model places it from
+those same neighbours.
 
 > `leverage_score` and `sketch_data` default to `nsketch=5000`; the CountSketch is
 > a faithful embedding once it has more rows than roughly the squared feature

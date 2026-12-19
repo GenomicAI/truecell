@@ -826,21 +826,22 @@ brute-force loop over every cell pair (`tests/test_markvariogram.py`).
 
 ### `ProjectData` — ✅ delivered
 - Implemented as `project_data(full, sketch, ...)` in `truecell/sketch.py`, the
-  inverse of `sketch_data`. Projects every full-dataset cell through the *sketch's*
-  PCA loadings (stored as `full.reductions["pca.full"]`) — scaled with the full
-  data's own statistics, where Seurat uses the sketch's (#205) — and, when the
-  sketch carries a fitted UMAP, through that model too
-  (`full.reductions["ref.umap"]`, via `project_umap`).
+  inverse of `sketch_data`. Scales every full-dataset cell's `data` with the
+  *sketch's* means and SDs and projects it through the sketch's PCA loadings
+  (`full.reductions["pca.full"]`), as `ProjectCellEmbeddings` does (#205).
   Optional `refdata` (`{new_col: sketch_col}` or a column name) carries the
   sketch's labels to the full data by a weighted k-nearest-neighbour vote in the
   projected PCA, with the sketch's cells as the reference (Seurat's
   `TransferSketchLabels`; the anchor route of the first version was replaced).
-  Verified that projected sketch cells reproduce their sketch-PCA coordinates and
-  that transferred labels recover the full data's cell types at >85%
-  (`tests/test_sketch.py`).
-- **R:** `ProjectData(obj, reference = sketch, reduction = "pca")`
-- **Reuse:** the PCA/UMAP projection is `mapping.py`'s; the label vote is
-  `sketch.py`'s own.
+  When the sketch carries a fitted UMAP, its model places each cell from those
+  same neighbours (`full.reductions["ref.umap"]`).
+  Compared with `ProjectData` on the transfer bundle
+  (`tests/test_project_data_vs_seurat.py`: the projection to 1e-9, every label,
+  every cell's UMAP neighbours) and on ifnb (every label, from Seurat's sketch
+  with exact neighbours).
+- **R:** `ProjectData(obj, sketched.assay = "sketch", sketched.reduction = "pca", full.reduction = "pca.full", dims = 1:50, refdata = list(celltype.full = "celltype"), umap.model = "umap")`
+- **Reuse:** the projection and the UMAP placement are `mapping.py`'s; the
+  neighbours and the label vote are `sketch.py`'s own.
 
 ---
 
@@ -1278,6 +1279,10 @@ regime. Don't "simplify" them.
     0.905), which is why it survived, but it costs exactly what sketching exists
     to remove and is unusable at the scale the API targets. Fixing it moved the
     headline number **down** and per-cell agreement **up** to 98.1 %.
+    *(A later review found a third: the full data was scaled with its own means
+    and SDs, where Seurat uses the sketch's (#205). Fixed and compared with
+    stored Seurat results; from Seurat's sketch, with exact neighbours on both
+    sides, every ifnb cell now gets Seurat's label.)*
   - **T-obj object internals — ✅ delivered. Eleven more defects, the largest
     haul of the initiative.** `Cells`/`Features`, the layered assay, `Key`,
     `Embeddings`/`Loadings`/`Stdev`, `Graphs`, `FetchData`, `Idents`/`WhichCells`/

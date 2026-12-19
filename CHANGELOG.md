@@ -237,14 +237,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`FutureWarning`).
   - `TransferAnchors` records the dimensions it used (`dim_indices`) and
     whether it scaled (`scale`).
-  - `project_data` projects the full data as before (its scaling is #205):
-    its PCA, labels and scores are unchanged. Its UMAP placement goes through
-    the new search, from as many neighbours as the sketch's model was trained
-    with, and the coordinates change for many cells, though the neighbours
-    they are placed from hardly do. umap-learn's placement is that sensitive
-    to the last digits of the distances: in our checks, moving the query by
-    1e-7 moved a tenth to a quarter of the cells by more than 1 % of the
-    UMAP's width.
+  - `project_data` changes too; see #205 below.
 
   `tests/test_transfer_vs_seurat.py` runs `MapQuery` four times on the
   bundle above: on all 30 PCs, on 13 that skip some with `k.weight = 30`,
@@ -260,6 +253,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same reference type surrounds 99.7 % of them;
   `panc8_reference_mapping_verify.R` and the tutorial's `--umap` run
   reproduce these.
+- **BREAKING: `project_data` follows Seurat's `ProjectData` (#205).** It
+  projected the full object's `scale.data` through the sketch's loadings: the
+  full data was scaled with its own means and SDs where Seurat uses the
+  sketch's, the full object needed a dense `scale.data` for every cell, and the
+  sketch's own cells did not land on their sketch-PCA coordinates.
+  - The full data's `data` is scaled with the sketch's means and SDs (from the
+    sketch's `data`, clipped at 10) and projected through the sketch's loadings
+    over `dims`, as `ProjectCellEmbeddings` does. The full object needs no
+    `scale.data`; `layer=` is deprecated and ignored (`FutureWarning`). The
+    projection holds the `dims` columns only, as Seurat's `pca.full` does.
+    Genes of the sketch's PCA that the full object lacks are left out with a
+    warning.
+  - The UMAP model places each cell from `TransferSketchLabels`' neighbours:
+    its `k_weight` nearest sketch cells in the projection (Euclidean, exact,
+    at exact distances: scikit-learn's search was off by up to 2e-7, put each
+    sketch cell 2e-7 from itself, and far from the sketch's mean could return
+    the wrong cells; it now only proposes candidates, which are measured
+    exactly, and a row it cannot be trusted on is searched in full), cut to
+    as many as the model was trained with. With fewer, it places from
+    `k_weight`, with a warning, as Seurat does. Before, the placement searched
+    again, by cosine distance. The neighbours are kept in `misc["neighbors"]`,
+    as positions in `sketch.cell_names()`. umap-learn's placement is chaotic:
+    in our checks, moving the cells by 1e-7 moved a tenth to a quarter of them
+    by more than 1 % of the UMAP's width, so the coordinates are compared
+    through the neighbours they are placed from.
+  - An SCTransform sketch or full object is refused: Seurat projects SCT
+    data with `normalization.method = "SCT"`, which truecell does not offer.
+    So is a sketch PCA run on another assay than the sketch's active one, and
+    a `k_weight` below 2 (Seurat's scores are then NaN) or above the sketch's
+    cell count. Everything is checked before `full` is changed: a sketch with
+    cells the full object lacks, a sketch subset after its UMAP was run,
+    `dims`, `k_weight` and `refdata`.
+  - A categorical label with integer or boolean categories came back all NaN;
+    each label now comes back as its own category. Labels are kept as they
+    are, where Seurat's `TransferLablesNN` turns `_` into `-`. The docstring
+    lists this and Seurat's other differences: Seurat reuses an earlier
+    projection, and earlier neighbours for another `k.weight`, where
+    `project_data` computes them again each time.
+
+  `tests/test_project_data_vs_seurat.py` runs `ProjectData` on the transfer
+  bundle's 510 cells with every third cell as the sketch: on 20 PCs with
+  `k.weight = 50`, and on 10 with `k.weight = 20`, fewer than the model's 30
+  neighbours; and on 20 PCs with another sketch, in which three rare genes
+  are each on in one sketch cell, so 50 of the full data's values scale past
+  10 and are clipped. `pca.full` matches Seurat's to 1e-9, every label and
+  score matches (scores to 1e-8), and every cell is placed from the same
+  sketch cells, at the same distances (to 1e-9). On ifnb's 13,999 cells, projected from Seurat's own sketch with exact
+  neighbours on both sides, every cell gets Seurat's label (accuracy 0.9067 in
+  each); `ifnb_sketch_verify.R` and the tutorial reproduce this.
 - **pbmc3k's clustering floors at 0.5 and 1.2 sat inside the seed spread.**
   Over 30 clustering seeds the lowest ARI against Seurat is 0.9175 at 0.5 and
   0.9017 at 1.2, under their floors of 0.93 and 0.91, so a change that only
