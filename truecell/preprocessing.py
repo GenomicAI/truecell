@@ -866,7 +866,10 @@ def scale_data(
     vars_to_regress : metadata columns to regress out before scaling
     do_scale      : standardize variance to 1
     do_center     : subtract mean
-    scale_max     : clip scaled values at this magnitude
+    scale_max     : clip scaled values from above at this value. Seurat
+                    clips the upper tail only — a gene detected in nearly
+                    every cell keeps z-scores below ``-scale_max`` for the
+                    cells that miss it (R 6.0.1: min -31.6, max 10.0)
     """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
@@ -914,8 +917,11 @@ def scale_data(
         gene_stds[gene_stds == 0] = 1.0
         sub = sub / gene_stds
 
-    # Clip
-    sub = np.clip(sub, -scale_max, scale_max)
+    # Clip the upper tail only. Every ScaleData path in Seurat 6.0.1 —
+    # FastRowScale, FastSparseRowScale(WithKnownStats), the block path,
+    # do.scale = FALSE and vars.to.regress — sets `x > scale.max` to
+    # scale.max and leaves the negative tail alone.
+    sub = np.minimum(sub, scale_max)
 
     # Store scaled data
     scaled_sparse = sp.csc_matrix(sub)

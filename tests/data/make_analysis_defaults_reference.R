@@ -9,6 +9,9 @@
 #               embedding column, the negative half reversed back, unlisted
 #   * scale_data - ScaleData on a dense matrix, the call RunMixscape makes when
 #               slot = "scale.data" and PrepLDA makes before its PCA
+#   * scale_data_paths - ScaleData on a Seurat object's layer, through the
+#               default, do.scale = FALSE, vars.to.regress and block paths:
+#               every one clips the upper tail at scale.max and not the lower
 suppressPackageStartupMessages({
   library(Seurat)
   library(SeuratObject)
@@ -68,6 +71,26 @@ m[3, 1] <- 40
 m[4, 2] <- -40
 scaled <- ScaleData(m, features = rownames(m), verbose = FALSE)
 ref$scale_data <- list(input = unname(m), scaled = unname(scaled))
+
+# ---- ScaleData on an object, every path ---------------------------------------
+# Same matrix as a sparse counts layer. Row 3's outlier scores +12 (clipped);
+# row 4's scores -12 and, with do.scale = FALSE, the centred values reach +-40.
+obj <- suppressWarnings(CreateSeuratObject(counts = as(m, "dgCMatrix")))
+set.seed(11)
+obj$cov <- round(rnorm(ncol(m)), 3)
+paths <- list(
+  default = list(),
+  no_scale = list(do.scale = FALSE),
+  regress = list(vars.to.regress = "cov"),
+  regress_no_scale = list(vars.to.regress = "cov", do.scale = FALSE),
+  block = list(min.cells.to.block = 10, block.size = 1)
+)
+ref$scale_data_paths <- list(cov = unname(obj$cov))
+for (nm in names(paths)) {
+  o <- do.call(ScaleData, c(list(obj, layer = "counts", features = rownames(obj),
+                                 verbose = FALSE), paths[[nm]]))
+  ref$scale_data_paths[[nm]] <- unname(as.matrix(LayerData(o, layer = "scale.data")))
+}
 
 writeLines(toJSON(ref, auto_unbox = TRUE, digits = 22, pretty = FALSE), out_path)
 cat("wrote", out_path, "\n")

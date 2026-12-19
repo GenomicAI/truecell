@@ -47,7 +47,7 @@ same runs on Linux x86-64.
 | # | Tutorial | Dataset | Key Concepts | Complexity |
 |---|----------|---------|--------------|-----------|
 | 1 | [PBMC 3k — Guided Clustering](pbmc3k_tutorial.md) | 3,000 PBMCs · 10x Genomics (2016) | QC · Normalization · HVG/VST · PCA · Louvain · UMAP · Markers. **Compared end to end**, both sides running their own pipeline: the same 2,638 barcodes survive QC, 1,998/2,000 variable features shared, PCA matched \|r\| **0.9986**, clusters at **ARI 0.928** (9 vs 9), and on the three clusters whose cells match exactly the marker tables are **identical gene sets** agreeing to 4.6e-14 | Beginner |
-| 2 | [PBMC 8k — Advanced Subclustering](advanced_pbmc8k_subclustering.md) | 8,400 PBMCs · GRCh38 · 10x Genomics | All of Tutorial 1 + subclustering, hierarchical cell-type gating, T/NK annotation. **Both stages compared by barcode**: same 7,475 cells after QC, global clusters at **ARI 0.983**, and the T/NK compartment handed to stage 2 matches at **Jaccard 0.9998** (4,634 of 4,635 cells) — subclusters then at ARI 0.934 and subset labels **96.3%** concordant | Intermediate |
+| 2 | [PBMC 8k — Advanced Subclustering](advanced_pbmc8k_subclustering.md) | 8,400 PBMCs · GRCh38 · 10x Genomics | All of Tutorial 1 + subclustering, hierarchical cell-type gating, T/NK annotation. **Both stages compared by barcode**: same 7,475 cells after QC, global clusters at **ARI 0.982**, and the T/NK compartment handed to stage 2 matches at **Jaccard 1.0000** (all 4,635 cells) — subclusters then at ARI 0.906 (median 0.934 over 30 clustering seeds) and subset labels **95.1%** concordant | Intermediate |
 | 3 | [CBMC CITE-seq — Multimodal](multimodal_citeseq.md) | 8,600 CBMCs · RNA + 13 surface proteins | Multi-assay objects · CLR normalization · Protein feature plots · RNA-protein comparison · WNN joint clustering. **Compared per protein and per cell**: CLR to **4.9e-15**, WNN modality weights at Pearson **0.9838** over 8,617 shared barcodes, cell-type labels **98.72%** concordant, the same 21 WNN clusters (RNA alone: 15 against Seurat's 16). Settled the long-open progenitor question — it was a labelling difference, not a WNN one | Advanced |
 | 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes — `detection_rate`/`gmean` to machine precision, intercept and theta at **Spearman 1.0000**, the 3,848 non-overdispersed genes exactly the same set, residual variance at 0.9986; both arms now agree on cluster count (12 and 11) | Advanced |
 | 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` — verified to 8 s.f. vs R Seurat | Spatial |
@@ -236,7 +236,7 @@ pipeline from the same 10x bytes; nothing is pinned across them.
 | PCA, the 10 dims clustering uses | matched \|r\| mean **0.9986**, min 0.9905, no reordering |
 | kNN graph | **52,760 = 2,638 × 20 on both** |
 | Clusters at resolution 0.5 | truecell **9**, Seurat **9**, numbered alike — ARI **0.928**, 2,562/2,638 cells agree |
-| Clusters across the sweep | 0.4 → 9 vs 9 (ARI 0.919) · 0.8 → 11 vs 11 (0.943) · 1.2 → 11 vs 12 (0.925). The cluster **count** matches at every resolution except 1.2 |
+| Clusters across the sweep | 0.4 → 9 vs 9 (ARI 0.914) · 0.8 → 11 vs 11 (0.934) · 1.2 → 11 vs 12 (0.923). The cluster **count** matches at every resolution except 1.2 |
 | Markers on the three clusters whose cells match exactly | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 4.9e-15, 5.3e-15 and 4.6e-14 respectively |
 
 The DC split is the honest caveat: at resolution 0.5 a 32-cell dendritic-cell
@@ -286,11 +286,11 @@ tutorials/pbmc8k_subclustering_verify.R` then
 | Step | truecell vs Seurat |
 |------|------------------|
 | Cells surviving QC | **the same 7,475 barcodes**, metrics exact to 5.3e-15 |
-| Stage 1 — global clusters | truecell **12**, Seurat **12**; ARI **0.983**, 7,413/7,475 cells agree |
-| Broad lineage label, per cell | **0.9964** |
-| **The compartment handed to stage 2** | **Jaccard 0.9998** — 4,634 of 4,635 T/NK cells are the same barcodes |
-| Stage 2 — T/NK subclusters | truecell **11**, Seurat **11**; ARI **0.934** on the shared cells |
-| T/NK subset label, per cell | **0.9629**; subset sizes agree except CD4 memory and CD8 T, 149 cells apart |
+| Stage 1 — global clusters | truecell **12**, Seurat **12**; ARI **0.982**, 7,412/7,475 cells agree |
+| Broad lineage label, per cell | **0.9959** |
+| **The compartment handed to stage 2** | **Jaccard 1.0000** — all 4,635 T/NK cells are the same barcodes |
+| Stage 2 — T/NK subclusters | truecell **11**, Seurat **11**; ARI **0.906** on the shared cells (seed 0; median 0.934, range 0.906–0.962, over 30 clustering seeds) |
+| T/NK subset label, per cell | **0.9512**; NK sizes agree exactly, CD4 memory is 200 cells short of Seurat, CD8 T 160 over and CD4 naive 40 over |
 | kNN graph | **149,500 = 7,475 × 20 on both** |
 
 The compartment Jaccard is the load-bearing number. Everything in stage 2 is

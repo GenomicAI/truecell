@@ -123,6 +123,48 @@ def test_scale_rows_is_seurats_scale_data():
     np.testing.assert_allclose(_scale_rows(x), want, rtol=0, atol=1e-12)
 
 
+_SCALE_PATHS = {
+    "default": {},
+    "no_scale": {"do_scale": False},
+    "regress": {"vars_to_regress": ["cov"]},
+    "regress_no_scale": {"vars_to_regress": ["cov"], "do_scale": False},
+    "block": {},   # R's min.cells.to.block path; truecell has one path, same answer
+}
+
+
+@pytest.mark.parametrize("path", sorted(_SCALE_PATHS))
+def test_scale_data_clips_the_upper_tail_only(path):
+    """``scale_data`` matches Seurat 6.0.1's ScaleData on every path, z < -10 kept.
+
+    Seurat sets ``x > scale.max`` to scale.max and leaves the negative tail
+    alone. A gene detected in nearly every cell scores far below -10 in the
+    cells that miss it; a symmetric clip flattened those to -10.
+    """
+    ref = REF["scale_data_paths"]
+    m = np.asarray(REF["scale_data"]["input"], dtype=float)
+    want = np.asarray(ref[path], dtype=float)
+    assert want.max() == 10 and want.min() < -12          # the fixture reaches both sides
+    obj = create_truecell_object(
+        sp.csc_matrix(m),
+        feature_names=[f"g{i + 1}" for i in range(m.shape[0])],
+        cell_names=[f"c{j + 1}" for j in range(m.shape[1])],
+        meta_data=pd.DataFrame(
+            {"cov": ref["cov"]}, index=[f"c{j + 1}" for j in range(m.shape[1])]
+        ),
+    )
+    scale_data(obj, features=obj.get_assay().features(), layer="counts",
+               **_SCALE_PATHS[path])
+    got = obj.get_assay().layer_data("scale.data")
+    got = np.asarray(got.toarray() if sp.issparse(got) else got)
+    if path == "regress":
+        # Row g2 is constant: its regression residuals are ~1e-15 rounding
+        # noise, which ScaleData then divides by their own SD. R's and numpy's
+        # noise differ, so the row is O(1) garbage on both sides.
+        keep = np.arange(m.shape[0]) != 1
+        got, want = got[keep], want[keep]
+    np.testing.assert_allclose(got, want, rtol=0, atol=1e-10)
+
+
 def test_first_round_score_projects_the_scaled_signature():
     """R scales the DE genes over the guide's and the NT cells, then ProjectVec."""
     rng = np.random.default_rng(4)

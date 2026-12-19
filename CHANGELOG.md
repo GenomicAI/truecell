@@ -102,6 +102,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`scale_data` clipped the negative tail.** It ended with
+  `np.clip(x, -scale_max, scale_max)`; every ScaleData path in Seurat 6.0.1
+  (dense, sparse, the `min.cells.to.block` block path, `do.scale = FALSE`,
+  `vars.to.regress`) clips only `x > scale.max`. A gene detected in nearly every
+  cell scores far below −10 in the cells that miss it (−31.6 on a 2,000-cell row
+  in R); truecell flattened those to −10. Checked against Seurat on five paths in
+  `tests/test_analysis_defaults.py`; both the symmetric clip and no clip fail it.
+  The clip is latent on most data: across all 18 tutorials only pbmc3k (6 values),
+  lazy_bpcells (12) and pbmc8k subclustering (82, min −16.0) have a value below −10.
+  lazy_bpcells' report does not change. In pbmc3k and pbmc8k the seed-0 partitions
+  shift slightly (pbmc8k's T/NK compartment now matches Seurat's to the cell,
+  Jaccard 0.9998 → 1.0000). Over 20–30 clustering seeds the old and new clips give
+  indistinguishable ARI distributions (paired Wilcoxon p ≥ 0.05 everywhere), so no
+  band moved. The quoted single-run numbers and the 15 affected figures were
+  updated.
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now

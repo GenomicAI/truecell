@@ -100,9 +100,14 @@ RESOLUTION_SWEEP = [0.4, 0.8, 1.2, 0.5]
 #: Re-measured when `find_clusters` became Seurat's own modularity optimiser,
 #: which raised agreement at every resolution: 0.896 -> 0.919 at 0.4,
 #: 0.899 -> 0.928 at 0.5, 0.826 -> 0.943 at 0.8 and 0.800 -> 0.925 at 1.2. What
-#: remains is the graph, not the optimiser: 328 of the ~194,000 SNN edges differ,
+#: remains is the graph, not the optimiser: 370 of the ~194,000 SNN edges differ,
 #: downstream of the two variable features that differ. Bounds sit about 0.05
 #: either side, so a real regression fails. Re-measure before widening.
+#:
+#: `scale_data` clipping only the upper tail, as ScaleData does, moved seed 0 to
+#: 0.914 / 0.928 / 0.934 / 0.923 (from 0.919 / 0.928 / 0.943 / 0.925). Over 20
+#: clustering seeds the old and new clips are indistinguishable at every
+#: resolution (medians within 0.001; paired Wilcoxon p >= 0.05), so no bound moved.
 CLUSTER_BANDS = {
     "ARI at 0.4": (0.87, 0.97),
     "ARI at 0.5": (0.88, 0.98),

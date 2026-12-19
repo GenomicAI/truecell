@@ -385,11 +385,11 @@ from the same 10x bytes.
 |---|---|
 | QC | **the same 7,475 barcodes**; nCount and nFeature exact, percent.mt to 5.3e-15 |
 | Normalized data | total to 8.2e-13 relative · kNN graph **149,500 on both** |
-| Stage 1 clusters | 12 vs 12 · **ARI 0.983** · 7,413/7,475 cells agree |
-| Broad lineage, per cell | **0.9964** |
-| **T/NK compartment** | **Jaccard 0.9998** — 4,634 of 4,635 cells are the same barcodes |
-| Stage 2 subclusters | 11 vs 11 · **ARI 0.934** on the shared cells |
-| T/NK subset label, per cell | **0.9629**; subset sizes agree except CD4 memory and CD8 T, 149 cells apart |
+| Stage 1 clusters | 12 vs 12 · **ARI 0.982** · 7,412/7,475 cells agree |
+| Broad lineage, per cell | **0.9959** |
+| **T/NK compartment** | **Jaccard 1.0000** — all 4,635 cells are the same barcodes |
+| Stage 2 subclusters | 11 vs 11 · **ARI 0.906** on the shared cells — seed 0 sits in the low tail; over 30 clustering seeds the median is 0.934 (0.906–0.962) |
+| T/NK subset label, per cell | **0.9512**; NK sizes agree exactly, CD4 memory is 200 cells short of Seurat, CD8 T 160 over and CD4 naive 40 over |
 
 ### Why the compartment is compared by barcode
 
@@ -399,14 +399,14 @@ conditioned on which cells stage one selected — so a subclustering fed from th
 wrong global clusters would still produce a compartment of a plausible size,
 still produce subclusters, still produce a marker table, and a size check would
 call all of it a match. Only comparing the barcodes can tell "the same 4,600
-cells" from "4,600 cells". Here they are the same to one cell.
+cells" from "4,600 cells". Here they are the same cells, every one.
 
 ### No extra cluster
 
 Both tools find 12 global clusters, and each pairs with one of the other's.
 While `find_clusters` ran igraph's single Louvain pass, truecell found 13: it
 split Seurat's 100-cell Platelet and DC cluster into a 54-cell DC cluster and a
-53-cell Platelet cluster. With Seurat's optimiser that cluster holds 99 cells
+53-cell Platelet cluster. With Seurat's optimiser that cluster holds 98 cells
 here and 100 in Seurat.
 
 ---

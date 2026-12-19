@@ -561,10 +561,10 @@ vector idiom — and scores every one against R:
 
 | resolution | truecell | Seurat | ARI | concordance |
 |---:|---:|---:|---:|---:|
-| 0.4 | 9 | 9 | 0.9185 | 0.9701 |
+| 0.4 | 9 | 9 | 0.9142 | 0.9663 |
 | **0.5** | **9** | **9** | **0.9284** | **0.9712** |
-| 0.8 | 11 | 11 | 0.9434 | 0.9746 |
-| 1.2 | 11 | 12 | 0.9253 | 0.9632 |
+| 0.8 | 11 | 11 | 0.9339 | 0.9697 |
+| 1.2 | 11 | 12 | 0.9228 | 0.9610 |
 
 The cluster count matches at 0.4, 0.5 and 0.8, and Seurat finds one more at 1.2.
 Agreement stays between 0.92 and 0.94 across the sweep. It used to fall from
@@ -591,7 +591,7 @@ optimiser, which raised every ARI in the table above.
 > itself, differs by 2.5e-2, so the disagreement is the fit and only the fit. That flips **2 of the 2,000** variable features (both at
 > ranks 1,982–2,000, and 0.03 apart in the fit), which moves the PCA slightly
 > — matched \|r\| 0.9986 over the 10 dims clustering uses — which leaves the two
-> SNN graphs 328 entries apart (194,226 against 194,554), which moves the cells
+> SNN graphs 370 entries apart (194,184 against 194,554), which moves the cells
 > the two partitions disagree about.
 >
 > Run `Rscript tutorials/pbmc3k_verify.R` then
