@@ -334,51 +334,56 @@ class Assay(KeyMixin):
         self,
         y: Union["Assay", list["Assay"]],
         add_cell_ids: Optional[list[str]] = None,
+        cell_maps: Optional[list[dict[str, str]]] = None,
     ) -> "Assay":
+        """The assays side by side: the union of features, 0 where an assay
+        lacks one, as Seurat's merge. ``counts`` and ``data`` are merged when
+        every assay has them; the variable features are the last assay's that
+        has any. ``add_cell_ids`` prefixes each assay's cells; ``cell_maps``
+        (one ``{old: new}`` per assay) renames them instead."""
+        from .assay5 import _rows_placed
+
         others = [y] if isinstance(y, Assay) else y
         all_assays = [self] + others
 
-        if add_cell_ids is not None:
-            if len(add_cell_ids) != len(all_assays):
-                raise ValueError("add_cell_ids must have one entry per assay.")
-            new_cell_names = []
-            for prefix, assay in zip(add_cell_ids, all_assays):
-                new_cell_names.extend([f"{prefix}_{c}" for c in assay._cell_names])
-        else:
-            new_cell_names = []
-            for assay in all_assays:
+        if add_cell_ids is not None and len(add_cell_ids) != len(all_assays):
+            raise ValueError("add_cell_ids must have one entry per assay.")
+        if cell_maps is not None and len(cell_maps) != len(all_assays):
+            raise ValueError("cell_maps must have one entry per assay.")
+        new_cell_names: list[str] = []
+        for idx, assay in enumerate(all_assays):
+            if cell_maps is not None:
+                new_cell_names.extend(cell_maps[idx].get(c, c) for c in assay._cell_names)
+            elif add_cell_ids is not None:
+                new_cell_names.extend(f"{add_cell_ids[idx]}_{c}" for c in assay._cell_names)
+            else:
                 new_cell_names.extend(assay._cell_names)
 
-        # Use shared features (intersection)
-        shared = set(self._feature_names)
-        for a in others:
-            shared &= set(a._feature_names)
-        shared_features = [f for f in self._feature_names if f in shared]
+        features = list(dict.fromkeys(f for a in all_assays for f in a._feature_names))
 
         def _stack_layer(layer_name):
             mats = []
             for a in all_assays:
-                try:
-                    m = a.layer_data(layer_name, features=shared_features)
-                    mats.append(m)
-                except Exception:
+                m = a.counts if layer_name == "counts" else a.data
+                if m is None:
                     return None
-            if any(m is None for m in mats):
-                return None
-            if sp.issparse(mats[0]):
-                return sp.hstack(mats, format="csc")
+                mats.append(_rows_placed(m, list(a._feature_names), features))
+            if any(sp.issparse(m) for m in mats):
+                return sp.hstack([m if sp.issparse(m) else sp.csc_matrix(m) for m in mats],
+                                 format="csc")
             return np.hstack(mats)
 
-        merged_counts = _stack_layer("counts")
-        merged_data = _stack_layer("data")
-
-        return Assay(
-            counts=merged_counts,
-            data=merged_data,
-            feature_names=shared_features,
+        merged = Assay(
+            counts=_stack_layer("counts"),
+            data=_stack_layer("data"),
+            feature_names=features,
             cell_names=new_cell_names,
             key=self._key,
         )
+        variable = [list(a.var_features) for a in all_assays if a.var_features]
+        if variable:
+            merged.var_features = variable[-1]
+        return merged
 
     # ------------------------------------------------------------------
     # Operators

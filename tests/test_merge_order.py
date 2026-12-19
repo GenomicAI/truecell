@@ -77,8 +77,8 @@ def test_the_default_layer_is_the_first_objects():
 
 
 def test_the_default_is_named_not_counted():
-    """A layer only the first assay has, ahead of its default, is not merged;
-    the default must still be counts, not whatever now sits at its position."""
+    """A layer only the first assay has sits ahead of its default; the default
+    must still be counts, named, not whatever sits at its position."""
     import numpy as np
     import scipy.sparse as sp
 
@@ -95,5 +95,7 @@ def test_the_default_is_named_not_counted():
         return assay
 
     merged = obj("a", True).merge(obj("b", False))
-    assert list(merged.layers) == ["counts", "data"]
+    # Kept over the first assay's cells only, as Seurat keeps aaa.1 (#189).
+    assert list(merged.layers) == ["aaa", "counts", "data"]
+    assert merged.cells("aaa") == [f"a{i}" for i in range(4)]
     assert merged.default_layer == "counts"

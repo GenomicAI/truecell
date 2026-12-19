@@ -40,7 +40,7 @@ obj.embeddings(reduction, dims=None) -> np.ndarray       # Embeddings()
 obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
 obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object
-obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object
+obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; union of genes, assays, images (Seurat's merge)
 obj.rename_cells(new_names)          -> Truecell
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
@@ -79,7 +79,7 @@ a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
 a.split_layers(f, layer=None)        -> Assay5           # split counts by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
-a.merge(y, add_cell_ids=None)        -> Assay5
+a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
 a.cast_assay(to_sparse=True)         -> Assay5
 a.rename_cells(new_names)            -> Assay5
 ```

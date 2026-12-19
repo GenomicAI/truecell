@@ -499,78 +499,108 @@ class StdAssay(KeyMixin, ABC):
         self,
         y: Union[Self, list[Self]],
         add_cell_ids: Optional[list[str]] = None,
+        cell_maps: list[dict[str, str]] | None = None,
     ) -> Self:
+        """The assays side by side, as Seurat's ``merge`` and ``JoinLayers``.
+
+        Features are the union, in order of first appearance, and a feature an
+        assay lacks is 0 in its cells, as Seurat's joined layers have it. Each
+        layer spans the assays that hold it: a ``scale.data`` only the first
+        assay has keeps only its cells, as Seurat keeps ``scale.data.1``.
+        Layers keep the first assay's order and its default layer. The
+        variable features, and each feature-metadata column, are those of the
+        last assay that has them: Seurat's merged feature metadata takes each
+        column from the last object, so ``VariableFeatures`` of a merge is the
+        last object's.
+
+        ``add_cell_ids`` prefixes each assay's cells (``"{id}_{cell}"``);
+        ``cell_maps`` (one ``{old: new}`` per assay, used by
+        :meth:`Truecell.merge`) renames them instead.
+        """
         others = [y] if isinstance(y, StdAssay) else y
         all_assays = [self] + others
 
         if add_cell_ids is not None and len(add_cell_ids) != len(all_assays):
             raise ValueError("add_cell_ids must have one entry per assay.")
+        if cell_maps is not None and len(cell_maps) != len(all_assays):
+            raise ValueError("cell_maps must have one entry per assay.")
 
-        new_cell_names: list[str] = []
-        for idx, a in enumerate(all_assays):
+        def namer(idx: int):
+            if cell_maps is not None:
+                mapping = cell_maps[idx]
+                return lambda c: mapping.get(c, c)
             prefix = add_cell_ids[idx] if add_cell_ids else None
-            for c in a._all_cell_names:
-                new_cell_names.append(f"{prefix}_{c}" if prefix else c)
+            return (lambda c: f"{prefix}_{c}") if prefix else (lambda c: c)
 
-        shared = set(self._all_feature_names)
-        for a in others:
-            shared &= set(a._all_feature_names)
-        shared_features = [f for f in self._all_feature_names if f in shared]
+        namers = [namer(i) for i in range(len(all_assays))]
+        new_cell_names = [namers[i](c) for i, a in enumerate(all_assays)
+                          for c in a._all_cell_names]
+        features = list(dict.fromkeys(f for a in all_assays for f in a._all_feature_names))
 
-        # The first assay's layers in its own order, those every assay has. A
-        # set here gave an order, and with it a default layer, that changed with
-        # Python's hash seed from one run to the next.
-        shared_layers = [name for name in self.layers
-                         if all(name in a.layers for a in others)]
-
+        # The first assay's layers in its own order, then any only later ones
+        # have. A set here gave an order, and with it a default layer, that
+        # changed with Python's hash seed from one run to the next.
+        layer_names = list(dict.fromkeys(name for a in all_assays for name in a.layers))
         new_layers: dict = {}
         new_layer_features: dict = {}
-        for layer_name in shared_layers:
-            # A layer may span only a subset of the assay's features (e.g.
-            # scale.data holds the variable features), so index against each
-            # assay's *layer* feature names, not the assay-wide list.
-            per_assay_feats = [
-                a._layer_features.get(layer_name, a._all_feature_names)
-                for a in all_assays
-            ]
-            common = set(per_assay_feats[0])
-            for lf in per_assay_feats[1:]:
-                common &= set(lf)
-            layer_features = [f for f in per_assay_feats[0] if f in common]
-
-            mats = []
-            for a, lf in zip(all_assays, per_assay_feats):
-                pos = {f: i for i, f in enumerate(lf)}
-                feat_idx = [pos[f] for f in layer_features]
-                mats.append(a.layers[layer_name][feat_idx, :])
-            if sp.issparse(mats[0]):
-                new_layers[layer_name] = sp.hstack(mats, format="csc")
+        new_layer_cells: dict = {}
+        for layer_name in layer_names:
+            holders = [i for i, a in enumerate(all_assays) if layer_name in a.layers]
+            # A layer may span only some of an assay's features (scale.data
+            # holds the variable features) or cells, so each assay's rows and
+            # columns are read from the layer's own names.
+            per_feats = [all_assays[i]._layer_features.get(layer_name,
+                                                           all_assays[i]._all_feature_names)
+                         for i in holders]
+            layer_features = list(dict.fromkeys(f for lf in per_feats for f in lf))
+            blocks, cells = [], []
+            for i, lf in zip(holders, per_feats):
+                a = all_assays[i]
+                block = a.layers[layer_name]
+                if is_lazy(block):
+                    block = block[:, :]
+                blocks.append(_rows_placed(block, list(lf), layer_features))
+                cells += [namers[i](c) for c in a._layer_cells.get(layer_name, a._all_cell_names)]
+            if any(sp.issparse(b) for b in blocks):
+                new_layers[layer_name] = sp.hstack(
+                    [b if sp.issparse(b) else sp.csc_matrix(b) for b in blocks], format="csc")
             else:
-                new_layers[layer_name] = np.hstack(mats)
-            new_layer_features[layer_name] = layer_features
+                new_layers[layer_name] = np.hstack(blocks)
+            if layer_features != features:
+                new_layer_features[layer_name] = layer_features
+            if cells != new_cell_names:
+                new_layer_cells[layer_name] = cells
 
         new_misc = dict(self.misc)
-        sct_models = _merge_sct_models(all_assays, add_cell_ids)
+        sct_models = _merge_sct_models(all_assays, namers)
         if sct_models:
             new_misc["SCTModel.list"] = sct_models
 
+        meta = pd.DataFrame(index=features)
+        for a in all_assays:
+            for col in a.meta_data.columns:
+                meta[col] = a.meta_data[col].reindex(features).to_numpy()
+
         merged = self.__class__(
             layers=new_layers,
-            feature_names=shared_features,
+            feature_names=features,
             cell_names=new_cell_names,
             assay_orig=self.assay_orig,
+            meta_data=meta,
             misc=new_misc,
             key=self._key,
             layer_features=new_layer_features,
+            layer_cells=new_layer_cells,
         )
         # The default layer is the first assay's, as Seurat's merge keeps the
         # first object's default layer.
         if self.default_layer in merged.layers:
             merged.default_layer = self.default_layer
-        # Preserve the scaled-feature bookkeeping when every input agrees.
-        scaled = new_layer_features.get("scale.data")
-        if scaled is not None:
-            merged._scaled_features = list(scaled)
+        variable = [list(a.variable_features) for a in all_assays if a.variable_features]
+        if variable:
+            merged.variable_features = variable[-1]
+        if "scale.data" in merged.layers:
+            merged._scaled_features = list(merged.features("scale.data"))
         return merged
 
     # ------------------------------------------------------------------
@@ -663,7 +693,23 @@ def _subset_sct_models(models, keep_cells: set):
     return out
 
 
-def _merge_sct_models(all_assays, add_cell_ids):
+def _rows_placed(block, rows: list[str], into: list[str]):
+    """``block`` (rows named ``rows``) on the rows ``into``, 0 where it has none."""
+    if rows == into:
+        return block
+    position = {f: k for k, f in enumerate(into)}
+    target = np.fromiter((position[f] for f in rows), dtype=np.int64, count=len(rows))
+    if sp.issparse(block):
+        place = sp.csr_matrix((np.ones(len(rows)), (target, np.arange(len(rows)))),
+                              shape=(len(into), len(rows)))
+        return (place @ block).tocsc()
+    dense = np.asarray(block)
+    out = np.zeros((len(into), dense.shape[1]), dtype=dense.dtype)
+    out[target, :] = dense
+    return out
+
+
+def _merge_sct_models(all_assays, namers):
     """Union the ``SCTModel.list`` entries of the assays being merged.
 
     Every other key in ``misc`` keeps the long-standing first-wins behaviour;
@@ -677,19 +723,18 @@ def _merge_sct_models(all_assays, add_cell_ids):
 
     Model names are re-issued as ``model1..modelN`` in merge order, as Seurat
     numbers them, so two objects that each called their model ``model1`` do not
-    collide. Cell names carry the same ``add_cell_ids`` prefix the layers get,
-    or the recorded cells would no longer address the merged assay.
+    collide. Cell names are renamed as the layers' are (``namers``, one per
+    assay), or the recorded cells would no longer address the merged assay.
     """
     models: dict = {}
     for idx, assay in enumerate(all_assays):
         found = assay.misc.get("SCTModel.list") or {}
-        prefix = add_cell_ids[idx] if add_cell_ids else None
         for entry in found.values():
             entry = dict(entry)
             cell_attr = entry.get("cell_attributes")
-            if prefix is not None and cell_attr is not None:
+            if cell_attr is not None:
                 cell_attr = cell_attr.copy()
-                cell_attr.index = [f"{prefix}_{c}" for c in cell_attr.index]
+                cell_attr.index = [namers[idx](c) for c in cell_attr.index]
                 entry["cell_attributes"] = cell_attr
             models[f"model{len(models) + 1}"] = entry
     return models

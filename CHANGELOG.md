@@ -106,6 +106,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The Visium parity test asserted that `Radius()` returns `NULL`, which Seurat fixed
   in 5.6.0; it asserts the 6.0.1 behaviour now.
 
+- **BREAKING: `merge` keeps what Seurat's `merge` keeps (#189).** It kept only
+  the genes, assays and layers every object shared, and dropped the variable
+  features and the images: 400 and 300 genes in gave 300 out, a protein assay
+  one object had disappeared, and nothing said so. Repeated cell names raised
+  "Cell names must be unique". Checked against Seurat 6.0.1 on three objects:
+  - every gene is kept, in order of first appearance, and is 0 in the cells of
+    an object that lacks it, as in Seurat's layers after `JoinLayers`
+    (truecell still joins them: one `counts`, not `counts.1` and `counts.2`);
+  - every assay is kept, over the cells of the objects that have it, and so is
+    every layer (a `scale.data` only some objects have covers their cells);
+  - the variable features, and each feature-metadata column, are the last
+    object's that has them, as Seurat's `VariableFeatures` of a merge;
+  - images are kept; a name already taken gets the object's project added
+    (`"fov.B"`), as Seurat names it;
+  - cell names that repeat are renamed `"<cell>_<i>"` in every object, with
+    Seurat's warning, after any `add_cell_ids` prefix.
+  Reductions and graphs are still dropped, as by Seurat's default
+  `merge.dr = FALSE`. `integrate_data`'s weight step now prefixes the reference
+  and query cells, so a barcode both use no longer breaks it.
+
 - **The macOS canary retries legs that never got a runner.** Every red canary run
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
   after about 15 minutes with no step run. A new workflow re-runs only those legs,

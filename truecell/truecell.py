@@ -546,37 +546,52 @@ class Truecell:
         add_cell_ids: Optional[list[str]] = None,
         project: Optional[str] = None,
     ) -> "Truecell":
+        """The objects side by side, as Seurat's ``merge``.
+
+        Every assay any object has is kept, over the cells of the objects that
+        have it, and each assay keeps the union of its features (0 where an
+        object lacks one); see :meth:`Assay5.merge`. Images are kept; one whose
+        name is taken gets the object's project name added (``"fov.B"``), as
+        Seurat names it. Reductions and graphs are dropped, as Seurat's
+        ``merge.dr = FALSE`` default drops them.
+
+        ``add_cell_ids`` prefixes each object's cells (``"{id}_{cell}"``).
+        Without it, cell names that repeat across the objects are renamed
+        ``"{cell}_{i}"`` in every object (``i`` counting objects from 1), with a
+        warning, as Seurat renames them.
+        """
         others = [y] if isinstance(y, Truecell) else y
         all_objects = [self] + others
 
         if add_cell_ids is not None and len(add_cell_ids) != len(all_objects):
             raise ValueError("add_cell_ids must have one entry per Truecell object.")
 
-        # Merge cell names
-        new_cell_names = []
-        for idx, obj in enumerate(all_objects):
-            prefix = add_cell_ids[idx] if add_cell_ids else None
-            for c in obj.cell_names():
-                new_cell_names.append(f"{prefix}_{c}" if prefix else c)
+        names = [obj.cell_names() for obj in all_objects]
+        if add_cell_ids is not None:
+            names = [[f"{add_cell_ids[i]}_{c}" for c in cells] for i, cells in enumerate(names)]
+        every = [c for cells in names for c in cells]
+        if len(set(every)) != len(every):
+            warnings.warn(
+                "Some cell names are duplicated across objects provided. "
+                "Renaming to enforce unique cell names.", stacklevel=2)
+            names = [[f"{c}_{i + 1}" for c in cells] for i, cells in enumerate(names)]
+        cell_maps = [dict(zip(obj.cell_names(), new)) for obj, new in zip(all_objects, names)]
 
-        # Merge metadata
         meta_frames = []
-        for idx, obj in enumerate(all_objects):
+        for obj, new in zip(all_objects, names):
             meta = obj.meta_data.copy()
-            if add_cell_ids:
-                meta.index = [f"{add_cell_ids[idx]}_{c}" for c in meta.index]
+            meta.index = new
             meta_frames.append(meta)
         new_meta = pd.concat(meta_frames, axis=0, join="outer")
 
-        # Merge assays (only shared assay names), in the first object's order:
-        # a set gave an order that changed with Python's hash seed.
-        shared_assay_names = [name for name in all_objects[0].assays
-                              if all(name in obj.assays for obj in all_objects[1:])]
-
+        # Every assay any object has, in order of first appearance. A set gave
+        # an order that changed with Python's hash seed.
+        assay_names = list(dict.fromkeys(a for obj in all_objects for a in obj.assays))
         new_assays: dict[str, AnyAssay] = {}
-        for aname in shared_assay_names:
-            base = all_objects[0].assays[aname]
-            rest = [obj.assays[aname] for obj in all_objects[1:]]
+        for aname in assay_names:
+            holders = [i for i, obj in enumerate(all_objects) if aname in obj.assays]
+            base = all_objects[holders[0]].assays[aname]
+            rest = [all_objects[i].assays[aname] for i in holders[1:]]
             # A v3 Assay and a v5 Assay5 keep their cells in different slots
             # (`_cell_names` vs `_all_cell_names`), so merging across the two
             # reaches for a slot the other does not have and dies partway
@@ -596,8 +611,19 @@ class Truecell:
             # true. mypy cannot carry that fact through a list, and filtering
             # the list to prove it would read as a silent drop.
             new_assays[aname] = base.merge(
-                cast(Any, rest), add_cell_ids=add_cell_ids
+                cast(Any, rest), cell_maps=[cell_maps[i] for i in holders]
             )
+
+        # Images keep their names; a name already taken gets the object's
+        # project added, and projects that repeat are numbered, as in Seurat.
+        projects = [obj.project_name for obj in all_objects]
+        if len(set(projects)) != len(projects):
+            projects = [str(i + 1) for i in range(len(all_objects))]
+        new_images: dict = {}
+        for i, obj in enumerate(all_objects):
+            for name, img in obj.images.items():
+                dest = f"{name}.{projects[i]}" if name in new_images else name
+                new_images[dest] = _image_renamed(img, cell_maps[i])
 
         # Merged ident
         ident_vals = []
@@ -610,6 +636,7 @@ class Truecell:
             meta_data=new_meta,
             active_assay=self.active_assay,
             active_ident=new_ident,
+            images=new_images,
             project_name=project or self.project_name,
             version=self.version,
         )
@@ -669,6 +696,16 @@ class Truecell:
 # ------------------------------------------------------------------
 # Factory
 # ------------------------------------------------------------------
+
+def _image_renamed(img, mapping: dict[str, str]):
+    """``img`` with its cells renamed by ``mapping`` (old name to new)."""
+    if all(old == new for old, new in mapping.items()):
+        return img
+    # An image's rename_cells takes one new name per cell it lists: every
+    # boundary's cells where it can list them all, else its default boundary's.
+    cells = img.all_cells() if hasattr(img, "all_cells") else img.cells()
+    return img.rename_cells([mapping.get(c, c) for c in cells])
+
 
 def create_truecell_object(
     counts,

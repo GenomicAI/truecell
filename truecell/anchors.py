@@ -931,12 +931,13 @@ def _pair_weight_embedding(
     from .preprocessing import scale_data
     from .reduction import run_pca
 
-    merged = ref_obj.merge([query_obj])
+    # Prefixed, so a barcode both objects use names two cells, not one.
+    merged = ref_obj.merge([query_obj], add_cell_ids=["ref", "query"])
     scale_data(merged, features=features)
     run_pca(merged, n_pcs=dims, features=features, reduction_name="_weights", seed=seed)
     emb = merged.reductions["_weights"].cell_embeddings
     order = {c: i for i, c in enumerate(merged.cell_names())}
-    return emb[[order[c] for c in query_obj.cell_names()], :]
+    return emb[[order[f"query_{c}"] for c in query_obj.cell_names()], :]
 
 
 def _anchor_weights(
