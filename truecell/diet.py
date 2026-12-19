@@ -25,7 +25,9 @@ def _slim_assay(assay, keep_layers: list[str]):
     than copied, since nothing here writes to them, and copying is the one thing
     a function whose whole purpose is to *free* memory must not do. The mutable
     bookkeeping is rebuilt so dropping a layer cannot reach back into the
-    caller's object.
+    caller's object, and so is the feature table: ``find_variable_features`` on
+    the copy writes its columns in place, and a shared table rewrote the
+    input's variable-feature flags.
     """
     out = copy.copy(assay)
     out.layers = dict(assay.layers)
@@ -35,6 +37,11 @@ def _slim_assay(assay, keep_layers: list[str]):
     out._cells = copy.copy(assay._cells)
     out._features = copy.copy(assay._features)
     out.misc = dict(assay.misc)
+    out.meta_data = assay.meta_data.copy()
+    out._var_features = list(assay._var_features)
+    out._scaled_features = list(assay._scaled_features)
+    out._all_feature_names = list(assay._all_feature_names)
+    out._all_cell_names = list(assay._all_cell_names)
     for name in [n for n in assay.layers if n not in keep_layers]:
         out._drop_layer(name)
     # `default` is an *index* into the layer list, not a name, so dropping a
@@ -167,6 +174,11 @@ def diet_truecell(
                 raise ValueError("Cannot remove both 'counts' and 'data' from v3 Assays")
             slim = copy.copy(assay)
             slim.misc = dict(assay.misc)
+            slim.meta_features = assay.meta_features.copy()
+            slim.var_features = list(assay.var_features)
+            slim._scaled_features = list(assay._scaled_features)
+            slim._feature_names = list(assay._feature_names)
+            slim._cell_names = list(assay._cell_names)
             for slot, attr in (("counts", "counts"), ("data", "data"),
                                ("scale.data", "scale_data")):
                 if slot not in wanted:
