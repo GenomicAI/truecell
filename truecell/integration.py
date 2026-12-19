@@ -13,6 +13,28 @@ import pandas as pd
 from .dimreduc import DimReduc
 
 
+def _require_at_least_two_groups(seurat, group_by: Union[str, list[str]]) -> None:
+    """Raise unless ``group_by`` identifies at least two groups to integrate.
+
+    Mirrors Seurat 5.6.0+'s ``IntegrateLayers`` check, which stops for every
+    method when there is nothing to integrate. ``group_by`` may name several
+    columns (Harmony's case); a cell's group is then the combination of all
+    of them, so the level count is the number of distinct combinations, not
+    the count of any single column.
+    """
+    cols = [group_by] if isinstance(group_by, str) else list(group_by)
+    missing = [c for c in cols if c not in seurat.meta_data.columns]
+    if missing:
+        raise KeyError(f"group_by column(s) {missing} not found in meta_data.")
+    n_groups = (
+        pd.unique(seurat.meta_data[cols[0]]).size
+        if len(cols) == 1
+        else seurat.meta_data[cols].drop_duplicates().shape[0]
+    )
+    if n_groups < 2:
+        raise ValueError(f"group_by={group_by!r} has < 2 levels; nothing to integrate.")
+
+
 def run_harmony(
     seurat,
     group_by: Union[str, list[str]],
@@ -139,6 +161,9 @@ def integrate_layers(
     """
     method = method.lower()
     new_reduction = new_reduction or method
+
+    if group_by is not None:
+        _require_at_least_two_groups(seurat, group_by)
 
     if method in ("harmony", "harmonyintegration"):
         if group_by is None:

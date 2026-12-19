@@ -383,3 +383,33 @@ def test_integrate_layers_cca_rejects_several_group_by_columns():
     obj = _batched_object()
     with pytest.raises(ValueError, match="single group_by column"):
         integrate_layers(obj, method="cca", group_by=["batch", "celltype"])
+
+
+@pytest.mark.parametrize("method", ["cca", "rpca", "harmony"])
+def test_integrate_layers_rejects_a_single_level_group_by(method):
+    # Seurat 5.6.0+ stops IntegrateLayers for every method when group_by has
+    # fewer than two levels. The anchor path (cca/rpca) already enforced this;
+    # harmony ran anyway and silently stored a no-op "corrected" reduction.
+    obj = _batched_object()
+    obj.meta_data["one_batch"] = "only"
+
+    with pytest.raises(ValueError, match="< 2 levels"):
+        integrate_layers(obj, method=method, group_by="one_batch", new_reduction=method)
+
+    assert method not in obj.reductions
+
+
+def test_integrate_layers_harmony_rejects_a_single_combined_group_by():
+    # Harmony alone accepts several group_by columns; a single-level column
+    # combined with another doesn't change the group count check above, but a
+    # multi-column group_by whose combinations still collapse to one group
+    # must be rejected the same way.
+    obj = _batched_object()
+    obj.meta_data["one_batch"] = "only"
+    obj.meta_data["also_one"] = "only"
+
+    with pytest.raises(ValueError, match="< 2 levels"):
+        integrate_layers(obj, method="harmony",
+                         group_by=["one_batch", "also_one"], new_reduction="harmony")
+
+    assert "harmony" not in obj.reductions
