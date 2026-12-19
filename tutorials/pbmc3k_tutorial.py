@@ -101,13 +101,28 @@ RESOLUTION_SWEEP = [0.4, 0.8, 1.2, 0.5]
 #: which raised agreement at every resolution: 0.896 -> 0.919 at 0.4,
 #: 0.899 -> 0.928 at 0.5, 0.826 -> 0.943 at 0.8 and 0.800 -> 0.925 at 1.2. What
 #: remains is the graph, not the optimiser: 328 of the ~194,000 SNN edges differ,
-#: downstream of the two variable features that differ. Bounds sit about 0.05
-#: either side, so a real regression fails. Re-measure before widening.
+#: downstream of the two variable features that differ.
+#:
+#: Re-measured again when vst's loess became R's (one variable feature now
+#: differs, an exact tie): 0.963 at 0.4, 0.979 at 0.5, 0.898 at 0.8 and 0.962 at
+#: 1.2, cluster counts equal at every resolution. The bands are **floors only**:
+#: the old ±0.05 windows put three of the four new values within 0.01 of a
+#: ceiling, and a ceiling below 1 fails the port for agreeing *more* with
+#: Seurat. Each floor sits about 0.05 under the measured value, so a regression
+#: still fails.
+#:
+#: 0.8 is the one value that fell (0.943 -> 0.898) and it is the graph, not the
+#: optimiser: Seurat's FindClusters run on truecell's own SNN graph returns
+#: truecell's labels exactly, cell for cell, at all four resolutions. The whole
+#: gap is one boundary inside the CD4 T continuum: R's cluster 6 (211 cells,
+#: mostly naive CD4 T) is truecell's cluster 8 (113) plus 71 cells from its
+#: memory-CD4 cluster and 26 from its naive-CD4 cluster. The other ten clusters
+#: match within a few cells. Its floor is set from that value, not the old one.
 CLUSTER_BANDS = {
-    "ARI at 0.4": (0.87, 0.97),
-    "ARI at 0.5": (0.88, 0.98),
-    "ARI at 0.8": (0.89, 0.99),
-    "ARI at 1.2": (0.87, 0.97),
+    "ARI at 0.4": (0.91, 1.0),
+    "ARI at 0.5": (0.93, 1.0),
+    "ARI at 0.8": (0.85, 1.0),
+    "ARI at 1.2": (0.91, 1.0),
 }
 
 
