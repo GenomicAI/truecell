@@ -417,7 +417,7 @@ def transfer_data(
             anchors.reference, refdata, ref_cell1, weights, query_cells
         )
     return _transfer_expression(
-        refdata, refdata_features, ref_cell1, weights, query_cells
+        anchors.reference, refdata, refdata_features, ref_cell1, weights, query_cells
     )
 
 
@@ -692,6 +692,7 @@ def _transfer_labels(
 
 
 def _transfer_expression(
+    reference,
     refdata,
     refdata_features: list[str] | None,
     ref_cell1: np.ndarray,
@@ -699,9 +700,19 @@ def _transfer_expression(
     query_cells: list[str],
 ) -> pd.DataFrame:
     """Continuous imputation → predicted query expression (features × cells)."""
+    reference_cells = reference.cell_names()
+    # As in Seurat's ValidateParams_TransferData, a matrix whose columns are the
+    # reference's cells in another order is reordered by name.
+    if isinstance(refdata, pd.DataFrame) and set(refdata.columns) == set(reference_cells):
+        refdata = refdata[reference_cells]
     refmat = np.asarray(refdata, dtype=float)
     if refmat.ndim != 2:
         raise ValueError("Continuous refdata must be a 2-D features × cells matrix.")
+    if refmat.shape[1] != len(reference_cells):
+        raise ValueError(
+            f"refdata has {refmat.shape[1]} columns but the reference has "
+            f"{len(reference_cells)} cells."
+        )
 
     n_features = refmat.shape[0]
     anchor_ref = refmat[:, ref_cell1]          # features × n_anchor

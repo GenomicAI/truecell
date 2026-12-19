@@ -378,6 +378,28 @@ def test_transfer_data_imputes_expression():
         imputed.loc["g60"].to_numpy()[a_mask].mean()
 
 
+@pytest.mark.parametrize("extra", [3, -1])
+def test_transfer_data_matrix_of_the_wrong_width_raises(extra):
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    matrix = np.random.default_rng(0).random((5, len(reference) + extra))
+    with pytest.raises(ValueError, match="columns but the reference has"):
+        transfer_data(anchors, refdata=matrix)
+
+
+def test_transfer_data_aligns_a_dataframe_by_cell_name():
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    cells = reference.cell_names()
+    matrix = np.random.default_rng(0).random((5, len(cells)))
+
+    expected = transfer_data(anchors, refdata=matrix)
+    shuffled = pd.DataFrame(matrix, columns=cells)[cells[::-1]]
+    imputed = transfer_data(anchors, refdata=shuffled)
+
+    np.testing.assert_allclose(imputed.to_numpy(), expected.to_numpy())
+
+
 def test_transfer_data_no_anchors_raises():
     reference, query, _, _ = _ref_query()
     anchors = find_transfer_anchors(reference, query)

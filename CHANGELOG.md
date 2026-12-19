@@ -113,6 +113,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`transfer_data` refuses a `refdata` matrix that is not one column per reference
+  cell** (#224). A features × cells matrix with too many or too few columns was used
+  as long as the anchors' reference cells fell inside it, and the imputed values
+  looked normal. It now raises, as a list of labels of the wrong length already did.
+  A `DataFrame` whose columns are the reference's cells in another order is
+  reordered by name, as in Seurat's `TransferData`. `map_query(refdata=...)` gets the
+  same check.
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran
