@@ -2,10 +2,11 @@
 
 Seurat's CreateSeuratObject drops cells with fewer than min.features detected
 features first, then features detected in fewer than min.cells of the cells
-that are left. truecell did it the other way round, which kept features no
-remaining cell expresses and could drop cells Seurat keeps. On raw PBMC 3k with
-min_cells=3 that was 85 extra genes at min_features=500, and 2,195 extra genes
-and 3 fewer cells at 1,000; the tutorial's 200 was unaffected.
+that are left. truecell did it the other way round, which kept features seen
+in fewer than min_cells of the remaining cells, some in none, and could drop
+cells Seurat keeps. On PBMC 3k's filtered matrix with min_cells=3 that was 85
+extra genes at min_features=500, and 2,195 extra genes and 3 fewer cells at
+1,000; the tutorial's 200 was unaffected.
 
 `tests/data/make_create_filter_reference.R` recorded the genes and cells
 Seurat 6.0.1 keeps on two bundles at thresholds where the order matters, for

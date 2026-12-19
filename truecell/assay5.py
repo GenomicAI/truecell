@@ -742,11 +742,11 @@ def create_assay5_object(
 
     # Cells first, by min_features, then features by min_cells over the cells
     # that are left, in Seurat's order: filtering features first kept features
-    # no remaining cell expresses, and could drop cells Seurat keeps. Either
-    # filter subsets the lazy store through its own indexer, which yields an
-    # in-memory sparse block of just the kept entries -- a filtered assay
-    # cannot stay on disk without writing a second store, but it need never be
-    # dense to get there.
+    # seen in fewer than min_cells of the remaining cells, and could drop cells
+    # Seurat keeps. The first filter to run subsets the lazy store through its
+    # own indexer, which yields an in-memory sparse block of just the kept
+    # entries -- a filtered assay cannot stay on disk without writing a second
+    # store, but it need never be dense to get there.
     if min_features > 0:
         nnz_per_cell = (mat.nnz_per_col() if is_lazy(mat)
                         else np.diff(mat.tocsc().indptr))

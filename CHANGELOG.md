@@ -269,11 +269,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING: `create_truecell_object` filters cells before genes, as Seurat does
   (#186).** `min_cells` was applied first, over every barcode, and
   `min_features` after it. Seurat's `CreateSeuratObject` drops the cells first
-  and then counts each gene's cells among those left. On an unfiltered matrix
-  the old order kept genes that no remaining cell expresses and could drop
-  cells Seurat keeps. For raw PBMC 3k with `min_cells=3`, it kept 85 extra genes
-  at `min_features=500`, and 2,195 extra genes and 3 fewer cells at 1,000. The
-  tutorial's 200 was unaffected. The kept genes and cells now equal Seurat
+  and then counts each gene's cells among those left. The old order kept genes
+  seen in fewer than `min_cells` of the remaining cells, some in none, and
+  could drop cells Seurat keeps. On PBMC 3k's filtered matrix with
+  `min_cells=3`, it kept 85 extra genes at `min_features=500`, and 2,195 extra
+  genes (509 in no kept cell) and 3 fewer cells at 1,000. The tutorial's 200
+  was unaffected. The kept genes and cells now equal Seurat
   6.0.1's on two test bundles, for v5 and v3 assays and for counts on disk.
   The same order applies to `create_assay5_object` and `create_assay_object`.
 
