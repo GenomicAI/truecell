@@ -568,10 +568,10 @@ class Truecell:
             meta_frames.append(meta)
         new_meta = pd.concat(meta_frames, axis=0, join="outer")
 
-        # Merge assays (only shared assay names)
-        shared_assay_names = set(all_objects[0].assays)
-        for obj in all_objects[1:]:
-            shared_assay_names &= set(obj.assays)
+        # Merge assays (only shared assay names), in the first object's order:
+        # a set gave an order that changed with Python's hash seed.
+        shared_assay_names = [name for name in all_objects[0].assays
+                              if all(name in obj.assays for obj in all_objects[1:])]
 
         new_assays: dict[str, AnyAssay] = {}
         for aname in shared_assay_names:
