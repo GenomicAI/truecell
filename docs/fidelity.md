@@ -119,6 +119,7 @@ the defects its own comparison found:
 | [Spatial statistics](tutorials/svf_vignette.md) | **3** — Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons |
 | [Dim-reduction extras](tutorials/dimreduc_vignette.md) | **2** — a too-tight JackStraw null, and the wrong aggregation test |
 | [Leverage sketching](tutorials/sketch_vignette.md) | **2** — full-rank leverage, anchor-based label transfer |
+| [Reference mapping](tutorials/refmap_vignette.md) | **1, found by a review rather than by the tutorial** — the query scaled with its own means and SDs, and L2-normalised before the PCA, where Seurat scales it with the reference's. A one-type query came out 41 % right where Seurat gets 100 %. The tutorial's query holds every cell type, and it was compared against a non-default Seurat call (`k.filter = 200`), so it agreed at 98.87 % ([#172](https://github.com/GenomicAI/truecell/issues/172)) |
 | [The DE test suite](tutorials/de_vignette.md) | **2** — Seurat's pseudocount applied to the group mean instead of the sum, which also changed *which genes* `logfc_threshold` returned |
 | [Visium](tutorials/visium_vignette.md) | **1 in truecell, and 1 in Seurat** — the first tutorial where R is the one that's wrong |
 
@@ -182,7 +183,12 @@ has both machines side by side.
 **Seurat's default neighbour search is approximate.** `annoy` against an exact
 search is a difference in the *reference*, not in either implementation. The
 verify scripts pass `nn.method = "rann"`; skipping that once cost one script a
-false negative of 182 SNN edges.
+false negative of 182 SNN edges. One step cannot be switched: `TransferData` calls
+`FindWeights` without passing `nn.method`, so Seurat 6.0.1 always finds each
+query cell's nearest anchors with annoy. On panc8 that leaves 1 of 2,394
+transferred labels different and `prediction.score.max` up to 0.12 apart, with
+the same 2,654 anchors on both sides. With an exact search there too, every label
+matches and every score agrees within 1e-8.
 
 ## What is deliberately not compared, and why { #not-compared }
 

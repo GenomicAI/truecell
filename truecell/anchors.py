@@ -182,7 +182,7 @@ def _check_features(mats: list[np.ndarray]) -> np.ndarray:
 
 
 def _cca(
-    A: np.ndarray, B: np.ndarray, dims: int
+    A: np.ndarray, B: np.ndarray, dims: int, l2: bool = True
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Shared CCA embedding of two datasets (Seurat's ``RunCCA``).
 
@@ -194,7 +194,10 @@ def _cca(
 
     Returns the two L2-normalized halves plus the feature loadings
     (``ProjectDim(do.center = FALSE)``: scale.data ᐧ the *pre*-L2 embedding),
-    which is what picks the genes the anchor filter runs on.
+    which is what picks the genes the anchor filter runs on. With ``l2=False``
+    the halves are the raw canonical vectors (Seurat's ``cca`` reduction rather
+    than ``cca.l2``), for a caller that keeps a subset of the dimensions before
+    normalizing, as ``FindTransferAnchors`` does.
     """
     d1, d2 = _standardize_cols(A), _standardize_cols(B)
     U, _s, Vt = np.linalg.svd(d1.T @ d2, full_matrices=False)
@@ -208,7 +211,7 @@ def _cca(
     ccv = ccv * flip
     loadings = np.hstack([A, B]) @ ccv
     n_a = A.shape[1]
-    emb = _l2_normalize_rows(ccv)
+    emb = _l2_normalize_rows(ccv) if l2 else ccv
     return emb[:n_a], emb[n_a:], loadings
 
 

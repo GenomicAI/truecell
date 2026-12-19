@@ -76,14 +76,22 @@ VariableFeatures(reference) <- hvg
 reference <- ScaleData(reference, features = hvg, verbose = FALSE)
 reference <- RunPCA(reference, features = hvg, npcs = N_PCS, verbose = FALSE)
 
+# The query is only normalised: FindTransferAnchors scales it with the
+# reference's means and SDs, and never reads a scale.data of its own.
 query <- NormalizeData(query, verbose = FALSE)
-query <- ScaleData(query, features = hvg, verbose = FALSE)
 
 # ---- 3. Transfer anchors (project the query into the reference PCA) + labels --
 cat("FindTransferAnchors (pcaproject) ...\n")
+# Seurat's defaults (k.filter = NA) apart from nn.method = "rann": Seurat's
+# default neighbour search, annoy, is approximate, and truecell's is exact, so
+# "rann" compares the two methods rather than annoy's approximation. The query's
+# scale.data plays no part: Seurat scales the query with the reference's means
+# and SDs. reference.reduction = "pca" reuses the PCA above, which is the one
+# FindTransferAnchors would compute (same features, same scaling), and lets
+# MapQuery below project into it.
 anchors <- FindTransferAnchors(
   reference = reference, query = query, reference.reduction = "pca",
-  reduction = "pcaproject", features = hvg, dims = DIMS, k.filter = 200,
+  reduction = "pcaproject", features = hvg, dims = DIMS, nn.method = "rann",
   verbose = FALSE
 )
 cat(sprintf("  %d transfer anchors\n", nrow(slot(anchors, "anchors"))))

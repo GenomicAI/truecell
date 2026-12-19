@@ -54,7 +54,7 @@ same runs on Linux x86-64.
 | 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth — **99.81 %** call-concordant with R | Advanced |
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` — calls and LDA **100 %** per-cell concordant with R | Advanced |
 | 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — batch mixing within 0.001 of Seurat's for all three (**0.991** Harmony, **0.992** CCA, **0.917** RPCA); **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch. Now that `find_clusters` runs Seurat's own optimiser, RPCA's clusters agree with Seurat's at **ARI 0.942**, that split included | Advanced |
-| 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap` — **98.87 %** per-cell label-concordant with R, both ~98.7 % accurate vs ground truth | Advanced |
+| 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap` — same 2,654 anchors as R with exact neighbours, **2,393 of 2,394** labels the same, both ~98.7 % accurate vs ground truth | Advanced |
 | 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase — **95.9 %** per-cell Phase-concordant with R, scores correlate at Pearson ≥ 0.997 | Advanced |
 | 11 | [Dimensional-Reduction Extras](dimreduc_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | PC significance (`JackStraw`/`ScoreJackStraw` ↔ `jack_straw`/`score_jackstraw`) · `RunICA` ↔ `run_ica` · `RunTSNE` ↔ `run_tsne` — JackStraw keeps **14 PCs** to Seurat's 13, inside the measured \|Δ\| ≤ 2 seed band; ICA matched \|r\| **0.9991**; **caught two JackStraw bugs, both fixed** (a too-tight null + the wrong aggregation test) | Advanced |
 | 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer) | Advanced |
@@ -649,17 +649,26 @@ python  tutorials/generate_refmap_plots.py             # Truecell figures → fi
 
 | Comparison | Agreement |
 |---|---:|
-| Same `predicted.id` per cell (truecell vs Seurat) | **98.87 %** (27 cells differ) |
-| truecell accuracy vs ground-truth `celltype` | **98.62 %** |
+| Same anchors (truecell vs Seurat) | **2,654 of 2,654** |
+| Same `predicted.id` per cell (truecell vs Seurat) | **99.96 %** (1 cell differs) |
+| truecell accuracy vs ground-truth `celltype` | **98.71 %** |
 | Seurat accuracy vs ground-truth `celltype` | **98.75 %** |
 
-Both tools annotate the query almost identically — 2,367 of 2,394 cells get the
-same label — and each is ~98.7 % accurate against the held-out truth. Every
-abundant cell type is recovered at ≥98 %; the entire error budget is the rare
-types (epsilon, quiescent_stellate, schwann, <10 reference cells each), where both
-tools stumble the same way — the honest limit of a small single-technology
-reference, not a divergence. **No defect found** — the transfer stack ports
-faithfully on its first real-data benchmark.
+With Seurat's defaults (no anchor filter) and exact neighbours on the R side
+(`nn.method = "rann"`, as truecell's are), both tools find the same anchors and
+give 2,393 of 2,394 cells the same label. The one cell that differs comes from
+Seurat's weighting step, which always uses annoy's approximate neighbour search;
+with an exact search there too, every label matches. Every abundant cell type is
+recovered at 96 % or better. Of the 31 cells missed, 8 are the rare epsilon
+cells (none recovered) and 2 are quiescent stellate cells; the other 21 are
+spread over six abundant types. Seurat's 30 misses are all among them. An earlier
+version of this tutorial compared against a non-default Seurat call and missed a
+query-scaling defect ([#172](https://github.com/GenomicAI/truecell/issues/172)):
+truecell got a one-cell-type query 41 % right where Seurat gets 100 %. It is
+fixed and tested against stored Seurat results. `project_umap` and `map_query`
+still project the query's own scaled data, so the UMAP placement still depends
+on which cells are in the query
+([#173](https://github.com/GenomicAI/truecell/issues/173)).
 
 ---
 
@@ -1345,8 +1354,9 @@ is never moved and the anchors carry information *reference → query*.
 ```python
 from truecell import find_transfer_anchors, transfer_data
 
-# reference: annotated atlas (has a "celltype" column). query: new, unlabelled.
-# Both normalized + find_variable_features + scale_data, as usual.
+# reference: annotated atlas (has a "celltype" column), normalized, with
+# variable features. query: new, unlabelled, normalized. The query needs no
+# scale_data: it is scaled with the reference's means and SDs, as in Seurat.
 anchors = find_transfer_anchors(reference, query, reduction="pcaproject")
 
 # Classification: predict the query's cell types from the reference labels.
@@ -1386,6 +1396,8 @@ from truecell import run_pca, run_umap, find_transfer_anchors, map_query, projec
 
 # The reference needs a fitted PCA + UMAP; run_umap stashes the umap-learn model
 # in reference.reductions["umap"].misc["umap_model"] for transform-only projection.
+# project_umap (and so map_query) still reads the query's own scale.data, so
+# scale the query on the reference's variable features first.
 run_pca(reference)
 run_umap(reference)                       # embeds from "pca", keeps the model
 
@@ -1401,9 +1413,12 @@ project_umap(query, reference)            # -> query.reductions["ref.umap"]
 ```
 
 `project_umap` is itself a two-step map: it projects the query through the
-*reference's* PCA loadings into the reference's PC space (the same "project into a
-space the query never helped define" logic as `pcaproject` above), then runs the
-reference's UMAP model's `.transform`. A query cell that resembles reference
+*reference's* PCA loadings into the reference's PC space, then runs the
+reference's UMAP model's `.transform`. Unlike `find_transfer_anchors`, it
+projects the query's *own* `scale.data` rather than the query's `data` scaled with
+the reference's means and SDs, so where a cell lands still depends on which other
+cells are in the query; issue
+[#173](https://github.com/GenomicAI/truecell/issues/173) makes it match. A query cell that resembles reference
 T cells is pinned near the reference's T-cell island and optimised to sit there —
 so the query overlays the atlas, batch block and all.
 

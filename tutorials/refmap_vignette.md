@@ -73,7 +73,10 @@ Mixscape tutorials: **both tools use the same variable features.** The Python ru
 writes the 2,000 reference HVGs it selected to `figures_refmap/hvg_features.txt`,
 and the R script reads them back — so the only divergences left are the genuinely
 method-level ones (PCA numerics, the anchor/weight kernels, kNN ties). The query
-is scaled on the *reference's* HVGs so the projection lines up gene-for-gene.
+is only normalised for the transfer: both tools scale it with the *reference's*
+means and SDs inside the anchor search, so each query cell is projected on its
+own, whatever else is in the query. truecell's `project_umap` still reads the
+query's own `scale.data`, so the Python side scales it for the figures.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -94,7 +97,6 @@ reference <- ScaleData(reference, features = hvg)
 reference <- RunPCA(reference, features = hvg, npcs = 30)
 
 query <- NormalizeData(query, verbose = FALSE)
-query <- ScaleData(query, features = hvg)
 ```
 
 </td><td>
@@ -119,7 +121,7 @@ scale_data(reference, assay="RNA")
 run_pca(reference, assay="RNA", n_pcs=30)   # writes hvg file
 
 normalize_data(query, assay="RNA")
-scale_data(query, assay="RNA", features=hvg)
+scale_data(query, assay="RNA", features=hvg)  # for project_umap only
 ```
 
 </td></tr>
@@ -143,7 +145,7 @@ anchors into a per-query-cell weighted vote over the reference's `celltype`.
 anchors <- FindTransferAnchors(
   reference = reference, query = query,
   reference.reduction = "pca", reduction = "pcaproject",
-  features = hvg, dims = 1:30, k.filter = 200)
+  features = hvg, dims = 1:30, nn.method = "rann")
 
 predictions <- TransferData(
   anchorset = anchors, refdata = reference$celltype,
@@ -158,7 +160,7 @@ from truecell.transfer import find_transfer_anchors, transfer_data
 
 anchors = find_transfer_anchors(
     reference, query, anchor_features=hvg,
-    reduction="pcaproject", dims=30, k_anchor=5, k_filter=200)
+    reduction="pcaproject", dims=30, k_anchor=5)
 
 predictions = transfer_data(anchors, refdata="celltype",
                             k_weight=50)
@@ -168,9 +170,16 @@ predictions = transfer_data(anchors, refdata="celltype",
 </td></tr>
 </table>
 
-Both tools find a healthy anchor set on the shared HVG basis (truecell **3,561**
-anchors) and transfer with high confidence — mean `prediction.score.max` 0.988
-(truecell) vs 0.988 (Seurat).
+Both calls use Seurat's defaults: no anchor filter (`k.filter = NA`), and
+weights on the query's projection before L2 normalisation. The R side searches
+for neighbours exactly (`nn.method = "rann"`), as truecell does, in place of the
+approximate default (annoy). It also passes the reference PCA it has just
+computed (`reference.reduction = "pca"`), which is the PCA `FindTransferAnchors`
+would compute itself, and the reference's variable features, which are the
+default anyway. Both tools find the same **2,654** anchors, pair for pair, and
+transfer with high confidence: mean `prediction.score.max` 0.988 (truecell) and
+0.989 (Seurat). Left at annoy, Seurat finds 2,646 anchors, 2,642 of them the
+same.
 
 ---
 
@@ -182,28 +191,29 @@ matches the truth — read per cell type. The Truecell result:
 
 | cell type | support | recall ↑ |
 |-----------|---:|---:|
-| alpha | 1,008 | 0.989 |
-| ductal | 444 | 0.996 |
-| beta | 308 | 0.990 |
+| alpha | 1,008 | 0.996 |
+| ductal | 444 | 0.989 |
+| beta | 308 | 0.987 |
 | gamma | 213 | 0.991 |
 | acinar | 188 | 1.000 |
-| delta | 127 | 0.984 |
-| activated_stellate | 55 | 1.000 |
+| delta | 127 | 0.961 |
+| activated_stellate | 55 | 0.982 |
 | endothelial | 21 | 1.000 |
-| epsilon | 8 | 0.500 |
-| macrophage | 7 | 0.857 |
+| epsilon | 8 | 0.000 |
+| macrophage | 7 | 1.000 |
 | mast | 7 | 1.000 |
-| quiescent_stellate | 6 | 0.000 |
-| schwann | 2 | 0.000 |
-| **overall** | **2,394** | **0.986** |
+| quiescent_stellate | 6 | 0.667 |
+| schwann | 2 | 1.000 |
+| **overall** | **2,394** | **0.987** |
 
-**2,361 of 2,394 query cells (98.6%) are annotated correctly.** Every abundant
-cell type is recovered at ≥98%; the whole error budget is the handful of **rare
-types** (epsilon, macrophage, quiescent_stellate, schwann) for which the
-2,285-cell single-technology reference simply carries too few examples to anchor
-reliably — the macro-averaged recall (0.79, every class weighted equally) is what
-exposes that tail. This is the honest limit of a small single-tech reference, not
-a defect: Seurat's transfer stumbles on exactly the same rare types.
+**2,363 of 2,394 query cells (98.7%) are annotated correctly.** Every abundant
+cell type is recovered at 96% or better. Of the 31 cells missed, 8 are the
+epsilon cells, none of which is recovered, and 2 are quiescent stellate cells
+(4 of the 6 are right); the other 21 are spread over six abundant types. The
+2,285-cell single-technology reference carries too few epsilon and quiescent
+stellate cells to anchor them reliably, and the macro-averaged recall (0.89,
+every class weighted equally) is what shows that tail. Seurat misses the same
+cells, bar the one described below.
 
 <table>
 <tr><th>R — reference atlas (celseq2)</th><th>Truecell — reference atlas (celseq2)</th></tr>
@@ -238,27 +248,35 @@ a `predicted.id` from the same reference label set — the concordance is a plai
 
 | tool | accuracy vs truth ↑ | mean score |
 |------|---:|---:|
-| **truecell** | **0.9862** | 0.9879 |
-| **Seurat R** | **0.9875** | 0.9883 |
+| **truecell** | **0.9871** | 0.9884 |
+| **Seurat R** | **0.9875** | 0.9886 |
 
-> **Label concordance — same `predicted.id` per cell: 0.9887 (2,367 / 2,394 query cells).**
+> **Label concordance — same `predicted.id` per cell: 0.9996 (2,393 / 2,394 query cells).**
 
-**truecell and Seurat annotate the query almost identically.** 2,367 of 2,394 query
-cells (98.87%) receive the *same* label from both tools, and each tool is ~98.7%
-accurate against the held-out truth — truecell 0.9862, Seurat 0.9875, a 0.1-point
-gap that is entirely the rare-type tail where a few cells tip between neighbours.
-The two tools even fail *together*: both recover epsilon poorly, both nearly
-perfect on the abundant types. This is the confirmation the initiative was built
-to get — the reference-mapping stack, previously checked only on a synthetic
-two-type fixture, reproduces Seurat's annotation on a real thirteen-type
-cross-technology atlas.
+**truecell and Seurat annotate the query the same way.** They find the same 2,654
+anchors and give 2,393 of the 2,394 query cells the same label. The one cell
+that differs is split between types (truecell scores it alpha 0.44, ductal 0.32,
+acinar 0.16), so a change in which anchors weigh in tips it. The change comes
+from Seurat's weighting step: `TransferData` finds each query cell's
+nearest anchors with annoy, an approximate search, and has no argument to change
+that. Run with an exact search on the R side as well, all 2,394 labels match
+and every `prediction.score.max` agrees within 1e-8.
 
-**No defect found.** Unlike the integration tutorial — where the first real Seurat
-comparison turned up a crash and a 4× under-integration in the RPCA path — the
-transfer stack ports faithfully. That is the other outcome the R-fidelity net can
-return, and worth stating plainly: `find_transfer_anchors`, `transfer_data`,
-`map_query` and `project_umap` are confirmed against real Seurat on their first
-real-data benchmark.
+**A defect this benchmark did not show.** An earlier version of this tutorial
+reported 98.87 % agreement against a non-default Seurat call (`k.filter = 200`).
+truecell then scaled the query with the query's own means and SDs and
+L2-normalised the data before the PCA, where Seurat scales the query with the
+reference's statistics and never reads the query's own scaled data. On a query
+with every cell type in it the two roughly agree, which is why this benchmark
+looked fine. On a query of one cell type they do not: truecell got 41 % of such
+a query right where Seurat gets 100 %
+([#172](https://github.com/GenomicAI/truecell/issues/172)). It now follows
+Seurat step for step, and `tests/test_transfer_vs_seurat.py` checks that on
+balanced, skewed and one-type queries, with the anchor filter on and with
+`reduction = "cca"`, against stored Seurat 6.0.1 results. The UMAP placement
+(`project_umap`, `map_query`) still projects the query's own scaled data, so it
+still depends on which cells are in the query; that is
+[#173](https://github.com/GenomicAI/truecell/issues/173).
 
 ---
 

@@ -93,8 +93,7 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 Argument-level gaps are not in the table yet: the defaults checker finds no
 same-named parameter for 468 Seurat arguments, many of which exist under another
 name (#217). Examples that matter: `min.cells.group` and `fc.slot` in `FindMarkers`,
-`scale` and `l2.norm` in `FindTransferAnchors`, `weight.reduction` in `TransferData`,
-`split.by` and `model.use` in `ScaleData`.
+`weight.reduction` in `TransferData`, `split.by` and `model.use` in `ScaleData`.
 
 ### M0 leftovers
 
@@ -341,6 +340,11 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   on the shared anchor features, so the reference need not already carry a `pca`
   reduction); **cca** builds a jointly-learned space. MNN → score → filter reuse
   the same helpers as `find_integration_anchors` (`tests/test_transfer.py`).
+  Reworked in #172 to Seurat's own steps: the query is scaled with the
+  reference's means and SDs, L2 normalisation comes after the projection, the
+  anchor filter is off by default, and `cca` takes `dims` before normalising
+  (`tests/test_transfer_vs_seurat.py`). `ProjectUMAP` / `MapQuery` still
+  project the query's own `scale.data` (#173).
 - **R:** `FindTransferAnchors(reference, query, dims = 1:30)`
 - **Dep:** CCA/RPCA anchors from v0.2.0 (`truecell/anchors.py`)
 
@@ -1209,7 +1213,12 @@ regime. Don't "simplify" them.
     against the held-out truth (truecell 0.9845, Seurat 0.9879). Every abundant type
     is ≥98 %; the whole error budget is the rare types (<10 reference cells) where
     both tools stumble the *same way* — a small single-tech reference's honest
-    limit, not a divergence. **No defect found** — the transfer stack ports
+    limit, not a divergence. *(Corrected later: that comparison ran Seurat with
+    `k.filter = 200`, and it hid a defect: truecell scaled the query with the
+    query's own means and SDs, where Seurat uses the reference's; see #172. With
+    Seurat's defaults and exact neighbours the two tools now find the same
+    anchors and agree on 2,393 of 2,394 labels, and 21 of the 31 misses are in
+    abundant types, not rare ones.)* **No defect found** — the transfer stack ports
     faithfully on its first real-data benchmark, the initiative's other valid
     outcome.
 - **Wave 2 — ✅ complete.** Five tutorials, **sixteen defects**, against Wave 1's

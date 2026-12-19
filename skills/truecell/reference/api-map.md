@@ -232,10 +232,11 @@ integrate_data(anchors, new_assay="integrated", k_weight=100, sd_weight=1.0,
 integrate_embeddings(anchors, reduction, new_reduction="integrated_dr",
                      dims_to_integrate=None, k_weight=100, sd_weight=1.0) -> DimReduc
 find_transfer_anchors(reference, query, anchor_features=None, reduction="pcaproject",
-                      dims=30, k_anchor=5, k_filter=200, k_score=30,
-                      layer="scale.data", seed=42) -> TransferAnchors
+                      dims=30, k_anchor=5, k_filter=None, k_score=30, layer=None,
+                      seed=42, scale=True, l2_norm=True,
+                      max_features=200) -> TransferAnchors
 transfer_data(anchors, refdata, k_weight=50, sd_weight=1.0,
-              refdata_features=None) -> pd.DataFrame
+              refdata_features=None, l2_norm=False) -> pd.DataFrame
 map_query(anchors, refdata=None, reference_reduction="pca", reduction_model="umap",
           reduction_name="ref.umap", reduction_key="refUMAP_", k_weight=50,
           sd_weight=1.0, refdata_features=None, layer="scale.data")

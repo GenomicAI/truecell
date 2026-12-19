@@ -113,6 +113,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
+  for step** (#172). The query was scaled with its own means and SDs, both
+  datasets were L2-normalised per cell before the PCA, and the anchor filter ran
+  at `k_filter=200`. Seurat scales the query's `data` with the *reference's*
+  means and SDs (clipped at 10), normalises the embeddings only after the
+  projection, and leaves the filter off (`k.filter = NA`). A query's make-up
+  therefore moved every cell in it: on a planted dataset a query of one cell
+  type came out 41 % right where Seurat gets 100 %, while a query with every
+  type agreed. Now:
+  - The anchor features default to the reference's variable features that the
+    query has; as in Seurat, the ones it lacks are left out without a warning.
+    Features of a list given as `anchor_features` that either object lacks, and
+    features a v5 `data` layer does not hold, are left out with a warning.
+    Features constant in the reference stay in `anchor_features`, as in
+    Seurat's `anchor.features`; the new `projection_features` lists the ones
+    the PCA used.
+  - The query needs only normalised data. `layer=` is ignored with a
+    `FutureWarning`.
+  - `k_filter` defaults to `None`; when set, the filter runs on `data` over the
+    top-loading genes, as Seurat's does. A `k_filter` larger than the query
+    turns it off with a warning; one larger than the reference keeps every
+    anchor, also with a warning.
+  - `reduction="cca"` kept the first dimensions' L2-normalised canonical vectors
+    and then took `dims` from them; Seurat takes `dims` first and normalises
+    after, which differs as soon as `dims` skips one. It now does the same, and
+    `l2_norm=False` is honoured. `transfer_data` weights a `cca` result on the
+    raw canonical vectors (Seurat's `weight.reduction = "cca"`), or on the
+    normalised ones with `l2_norm=True` (`"cca.l2"`).
+  - `dims` below 1 raises; a count above what the data allow is capped with a
+    warning.
+  - `transfer_data` weights on the projection before L2 normalisation (Seurat's
+    `weight.reduction = "pcaproject"`, `l2.norm = FALSE`). Its new `l2_norm`
+    argument and `find_transfer_anchors`' new `scale`, `l2_norm` and
+    `max_features` are Seurat's arguments of the same names. `dims` also takes
+    0-based indices.
+  - The `prediction.score.*` columns come in the order the labels first appear
+    in the reference, as Seurat's `unique(refdata)` does, not alphabetically;
+    that order also breaks ties.
+  - `TransferAnchors.query_embedding` is now the raw projection (or canonical
+    vectors), not the L2-normalised one. `TransferAnchors` also keeps the
+    reference embedding, the loadings and the reference means and SDs the query
+    was scaled with.
+  - Split `data` layers (`data.<group>`) get an error that says to join them,
+    instead of "run normalize_data() first".
+
+  `tests/test_transfer_vs_seurat.py` checks nine runs against stored Seurat
+  6.0.1 results: balanced, skewed and one-type queries; the filter on, over
+  every anchor feature and over a strict subset of them; `cca` with `dims`
+  that skip some, with and without scaling and L2 normalisation, and with the
+  filter on and weights on the normalised vectors; and `pcaproject` with
+  `scale=False, l2_norm=False`. Rare genes take the scaled data past the clip
+  at 10 in both objects. The anchors must be the same pairs with scores to
+  1e-9, and the prediction scores agree to 1e-7
+  (`tests/data/make_transfer_bundle.py`, `make_transfer_r_reference.R`). Both
+  sides use exact methods: `nn.method = "rann"`, and in R also `FindWeights`
+  switched to "rann" and, for the `cca` run, an exact SVD in `RunCCA`. On the
+  panc8 tutorial, run with Seurat's defaults but exact neighbours, both tools
+  find the same 2,654 anchors and give 2,393 of 2,394 cells the same label;
+  the one difference is the approximate neighbour search inside
+  `TransferData`. The tutorial's earlier 98.87 % was against `k.filter = 200`.
+  `project_umap` and `map_query` still project the query's own `scale.data`
+  (#173).
 - **pbmc3k's clustering floors at 0.5 and 1.2 sat inside the seed spread.**
   Over 30 clustering seeds the lowest ARI against Seurat is 0.9175 at 0.5 and
   0.9017 at 1.2, under their floors of 0.93 and 0.91, so a change that only

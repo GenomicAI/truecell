@@ -115,6 +115,16 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
 - `reduction="pcaproject"` (default) projects the query into the reference's PCA
   — the usual choice, and the cheap one. `"cca"` is the alternative when the two
   datasets share little.
+- The reference needs normalized data and variable features (the default
+  anchor features); the query needs normalized data only. As in Seurat, the
+  query is scaled with the *reference's* means and SDs inside the call, so the
+  cells of a query of one cell type are projected exactly as they would be
+  inside a mixed one. (The anchors still depend on which cells are in the
+  query, as in Seurat: they are mutual nearest neighbours.) `project_umap` / `map_query` still project the query's
+  own `scale.data`, so its UMAP placement still depends on which cells are in
+  the query (issue #173).
+- The anchor filter is off by default (`k_filter=None`, Seurat's `k.filter =
+  NA`). `layer=` is deprecated and ignored.
 - `refdata` is a metadata column name on the reference, or an array/Series
   aligned to its cells. Pass `refdata_features=` and an expression matrix to
   **impute** reference expression onto the query instead of labels.
@@ -122,8 +132,13 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
 - `map_query` needs the reference to carry a fitted UMAP model
   (`run_umap` on the reference, before mapping).
 
-Label transfer is **98.87 % per-cell concordant** with R Seurat on the panc8
-cross-technology benchmark, both ~98.7 % accurate against held-out ground truth.
+On the panc8 cross-technology benchmark, with exact neighbours on the R side
+(`nn.method = "rann"`), label transfer finds the **same 2,654 anchors** as R
+Seurat and gives 2,393 of 2,394 query cells the same label (the one difference
+is Seurat's approximate neighbour search inside `TransferData`); both are
+~98.7 % accurate against held-out ground truth. Balanced, skewed and one-type
+queries, the anchor filter and `reduction="cca"` are tested against stored
+Seurat results.
 
 **Always keep the prediction score.** `prediction.score.max` is how you find the
 query cells whose type is absent from the reference — they get a confident-looking

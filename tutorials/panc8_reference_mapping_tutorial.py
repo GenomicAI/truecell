@@ -117,12 +117,12 @@ REFERENCE_TECH = "celseq2"
 QUERY_TECH = "smartseq2"
 
 # Params mirror Seurat's FindTransferAnchors / TransferData defaults: 2000
-# variable features, project on 30 reference PCs, k.anchor 5, k.filter 200,
-# k.weight 50.
+# variable features, project on 30 reference PCs, k.anchor 5, no anchor filter
+# (k.filter = NA), k.weight 50.
 N_HVG = 2000
 N_PCS = 30
 K_ANCHOR = 5
-K_FILTER = 200
+K_FILTER = None
 K_WEIGHT = 50
 
 
@@ -268,11 +268,12 @@ def prep_reference(reference, n_hvg=N_HVG, n_pcs=N_PCS, do_umap=False, seed=42):
 def prep_query(query, features):
     """Prep the query on the reference's variable-feature basis.
 
-    ``NormalizeData`` then ``ScaleData(features = <reference HVGs>)`` — the query
-    is scaled on exactly the reference's anchor features so the projection into
-    the reference PCA and the anchor search line up gene-for-gene. The query is
-    never given its own variable features or PCA; it only ever lives in the
-    reference's space.
+    ``NormalizeData`` is all the label transfer needs: ``find_transfer_anchors``
+    scales the query with the *reference's* means and SDs itself, as Seurat's
+    ``FindTransferAnchors`` does. The ``ScaleData(features = <reference HVGs>)``
+    here is for :func:`truecell.project_umap`, which still projects the query's
+    own ``scale.data`` into the reference UMAP. The query is never given its own
+    variable features or PCA; it only ever lives in the reference's space.
     """
     normalize_data(query, assay="RNA")
     scale_data(query, assay="RNA", features=list(features))
