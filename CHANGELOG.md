@@ -35,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/data/make_object_helper_bundle.py` and
   `make_object_helper_r_reference.R`), and each of the 21 rules was broken on
   purpose to confirm a test fails. `hvf_info` matches Seurat to 1e-14 for mvp and
-  disp, selection and rank included; for vst, the loess-fitted columns carry the
-  known 2.5e-2 smoother difference documented in the lazy vignette. truecell keeps
+  disp, selection and rank included, and to 1e-12 for vst (see the loess entry
+  under Fixed). truecell keeps
   only the latest selection method's statistics, so `hvf_info` raises for a method
   that has since been replaced, where Seurat would answer.
 - **`sctransform` stores sctransform's `variance` feature attribute**, the row
@@ -153,6 +153,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`test_lda_guide_block_is_seurats_prep_lda`) checks against an oracle written
   from Seurat's source and fails under each wrong step: a two-sided clip, no clip,
   a centred PCA, sklearn's PCA and a randomized SVD.
+- **`jack_straw` refits its null with `run_pca`'s estimator, as R does.** R's
+  `JackRandom` calls `RunPCA`, the same uncentred `irlba` fit that made the
+  observed loadings. truecell refit each replicate with
+  `sklearn.decomposition.PCA`, which differs twice. It centres every feature,
+  and clipped `scale.data` rows are not zero-mean (pbmc3k row means reach
+  −0.025). On a 2,700 × 2,000 input it also takes the randomized solver, which
+  `run_pca` had already left for drifting on trailing components. Replayed on R's
+  own permuted pbmc3k matrices, the null loadings were up to 0.1 off R's on PCs
+  8–20 and inflated the null maximum (PC 14: 0.079 against 0.068). Now they
+  match R to 1e-13 through PC 16, and what is left on PCs 17–20 is R's own
+  `irlba` tolerance. Found by sweeping R itself: its per-replicate seeds were
+  offset 60 ways. R keeps 10–16 PCs with mode 15, not the deterministic 14 of
+  its reference run. truecell kept mode 13 before the fix (Mann-Whitney
+  p = 1e-8) and mode 15 after (p = 0.46, 10/13/14/15/16 for 2/9/16/29/4 seeds).
+  `BANDS["jackstraw_keep_gap"]` is re-derived from both sweeps as ≤ 5 (both
+  reach 4, plus one PC). The Jaccard floor is now 0.70 (both measure 0.765).
+  A one-run gap band could not have caught this: before the fix the gap also
+  peaked at 4. The guard is `test_jackstraw_refit_is_run_pcas_estimator`.
+  Reverting to sklearn's default, sklearn's exact solver (centring only), a
+  randomized uncentred SVD, or a centred `_truncated_svd` all fail it.
+- **vst's `variance.expected` is now R's loess, not a different smoother.**
+  Seurat fits `loess(log10(variance) ~ log10(mean), span = 0.3)`, whose default
+  `surface = "interpolate"` builds a kd-tree over x, fits the local quadratic only
+  at the tree's vertices (value and slope), and evaluates every point by cubic
+  Hermite interpolation between the two vertices around it. truecell fitted the
+  quadratic directly at every point, which agrees only at the vertices: up to
+  2.5e-2 apart on pbmc3k's `variance.expected`, 4.7e-2 on the 123-feature
+  fixture. The new `_loess_interpolate` ports R's `loessf.f` (`ehg126`/`ehg124`
+  tree, `ehg127` vertex fits, `ehg128` interpolation), including the tie search
+  that moves a median cut to the nearest gap between distinct values, the
+  `max(200, n)` memory cap, R's pseudoinverse tolerance, and NaN with a warning
+  where more than `nf` points share one x. Against Seurat 6.0.1:
+  `variance.expected` 9.4e-14 on pbmc3k (13,714 genes) and 7e-15 on the fixture,
+  where R itself is 5.1e-14 from a 50-digit evaluation; the fixture's 25 features
+  now come out in R's order. `tests/test_loess_vs_r.py` checks the fit against
+  `stats::loess` on eleven inputs built to stress the tree
+  (`tests/data/make_loess_reference.R`). On pbmc3k end to end, variable features
+  shared went 1,998 → 1,999 and cluster ARI at resolution 0.5 went 0.928 → 0.979;
+  the Visium tutorial now shares all 2,000 features and its PCA agrees to
+  7.8e-15, so both former residuals there are matched anchors. The remaining
+  gene on pbmc3k is an exact tie at rank 2,000 (HEMGN and GINS2 have identical
+  counts), which R breaks by one ulp of its own rounding. R's order among exactly
+  tied genes sits below the last bit: moving its own `variance.expected` by ±1 ulp
+  reorders 135 of its top 2,000, so no implementation short of a bit-identical
+  one, BLAS included, can reproduce it. `_loess2` (the direct fitter) and the
+  unused statsmodels `_loess_fit` are removed.
+
+  Knock-on bands, re-measured. The pbmc3k cluster bands are now floors (ARI
+  0.963 / 0.979 / 0.898 / 0.962 at 0.4 / 0.5 / 0.8 / 1.2): the old ±0.05
+  windows put three values within 0.01 of a ceiling, and a ceiling below 1 fails
+  the port for agreeing more with Seurat. 0.8 fell (0.943 → 0.898) because of the
+  graph: Seurat's `FindClusters` on truecell's SNN graph returns truecell's
+  labels exactly at all four resolutions, and the gap is one boundary in the
+  CD4 T continuum. The JackStraw cutoff band widened to |Δ| ≤ 4 provisionally,
+  because truecell's PCs 13–14 now scored ~10× weaker than R's. A sweep of R's own
+  null then showed this was a defect, not scatter (the `jack_straw` refit entry
+  above). The
+  `test_jackstraw_null_is_calibrated_on_noise_pcs` floor moves 0.40 → 0.30, set
+  from 40-seed sweeps (correct null ≥ 0.348; the fixed-basis defect it guards
+  ≤ 0.263).
+- **vst's `variance` is two-pass, as Seurat's is.** `SparseRowMeanVarLegacy` sums
+  squared deviations of the non-zeros and adds `(ncells - nnz) * mean^2`; truecell
+  used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about
+  twelve digits on a gene near 1e6 counts. It now agrees with R to 2.9e-16, and
+  the dense and sparse paths both use the two-pass form.
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now

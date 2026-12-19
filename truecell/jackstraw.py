@@ -76,14 +76,26 @@ def _refit_loadings(mat: np.ndarray, ndims: int, seed: int) -> np.ndarray:
     The null in R's ``JackRandom`` comes from re-running the whole PCA on the
     permuted matrix, not from projecting onto the existing basis — a refit basis
     can rotate to absorb some of the scrambled signal, which is what gives the
-    null its true spread. Uses the same estimator as :func:`run_pca` so the null
-    loadings are on the same scale as the observed ones.
-    """
-    from sklearn.decomposition import PCA
+    null its true spread.
 
-    pca = PCA(n_components=ndims, random_state=seed)
-    pca.fit(mat.T)                      # PCA expects (cells × features)
-    return pca.components_.T            # (features × ndims)
+    The refit has to be the *same* estimator as :func:`run_pca`, because the
+    observed loadings come from it: R's ``JackRandom`` calls ``RunPCA``, i.e.
+    ``irlba`` on the **uncentred** ``t(scale.data)``. This used to be
+    ``sklearn.decomposition.PCA``, which differs twice. It centres each feature,
+    and ``scale.data`` rows are not zero-mean once ScaleData has clipped at
+    ``scale.max`` (pbmc3k row means reach -0.025). On this input it also takes
+    the randomized solver, the one ``run_pca`` left because it drifts on trailing
+    components. Replayed on R's own permuted matrices, those null loadings were
+    up to 0.1 off R's on PCs 8-20. That is as large as the loadings themselves,
+    and it inflated the null maximum (PC 14: 0.079 against R's 0.068). Few
+    features cleared the inflated maximum, so over 60 seeds truecell kept PC 14
+    on one seed in five, against R's two in three.
+    ``_truncated_svd`` reproduces R's null loadings to 1e-13 through PC 16.
+    """
+    from .reduction import _truncated_svd
+
+    _, _, vt = _truncated_svd(mat.T, ndims, seed)    # irlba(t(scale.data))
+    return vt.T                                     # (features × ndims), $v
 
 
 def _prop_test(x1: float, x2: float, n1: float, n2: float) -> float:

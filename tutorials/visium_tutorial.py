@@ -96,6 +96,12 @@ FLOAT_TOLERANCES = {
     "norm.sum": 1e-11,
     "vst.mean_head": 1e-13,
     "vst.variance_head": 1e-13,
+    # vst's loess is R's interpolated surface (`_loess_interpolate`); before
+    # that port these two were reported only, 1995/2000 features were shared
+    # and the PCA differed by 1.9e-3. Measured now: 3.8e-14 and 7.8e-15, with
+    # all 2000 features shared.
+    "vst.var_std_head": 1e-12,
+    "pca.stdev_head": 1e-12,
 }
 
 # Reported rather than matched — each is a finding or a deliberate difference.
@@ -109,16 +115,6 @@ REPORTED_ONLY = (
     "obj.image_names",
     "obj.assay",
     "coords.cells_head",
-    # The known LOESS residual, unchanged from the out-of-core tutorial:
-    # variance.standardized is proportional to 1/10^loess_fitted, and truecell's
-    # NumPy local-quadratic fit differs from R's cloess Fortran.
-    "vst.var_std_head",
-    # Downstream of that residual, not independent of it: the two tools select
-    # 1995 of the same 2000 features, so the PCA runs on slightly different
-    # matrices and cannot agree exactly. Asserting a loose tolerance here would
-    # hide whether the PCA itself is right, so `--report` re-runs it on Seurat's
-    # own feature list instead and prints that residual.
-    "pca.stdev_head",
 )
 
 

@@ -167,27 +167,28 @@ def _tutorial():
 
 def test_every_tolerance_is_justified_and_bounded():
     """A tolerance loose enough to hide a defect is not a comparison. The
-    loosest here is 1e-2, on the one anchor with a named cause."""
+    loosest here is 1e-5, on a sum over 36M terms."""
     t = _tutorial()
     assert t.FLOAT_TOLERANCES, "tolerances must be declared, not implicit"
     for name, tol in t.FLOAT_TOLERANCES.items():
-        assert 0.0 <= tol <= 1e-2, f"{name} tolerance {tol:g} is too loose to mean anything"
+        assert 0.0 <= tol <= 1e-5, f"{name} tolerance {tol:g} is too loose to mean anything"
     assert t.FLOAT_TOLERANCES["calcn.ncount_head"] == 0.0, (
         "integer counts must match exactly"
     )
-    assert t.FLOAT_TOLERANCES["mem.vst_var_std_head"] == 1e-2, (
-        "the LOESS residual is 7.6e-3; the tolerance should sit just above it"
+    assert t.FLOAT_TOLERANCES["mem.vst_var_std_head"] <= 1e-12, (
+        "vst ports R's interpolating loess; the residual is 2.6e-13, not a smoother gap"
     )
 
 
 def test_tolerance_lookup_is_exact_not_prefix():
-    """`mem.vst_var_std_head` is the loosest tolerance in the table. A prefix
-    match would hand it to every other `mem.vst_*` anchor."""
+    """`mem.normalize_sum` (1e-11) and `mem.normalize_head` (1e-13) share a
+    prefix. A prefix match would hand the sum's tolerance to the head."""
     t = _tutorial()
+    assert t.FLOAT_TOLERANCES["mem.normalize_head"] < 1e-12 < t.FLOAT_TOLERANCES["mem.normalize_sum"]
     matched, differed, reported = t.compare(
-        {"mem.vst_mean_head": [1.0]}, {"mem.vst_mean_head": [1.0 + 5e-3]}
+        {"mem.normalize_head": [1.0]}, {"mem.normalize_head": [1.0 + 1e-12]}
     )
-    assert differed, "a 5e-3 error on vst_mean must not inherit vst_var_std's 1e-2"
+    assert differed, "a 1e-12 error on normalize_head must not inherit normalize_sum's 1e-11"
 
 
 def test_reported_anchors_are_not_counted_as_matches():
