@@ -17,12 +17,14 @@ are shown side by side.
 | `RunICA(obj, nics = 20)` | `run_ica(obj, nics=20)` |
 | `RunTSNE(obj, dims = 1:10)` | `run_tsne(obj, dims=range(10))` |
 
-> **This tutorial found and fixed two defects.** `jack_straw` built its
+> **This tutorial found and fixed three defects.** `jack_straw` built its
 > permutation null the wrong way, and `score_jackstraw` aggregated it with the
 > wrong statistic. Together they made truecell keep **all 20** PCs where Seurat
-> keeps 14 — the function could not do the one thing it exists for. Both are
-> fixed in the same pull request; the [findings](#what-this-tutorial-found) are
-> written up below with before-and-after numbers.
+> keeps 14 — the function could not do the one thing it exists for. Once those were
+> fixed, a seed sweep of R itself showed that the null's PCA refit still used a
+> different estimator from R's, which left truecell's cutoff one PC low. All three
+> [findings](#what-this-tutorial-found) are written up below with before-and-after
+> numbers.
 
 ---
 
@@ -30,8 +32,8 @@ are shown side by side.
 
 | Metric | Result | Band |
 |---|---|---|
-| **PCs kept** (run before the drop-off) | **truecell 15 · R 14** | \|Δ\| ≤ **4** |
-| PCs significant at α = 0.05 | truecell 1-15 + 17 · R 1-14 + 19 (Jaccard **0.82**) | ≥ **0.75** |
+| **PCs kept** (run before the drop-off) | **truecell 13 · R 14** | \|Δ\| ≤ **5** |
+| PCs significant at α = 0.05 | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | ≥ **0.70** |
 | PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | ≥ PC 14 |
 | ICA, matched \|Pearson r\| over 20 components | **0.9997** (worst pair 0.9984) | — |
 | t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.481** | — |
@@ -40,7 +42,7 @@ are shown side by side.
 The **Band** column is the point of this revision: those three numbers are
 allowed to move, so `--report` now checks each against a declared range and
 exits non-zero outside it. Every band is derived from measurement — a 60-seed
-sweep for the cutoff — and carries its reason in
+sweep of each tool for the cutoff — and carries its reason in
 `BANDS` in `pbmc3k_dimreduc_tutorial.py`.
 
 ---
@@ -156,7 +158,7 @@ js = jack_straw(obj, dims=20, num_replicate=100)
 scores = score_jackstraw(obj, dims=20)
 
 significant_dims(scores, alpha=0.05)
-#> array([ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 17])
+#> array([ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 15, 20])
 ```
 
 </td>
@@ -166,22 +168,24 @@ significant_dims(scores, alpha=0.05)
 | PC | truecell score | R score | truecell features ≤ 1e-5 | R features ≤ 1e-5 |
 |---:|---:|---:|---:|---:|
 | 1 | 9.8e-185 | 4.0e-136 | 696 | 536 |
-| 5 | 5.0e-106 | 4.3e-124 | 429 | 494 |
-| 9 | 8.8e-12 | 2.1e-05 | 48 | 20 |
-| 13 | 7.6e-03 | 5.0e-04 | 9 | 14 |
-| 14 | 0.023 | 8.6e-04 | 7 | 13 |
-| **15** | **0.041** | **0.133** | 6 | 4 |
-| 16 | 0.248 | 0.074 | 3 | 5 |
-| 17 | 0.041 | 1.000 | 6 | 1 |
+| 5 | 2.7e-106 | 4.3e-124 | 430 | 494 |
+| 9 | 7.1e-11 | 2.1e-05 | 44 | 20 |
+| 13 | 4.4e-03 | 5.0e-04 | 10 | 14 |
+| **14** | **0.248** | **8.6e-04** | 3 | 13 |
+| 15 | 7.6e-03 | 0.133 | 9 | 4 |
+| 16 | 0.133 | 0.074 | 4 | 5 |
+| 17 | 1.000 | 1.000 | 1 | 1 |
 | 19 | 1.000 | 0.013 | 0 | 8 |
-| 20 | 1.000 | 0.479 | 0 | 2 |
+| 20 | 0.023 | 0.479 | 7 | 2 |
 
-Both tools fall off the same cliff after PC 14. At the tutorial's own seed (42)
-truecell's PC 15 lands at 0.041, just inside alpha, so it keeps **15** where R
-keeps 14. That single-PC gap is the seed scatter measured below, and it is
-asserted rather than described. Past the cliff each tool has one stray PC that
-clears alpha on its own (truecell's 17, R's 19): noise-tail draws, which is why
-the significant-set Jaccard is banded loosely.
+Both tools fall off the same cliff around PC 14-15. At the tutorial's own seed
+(42) truecell's PC 14 draws only 3 features past the null maximum and scores
+0.248, so it keeps **13** where R keeps 14. That single-PC gap is the seed
+scatter measured below, and it is asserted rather than described. R's 14 is one
+draw too: offset R's seeds and PC 14 scores 0.023 at the median. Past the cliff
+each tool has stray PCs that clear alpha on their own (truecell's 15 and 20, R's
+19). They are noise-tail draws, which is why the significant-set Jaccard is
+banded loosely.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -203,52 +207,50 @@ the scores move). That distinction is what located both defects.
 R's `JackRandom` seeds each replicate from its loop index, so `JackStraw` in R is
 **deterministic** — verified here: `set.seed(1)` and `set.seed(999)` give
 byte-identical scores. Truecell seeds from its `seed` argument instead, so its
-answer moves a little from run to run:
+answer moves a little from run to run.
 
-A five-seed table used to stand here, and it was the wrong instrument: it
-recorded five draws as if they were the answer, and the numbers in it have since
-drifted. Sweeping 60 seeds against the same R reference gives the distribution
-instead:
+That makes R's reference **one draw**, not R's answer, and comparing a
+distribution against one draw cannot tell scatter from a defect. So R was swept
+too. Its internals were called directly, with replicate *x* seeded from
+*x* + 1000*k* for *k* = 1..60 (*k* = 0 reproduces the reference exactly). Same
+object, `dims = 20`, `num.replicate = 100`:
 
 | PCs kept | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
 |---|---|---|---|---|---|---|---|
-| seeds (of 60) | 2 | 1 | 2 | **32** | 12 | 10 | 1 |
+| R, seeds offset (of 60) | 1 | · | · | 5 | 19 | **30** | 5 |
+| truecell (of 60) | 2 | · | · | 9 | 16 | **29** | 4 |
+| truecell before the refit fix | 2 | 1 | 3 | **31** | 12 | 10 | 1 |
 
-Truecell's modal answer is 13 and R's deterministic answer is **14**, one PC
-above the mode, and the worst case is four PCs below R. That is what
-`BANDS["jackstraw_keep_gap"]` asserts (`|truecell − R| ≤ 4`), and `--report`
-exits non-zero if it is exceeded. The band was `≤ 2` until vst's loess was made
-exact (see the CHANGELOG): that moved R's own cutoff from 13 to 14 and truecell's
-spread with it, and the re-run sweep put two seeds at 10. A band is what the
-sweep measures, not what it used to measure.
+The two distributions agree (Mann-Whitney p = 0.46), and so does every PC's
+count of features past the null maximum (p ≥ 0.13 on PCs 1-20). Before the refit
+fix they did not. Truecell's mode was 13 against R's 15 (p = 1e-8), and PCs
+10-20 had fewer features past the null maximum (12-14 % fewer on PCs 10-12, 43 %
+on PC 14: 5.3 against R's 9.3 on average)
+([finding 3](#3-the-null-was-refit-with-a-different-pca)).
 
-> **This band is provisional.** Four is the sweep's own worst case, with no
-> margin. And since the loess change truecell's PCs 13–14 score about ten times
-> weaker than R's at the tutorial seed (7.6e-3 and 0.023 against 5.0e-4 and
-> 8.6e-4), so truecell's most common cutoff now sits one PC *below* R's, where
-> it used to equal it. A systematic offset like that may be more than seed
-> scatter. R is deterministic only because `JackRandom` seeds each replicate
-> from its loop index; a matched-seed sweep of R's own null is the
-> distribution-against-distribution check that decides between scatter and a
-> difference in the null, and this band will be re-derived from it.
-
-A prose sentence
-saying "R sits at the bottom of truecell's spread" could not have failed, so a
-regression landing on 15 would have read exactly like a good run landing on 15.
+`BANDS["jackstraw_keep_gap"]` asserts how far one run may sit from R's reference
+draw: `|truecell − R| ≤ 5`. Both sweeps reach 4 (their runs at 10), and the band
+adds one PC of margin. `--report` exits non-zero if the band is exceeded. Note
+what the band could *not* do: before the fix the gap also peaked at 4. A
+one-run band against a one-draw reference only bounds scatter, and the defect
+showed up only when the two distributions were compared. The guard for it is a
+unit test on the refit.
 
 The PCs where the significance *calls* differ are all after the drop-off. R's own
-significant set on the current reference is 1–14 plus stray 19, which is
-why the Jaccard band (`≥ 0.75`, measured 0.75 worst and 0.867 median) sits
-lower than the cutoff band is tight: that number moves with R's noise tail as
-well as truecell's, and the cutoff is the thing an analyst acts on.
+significant set on the reference is 1–14 plus stray 19, which is why the
+Jaccard band (`≥ 0.70`; measured 0.765 worst and 0.875 median, identical for
+truecell and for R's own offset seeds) sits lower than the cutoff band is tight:
+that number moves with R's noise tail as well as truecell's, and the cutoff is
+the thing an analyst acts on.
 
 ---
 
 ## What this tutorial found
 
-Both defects were caught by comparing against R, not by the test suite — which
-was green through both, on synthetic fixtures. That is the third and fourth
-defects this initiative has surfaced, after the two RPCA bugs.
+All three defects were caught by comparing against R, not by the test suite,
+which was green through all of them on synthetic fixtures. The first two were
+the third and fourth defects this initiative surfaced, after the two RPCA bugs.
+The tables under 1 and 2 record the numbers as they stood when each was fixed.
 
 ### 1. The permutation null was too tight
 
@@ -283,8 +285,37 @@ R's `prop.test` is ported exactly rather than approximated — `ScoreJackStraw`'
 output *is* that p-value — and reproduces R to nine significant figures across
 the full range (1e-143 to 1.0).
 
-A third, smaller gap closed alongside them: `JackStrawData.fake_reduction_scores`
+A smaller gap closed alongside them: `JackStrawData.fake_reduction_scores`
 was declared but never populated, where R stores the null.
+
+### 3. The null was refit with a different PCA
+
+Fixing 1 made the null a refit, but the refit used `sklearn.decomposition.PCA`.
+R's `JackRandom` calls `RunPCA`, which is the uncentred `irlba` fit that
+produced the observed loadings. In `run_pca` truecell matches that with
+`_truncated_svd`. The sklearn estimator differs from it twice:
+
+* it **centres** each feature, and `scale.data` rows are not zero-mean once
+  ScaleData has clipped at `scale.max = 10` (pbmc3k row means reach −0.025);
+* on a 2,700 × 2,000 input it takes the **randomized** solver, which `run_pca`
+  had already been moved off because it drifts on trailing components.
+
+To take RNG out of the picture, R's own permuted matrices for the 100 replicates
+of the reference run were exported, and each refit was replayed on exactly those
+rows:
+
+| max \|null loading − R's\|, over 2,000 null values | PC 1 | PC 8 | PC 12 | PC 14 | PC 16 | PC 20 |
+|---|---|---|---|---|---|---|
+| sklearn `PCA` (before) | 8e-06 | 7e-03 | 5e-02 | 7e-02 | 7e-02 | 8e-02 |
+| exact but centred | 8e-06 | 3e-04 | 1e-02 | 3e-03 | 2e-03 | 1e-03 |
+| `_truncated_svd` (after) | 2e-16 | 2e-15 | 2e-13 | 1e-13 | 7e-10 | 7e-04 |
+
+Errors of 0.07 are as large as the null loadings themselves. They mostly pushed
+the null maximum up: on PC 14 it was 0.079 against R's 0.068. Fewer observed
+loadings cleared the inflated maximum, so the count behind `ScoreJackStraw`
+fell on PCs 10-20 (PC 17 aside), and the cutoff dropped a PC. After the fix, what is left
+on PCs 17-20 is R's own `irlba` tolerance: R differs from an exact SVD there by
+the same 1e-5 to 1e-3.
 
 ---
 

@@ -229,7 +229,7 @@ non-zero outside one. Two rules make them worth having:
 
 | Band | Range | Why it is where it is |
 |---|---|---|
-| JackStraw PC cutoff | \|truecell − R\| ≤ 2 | R's `JackRandom` seeds each replicate from its loop index, so R is deterministic at 13. truecell seeds from its `seed` argument and keeps 12/13/14/15 for 2/28/11/19 of 60 seeds — mode 13, which is R's answer. |
+| JackStraw PC cutoff | \|truecell − R\| ≤ 5 | R's `JackRandom` seeds each replicate from its loop index, so R's reference is one fixed draw (14). With those seeds offset 60 ways, R keeps 10/13/14/15/16 PCs for 1/5/19/30/5 runs. truecell over 60 seeds keeps them for 2/9/16/29/4 (Mann-Whitney p = 0.46). Both reach a gap of 4 from the reference, and the band adds one PC. |
 | The eight DE p-value tests | exactly 50 | One dropped gene is a regression. All eight gave 50 of 50 both before and after `find_clusters` began running Seurat's optimiser, which moved cells between the two clusters. At `deseq2`'s cut the 50th and 51st genes sit 5.0 decades apart in truecell and 4.9 in Seurat, and no gene within three ranks of it differs by more than 0.05. |
 | `roc` max ∆AUC | ≤ 5e-4 | Half a unit in Seurat's third decimal. Measured 4.9986e-4 — bands are inclusive by design, and this one sits on its boundary. |
 
