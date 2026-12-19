@@ -447,7 +447,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   took the object and a reduction name. All three now take the object as
   Seurat's `Embeddings`, `Loadings` and `Stdev` do, with the reduction
   defaulting to `"pca"`; `loadings` passes `projected=` through. A reduction the
-  object lacks raises a `KeyError` naming the ones it has.
+  object lacks raises a `KeyError` naming the ones it has, from all three.
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now

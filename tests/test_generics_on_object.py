@@ -23,8 +23,10 @@ def obj():
     tc.normalize_data(o)
     tc.find_variable_features(o, nfeatures=40)
     tc.scale_data(o)
-    tc.run_pca(o, n_pcs=8)
+    # "pca" is not the first reduction, so a default of "the first one" fails
     tc.run_pca(o, n_pcs=4, reduction_name="pca2", reduction_key="PCB_")
+    tc.run_pca(o, n_pcs=8)
+    assert list(o.reductions)[0] == "pca2"
     return o
 
 
@@ -43,7 +45,7 @@ def test_loadings_pass_projected_through(obj):
                                   tc.generics.loadings(dr, projected=True))
 
 
-@pytest.mark.parametrize("name", ["loadings", "stdev"])
+@pytest.mark.parametrize("name", ["embeddings", "loadings", "stdev"])
 def test_a_reduction_the_object_lacks_is_named(obj, name):
-    with pytest.raises(KeyError, match="'umap' not found"):
+    with pytest.raises(KeyError, match=r"'umap' not found\. The object has \['pca2', 'pca'\]"):
         getattr(tc.generics, name)(obj, "umap")

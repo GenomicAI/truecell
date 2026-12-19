@@ -212,7 +212,9 @@ def _register_all() -> None:
     # On the object, as Seurat's Embeddings/Loadings/Stdev, which name the
     # reduction and default it to "pca".
     @embeddings.register(Truecell)
-    def _emb_s(x, reduction="pca", dims=None): return x.embeddings(reduction, dims)
+    def _emb_s(x, reduction="pca", dims=None):
+        _named_reduction(x, reduction)  # the same error as loadings and stdev
+        return x.embeddings(reduction, dims)
 
     # --- distances / indices ---
     @distances.register(Neighbor)
