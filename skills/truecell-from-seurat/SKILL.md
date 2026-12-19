@@ -63,8 +63,8 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `JoinLayers(obj)` | `obj.get_assay().join_layers()` |
 | `split(obj, f = obj$batch)` | `obj.get_assay().split_layers(f)` |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
-| `Loadings(obj[["pca"]])` | `truecell.generics.loadings(obj.reductions["pca"])` |
-| `Stdev(obj, "pca")` | `truecell.generics.stdev(obj.reductions["pca"])` |
+| `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
+| `Stdev(obj, "pca")` | `truecell.generics.stdev(obj, "pca")` |
 | `VariableFeatures(obj)` | `truecell.generics.variable_features(obj)` |
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |

@@ -442,6 +442,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about
   twelve digits on a gene near 1e6 counts. It now agrees with R to 2.9e-16, and
   the dense and sparse paths both use the two-pass form.
+- **`generics.loadings` and `generics.stdev` work on the object (#196).** They
+  raised `NotImplementedError` on a `Truecell`, although `generics.embeddings`
+  took the object and a reduction name. All three now take the object as
+  Seurat's `Embeddings`, `Loadings` and `Stdev` do, with the reduction
+  defaulting to `"pca"`; `loadings` passes `projected=` through. A reduction the
+  object lacks raises a `KeyError` naming the ones it has.
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now

@@ -146,6 +146,15 @@ rename_cells = _generic("rename_cells")
 # Register implementations for core classes
 # ======================================================================
 
+def _named_reduction(obj, reduction: str):
+    """The object's reduction called ``reduction``; a name it lacks is an error."""
+    dr = obj.reductions.get(reduction)
+    if dr is None:
+        raise KeyError(f"Reduction '{reduction}' not found. "
+                       f"The object has {list(obj.reductions)}.")
+    return dr
+
+
 def _register_all() -> None:
     from .assay import Assay
     from .assay5 import StdAssay
@@ -200,8 +209,10 @@ def _register_all() -> None:
     @embeddings.register(DimReduc)
     def _emb_dr(x, *a, **kw): return x.embeddings()
 
+    # On the object, as Seurat's Embeddings/Loadings/Stdev, which name the
+    # reduction and default it to "pca".
     @embeddings.register(Truecell)
-    def _emb_s(x, reduction, dims=None): return x.embeddings(reduction, dims)
+    def _emb_s(x, reduction="pca", dims=None): return x.embeddings(reduction, dims)
 
     # --- distances / indices ---
     @distances.register(Neighbor)
@@ -214,9 +225,16 @@ def _register_all() -> None:
     @loadings.register(DimReduc)
     def _load_dr(x, projected=False): return x.loadings(projected)
 
+    @loadings.register(Truecell)
+    def _load_s(x, reduction="pca", projected=False):
+        return _named_reduction(x, reduction).loadings(projected)
+
     # --- stdev ---
     @stdev.register(DimReduc)
     def _stdev_dr(x, *a, **kw): return x.stdev
+
+    @stdev.register(Truecell)
+    def _stdev_s(x, reduction="pca"): return _named_reduction(x, reduction).stdev
 
     # --- layer_data ---
     @layer_data.register(Assay)
