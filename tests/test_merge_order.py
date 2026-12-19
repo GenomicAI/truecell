@@ -18,6 +18,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 SCRIPT = textwrap.dedent('''
@@ -94,8 +96,9 @@ def test_the_default_is_named_not_counted():
         assay.default_layer = "counts"
         return assay
 
-    merged = obj("a", True).merge(obj("b", False))
-    # Kept over the first assay's cells only, as Seurat keeps aaa.1 (#189).
-    assert list(merged.layers) == ["aaa", "counts", "data"]
-    assert merged.cells("aaa") == [f"a{i}" for i in range(4)]
+    # A layer only the first assay has is dropped, with a warning (#189), and
+    # the default stays the named layer rather than the one at its position.
+    with pytest.warns(UserWarning, match="aaa"):
+        merged = obj("a", True).merge(obj("b", False))
+    assert list(merged.layers) == ["counts", "data"]
     assert merged.default_layer == "counts"

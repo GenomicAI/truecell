@@ -550,15 +550,17 @@ class Truecell:
 
         Every assay any object has is kept, over the cells of the objects that
         have it, and each assay keeps the union of its features (0 where an
-        object lacks one); see :meth:`Assay5.merge`. Images are kept; one whose
-        name is taken gets the object's project name added (``"fov.B"``), as
-        Seurat names it. Reductions and graphs are dropped, as Seurat's
-        ``merge.dr = FALSE`` default drops them.
+        object lacks one); see :meth:`Assay5.merge`, which also says which
+        layers, variable features and feature metadata are kept. Images are
+        kept; one whose name is taken gets the object's project name added
+        (``"fov.B"``), as Seurat names it. Reductions and graphs are dropped,
+        as Seurat's ``merge.dr = FALSE`` default drops them. The identities
+        keep each object's levels in order, as Seurat's do.
 
         ``add_cell_ids`` prefixes each object's cells (``"{id}_{cell}"``).
-        Without it, cell names that repeat across the objects are renamed
-        ``"{cell}_{i}"`` in every object (``i`` counting objects from 1), with a
-        warning, as Seurat renames them.
+        Cell names that still repeat across the objects, prefixed or not, are
+        renamed ``"{cell}_{i}"`` in every object (``i`` counting objects from
+        1), with a warning, as Seurat renames them.
         """
         others = [y] if isinstance(y, Truecell) else y
         all_objects = [self] + others
@@ -625,11 +627,16 @@ class Truecell:
                 dest = f"{name}.{projects[i]}" if name in new_images else name
                 new_images[dest] = _image_renamed(img, cell_maps[i])
 
-        # Merged ident
-        ident_vals = []
+        # The identities' levels are each object's in turn, as Seurat's merge
+        # unions them; sorting them put "10" before "2".
+        ident_vals: list[str] = []
+        levels: dict[str, None] = {}
         for obj in all_objects:
-            ident_vals.extend([str(i) for i in obj._active_ident])
-        new_ident = pd.Categorical(ident_vals)
+            ident = obj._active_ident
+            known = ident.categories if isinstance(ident, pd.Categorical) else pd.unique(ident)
+            levels.update(dict.fromkeys(str(level) for level in known))
+            ident_vals.extend(str(i) for i in ident)
+        new_ident = pd.Categorical(ident_vals, categories=list(levels))
 
         return Truecell(
             assays=new_assays,

@@ -70,7 +70,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
 | `WhichCells(obj, idents=)` | `obj.which_cells(ident=)` |
 | `RenameIdents(obj, ...)` | `obj.rename_idents({...})` — rebind |
-| `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers` |
+| `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`) |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
 | `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
 | `DefaultAssay(obj) <- "ADT"` | pass `assay="ADT"` to the call |

@@ -337,10 +337,12 @@ class Assay(KeyMixin):
         cell_maps: Optional[list[dict[str, str]]] = None,
     ) -> "Assay":
         """The assays side by side: the union of features, 0 where an assay
-        lacks one, as Seurat's merge. ``counts`` and ``data`` are merged when
-        every assay has them; the variable features are the last assay's that
-        has any. ``add_cell_ids`` prefixes each assay's cells; ``cell_maps``
-        (one ``{old: new}`` per assay) renames them instead."""
+        lacks one, as Seurat's ``merge.Assay``. ``counts`` and ``data`` are
+        merged when every assay has them. As in Seurat, the merge of two or
+        more v3 assays has no ``scale_data``, no variable features and no
+        feature metadata, and an assay merged with none keeps all of them.
+        ``add_cell_ids`` prefixes each assay's cells; ``cell_maps`` (one
+        ``{old: new}`` per assay) renames them instead."""
         from .assay5 import _rows_placed
 
         others = [y] if isinstance(y, Assay) else y
@@ -359,13 +361,15 @@ class Assay(KeyMixin):
             else:
                 new_cell_names.extend(assay._cell_names)
 
+        if not others:
+            return self.rename_cells(new_cell_names)
         features = list(dict.fromkeys(f for a in all_assays for f in a._feature_names))
 
         def _stack_layer(layer_name):
             mats = []
             for a in all_assays:
                 m = a.counts if layer_name == "counts" else a.data
-                if m is None:
+                if m is None or is_matrix_empty(m):
                     return None
                 mats.append(_rows_placed(m, list(a._feature_names), features))
             if any(sp.issparse(m) for m in mats):
@@ -380,9 +384,6 @@ class Assay(KeyMixin):
             cell_names=new_cell_names,
             key=self._key,
         )
-        variable = [list(a.var_features) for a in all_assays if a.var_features]
-        if variable:
-            merged.var_features = variable[-1]
         return merged
 
     # ------------------------------------------------------------------
