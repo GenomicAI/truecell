@@ -58,3 +58,35 @@ def test_the_matrices_are_still_shared(use_v5):
     obj = _standard(use_v5)
     slim = tc.diet_truecell(obj, layers=["counts", "data"])
     assert slim.get_assay().layer_data("counts") is obj.get_assay().layer_data("counts")
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_spatially_variable_features_on_the_copy_leave_the_inputs_table(use_v5):
+    """find_spatially_variable_features writes its columns into the feature
+    table in place: on the copy it rewrote the input's, v3 included."""
+    import pandas as pd
+
+    obj = _standard(use_v5)
+    rng = np.random.default_rng(1)
+    cells = obj.cell_names()
+    coords = pd.DataFrame({"x": rng.uniform(0, 100, len(cells)),
+                           "y": rng.uniform(0, 100, len(cells)), "cell": cells})
+    obj.images["fov"] = tc.create_fov(coords, assay=obj.active_assay)
+    tc.find_spatially_variable_features(obj, features=[f"g{i}" for i in range(10)])
+    before = _table(obj.get_assay()).copy()
+    slim = tc.diet_truecell(obj)
+    tc.find_spatially_variable_features(slim, features=[f"g{i}" for i in range(10, 20)])
+    assert _table(obj.get_assay()).equals(before)
+
+
+def test_dieting_leaves_the_inputs_layer_maps_alone():
+    """The per-layer cell and feature maps were shared, so the input lost its
+    scale.data entries when the copy dropped the layer."""
+    obj = _standard(True)
+    assay = obj.get_assay()
+    cells_before = list(assay._cells.keys())
+    features_before = list(assay._features.keys())
+    tc.diet_truecell(obj, layers=["counts", "data"])
+    assert list(assay._cells.keys()) == cells_before
+    assert list(assay._features.keys()) == features_before
+    assert "scale.data" in assay.layers

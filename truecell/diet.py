@@ -34,8 +34,10 @@ def _slim_assay(assay, keep_layers: list[str]):
     out._layer_features = dict(assay._layer_features)
     out._layer_cells = dict(assay._layer_cells)
     out._split_stems = dict(assay._split_stems)
-    out._cells = copy.copy(assay._cells)
-    out._features = copy.copy(assay._features)
+    # A LogMap's copy.copy shares its inner map, so dropping a layer from the
+    # copy dropped it from the input's maps too.
+    out._cells = assay._cells.copy()
+    out._features = assay._features.copy()
     out.misc = dict(assay.misc)
     out.meta_data = assay.meta_data.copy()
     out._var_features = list(assay._var_features)
@@ -106,7 +108,10 @@ def diet_truecell(
 
     Mirrors R's ``DietSeurat(object)``. Returns a **new** object; the one passed
     in is left alone, and the layers that survive are shared rather than copied,
-    so this frees memory rather than doubling it.
+    so this frees memory rather than doubling it. Each assay's feature table,
+    variable features and name lists are the copy's own. The kept reductions,
+    graphs, neighbors and images are still the input's own objects (#257), so a
+    function that changes one of those in place on the copy changes the input.
 
     Parameters
     ----------

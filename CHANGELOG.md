@@ -344,6 +344,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `n - 1` fails three. No tutorial or internal caller scales
   uncentred, and the centred branch is unchanged, so no tutorial number or
   figure moves.
+- **`diet_truecell`'s copy no longer shares the input's feature table (#193).**
+  Running a function on the copy changed the input. On v5, `find_variable_features`
+  on the copy rewrote the input's variable-feature flags: 200 flagged genes
+  became 10, while the input's own list still held 200. On v5 and v3,
+  `find_spatially_variable_features` on the copy wrote its columns into the
+  input's table. `diet_truecell` itself removed the dropped layers from the
+  input's per-layer cell and feature maps. And `prep_sct_find_markers` on the
+  copy rewrote the input's SCT models, so correcting the input afterwards was
+  skipped. The copy now has its own feature table, variable-feature list, name
+  lists and layer maps, and `prep_sct_find_markers` copies a model before it
+  updates it. The matrices are still shared, as documented. The copy still
+  shares its reductions, graphs, images and nested `misc` with the input
+  (#257); Seurat's `DietSeurat` shares nothing.
 - **`scale_data` clipped the negative tail.** It ended with
   `np.clip(x, -scale_max, scale_max)`; every ScaleData path in Seurat 6.0.1
   (dense, sparse, the `min.cells.to.block` block path, `do.scale = FALSE`,
@@ -452,15 +465,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bundled datasets and the Xenium and Visium loaders use the same helper; none of
   the seven cached datasets has such a collision, and each reads byte-identical
   counts, names and barcodes before and after, so no tutorial number moves.
-- **`diet_truecell`'s copy no longer shares the input's feature table (#193).**
-  The copy kept the input's per-gene table, so `find_variable_features` on the
-  copy rewrote the input's variable-feature flags: 200 flagged genes became 10,
-  while the input's own list still held 200. The feature table, the
-  variable-feature list and the name lists are now the copy's own, for v5 and
-  v3 assays, as Seurat's `DietSeurat` returns an independent object. The
-  matrices are still shared, as documented, since nothing writes to them in
-  place.
-
 - **`tools/compare_defaults.py` decodes R's string escapes.** It compared `ReadMtx`'s
   deparsed `"\t"` (a backslash and a `t`) with a tab, and called them different.
 

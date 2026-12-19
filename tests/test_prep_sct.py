@@ -331,3 +331,20 @@ def test_models_follow_their_cells_through_an_add_cell_ids_merge():
         f"{int((col_sums == 0).sum())} cells were corrected to all zeros — "
         f"their model matched no cells"
     )
+
+
+def test_correcting_a_diet_copy_leaves_the_inputs_models():
+    """prep_sct_find_markers rewrote each model's median_umi in place; a copy
+    from diet_truecell shares the model dicts, so correcting the copy changed
+    the input's, and correcting the input afterwards was skipped."""
+    from truecell import diet_truecell
+
+    merged = _two_batch_object()
+    before = {n: m["median_umi"] for n, m in merged.assays["SCT"].misc["SCTModel.list"].items()}
+    assert len(set(before.values())) == 2
+    slim = diet_truecell(merged)
+    prep_sct_find_markers(slim, verbose=False)
+    after = {n: m["median_umi"] for n, m in merged.assays["SCT"].misc["SCTModel.list"].items()}
+    assert after == before
+    corrected = {n: m["median_umi"] for n, m in slim.assays["SCT"].misc["SCTModel.list"].items()}
+    assert len(set(corrected.values())) == 1
