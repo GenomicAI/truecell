@@ -239,9 +239,11 @@ transfer_data(anchors, refdata, k_weight=50, sd_weight=1.0,
               refdata_features=None, l2_norm=False) -> pd.DataFrame
 map_query(anchors, refdata=None, reference_reduction="pca", reduction_model="umap",
           reduction_name="ref.umap", reduction_key="refUMAP_", k_weight=50,
-          sd_weight=1.0, refdata_features=None, layer="scale.data")
+          sd_weight=1.0, refdata_features=None, layer=None, new_reduction_name=None,
+          projectumap_args=None)
 project_umap(query, reference, reduction="pca", umap_reduction="umap", dims=None,
-             reduction_name="ref.umap", reduction_key="refUMAP_", layer="scale.data") -> DimReduc
+             reduction_name="ref.umap", reduction_key="refUMAP_", layer=None,
+             query_reduction=None, k_param=30, annoy_metric="cosine") -> DimReduc
 ```
 
 `integrate_layers(method=)`: `"harmony"` · `"cca"` · `"rpca"`. `group_by=` is

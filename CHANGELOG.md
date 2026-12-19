@@ -173,8 +173,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   find the same 2,654 anchors and give 2,393 of 2,394 cells the same label;
   the one difference is the approximate neighbour search inside
   `TransferData`. The tutorial's earlier 98.87 % was against `k.filter = 200`.
-  `project_umap` and `map_query` still project the query's own `scale.data`
-  (#173).
+- **BREAKING: `map_query` follows Seurat's `MapQuery`, and `project_umap` its
+  `ProjectUMAP` (#173).** Both projected the query's own `scale.data` through
+  the reference loadings, so where a cell landed depended on the rest of the
+  query, and a reference PCA gene the query had not scaled was left out with
+  no warning. `map_query` also skipped `MapQuery`'s correction across the
+  anchors (`IntegrateEmbeddings`), so a batch shift between query and
+  reference stayed in the placement.
+  - The query's `data` is scaled with the reference's means and SDs (from the
+    reference's `data`, clipped at 10) and projected through the reference's
+    loadings, as `ProjectCellEmbeddings` does. The query needs no
+    `scale.data`, and a cell's place in the reference PCA no longer depends on
+    the rest of the query. Reference PCA genes the query lacks are left out
+    with a warning that names them.
+  - `map_query` corrects that projection across the anchors with the weights
+    `transfer_data` uses and stores it as `query.reductions["ref.pca"]`, over
+    the anchors' dimensions (`new_reduction_name=` to rename), recording them
+    in `misc["ref.dims"]` as Seurat does. With `cca` anchors it skips the
+    correction, as Seurat does, and stores the query's canonical vectors as
+    `cca`, whatever `new_reduction_name` says (a warning says it is not used),
+    without `ref.dims`, as in Seurat: `project_umap` refuses a
+    `query_reduction` from another space than the one it searches.
+    It weighs the anchors once, for the transfer and the correction, as
+    `MapQuery` reuses `TransferData`'s weights, so a warning about them comes
+    once.
+  - The UMAP model places each query cell from its nearest reference cells,
+    searched as `ProjectUMAP` searches them, by cosine distance whatever
+    metric the model was trained with. `map_query` searches in the
+    reference's PCA over the anchors' dimensions (with `cca` anchors, in the
+    reference's canonical vectors), as many neighbours as the
+    model was trained with, as `MapQuery` does (`projectumap_args` takes
+    `annoy_metric`; a `k_param` there is an error, as Seurat's `k.param` is).
+    `project_umap` searches over `dims` (by default the ones the model was
+    trained on), 30 neighbours, `ProjectUMAP`'s defaults (`k_param`,
+    `annoy_metric`); a `k_param` other than the model's `n_neighbors` places
+    from `k_param` with a warning, as in Seurat. `query_reduction=` may hold
+    just the dimensions `dims` names, such as a `ref.pca` over fewer
+    dimensions than the reference's PCA; a `ref.pca` gives its `ref.dims` as
+    the default `dims`, and other `dims` are an error. Before, umap-learn
+    searched with the model's own metric and number of neighbours,
+    approximately from 4,096 reference cells on; the search is now exact. The
+    neighbours are kept in `misc["neighbors"]`.
+  - `map_query` warns when the anchors' reference PCA is not the reference's
+    own `reference_reduction` (up to sign): Seurat's `MapQuery` finds its
+    anchors in the reference's PCA, so `ref.pca` is then not Seurat's. This
+    happens with `scale=False` anchors, with a query that lacks some of the
+    PCA's genes, and with a PCA run on other genes. Anchors with more
+    dimensions than the reference's PCA are an error, as in Seurat.
+  - `find_transfer_anchors` refuses an SCTransform reference, as Seurat's
+    `FindTransferAnchors` does without `normalization.method = "SCT"`, which
+    truecell does not offer, and so does `project_umap` when it projects the
+    query. A `query_reduction` is placed whatever the normalisation, as
+    `ProjectUMAP` places one.
+  - A query that lacks some of the reference PCA's genes cannot get Seurat's
+    `ref.pca` yet: Seurat finds the anchors in the reference's own PCA, and
+    `find_transfer_anchors` has no `reference_reduction` to do the same, so
+    it computes a PCA on the genes the two share. The warning above says so.
+  - `map_query` writes to the query only once every step has run, so a call
+    that fails leaves the query as it was. A reference subset after `run_umap`
+    is refused with that reason.
+  - `project_umap(query_reduction=)` places a reduction the query already
+    carries. `layer=` on both functions is deprecated and ignored
+    (`FutureWarning`).
+  - `TransferAnchors` records the dimensions it used (`dim_indices`) and
+    whether it scaled (`scale`).
+  - `project_data` projects the full data as before (its scaling is #205):
+    its PCA, labels and scores are unchanged. Its UMAP placement goes through
+    the new search, from as many neighbours as the sketch's model was trained
+    with, and the coordinates change for many cells, though the neighbours
+    they are placed from hardly do. umap-learn's placement is that sensitive
+    to the last digits of the distances: in our checks, moving the query by
+    1e-7 moved a tenth to a quarter of the cells by more than 1 % of the
+    UMAP's width.
+
+  `tests/test_transfer_vs_seurat.py` runs `MapQuery` four times on the
+  bundle above: on all 30 PCs, on 13 that skip some with `k.weight = 30`,
+  with a UMAP model trained on 15 neighbours, and on cca anchors over
+  dimensions 3 to 12. `ref.pca` matches Seurat's to 1e-7 (the correction
+  moves cells by far more), and `cca` its canonical vectors; every query cell
+  is placed from the same reference cells as in Seurat (30, or 15), and on
+  the three PCA runs the same reference type surrounds it in each tool's
+  UMAP. (On the cca run every cell's neighbours span several types, and each
+  tool's layout puts such a cell somewhere else between the islands.) On
+  panc8, with exact neighbours throughout, `ref.pca` matches to 7e-8
+  (values reach 84), the 30 neighbours match for all 2,394 query cells, and
+  the same reference type surrounds 99.7 % of them;
+  `panc8_reference_mapping_verify.R` and the tutorial's `--umap` run
+  reproduce these.
 - **pbmc3k's clustering floors at 0.5 and 1.2 sat inside the seed spread.**
   Over 30 clustering seeds the lowest ARI against Seurat is 0.9175 at 0.5 and
   0.9017 at 1.2, under their floors of 0.93 and 0.91, so a change that only
