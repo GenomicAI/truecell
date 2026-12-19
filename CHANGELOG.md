@@ -113,6 +113,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_integration_anchors` scales every object on the anchor
+  features, as Seurat's `FindIntegrationAnchors` does** (#174). It kept only the
+  anchor features every object already had in `scale.data`, and said nothing.
+  After the usual per-object steps each object has scaled only its own
+  variable features, so most were lost. On PBMC 3k's 2,638 cells in three
+  thirds (cells 1-880, 881-1,760 and 1,761-2,638), each scaled on its own
+  2,000 variable features, 293 of the 2,000 anchor features were used, and
+  404 of Seurat's 4,846 anchors (8.3 %) were found, with Seurat on exact
+  neighbours (`nn.method = "rann"`) and an exact SVD. Now all 4,846 are, with
+  scores within 1e-15. Now:
+  - `scale=True`, the new default, scales each object's `data` on the anchor
+    features as `scale_data` would (centred, divided by the SD, clipped above
+    at 10), whatever its `scale.data` holds. The objects are not changed.
+    This holds for v3 assays too, which kept their `scale.data` features
+    even when asked for `data`.
+  - `scale=False` builds the anchors from `layer` as it is (on a v3 assay,
+    from `scale.data` whatever `layer` says, #233), for objects already
+    scaled on the anchor features. Each pair now runs on the anchor features
+    both of its objects hold there, as Seurat's `RunCCA` does, where it ran
+    on those every object holds; a warning names the features some pair
+    leaves out (Seurat warns only when fewer than 10 % of them, or fewer than
+    50, are left, without naming them). The anchor set keeps every anchor
+    feature, as Seurat's `anchor.features` does, so `integrate_data`
+    integrates all of them.
+  - An anchor feature that some object does not have at all is left out of
+    the anchors and of `anchor_features`, with a warning. Seurat leaves it
+    out of the anchors without one and keeps the name in `anchor.features`.
+    A name given twice counts once, as in Seurat's `CheckFeatures`.
+  - An SCTransform assay is refused with `scale=True`. Seurat integrates SCT
+    objects with `normalization.method = "SCT"` (`PrepSCTIntegration`, then
+    the anchors and their filter on the Pearson residuals), which truecell
+    does not offer. `scale=False` runs on one, but is not that route: its
+    anchor filter reads `data`.
+  - `integrate_layers` passes `scale=False`, as Seurat's `CCAIntegration` and
+    `RPCAIntegration` do. With `method="rpca"` it now scales each batch on the
+    anchor features, as `RPCAIntegration` does, where it scaled each on the
+    object's variable features and lost the other anchor features. Results
+    change only where the anchor features are not all variable features, or
+    batches hold different features in `scale.data`: on PBMC 3k in three
+    thirds the corrected embeddings are bit-identical to before, for cca and
+    rpca. The warning about features some batch has not scaled (cca only now)
+    says to scale the object on them, and every warning from inside points at
+    the caller's line (passing `scale=True` there is an error, as in R).
+  - Not changed: with `reduction="rpca"`, truecell computes each object's PCA
+    on the anchor features itself, where Seurat projects with each object's
+    own `pca` (#230).
+
+  `tests/test_integration_anchors_vs_seurat.py` compares the anchors on three
+  planted batches that each scaled only their own 100 variable features (58 of
+  the 150 integration features are in every batch's `scale.data`), with batch
+  a as the reference, against Seurat 6.0.1 with exact neighbours and an exact
+  SVD in `RunCCA`, and with rare genes that reach the clip at 10. Four runs,
+  each on v5 and on v3 assays: `scale = TRUE` with 20 dimensions and the
+  anchor filter (1,919 anchors) and with 10 dimensions and no filter (1,865),
+  and `scale = FALSE` likewise (1,863 and 1,807). Every run gives Seurat's
+  anchor features and anchors, with scores within 1e-7. Before, the scaled
+  runs used 58 features and found about 6 % of Seurat's anchors.
+
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran

@@ -403,6 +403,25 @@ def _layer_matrix_and_features(assay_obj, layer: str):
     return assay_obj.data, list(assay_obj._feature_names), True
 
 
+def _layer_read(assay_obj, layer: str) -> str:
+    """The layer :func:`_layer_matrix_and_features` reads for ``layer``.
+
+    On a v3 assay that is ``scale.data`` whenever it holds anything, whatever
+    ``layer`` asks for (#233).
+    """
+    from ._sparse import is_matrix_empty
+    from .assay5 import Assay5
+
+    if isinstance(assay_obj, Assay5):
+        if layer in assay_obj.layers:
+            return layer
+        for name in ("data", "counts"):
+            if assay_obj.layers.get(name) is not None:
+                return name
+        return layer
+    return "scale.data" if not is_matrix_empty(assay_obj.scale_data) else "data"
+
+
 def _layer_feature_names(assay_obj, layer: str) -> list[str]:
     """The features a reduction on ``layer`` could actually draw on."""
     return _layer_matrix_and_features(assay_obj, layer)[1]

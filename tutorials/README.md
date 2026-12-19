@@ -1337,7 +1337,9 @@ run_umap(pbmc, reduction="integrated", dims=range(30))
 when the datasets share structure but differ globally (cross-species, cross-
 technology); **RPCA** is stricter and faster, a better fit when the batches are
 already similar or very large. Both return the same `IntegrationAnchors`, which
-is also what v0.3.0's reference mapping is built to consume.
+is also what v0.3.0's reference mapping is built to consume. As in Seurat, each
+object is scaled on the anchor features inside the call (`scale=True`), so
+objects that each scaled their own variable features go in as they are.
 
 > The correction is applied to the log-normalised `data` of the shared anchor
 > features and stored as an `"integrated"` assay — so `scale_data` + `run_pca`

@@ -84,8 +84,16 @@ dr = truecell.integrate_embeddings(anchors, reduction=obj.reductions["pca"],
                                  new_reduction="integrated_dr")
 ```
 
-`reduction="cca"` or `"rpca"`. Each object must be normalized, have variable
-features and be scaled before anchoring. `dims=30` here is a **count**, not a
+`reduction="cca"` or `"rpca"`. Each object must be normalized;
+`find_integration_anchors` scales each object on the anchor features itself
+(`scale=True`, as Seurat), without changing the objects, so objects that
+scaled only their own variable features go in as they are. With
+`scale=False` it uses `scale.data` as it is: each pair on the anchor features
+both of its objects scaled, as Seurat does, with a warning that names the
+others. `scale=True` refuses SCTransform objects: Seurat integrates them
+with `normalization.method = "SCT"` (`PrepSCTIntegration`, anchors on the
+residuals), which truecell does not offer, and `scale=False` is not that
+route. `dims=30` here is a **count**, not a
 0-based range — one of the few places in the API where that is true.
 
 RPCA agrees with **100 % of Seurat's v4 anchors** (649/649) and 30/30 PCs on the
@@ -172,7 +180,7 @@ biology; cell-type ARI alone is maximised by not integrating at all.
 |---|---|
 | Integration "does nothing" | Downstream `find_neighbors` / `run_umap` still on `reduction="pca"`. |
 | `TypeError` / missing batch | `group_by=` omitted — required for all three `integrate_layers` methods. |
-| Anchor finding crashes or is empty | Objects not scaled, or no shared variable features. Anchor input is `layer="scale.data"`. |
+| Anchor finding crashes or is empty | No shared variable features, or `scale=False` with objects scaled on different genes (the warning names the features each pair leaves out). |
 | Cell types merge that shouldn't | CCA over-correcting; try `rpca`, or reduce `k_anchor`. |
 | Query cells confidently mislabelled | A type missing from the reference. Check `prediction.score.max`. |
 | Clusters differ from Seurat's | `find_clusters` runs Seurat's own modularity optimiser, so the same graph gives Seurat's partition. Look at the graph: Seurat's default annoy neighbours are approximate (`nn.method = "rann"` for a like-for-like check), or the embeddings differ. On ifnb RPCA both tools split CD14 Mono **on batch**; `optimizer="igraph"`'s shallower single pass does not. |
