@@ -78,3 +78,45 @@ def test_metadata_that_names_some_cells_leaves_the_rest_missing_without_a_word(o
 def test_metadata_by_position_still_works(obj):
     obj.add_meta_data(list(range(12)), col_name="pos")
     assert obj.meta_data["pos"].tolist() == list(range(12))
+
+
+def test_a_level_no_cell_carries_any_more_stops_too(obj):
+    """A metadata column keeps its unused levels through a subset, and setting
+    the identities from it keeps them; Seurat's Idents<- drops them, so
+    WhichCells(idents = "0") stops there. Checking the categories alone gave
+    an empty object without a word."""
+    obj.meta_data["cluster"] = pd.Categorical(np.asarray(obj.idents))
+    sub = obj.subset(idents=["A", "B"])
+    sub.idents = sub.meta_data["cluster"]
+    assert "0" in list(pd.Categorical(sub.idents).categories)
+    with pytest.raises(KeyError, match="identities in the object: 0'"):
+        sub.subset(idents="0")
+    with pytest.raises(KeyError, match="0"):
+        sub.which_cells(ident=["A", "0"])
+    assert sub.which_cells(ident="A") == [f"c{i}" for i in range(4)]
+
+
+def test_numbers_are_compared_as_r_writes_them(obj):
+    """R's as.character(0.0) is "0", so WhichCells(idents = 0.0) finds "0"."""
+    expected = [f"c{i}" for i in range(8, 12)]
+    assert obj.which_cells(ident=0.0) == expected
+    assert obj.which_cells(ident=[np.float64(0)]) == expected
+    obj.idents = pd.Categorical([1.0] * 6 + [2.0] * 6)
+    assert obj.which_cells(ident="1") == [f"c{i}" for i in range(6)]
+
+
+def test_an_unknown_barcode_stops_subset_with_idents_too(obj):
+    with pytest.raises(KeyError, match="bogus"):
+        obj.subset(cells=["c0", "bogus"], idents="A")
+    assert obj.subset(cells=["c9", "c0"], idents=["A", "0"]).cell_names() == ["c0", "c9"]
+
+
+def test_which_cells_keeps_the_order_of_cells_and_an_empty_list_is_empty(obj):
+    assert obj.which_cells(ident=["A", "0"], cells=["c9", "c0"]) == ["c9", "c0"]
+    assert obj.which_cells(ident="A", cells=[]) == []
+
+
+def test_metadata_keyed_by_tuples_gets_the_same_error(obj):
+    values = pd.Series([1, 2], index=pd.MultiIndex.from_tuples([("a", 1), ("b", 2)]), name="x")
+    with pytest.raises(ValueError, match="No cell overlap"):
+        obj.add_meta_data(values)
