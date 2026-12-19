@@ -92,8 +92,9 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
 same-named parameter for 468 Seurat arguments, many of which exist under another
-name (#217). Examples that matter: `min.cells.group` and `fc.slot` in `FindMarkers`,
-`weight.reduction` in `TransferData`, `split.by` and `model.use` in `ScaleData`.
+name (#217). Examples that matter: `min.cells.group` in `FindMarkers` (its
+`fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
+`split.by` and `model.use` in `ScaleData`.
 
 ### M0 leftovers
 

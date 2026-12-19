@@ -385,6 +385,59 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   `Assay5.subset` copied each model's cell table whole, so a subset could never
   lower the observed minimum; it now trims the table to the cells that remain and
   drops a model left with none, as `subset.SCTAssay` does.
+- **BREAKING: `find_markers` takes its fold change and percentages as Seurat's
+  `FindMarkers` does (#176).** `avg_log2FC`, `pct.1` and `pct.2` came from the
+  layer tested, always un-logged with `expm1`, and the `logfc_threshold`
+  pre-filter ran on that value. Seurat takes all three from `fc.slot`, `data` by
+  default, whichever layer it tests, and averages each group as the recorded
+  `NormalizeData` method says. On CLR protein data the fold change was off by up
+  to 1.28 and the gene set differed (63 genes where Seurat returns 58);
+  `layer="counts"` gave fold changes up to 92 off; `layer="scale.data"` tested
+  27 of Seurat's 68 genes. Now, against Seurat 6.0.1 on the transfer bundle,
+  nine `FindMarkers` runs and two `FindAllMarkers` runs give Seurat's genes,
+  fold changes (to 1e-9) and percentages exactly
+  (`tests/test_markers_fold_change_vs_seurat.py`):
+  - The new `fc_layer` (Seurat's `fc.slot`, default `"data"`) names the layer
+    the fold change and percentages come from, in `find_markers`,
+    `find_all_markers` and `find_conserved_markers`. From `scale.data` the
+    column is `avg_diff`: the difference of the two means for log-normalised
+    data; for CLR or RC data Seurat averages `scale.data` by the CLR/RC rule
+    below, and so does truecell.
+  - The mean follows `FoldChange`'s rule: log-normalised data is un-logged
+    before summing; CLR and RC data, and `counts`, are summed as they are. The
+    method is read from the latest `normalize_data` on the assay.
+  - `negbinom`, `poisson` and `deseq2` test `counts` whatever `layer` says. They
+    read counts already, but in the asked layer's row order, so with
+    `layer="scale.data"` they tested other genes than they reported.
+  - `p_val_adj` multiplies by the number of genes in the layer tested. For the
+    count-based tests asked on `layer="scale.data"` that is the 90 genes of
+    `counts`, which they test, where it was the 70 of `scale.data`.
+  - `deseq2` with `only_pos=True` fits only the genes whose fold change is at
+    least 0, the genes Seurat's filter leaves it (the filter runs at threshold 0
+    for DESeq2). It fitted every gene, which changed DESeq2's size factors and
+    dispersions: its p-values were a median 47 orders of magnitude from
+    Seurat's, and are now a median 0.1 % (pydeseq2 is not R's DESeq2). This
+    changes results on log-normalised data at the default layer too.
+  - A NaN fold change never passes `logfc_threshold`, even at 0; Seurat's
+    `abs(fc) >= threshold` drops it too.
+  - Genes that pass the filters but are not in the layer tested are left out with
+    a warning; Seurat stops with "subscript out of bounds". `test_use="roc"` with
+    `fc_layer="scale.data"` is refused, since both would be named `avg_diff`.
+    `find_all_markers` and `find_conserved_markers` check these arguments
+    once, up front, rather than printing the error for every cluster and
+    returning an empty table.
+  - `find_all_markers(layer="scale.data")` tests the genes that layer holds and,
+    for `wilcox`, runs no fold-change filter, as Seurat 6.0.1's
+    `FindAllMarkers` does through presto. With `logfc_threshold=1` that is
+    Seurat's 162 rows, where truecell returned 28.
+  - Every other call on log-normalised data at the default layer is unchanged.
+  The same runs found three differences left open: the negative-binomial
+  p-values differ from Seurat's `glm.nb` on rare genes (#235); Wilcoxon
+  p-values follow base R's `wilcox.test` where Seurat uses presto, up to 0.36 %
+  apart where values tie (#236); and RC normalisation rounds differently from
+  Seurat's, which moves tied Wilcoxon p-values by up to 0.72 % (#237).
+  `max_cells_per_ident` still subsamples before the fold change and the
+  percentages, where Seurat subsamples only for the test (#177).
 
 ## [2.2.0] - 2026-12-06
 

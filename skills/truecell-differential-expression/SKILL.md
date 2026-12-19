@@ -79,10 +79,10 @@ The strongest markers are the ones that tie, so this decides a "top N":
 | Column | Meaning |
 |---|---|
 | `p_val` | Raw p-value |
-| `avg_log2FC` | log2 fold change, group 1 over group 2 |
+| `avg_log2FC` | log2 fold change, group 1 over group 2 (`avg_diff`, a difference of means, when `fc_layer="scale.data"`) |
 | `pct.1` | Fraction of group-1 cells detecting the gene |
 | `pct.2` | Fraction of group-2 cells detecting the gene |
-| `p_val_adj` | Bonferroni: `p_val` times the number of features in the assay, capped at 1 |
+| `p_val_adj` | Bonferroni: `p_val` times the number of features in the layer tested, capped at 1 |
 
 `roc` returns a different frame — `myAUC`, `avg_diff`, `power`, `avg_log2FC`,
 `pct.1`, `pct.2`, sorted by `power`, **with no p-value**. Matching Seurat. Code
@@ -98,6 +98,25 @@ Seurat's pseudocount goes on the **summed** expression per group, not on the
 group mean. truecell once had it on the mean; the fix changed not only the values
 but *which genes passed `logfc_threshold`*. If you are reimplementing the
 comparison, match the summation, not just the formula's shape.
+
+The fold change and `pct.1`/`pct.2` come from `fc_layer` (`data` by default),
+**whichever layer is tested**: `layer="counts"` or `layer="scale.data"` changes
+the p-values, not the fold change. How each group is averaged follows the
+normalisation `normalize_data` recorded, as Seurat's `FoldChange` does:
+
+| `fc_layer` | Normalisation | Per-group value |
+|---|---|---|
+| `data` | LogNormalize | `log2((sum(expm1(x)) + 1) / n)` |
+| `data` | CLR or RC | `log2((sum(x) + 1) / n)`, not un-logged |
+| `counts` | any | `log2((sum(x) + 1) / n)` |
+| `scale.data` | LogNormalize or none | mean of `x`; the column is `avg_diff` |
+| `scale.data` | CLR or RC | `log2((sum(x) + 1) / n)`, as Seurat; the column is `avg_diff` |
+
+So a CLR protein assay gets Seurat's fold change without extra arguments. A gene
+whose fold change is NaN never passes `logfc_threshold`, even at 0, as in
+Seurat. `scale.data` usually holds only the variable features: testing it
+leaves out, with a warning, genes that pass the filters but are not in it, where
+Seurat stops; pass `features=` to test only those it holds.
 
 ## Filters
 
@@ -181,8 +200,9 @@ follow from DESeq2 itself:
   gene qualifies, `find_markers` raises, as `estimateSizeFactors` stops in R.
   Aggregate with `sample_col`, or compare fewer cells.
 
-`avg_log2FC` is Seurat's fold change on the data layer for every test, `deseq2`
-included, not DESeq2's own `log2FoldChange`.
+`avg_log2FC` is Seurat's fold change on `fc_layer` (`data`) for every test, `deseq2`
+included, not DESeq2's own `log2FoldChange`. `negbinom`, `poisson` and `deseq2`
+test `counts` whatever `layer` says, as in Seurat.
 
 ## Conserved markers
 
