@@ -365,6 +365,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Seed 0 clears every floor, so no band moved; the sweep does show the 0.5 and
   1.2 floors sitting inside the seed spread (the 0.5 one with either clip).
   The quoted numbers and the affected figures were updated.
+- **`rename_cells` renamed only the assay-wide cell list (#188).** Each layer
+  keeps its own cell list, and those kept the old names, so a later `subset`
+  found none of its cells and returned every layer with zero columns and the
+  meta data full. Worse, new names that reuse old ones (a shift or a
+  permutation) kept the shapes right and gave each name another cell's values;
+  and an assay holding only some of the cells (a sketch) made the rename raise.
+  Images and the SCT models' cell tables kept the old names too, the identity
+  levels were re-sorted, and repeated or missing names were accepted. Now every
+  layer, SCT model, graph, neighbour index, reduction and image is renamed over
+  the cells it holds, by name; an FOV over the cells of all its boundaries, as
+  Seurat's `Cells(fov, boundary = NA)`. The identity levels keep their order,
+  repeated and missing names raise, and numbers become text, as Seurat 6.0.1's
+  `RenameCells` does (checked in R: levels kept, layers and SCT cell tables
+  renamed, every boundary renamed, "duplicate 'row.names' are not allowed").
+  `merge(add_cell_ids=...)` was not affected.
 - **`mixscape_lda`'s per-guide PCA was not Seurat's `PrepLDA`.** Each guide block
   went through sklearn `PCA`, which centres a second time and switches to a
   randomized solver once a guide has more than 500 DE genes, and the scaled
