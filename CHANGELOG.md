@@ -458,6 +458,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Both found by measuring Seurat's own 5.6 and 6.0 fixes one at a time in R, under 5.5.1
 and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
 
+- **BREAKING: `orig.ident` and the starting identities come from the cell
+  names, as `CreateSeuratObject` sets them (#187, #253).** Every cell got the
+  project name. Now `create_truecell_object` takes field `names_field` (default
+  1) of each cell name split on `names_delim` (default `"_"`, a regular
+  expression), so cells `S1_AAAC` and `S2_AAAC` are `S1` and `S2`. As in Seurat
+  6.0.1, it falls back to the project name when a name lacks the field (with
+  Seurat's warning), or when the fields give more than 100 values, none, or one
+  per cell. Plain 10x barcodes such as PBMC 3k's give one per cell, so they keep
+  the project name. Names like `cell_0` give `cell`, as in Seurat. Generated
+  names (no `cell_names`) keep the project. A `meta_data` column called
+  `orig.ident` replaces the column but not the identities, as `AddMetaData`
+  does after `Idents<-`. Checked against Seurat on 18 sets of names, from
+  `tests/data/make_orig_ident_reference.R`.
 - **`project_data` returned plain strings for a categorical label.** Seurat 6.0.0
   keeps the source's factor, with its levels in their order, unused levels included,
   and `ordered`. A categorical column now comes back categorical; a string column
