@@ -71,3 +71,9 @@ def test_key_validation():
 def test_repr(small_assay):
     r = repr(small_assay)
     assert "Assay" in r
+
+
+def test_layer_data_subset_keeps_the_requested_order(small_assay):
+    full = small_assay.layer_data("counts").toarray()
+    sub = small_assay.layer_data("counts", cells=["cell_3", "cell_0"], features=["gene-4", "gene-1"])
+    np.testing.assert_array_equal(np.asarray(sub.todense()), full[np.ix_([4, 1], [3, 0])])

@@ -10,7 +10,12 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._sparse import as_dense
-from ._utils import sanitize_feature_names, validate_cell_names, validate_feature_names
+from ._utils import (
+    name_positions,
+    sanitize_feature_names,
+    validate_cell_names,
+    validate_feature_names,
+)
 from .lazy import is_lazy
 from .logmap import LogMap
 from .mixins import KeyMixin
@@ -216,10 +221,10 @@ class StdAssay(KeyMixin, ABC):
         layer_cell = self._layer_cells.get(layer, self._all_cell_names)
 
         row_idx = (
-            [layer_feat.index(f) for f in features] if features is not None else slice(None)
+            name_positions(layer_feat, features) if features is not None else slice(None)
         )
         col_idx = (
-            [layer_cell.index(c) for c in cells] if cells is not None else slice(None)
+            name_positions(layer_cell, cells) if cells is not None else slice(None)
         )
 
         if isinstance(row_idx, list) or isinstance(col_idx, list):

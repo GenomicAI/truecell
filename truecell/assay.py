@@ -13,6 +13,7 @@ from ._sparse import (
 )
 from ._utils import (
     calc_n,
+    name_positions,
     sanitize_feature_names,
     validate_cell_names,
     validate_feature_names,
@@ -178,12 +179,12 @@ class Assay(KeyMixin):
         mat = self._get_layer(layer)
         if features is not None or cells is not None:
             row_idx = (
-                [self._feature_names.index(f) for f in features]
+                name_positions(self._feature_names, features)
                 if features is not None
                 else slice(None)
             )
             col_idx = (
-                [self._cell_names.index(c) for c in cells]
+                name_positions(self._cell_names, cells)
                 if cells is not None
                 else slice(None)
             )

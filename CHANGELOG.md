@@ -113,6 +113,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`fetch_data` and `layer_data(cells=..., features=...)` take time linear in the
+  number of cells** (#213). Both assay classes found each requested cell and feature
+  with `list.index`, so `fetch_data`, which asks for every cell, took time
+  proportional to the square of the number of cells: 7 s for one gene at 50,000
+  cells. The positions are now looked up through a dictionary, in the same order and
+  with the same `ValueError` for an unknown name.
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran

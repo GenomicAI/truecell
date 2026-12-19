@@ -1,6 +1,9 @@
+import time
+
 import numpy as np
+import pytest
 import scipy.sparse as sp
-from truecell import create_assay5_object
+from truecell import create_assay5_object, create_truecell_object
 
 
 def test_create(small_assay5):
@@ -151,3 +154,31 @@ def test_subset_keeps_the_split_provenance():
     joined = sub.join_layers()
     assert joined.layers_list() == ["counts"]
     assert joined.cells("counts") == ["c0", "c2", "c4"]
+
+
+def test_layer_data_subset_keeps_the_requested_order(small_assay5):
+    cells = ["cell_3", "cell_0", "cell_7"]
+    feats = ["gene-4", "gene-1"]
+    full = small_assay5.layer_data("counts").toarray()
+    sub = small_assay5.layer_data("counts", cells=cells, features=feats)
+    np.testing.assert_array_equal(np.asarray(sub.todense()), full[np.ix_([4, 1], [3, 0, 7])])
+
+
+def test_layer_data_unknown_cell_raises(small_assay5):
+    with pytest.raises(ValueError, match="'no_such_cell' is not in list"):
+        small_assay5.layer_data("counts", cells=["cell_0", "no_such_cell"])
+
+
+def test_fetch_data_is_linear_in_the_number_of_cells():
+    n_cells = 50_000
+    obj = create_truecell_object(
+        sp.random(50, n_cells, 0.2, format="csc", random_state=0),
+        feature_names=[f"g{i}" for i in range(50)],
+        cell_names=[f"c{i}" for i in range(n_cells)],
+    )
+    start = time.perf_counter()
+    out = obj.fetch_data(["g0"])
+    elapsed = time.perf_counter() - start
+    assert out.shape == (n_cells, 1)
+    # A lookup per cell through list.index took about 5 s here; linear lookups take milliseconds.
+    assert elapsed < 1.0

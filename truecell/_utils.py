@@ -73,6 +73,19 @@ def match_cells(
     return idx
 
 
+def name_positions(names: list[str], wanted: list[str]) -> list[int]:
+    """Positions of ``wanted`` in ``names``: ``[names.index(w) for w in wanted]``
+    in linear time, so it stays fast for every cell of a large object.
+
+    Raises ``ValueError`` for a name that ``names`` lacks, as ``list.index`` does.
+    """
+    idx = match_cells(wanted, names)
+    if (idx == -1).any():
+        missing = next(w for w, i in zip(wanted, idx) if i == -1)
+        raise ValueError(f"{missing!r} is not in list")
+    return idx.tolist()
+
+
 def intersect_names(a: list[str], b: list[str]) -> list[str]:
     b_set = set(b)
     return [x for x in a if x in b_set]
