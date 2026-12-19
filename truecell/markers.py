@@ -352,6 +352,7 @@ def find_markers(
     sample_col: Optional[str] = None,
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -393,6 +394,10 @@ def find_markers(
                       cell as a replicate, as Seurat's ``DESeq2DETest`` does.
                       Ignored by the other tests.
     max_cells_per_ident : downsample each group to this many cells
+    min_cells_group : raise unless both groups have at least this many cells.
+                      Mirrors Seurat's ``FindMarkers`` / ``MinCellCheck``, which
+                      stops with "Cell group 1 has fewer than 3 cells" rather
+                      than run a test too underpowered to mean anything.
 
     Returns
     -------
@@ -438,6 +443,10 @@ def find_markers(
             f"No cells found with ident {ident_2}." if ident_2 is not None
             else f"No cells left outside ident {ident_1} to compare against."
         )
+    if len(cells_1) < min_cells_group:
+        raise ValueError(f"Cell group 1 has fewer than {min_cells_group} cells")
+    if len(cells_2) < min_cells_group:
+        raise ValueError(f"Cell group 2 has fewer than {min_cells_group} cells")
 
     # Optional downsampling
     if max_cells_per_ident is not None:
@@ -670,6 +679,7 @@ def find_all_markers(
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
     return_thresh: float = 1e-2,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
@@ -698,6 +708,11 @@ def find_all_markers(
     which means nothing for an AUC, for 0.7 before filtering, so only genes with
     ``myAUC`` above 0.7 or below 0.3 come back. It tests the value, not whether
     it was passed, so an explicit 0.01 is swapped too; truecell does the same.
+
+    A cluster with fewer than ``min_cells_group`` cells, or whose "all other
+    cells" group falls below it, is skipped with a printed warning rather than
+    included with an underpowered test — :func:`find_markers` raises for it
+    and the exception below turns that into the skip.
     """
     clusters = sorted(set(str(i) for i in seurat.idents), key=ident_sort_key)
     all_results = []
@@ -717,6 +732,7 @@ def find_all_markers(
                 sample_col=sample_col,
                 max_cells_per_ident=max_cells_per_ident,
                 random_seed=random_seed,
+                min_cells_group=min_cells_group,
             )
             if len(df) > 0:
                 df = df.copy()
@@ -763,6 +779,7 @@ def find_conserved_markers(
     min_pct: float = 0.01,
     logfc_threshold: float = 0.1,
     features: Optional[list[str]] = None,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
@@ -818,6 +835,7 @@ def find_conserved_markers(
                 min_pct=min_pct,
                 logfc_threshold=logfc_threshold,
                 features=features,
+                min_cells_group=min_cells_group,
             )
         except ValueError as e:
             warnings.warn(

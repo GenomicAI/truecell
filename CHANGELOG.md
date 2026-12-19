@@ -113,6 +113,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`find_markers`, `find_all_markers` and `find_conserved_markers` now
+  reject a group with fewer than 3 cells** (#178), Seurat's
+  `min.cells.group`. A
+  2-cell group ran the test anyway and returned a full table of genes with
+  implausibly small p-values (`p_val` as low as 4e-97 on a planted 2-cell
+  cluster) instead of raising, as Seurat's `FindMarkers` does
+  ("Cell group 1 has fewer than 3 cells"). `find_all_markers` and
+  `find_conserved_markers` already caught and skipped a `ValueError` from
+  `find_markers` per cluster/level, so they needed no change beyond
+  forwarding the new `min_cells_group` parameter (default 3). Lower it to
+  run the test on a smaller group anyway.
+
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran
