@@ -102,6 +102,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`scale_data(do_center=False)` divided by the wrong number.** It divided
+  each gene by its standard deviation, which measures spread around a mean the
+  data was never centred on. Every ScaleData path in Seurat 6.0.1 (sparse,
+  dense, block, `vars.to.regress`) divides uncentred data by the root mean
+  square `sqrt(sum(x^2) / (n - 1))`, R's `scale()` rule. On the values 1..5 R
+  gives 0.2697, 0.5394, ... and truecell gave 0.6325, 1.2649, ...; a constant
+  gene scaled to its raw value instead of to a constant near 1.
+  `test_scale_data_clips_the_upper_tail_only` gains four `no_center` paths
+  against R output; dividing by the SD fails two of them and dividing by `n`
+  instead of `n - 1` fails three. No tutorial or internal caller scales
+  uncentred, and the centred branch is unchanged, so no tutorial number or
+  figure moves.
 - **`scale_data` clipped the negative tail.** It ended with
   `np.clip(x, -scale_max, scale_max)`; every ScaleData path in Seurat 6.0.1
   (dense, sparse, the `min.cells.to.block` block path, `do.scale = FALSE`,

@@ -11,7 +11,8 @@
 #               slot = "scale.data" and PrepLDA makes before its PCA
 #   * scale_data_paths - ScaleData on a Seurat object's layer, through the
 #               default, do.scale = FALSE, vars.to.regress and block paths:
-#               every one clips the upper tail at scale.max and not the lower
+#               every one clips the upper tail at scale.max and not the lower;
+#               with do.center = FALSE each divides by the root mean square
 suppressPackageStartupMessages({
   library(Seurat)
   library(SeuratObject)
@@ -83,7 +84,13 @@ paths <- list(
   no_scale = list(do.scale = FALSE),
   regress = list(vars.to.regress = "cov"),
   regress_no_scale = list(vars.to.regress = "cov", do.scale = FALSE),
-  block = list(min.cells.to.block = 10, block.size = 1)
+  block = list(min.cells.to.block = 10, block.size = 1),
+  # do.center = FALSE: every path divides by the root mean square,
+  # sqrt(sum(x^2) / (n - 1)), not by the standard deviation.
+  no_center = list(do.center = FALSE),
+  no_center_block = list(do.center = FALSE, min.cells.to.block = 10, block.size = 1),
+  no_center_regress = list(do.center = FALSE, vars.to.regress = "cov"),
+  no_center_no_scale = list(do.center = FALSE, do.scale = FALSE)
 )
 ref$scale_data_paths <- list(cov = unname(obj$cov))
 for (nm in names(paths)) {

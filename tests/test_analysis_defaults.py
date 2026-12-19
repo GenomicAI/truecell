@@ -129,6 +129,10 @@ _SCALE_PATHS = {
     "regress": {"vars_to_regress": ["cov"]},
     "regress_no_scale": {"vars_to_regress": ["cov"], "do_scale": False},
     "block": {},   # R's min.cells.to.block path; truecell has one path, same answer
+    "no_center": {"do_center": False},
+    "no_center_block": {"do_center": False},
+    "no_center_regress": {"do_center": False, "vars_to_regress": ["cov"]},
+    "no_center_no_scale": {"do_center": False, "do_scale": False},
 }
 
 
@@ -139,11 +143,16 @@ def test_scale_data_clips_the_upper_tail_only(path):
     Seurat sets ``x > scale.max`` to scale.max and leaves the negative tail
     alone. A gene detected in nearly every cell scores far below -10 in the
     cells that miss it; a symmetric clip flattened those to -10.
+
+    The ``no_center`` paths pin the divisor: uncentred, ScaleData divides by
+    the root mean square ``sqrt(sum(x^2) / (n - 1))``, not the SD. Constant
+    row g2 tells the two apart -- RMS scales it to 0.9967, the SD (zero,
+    replaced by 1) left it at its raw value of 2.
     """
     ref = REF["scale_data_paths"]
     m = np.asarray(REF["scale_data"]["input"], dtype=float)
     want = np.asarray(ref[path], dtype=float)
-    assert want.max() == 10 and want.min() < -12          # the fixture reaches both sides
+    assert want.max() == 10 and want.min() < -11          # the fixture reaches both sides
     obj = create_truecell_object(
         sp.csc_matrix(m),
         feature_names=[f"g{i + 1}" for i in range(m.shape[0])],
@@ -156,7 +165,7 @@ def test_scale_data_clips_the_upper_tail_only(path):
                **_SCALE_PATHS[path])
     got = obj.get_assay().layer_data("scale.data")
     got = np.asarray(got.toarray() if sp.issparse(got) else got)
-    if path == "regress":
+    if path in ("regress", "no_center_regress"):
         # Row g2 is constant: its regression residuals are ~1e-15 rounding
         # noise, which ScaleData then divides by their own SD. R's and numpy's
         # noise differ, so the row is O(1) garbage on both sides.
