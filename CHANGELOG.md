@@ -397,6 +397,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   peaked at 4. The guard is `test_jackstraw_refit_is_run_pcas_estimator`.
   Reverting to sklearn's default, sklearn's exact solver (centring only), a
   randomized uncentred SVD, or a centred `_truncated_svd` all fail it.
+- **BREAKING: a second `sctransform` call modelled the corrected counts (#185).**
+  The first call makes SCT the active assay, and `assay` defaults to the active
+  assay, so a second call, for example with another `vars_to_regress`, fitted
+  its model on the SCT assay's corrected counts, with no warning. Seurat's
+  default is `assay = "RNA"`, and two calls there give identical counts and
+  `scale.data`. Now an active SCT assay, whatever its name, is followed back to
+  the assay its model was fitted on, so two calls give what one gives. Naming an
+  SCT assay as `assay=` does the same, with Seurat's warning ("Running
+  SCTransform on the RNA assay while default assay is SCT."). An SCT assay
+  whose source assay is gone stops with an error. The SCT assay also records
+  its source as `assay_orig`, as Seurat's `SCTAssay` does, so
+  `default_assay(obj["SCT"])` gives `"RNA"` rather than `""`.
 - **vst's `variance.expected` is now R's loess, not a different smoother.**
   Seurat fits `loess(log10(variance) ~ log10(mean), span = 0.3)`, whose default
   `surface = "interpolate"` builds a kd-tree over x, fits the local quadratic only

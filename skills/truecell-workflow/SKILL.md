@@ -113,6 +113,10 @@ truecell.scale_data(obj, vars_to_regress=["percent.mt", "nCount_RNA"])   # LogNo
 truecell.sctransform(obj, vars_to_regress=["percent.mt"])                # SCT arm
 ```
 
+Running `sctransform` again (say, to add a covariate) refits the raw counts of
+the assay the SCT model came from, even though SCT is now the active assay, as
+Seurat does; it never models the corrected SCT counts.
+
 **Merging several SCTransformed samples? Run `prep_sct_find_markers` first.**
 SCTransform corrects each object's counts to *its own* median sequencing depth,
 so a merge leaves the halves on different scales and a fold change across it
