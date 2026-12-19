@@ -17,7 +17,7 @@ the same GEO bytes:
   its nearest non-targeting (NT) neighbours, leaving the **local perturbation
   signature** with technical variation cancelled out.
 - **`run_mixscape`** ↔ `RunMixscape` — per target gene, an iterative
-  two-component Gaussian mixture over the perturbation score splits KO from NP, so
+  two-component normal mixture over the perturbation score splits KO from NP, so
   each guide gets a knockout *rate* instead of an assumption.
 - **`mixscape_lda`** ↔ `MixscapeLDA` — one supervised map on which each guide
   population forms its own cloud.
@@ -25,10 +25,10 @@ the same GEO bytes:
 > **Why this tutorial exists.** Every Mixscape feature landed after PR #10 and had
 > only ever been checked against synthetic fixtures with a *known* KO/NP truth.
 > This is the first time the three functions meet real screen data with a Seurat
-> reference. Mixscape is a stochastic, multi-stage pipeline (kNN, per-gene DE, an
-> EM-refined mixture), so the target is **not** byte-identical calls but *do the
-> two tools recover the same biology* — the same guides called strong-effect,
-> KO/NP/NT proportions in step, per-cell class concordance.
+> reference. Mixscape is a multi-stage pipeline (kNN, per-gene DE, an EM-refined
+> mixture with random starting weights), so the first target was *do the two tools
+> recover the same biology*. Each stage now follows Seurat's own code, R's random
+> draws included, and the calls match R's cell for cell.
 
 ---
 
@@ -149,8 +149,11 @@ calc_perturb_sig(obj, assay="RNA", features=hvg,
 Working on the signature, each target gene is handled independently: its cells are
 tested for differential expression against NT (a gene with too few DE genes has no
 detectable phenotype, and all its cells are called NP); then an **iterative
-two-component Gaussian mixture** over the cells' projection onto the perturbation
-vector splits the high (KO) mode from the low (NP, anchored by the NT cells).
+two-component normal mixture** over the cells' projection onto the perturbation
+vector splits the high (KO) mode from the low (NP) one. As in `RunMixscape`, the NP
+component is pinned at the NT cells' mean and SD (`mixtools::normalmixEM` with
+`mean.constr` / `sd.constr`), and each round starts from the same random weights R
+draws after `set.seed(1)`, so the fit is R's.
 
 Most DE genes are not among the 2,000 the signature was built on. Seurat's
 `GetMissingPerturb` computes their signature on the stored neighbours, and so
@@ -182,9 +185,9 @@ run_mixscape(obj, assay="PRTB", labels="gene",
         min_de_genes=5, iter_num=10,
         prtb_type="KO")
 obj.meta_data["mixscape_class.global"].value_counts()
-#  NP    13494
+#  NP    13234
 #  NT     2386
-#  KO     4849
+#  KO     5109
 ```
 
 </td></tr>
@@ -192,8 +195,8 @@ obj.meta_data["mixscape_class.global"].value_counts()
 
 | Global class | Truecell | R Seurat |
 |---|---:|---:|
-| KO | 4,849 | 5,109 |
-| NP | 13,494 | 13,234 |
+| KO | 5,109 | 5,109 |
+| NP | 13,234 | 13,234 |
 | NT | 2,386 | 2,386 |
 
 The **per-guide knockout rate** is the headline: how often the edit actually took.
@@ -202,14 +205,14 @@ Both tools sort the *same eleven* guides into "has a detectable phenotype" and t
 protein, not RNA, level (`CD86`, `PDCD1LG2`, `CMTM6` …), which is exactly why the
 original screen also measured protein.
 
-| gene | Truecell KO rate | R KO rate |    | gene | Truecell | R |
-|------|---:|---:|---|------|---:|---:|
-| SMAD4  | 0.74 | 0.82 | | IRF1 | 0.60 | 0.67 |
-| STAT2  | 0.71 | 0.79 | | BRD4 | 0.33 | 0.45 |
-| JAK2   | 0.77 | 0.78 | | SPI1 | 0.50 | 0.44 |
-| IFNGR2 | 0.74 | 0.75 | | CUL3 | 0.28 | 0.38 |
-| STAT1  | 0.75 | 0.75 | | MYC  | 0.41 | 0.24 |
-| IFNGR1 | 0.72 | 0.73 | | *(14 more)* | 0.00 | 0.00 |
+| gene | KO rate (both tools) |    | gene | KO rate (both tools) |
+|------|---:|---|------|---:|
+| SMAD4  | 0.82 | | IRF1 | 0.67 |
+| STAT2  | 0.79 | | BRD4 | 0.45 |
+| JAK2   | 0.78 | | SPI1 | 0.44 |
+| IFNGR2 | 0.75 | | CUL3 | 0.38 |
+| STAT1  | 0.75 | | MYC  | 0.24 |
+| IFNGR1 | 0.73 | | *(14 more)* | 0.00 |
 
 The **perturbation-score density** for `IFNGR2` is the diagnostic for *why*
 Mixscape split a guide the way it did: NT controls and the NP escapers share the
@@ -270,35 +273,35 @@ verify script writes):
 
 | Comparison | Agreement |
 |---|---:|
-| **Mixscape** global class (KO/NP/NT)       | **98.53 %** |
-| **Mixscape** full class (`<gene> KO`/`NP`) | **98.53 %** |
+| **Mixscape** global class (KO/NP/NT)       | **100.00 %** |
+| **Mixscape** full class (`<gene> KO`/`NP`) | **100.00 %** |
 | **MixscapeLDA** guide assignment           | **100.00 %** |
 
 Mixscape global — Truecell (rows) × R (cols):
 
 |          | R KO | R NP | R NT |
 |---|---:|---:|---:|
-| **KO** | 4,827 |    22 |     0 |
-| **NP** |   282 | 13,212 |    0 |
+| **KO** | 5,109 |     0 |     0 |
+| **NP** |     0 | 13,234 |    0 |
 | **NT** |     0 |     0 | 2,386 |
 
-**The perturbation signature and the LDA are Seurat's.** On the same counts, `PRTB`
-has R's 4,193 rows with the same values, every guide has R's DE-gene count, and
-the LDA assigns all 20,729 cells as `MixscapeLDA` does, with posteriors within
-1e-10.
+**Every step is Seurat's.** On the same counts, `PRTB` has R's 4,193 rows with the
+same values, every guide has R's DE-gene count, every one of the 20,729 cells gets
+R's Mixscape call with a KO posterior within 1e-13 of R's, and the LDA assigns
+every cell as `MixscapeLDA` does, with posteriors within 1e-10.
 
-**The Mixscape calls agree for 98.53 % of cells** (304 of 20,729 differ). All 2,386
-NT cells agree, and so do all 14 zero-phenotype guides and `STAT1`. The strong
-interferon-γ hits agree to within a cell in a hundred (`IFNGR2` 99.4 %, `IFNGR1`
-99.3 %, `JAK2` 99.1 %). The rest is in `MYC` (17 % of its cells differ), `BRD4`
-(12 %), `CUL3` (10 %), `STAT2` and `SMAD4` (8 %), `IRF1` (7.5 %) and `SPI1` (6 %).
-Since both tools now start the mixture from the same scores, this residual comes
-from the mixture step itself. R's `normalmixEM` fixes the NP component's mean and
-SD at the NT cells'. truecell fits a free two-component `GaussianMixture` to the
-pooled scores. 282 of the 304 cells are KO in R and NP in truecell, which looks
-like a systematic difference, not noise. It is open, not explained.
+The mixture is `normalmixEM` as `RunMixscape` calls it: the NP component pinned at
+the NT cells' mean and SD, the ECM updates, a posterior from the likelihood ratio
+alone (the mixing weights left out), and R's rule that a guide left with fewer than
+`min_cells` KO cells is called `NP`. `normalmixEM` starts from random weights, and
+`RunMixscape` calls `WhichCells(seed = 1)`, which runs `set.seed(1)`, before every
+fit. truecell draws the same numbers from a copy of R's Mersenne Twister, so every
+fit starts where R's does.
 
-> History. Before `GetMissingPerturb` was ported, truecell kept only the DE genes
+> History. With a free two-component `GaussianMixture` in place of `normalmixEM`,
+> the calls agreed for 98.53 % of cells (304 differ, 282 of them KO in R and NP in
+> truecell; `MYC` 17 %, `BRD4` 12 %, `CUL3` 10 % of their cells). Before
+> `GetMissingPerturb` was ported, truecell kept only the DE genes
 > already in the 2,000-gene signature, about 30 % of Seurat's, and its signature
 > had the opposite sign and a log-space neighbour mean. Agreement was 97.68 % (481
 > cells) for the calls and 73.7 % for the LDA, which had nine guides where R has
