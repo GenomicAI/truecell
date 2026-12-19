@@ -239,7 +239,9 @@ Full DE detail — all nine tests, pseudobulk, conserved markers — in
 | `AttributeError: 'NoneType' object has no attribute …` | Rebound an in-place function: `obj = truecell.run_pca(obj)`. |
 | QC filter drops every cell | Filtered on a `percent.mt` column of all zeros — wrong pattern case for the species. |
 | `KeyError: 'RNA_snn'` in `find_clusters` | `find_neighbors` not run, or run on a different assay; pass `graph_name=`. |
-| `run_pca` fails or gives noise | `scale.data` missing (no `scale_data` call), or scaled on too few features. |
+| `ValueError: … needs the 'scale.data' layer` from `run_pca` or `do_heatmap` | No `scale_data` call. Seurat's `RunPCA` and `DoHeatmap` stop the same way; nothing falls back to `data` any more. |
+| `ValueError: … needs the 'counts' layer` from `find_variable_features` | vst fits on raw counts; the layer was dropped or split (`counts.x`). Run `join_layers()`, or pass `layer=` on purpose. |
+| `run_pca` gives noise | Scaled on too few features. |
 | Off-by-one vs R | `dims=range(1, 11)` instead of `range(10)`. |
 | Clusters differ from R's | Different graphs, not a clustering difference: R's default `annoy` search is approximate. Pass `nn.method = "rann"` in R. |
 | Clusters change every run | `random_seed` / `seed` left at different values between runs. |

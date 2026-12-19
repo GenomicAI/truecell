@@ -351,26 +351,26 @@ def find_variable_features(
     if layer is not None:
         data = _get_layer(assay_obj, layer)
     else:
-        from .assay5 import Assay5
+        from .assay5 import Assay5, missing_layer_message
         from ._sparse import is_matrix_empty
-        if selection_method == "vst":
-            # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
-            # whether NormalizeData() has run. Using normalized data here would
-            # change which features are selected.
-            if isinstance(assay_obj, Assay5):
-                data = assay_obj.layers.get("counts")
-                if data is None:
-                    data = assay_obj.layers.get("data")
-            else:
-                data = assay_obj.counts
+        # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
+        # whether NormalizeData() has run; dispersion and mean.var.plot read the
+        # log-normalized data. A missing layer stops rather than falling back
+        # to the other one: vst on `data` picks different genes (700 of 2,000
+        # in common on PBMC 3k). Seurat warns and selects none there.
+        wanted = "counts" if selection_method == "vst" else "data"
+        if isinstance(assay_obj, Assay5):
+            data = assay_obj.layers.get(wanted)
+            present = list(assay_obj.layers)
         else:
-            # dispersion / mean.var.plot methods operate on log-normalized data
-            if isinstance(assay_obj, Assay5):
-                data = assay_obj.layers.get("data")
-                if data is None:
-                    data = assay_obj.layers.get("counts")
-            else:
-                data = assay_obj.data if not is_matrix_empty(assay_obj.data) else assay_obj.counts
+            data = getattr(assay_obj, wanted)
+            data = None if is_matrix_empty(data) else data
+            present = [n for n in ("counts", "data") if not is_matrix_empty(getattr(assay_obj, n))]
+        if data is None:
+            raise ValueError(missing_layer_message(
+                wanted, present,
+                f"find_variable_features(selection_method={selection_method!r})"
+            ) + " Seurat selects no features here.")
 
     # `stats` becomes the per-feature columns written to meta_data below. The
     # keys are Seurat's, taken from `HVFInfo()` rather than from the raw slot:

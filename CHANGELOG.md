@@ -419,6 +419,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now
   shares `top_cells`'s selection.
+- **BREAKING: a missing layer stops instead of another one being used (#197).**
+  Each case below is now a `ValueError` that names the layer, what the assay
+  has, and what makes it (a split layer such as `counts.x` is named too):
+  - `find_variable_features(selection_method="vst")` with no `counts` ran on
+    `data`. On PBMC 3k only 700 of 2,000 genes matched the counts run. Seurat
+    warns and selects nothing; `dispersion` and `mean.var.plot` with no `data`
+    ran on `counts`.
+  - `run_pca`, `run_ica`, `run_spca` and `jack_straw` with no `scale.data`
+    centred `data` and reduced that. Seurat's `RunPCA` stops ("Please run
+    ScaleData and retry"). On a v3 assay they also ignored `layer=` and read
+    `scale_data` whenever it existed.
+  - `do_heatmap` and `dim_heatmap` with no `scale.data`, and any plot given a
+    `layer=` the assay lacks, drew another layer. That included
+    `vln_plot(layer="counts")` on split counts, which drew `data`.
+
+  A plot with no `layer=` still reads `data`, or `counts` with a warning when
+  there is no `data`, as Seurat's FetchData does. Scripts that relied on a
+  fallback must call `scale_data`, `normalize_data` or `join_layers` first, or
+  pass `layer=` to name the layer they mean.
 - **Duplicate feature names are now made unique the way R's `make.unique` does.**
   `read_10x` gave the second `DUP` in `["DUP", "DUP", "DUP.1"]` the name `DUP.1`, so
   two features shared a name; R gives `DUP.2`, skipping a name already taken. The

@@ -21,6 +21,24 @@ from .mixins import KeyMixin
 _SPLIT_SEP = "."
 
 
+
+_LAYER_MAKERS = {"counts": "the counts are loaded with the object",
+                 "data": "run normalize_data() first",
+                 "scale.data": "run scale_data() first"}
+
+
+def missing_layer_message(layer: str, present, needed_by: str) -> str:
+    """Why ``needed_by`` stops: which layer it wanted, what the assay has, and
+    what makes the missing one. Split layers (``counts.x``) are named."""
+    present = list(present)
+    name = "scale.data" if layer == "scale_data" else layer
+    msg = (f"{needed_by} needs the {name!r} layer, which this assay does not "
+           f"have (it has {present}); {_LAYER_MAKERS.get(name, 'pass layer= to choose one')}.")
+    split = [p for p in present if p.startswith(name + ".")]
+    if split:
+        msg += f" Its {name!r} is split into {split}; run join_layers() first."
+    return msg
+
 class StdAssay(KeyMixin, ABC):
     """Abstract base for layered assays (v5 architecture).
 
