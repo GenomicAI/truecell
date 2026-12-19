@@ -372,3 +372,20 @@ def test_the_bands_are_not_vacuous():
         # A ceiling below 1 fails the port for agreeing *more* with Seurat; the
         # bands guard against drifting away, so they are floors.
         assert high == 1.0, f"{name}: closer agreement with Seurat must never fail"
+
+
+def test_the_floors_sit_below_the_seed_spread():
+    """A floor inside the seed spread fails on a reshuffled random stream.
+
+    Every floor must sit at least 0.01 under the lowest ARI any of the 30
+    measured clustering seeds reached, so only a real move in the graph or the
+    optimiser can cross it.
+    """
+    from tutorials.pbmc3k_tutorial import CLUSTER_BANDS, CLUSTER_SEED_SPREAD
+
+    assert set(CLUSTER_SEED_SPREAD) == set(CLUSTER_BANDS)
+    for name, (low, _) in CLUSTER_BANDS.items():
+        seed_min, seed_max = CLUSTER_SEED_SPREAD[name]
+        assert seed_min <= seed_max
+        assert low <= seed_min - 0.01, (
+            f"{name}: floor {low} is inside the seed spread (min {seed_min})")

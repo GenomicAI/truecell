@@ -102,6 +102,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **pbmc3k's clustering floors at 0.5 and 1.2 sat inside the seed spread.**
+  Over 30 clustering seeds the lowest ARI against Seurat is 0.9175 at 0.5 and
+  0.9017 at 1.2, under their floors of 0.93 and 0.91, so a change that only
+  reshuffled the random stream could fail them. They are now 0.90 and 0.88. The
+  spread is recorded as `CLUSTER_SEED_SPREAD`, and a new test fails any floor
+  set less than 0.01 under it.
 - **BREAKING: `run_mixscape` and `mixscape_lda` now use every DE gene, and
   `calc_perturb_sig` is Seurat's `PerturbDiff`.** `RunMixscape` and `PrepLDA`
   call `GetMissingPerturb` to compute the signature of any DE gene the `PRTB`

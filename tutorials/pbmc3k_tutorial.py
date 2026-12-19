@@ -127,12 +127,31 @@ RESOLUTION_SWEEP = [0.4, 0.8, 1.2, 0.5]
 #: vs 0.947, p = 0.040). Seed 0 clears every floor, so none moved. Note that
 #: the 0.5 and 1.2 floors sit inside the 20-seed spread (min 0.920 with either
 #: clip, and 0.902): a change that only reshuffles the clustering's random
-#: stream could fail them. Re-measure with a sweep before acting on a failure.
+#: stream could fail them.
+#:
+#: Fixed by measuring that spread and setting every floor under it. A 30-seed
+#: sweep of `find_clusters(random_seed=0..29)` on the tutorial's own SNN graph
+#: (`CLUSTER_SEED_SPREAD`, seed 0 reproducing the report's values exactly) put
+#: the minimum at 0.9175 at 0.5 and 0.9017 at 1.2, so those floors moved from
+#: 0.93 to 0.90 and from 0.91 to 0.88, about 0.02 under the lowest seed. 0.4
+#: (min 0.9454) and 0.8 (min 0.8973) were already clear and did not move.
+#: `test_the_floors_sit_below_the_seed_spread` keeps it that way: a floor
+#: raised into the spread fails before a reshuffled random stream can.
 CLUSTER_BANDS = {
     "ARI at 0.4": (0.91, 1.0),
-    "ARI at 0.5": (0.93, 1.0),
+    "ARI at 0.5": (0.90, 1.0),
     "ARI at 0.8": (0.85, 1.0),
-    "ARI at 1.2": (0.91, 1.0),
+    "ARI at 1.2": (0.88, 1.0),
+}
+
+#: (min, max) ARI against Seurat over clustering seeds 0-29, measured at
+#: c0fea0e on the tutorial's own SNN graph. Medians 0.968 / 0.957 / 0.909 /
+#: 0.943 at 0.4 / 0.5 / 0.8 / 1.2. Re-measure when the graph changes.
+CLUSTER_SEED_SPREAD = {
+    "ARI at 0.4": (0.9454, 0.9747),
+    "ARI at 0.5": (0.9175, 0.9812),
+    "ARI at 0.8": (0.8973, 0.9679),
+    "ARI at 1.2": (0.9017, 0.9676),
 }
 
 
