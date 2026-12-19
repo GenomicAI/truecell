@@ -380,9 +380,14 @@ def test_jackstraw_null_is_calibrated_on_noise_pcs():
     The observable: on a PC carrying no structure, a correct permutation null
     yields roughly uniform empirical p-values (median near 0.5). The fixed-basis
     null crushed those medians to ~0.25 and pushed 8-13 % of features below
-    1e-5; the refit null gives medians ≥ 0.45 and under 2 %. On real pbmc3k data
-    the same defect put 109-203 features below threshold on PCs 14-20, where R
-    finds 0-5.
+    1e-5. On real pbmc3k data the same defect put 109-203 features below
+    threshold on PCs 14-20, where R finds 0-5.
+
+    The floors come from 40-seed sweeps, not one run. The refit null's smallest
+    noise-PC median spans 0.348-0.53 (at most 2.7 % of features below 1e-5);
+    the fixed-basis defect, put back for the sweep, never exceeds 0.263 (7.3-18 %
+    below 1e-5). A 0.40 floor sat inside the correct spread: seed 0 lands on
+    0.400 on one BLAS and 0.39 on another, depending only on feature order.
     """
     from truecell.jackstraw import jack_straw
 
@@ -392,7 +397,7 @@ def test_jackstraw_null_is_calibrated_on_noise_pcs():
     noise = emp[:, 4:]                              # PC 5-10 carry no structure
     medians = np.median(noise, axis=0)
     frac_sig = (noise <= 1e-5).mean(axis=0)
-    assert medians.min() >= 0.40, f"null too tight, medians {medians}"
+    assert medians.min() >= 0.30, f"null too tight, medians {medians}"
     assert frac_sig.max() <= 0.05, f"too many significant noise features {frac_sig}"
 
 
