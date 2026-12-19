@@ -102,6 +102,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`mixscape_lda`'s per-guide PCA was not Seurat's `PrepLDA`.** Each guide block
+  went through sklearn `PCA`, which centres a second time and switches to a
+  randomized solver once a guide has more than 500 DE genes, and the scaled
+  signature was clipped at ±10 where `ScaleData` and `ProjectCellEmbeddings` clip
+  at +10 only. Replayed on R's own signature and gene sets from the THP-1 screen,
+  that changed 342 of 20,729 LDA assignments, moved posteriors by up to 0.29 and
+  rotated the trailing PCs of the large guide blocks by up to 13.6°. The block is
+  now an uncentred `_truncated_svd` with the upper-only clip, and the same replay
+  gives R's blocks to 1.5e-10 and every assignment the same. The guard
+  (`test_lda_guide_block_is_seurats_prep_lda`) checks against an oracle written
+  from Seurat's source and fails under each wrong step: a two-sided clip, no clip,
+  a centred PCA, sklearn's PCA and a randomized SVD.
 - **`jack_straw` refits its null with `run_pca`'s estimator, as R does.** R's
   `JackRandom` calls `RunPCA`, the same uncentred `irlba` fit that made the
   observed loadings. truecell refit each replicate with
