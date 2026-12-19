@@ -167,7 +167,12 @@ truecell.mixscape_lda(obj, labels="gene", nt_class="NT", assay="PRTB", npcs=10)
 
 `run_mixscape` writes `mixscape_class` (`"<gene> KO"` / `"NP"` / `"NT"`, also the
 active identity), `mixscape_class.global`, and `mixscape_class_p_ko`; per-gene
-bookkeeping goes to `obj.misc["mixscape"]`.
+bookkeeping goes to `obj.misc["mixscape"]`. It also **adds rows to `PRTB`**: a DE
+gene outside the signature's features gets its signature computed on the NT
+neighbours `calc_perturb_sig` stored in `obj.misc["calc_perturb_sig"]`, as
+Seurat's `GetMissingPerturb` does (THP-1: 2,000 → 4,193 genes). `mixscape_lda`
+computes such rows without storing them. Keep that `misc` record: without it a
+missing DE gene raises and `calc_perturb_sig` must be re-run.
 
 `mixscape_lda` writes an `lda` reduction plus `lda_assignments` and
 `LDAP_<class>` columns.

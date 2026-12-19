@@ -102,6 +102,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `run_mixscape` and `mixscape_lda` now use every DE gene, and
+  `calc_perturb_sig` is Seurat's `PerturbDiff`.** `RunMixscape` and `PrepLDA`
+  call `GetMissingPerturb` to compute the signature of any DE gene the `PRTB`
+  assay does not hold, on the NT neighbours `CalcPerturbSig` found. truecell kept
+  only the DE genes already in the signature, about 30 % of Seurat's: on the
+  THP-1 screen IFNGR1 had 423 of R's 1,421 and MYC 7 of 36, which put MYC below
+  `npcs + 1 = 11` and left the LDA with nine guides where R has ten. Three more
+  differences sat under that one:
+  - The signature had the wrong sign and was averaged in the wrong space.
+    `PerturbDiff` subtracts the cell from the mean of its NT neighbours, and
+    takes that mean as `log1p(mean(expm1(x)))`. truecell subtracted a log-space
+    mean from the cell. Values differed by up to 2.47 after the sign is
+    corrected. The KO/NP calls and the LDA do not depend on the sign, but code
+    that reads `PRTB` directly sees every value flip sign.
+  - `run_mixscape`'s `min_pct` default was 0.05. `RunMixscape` takes its DE genes
+    from `TopDEGenesMixscape`, which fixes `min.pct = 0.1`.
+  - `calc_perturb_sig(features=None)` used every feature. It now uses the
+    assay's variable features, as its docstring said and as `CalcPerturbSig`
+    does, and all features only when none are set.
+
+  `calc_perturb_sig` now records each cell's NT neighbours in
+  `misc["calc_perturb_sig"]`. `run_mixscape` adds the missing rows to the
+  signature assay, after the old ones, in Seurat's order; other layers such as
+  `scale.data` keep their span. `mixscape_lda` computes the missing rows without
+  storing them, because `PrepLDA` extends only its own copy of the object. An
+  object whose signature came from an older truecell has no neighbour record:
+  it raises and asks for `calc_perturb_sig` to be re-run, but only when a DE gene
+  is actually missing. On the THP-1 tutorial, run from the counts in both
+  languages, `PRTB` now has R's 4,193 rows in R's order and the same values
+  (largest difference 0.0). Every guide's DE-gene count is R's. The LDA agrees
+  on all 20,729 assignments, up from 73.7 % (5,446 cells differed), and
+  posteriors agree to 9.3e-11. The tutorial now reports it (`R_lda` in
+  `r_calls.csv`). Mixscape calls agree for 98.53 % of cells (304 differ), up
+  from 97.68 % (481). What is left is in the mixture step. Guards (13 mutants,
+  all killed): an oracle for `PerturbDiff` written cell by cell from Seurat's
+  source, with and without `split_by`. Runs whose signature lacks the DE genes
+  must match runs whose signature has them all along, for both functions. The
+  new rows must follow guide order and other layers must keep their span. A
+  missing record must raise, and both defaults are checked.
 - **`mixscape_lda`'s per-guide PCA was not Seurat's `PrepLDA`.** Each guide block
   went through sklearn `PCA`, which centres a second time and switches to a
   randomized solver once a guide has more than 500 DE genes, and the scaled

@@ -131,6 +131,173 @@ def test_calc_perturb_sig_requires_nt():
         calc_perturb_sig(obj)
 
 
+def _dense_layer(obj, assay="PRTB", layer="data"):
+    m = obj.assays[assay].layer_data(layer)
+    return np.asarray(m.todense() if sp.issparse(m) else m)
+
+
+def _r_perturb_diff(obj, features, ndims=15, k=20, split_by=None):
+    """Seurat's CalcPerturbSig + PerturbDiff, written out cell by cell.
+
+    Each cell's ``k`` nearest NT cells in its own ``split_by`` group (exact
+    Euclidean search in the first ``ndims`` PCs) are averaged in count space,
+    log1p(mean(expm1(x))), and the cell's own value is subtracted from that.
+    """
+    rna = obj.assays["RNA"]
+    feats = rna.features()
+    X = _dense_layer(obj, "RNA")[[feats.index(f) for f in features]]
+    emb = np.asarray(obj.embeddings("pca"))[:, :ndims]
+    lab = obj.meta_data["gene"].to_numpy()
+    grp = (obj.meta_data[split_by].to_numpy() if split_by
+           else np.zeros(len(lab), dtype=int))
+    out = np.empty_like(X)
+    for c in range(len(lab)):
+        nt = np.where((lab == "NT") & (grp == grp[c]))[0]
+        d = np.linalg.norm(emb[nt] - emb[c], axis=1)
+        nb = nt[np.argsort(d, kind="stable")[:k]]
+        out[:, c] = np.log1p(np.expm1(X[:, nb]).mean(axis=1)) - X[:, c]
+    return out
+
+
+RESP = [f"g{i}" for i in range(N_RESP)]
+NON_RESP = [f"g{i}" for i in range(N_RESP, N_GENES)]
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_calc_perturb_sig_is_seurats_perturb_diff(split):
+    # The neighbour mean is taken in count space and the cell is subtracted
+    # from it: a gene a knockout raises comes out negative, as in Seurat.
+    # truecell had both the sign and the averaging space wrong.
+    obj, _, _ = _screen_object(split=split)
+    feats = obj.assays["RNA"].features()
+    calc_perturb_sig(obj, split_by="rep" if split else None)
+    want = _r_perturb_diff(obj, feats, split_by="rep" if split else None)
+    np.testing.assert_allclose(_dense_layer(obj), want, rtol=0, atol=1e-12)
+
+
+def test_calc_perturb_sig_defaults_to_variable_features():
+    obj, _, _ = _screen_object()
+    obj.assays["RNA"].variable_features = NON_RESP[:20]
+    calc_perturb_sig(obj)
+    assert obj.assays["PRTB"].features() == NON_RESP[:20]
+
+
+# ----------------------------------------------------------------------
+# GetMissingPerturb — DE genes the signature does not hold yet
+# ----------------------------------------------------------------------
+
+
+def _signature_pair(split):
+    """The same screen twice: signature over the non-response genes only, and
+    over every gene. Seurat's GetMissingPerturb should make the first behave
+    like the second wherever a DE gene is concerned."""
+    kw = {"split_by": "rep"} if split else {}
+    part, _, truth = _screen_object(split=split)
+    calc_perturb_sig(part, features=NON_RESP, **kw)
+    full, _, _ = _screen_object(split=split)
+    calc_perturb_sig(full, **kw)
+    return part, full, truth
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_run_mixscape_computes_missing_de_genes(split):
+    part, full, truth = _signature_pair(split)
+    run_mixscape(part)
+    run_mixscape(full)
+    feats = part.assays["PRTB"].features("data")
+    # The response genes were DE but not in the signature: they are added after
+    # the original rows, on the neighbours calc_perturb_sig found.
+    assert feats[: len(NON_RESP)] == NON_RESP
+    assert set(RESP) <= set(feats)
+    full_feats = full.assays["PRTB"].features("data")
+    want = _dense_layer(full)[[full_feats.index(f) for f in feats]]
+    np.testing.assert_allclose(_dense_layer(part), want, rtol=0, atol=1e-12)
+    # So the calls are those of the run whose signature had them all along.
+    assert list(part.meta_data["mixscape_class"]) == list(full.meta_data["mixscape_class"])
+    ko = truth == "KO"
+    assert (part.meta_data["mixscape_class.global"].to_numpy()[ko] == "KO").mean() > 0.9
+
+
+def test_missing_de_genes_follow_guide_order():
+    # GetMissingPerturb appends unique(unlist(markers)): guides in the order
+    # they first appear in the labels (not sorted), each guide's genes in DE
+    # order. G1 is renamed Z1 so that order and the sorted order disagree.
+    from truecell.mixscape import _de_genes
+
+    obj, _, _ = _screen_object()
+    obj.meta_data["gene"] = obj.meta_data["gene"].replace({"G1": "Z1"})
+    calc_perturb_sig(obj, features=NON_RESP)
+    obj.idents = list(obj.meta_data["gene"])
+    de = {g: [f for f in _de_genes(obj, g, "NT", "RNA", "wilcox", 0.25, 0.1, 0.05)
+              if f not in NON_RESP] for g in ("Z1", "G2")}
+    assert de["Z1"] and de["G2"] and de["Z1"] != de["G2"]
+    run_mixscape(obj)
+    added = obj.assays["PRTB"].features("data")[len(NON_RESP):]
+    assert added == list(dict.fromkeys(de["Z1"] + de["G2"]))
+
+
+def test_extended_signature_keeps_other_layers():
+    part, _, _ = _signature_pair(False)
+    prtb = part.assays["PRTB"]
+    part.assays["PRTB"].set_layer_data(
+        "scale.data", _dense_layer(part) - _dense_layer(part).mean(1, keepdims=True),
+        feature_names=list(NON_RESP),
+    )
+    before = _dense_layer(part, layer="scale.data")
+    run_mixscape(part)
+    new = part.assays["PRTB"]
+    assert new is not prtb
+    assert new.features("scale.data") == NON_RESP
+    np.testing.assert_array_equal(_dense_layer(part, layer="scale.data"), before)
+    assert new.variable_features == NON_RESP
+    assert new.cells() == part.cell_names()
+
+
+def test_missing_de_genes_without_a_calc_perturb_sig_record_raise():
+    part, full, _ = _signature_pair(False)
+    del part.misc["calc_perturb_sig"]
+    with pytest.raises(ValueError, match="calc_perturb_sig"):
+        run_mixscape(part)
+    # Nothing missing, nothing to compute: no record needed.
+    del full.misc["calc_perturb_sig"]
+    run_mixscape(full)
+
+
+def test_neighbour_record_survives_h5ad(tmp_path):
+    # uns takes neither a list of dicts nor None; the record must still work
+    # after it has been to disk and back.
+    anndata = pytest.importorskip("anndata")
+    from truecell.compat.anndata import as_anndata
+
+    part, full, _ = _signature_pair(True)
+    path = tmp_path / "screen.h5ad"
+    as_anndata(part).write_h5ad(path)
+    part.misc["calc_perturb_sig"] = anndata.read_h5ad(path).uns["calc_perturb_sig"]
+    run_mixscape(part)
+    run_mixscape(full)
+    assert list(part.meta_data["mixscape_class"]) == list(full.meta_data["mixscape_class"])
+
+
+def test_mixscape_lda_computes_missing_de_genes_without_storing_them():
+    # PrepLDA extends only its own copy of the object.
+    part, full, _ = _signature_pair(False)
+    mixscape_lda(part, npcs=NPCS)
+    mixscape_lda(full, npcs=NPCS)
+    assert part.assays["PRTB"].features("data") == NON_RESP
+    assert part.reductions["lda"].misc["genes_used"] == ["G1", "G2"]
+    np.testing.assert_allclose(
+        part.reductions["lda"].cell_embeddings,
+        full.reductions["lda"].cell_embeddings, rtol=0, atol=1e-9,
+    )
+    assert list(part.meta_data["lda_assignments"]) == list(full.meta_data["lda_assignments"])
+
+
+def test_run_mixscape_min_pct_is_top_de_genes_mixscapes():
+    # RunMixscape takes its DE genes from TopDEGenesMixscape, min.pct = 0.1.
+    import inspect
+    assert inspect.signature(run_mixscape).parameters["min_pct"].default == 0.1
+
+
 # ----------------------------------------------------------------------
 # run_mixscape — metadata, identity, domain
 # ----------------------------------------------------------------------

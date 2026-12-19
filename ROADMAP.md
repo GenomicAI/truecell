@@ -670,12 +670,14 @@ regime. Don't "simplify" them.
   `MixscapeLDA(obj, labels, nt.label)`; plots `PlotPerturbScore(obj,
   target.gene.ident)` and `MixscapeHeatmap(obj, ident.1, ident.2)`
 - **`calc_perturb_sig` — ✅ delivered** (`truecell/mixscape.py`): Seurat's
-  `CalcPerturbSig`. For every cell, the mean expression of its `num_neighbors`
-  (20) nearest **non-targeting (NT)** control cells — in the first `ndims` of a
-  reduction (default `pca`), optionally within each `split_by` batch — is
-  subtracted from its own expression. The residual local perturbation signature
-  (shared technical variation cancelled) is stored as a new assay (default
-  `"PRTB"`). Neighbours via `sklearn.neighbors.NearestNeighbors` — no new dep.
+  `CalcPerturbSig`. For every cell, its own expression is subtracted from the
+  mean of its `num_neighbors` (20) nearest **non-targeting (NT)** control cells —
+  in the first `ndims` of a reduction (default `pca`), optionally within each
+  `split_by` batch — the mean taken in count space as `PerturbDiff` takes it. The
+  local perturbation signature is stored as a new assay (default `"PRTB"`), and
+  the neighbours are kept so `run_mixscape` / `mixscape_lda` can add missing DE
+  genes as `GetMissingPerturb` does (equal to Seurat's `PRTB` on THP-1).
+  Neighbours via `sklearn.neighbors.NearestNeighbors` — no new dep.
 - **`run_mixscape` — ✅ delivered** (`truecell/mixscape.py`): Seurat's `RunMixscape`.
   Per target gene: (1) DE vs NT on `de_assay` (reuses `find_markers`) picks the
   perturbation-response genes; a gene with fewer than `min_de_genes` (5) is all
