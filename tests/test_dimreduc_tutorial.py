@@ -431,14 +431,17 @@ def test_prep_leaves_the_real_handoff_alone_when_given_an_out_dir(tmp_path):
 
 
 def test_the_jackstraw_band_admits_the_measured_spread():
-    """R is deterministic at 14; truecell spans 10-16 over a 60-seed sweep.
+    """R's reference is one draw at 14; both tools span 10-16 over 60 seeds.
 
-    Both ends of that measurement have to sit inside the band, or the tutorial
-    fails on a good run. A gap of 5 has to sit outside, or it fails on nothing.
+    R was swept by offsetting JackRandom's per-replicate seeds, truecell by its
+    `seed` argument. Both ends of that measurement have to sit inside the band,
+    or the tutorial fails on a good run. The band is the measured gap of 4 plus
+    one PC, so a gap of 6 has to sit outside, or it fails on nothing.
     """
     band = tut.BANDS["jackstraw_keep_gap"]
     assert band.holds(abs(10 - 14)) and band.holds(abs(16 - 14))
-    assert not band.holds(abs(9 - 14))
+    assert band.holds(abs(9 - 14))
+    assert not band.holds(abs(8 - 14))
 
 
 def test_the_basis_band_reaches_at_least_r_s_cutoff():

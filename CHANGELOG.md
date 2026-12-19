@@ -102,6 +102,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`jack_straw` refits its null with `run_pca`'s estimator, as R does.** R's
+  `JackRandom` calls `RunPCA`, the same uncentred `irlba` fit that made the
+  observed loadings. truecell refit each replicate with
+  `sklearn.decomposition.PCA`, which differs twice. It centres every feature,
+  and clipped `scale.data` rows are not zero-mean (pbmc3k row means reach
+  −0.025). On a 2,700 × 2,000 input it also takes the randomized solver, which
+  `run_pca` had already left for drifting on trailing components. Replayed on R's
+  own permuted pbmc3k matrices, the null loadings were up to 0.1 off R's on PCs
+  8–20 and inflated the null maximum (PC 14: 0.079 against 0.068). Now they
+  match R to 1e-13 through PC 16, and what is left on PCs 17–20 is R's own
+  `irlba` tolerance. Found by sweeping R itself: its per-replicate seeds were
+  offset 60 ways. R keeps 10–16 PCs with mode 15, not the deterministic 14 of
+  its reference run. truecell kept mode 13 before the fix (Mann-Whitney
+  p = 1e-8) and mode 15 after (p = 0.46, 10/13/14/15/16 for 2/9/16/29/4 seeds).
+  `BANDS["jackstraw_keep_gap"]` is re-derived from both sweeps as ≤ 5 (both
+  reach 4, plus one PC). The Jaccard floor is now 0.70 (both measure 0.765).
+  A one-run gap band could not have caught this: before the fix the gap also
+  peaked at 4. The guard is `test_jackstraw_refit_is_run_pcas_estimator`.
+  Reverting to sklearn's default, sklearn's exact solver (centring only), a
+  randomized uncentred SVD, or a centred `_truncated_svd` all fail it.
 - **vst's `variance.expected` is now R's loess, not a different smoother.**
   Seurat fits `loess(log10(variance) ~ log10(mean), span = 0.3)`, whose default
   `surface = "interpolate"` builds a kd-tree over x, fits the local quadratic only
