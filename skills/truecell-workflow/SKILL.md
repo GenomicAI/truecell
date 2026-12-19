@@ -113,6 +113,14 @@ truecell.scale_data(obj, vars_to_regress=["percent.mt", "nCount_RNA"])   # LogNo
 truecell.sctransform(obj, vars_to_regress=["percent.mt"])                # SCT arm
 ```
 
+A covariate is fitted as Seurat's `lm` fits it: a number as a number, a text or
+categorical column (a batch label) as one indicator per level, a date as
+seconds. A batch coded 1, 2, 3 is a number unless you make it categorical. A
+missing or infinite value, or a text column with one value, raises, as it stops
+Seurat; fill it in or drop those cells first. `scale_data` skips a name the meta
+data lacks with a warning (and may name one of the genes it scales);
+`sctransform` raises on it before fitting, as `SCTransform` does.
+
 **Merging several SCTransformed samples? Run `prep_sct_find_markers` first.**
 SCTransform corrects each object's counts to *its own* median sequencing depth,
 so a merge leaves the halves on different scales and a fold change across it
