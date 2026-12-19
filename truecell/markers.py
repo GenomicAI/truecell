@@ -895,18 +895,20 @@ def find_conserved_markers(
     common = set.intersection(*(set(df.index) for df in per_level.values()))
 
     used = list(per_level)
+    # Keep the first retained level's order as the tiebreaker for both rankings.
+    genes = [g for g in per_level[used[0]].index if g in common]
     cols: dict[str, pd.Series] = {}
     for level in used:
-        df = per_level[level].loc[list(common)]
+        df = per_level[level].loc[genes]
         for c in df.columns:
             cols[f"{level}_{c}"] = df[c]
-    result = pd.DataFrame(cols, index=list(common))
+    result = pd.DataFrame(cols, index=genes)
 
     if test_use == "roc":
         # ROC has no p-value; conservation is summarised by the min power.
         power_cols = [f"{level}_power" for level in used]
         result["min_power"] = result[power_cols].min(axis=1)
-        return result.sort_values("min_power", ascending=False)
+        return result.sort_values("min_power", ascending=False, kind="stable")
 
     pval_cols = [f"{level}_p_val" for level in used]
     result["max_pval"] = result[pval_cols].max(axis=1)
@@ -918,7 +920,7 @@ def find_conserved_markers(
                             method="fisher").pvalue
             for g in result.index
         ]
-    return result.sort_values("combined_p_val")
+    return result.sort_values("combined_p_val", kind="stable")
 
 
 def _deseq2_pvalues(

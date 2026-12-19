@@ -67,8 +67,7 @@ class LogMap:
 
     def __or__(self, other: "LogMap") -> "LogMap":
         result = LogMap()
-        all_keys = set(self._map) | set(other._map)
-        for k in all_keys:
+        for k in self._map | other._map:
             a = self._map.get(k, np.zeros(0, dtype=bool))
             b = other._map.get(k, np.zeros(0, dtype=bool))
             if a.shape == b.shape:

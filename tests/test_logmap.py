@@ -44,6 +44,13 @@ def test_bitwise_or():
     assert np.array_equal(result["k"], [True, True, False])
 
 
+def test_bitwise_or_keeps_left_key_order():
+    left = LogMap({"counts": [1, 0], "data": [0, 1]})
+    right = LogMap({"data": [1, 1], "counts": [0, 0]})
+    assert list(left | right) == ["counts", "data"]
+    assert list(right | left) == ["data", "counts"]
+
+
 def test_invert():
     lm = LogMap({"k": np.array([True, False])})
     result = ~lm

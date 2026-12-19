@@ -1,5 +1,6 @@
 """Tests for AggregateExpression (pseudobulk) and FindConservedMarkers."""
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 import pytest
 
@@ -100,6 +101,25 @@ def test_conserved_markers_basic(small_seurat):
         res["max_pval"].to_numpy(),
         res[["x_p_val", "y_p_val"]].max(axis=1).to_numpy(),
     )
+
+
+@pytest.mark.parametrize(("method", "column", "best"), [
+    ("wilcox", "p_val", 0.01),
+    ("roc", "power", 0.9),
+])
+def test_conserved_ties_keep_first_level_order(small_seurat, monkeypatch, method, column, best):
+    small_seurat.meta_data["batch"] = ["x", "y"] * 10
+    tied = [f"gene-{i}" for i in range(20)]
+    first = pd.DataFrame({column: 0.5}, index=["only-x", *tied, "best"])
+    first.loc["best", column] = best
+    second = first.drop("only-x").iloc[::-1]
+    levels = iter([first, second])
+    monkeypatch.setattr("truecell.markers.find_markers", lambda *args, **kwargs: next(levels))
+
+    result = find_conserved_markers(
+        small_seurat, ident_1="A", grouping_var="batch", test_use=method,
+    )
+    assert list(result.index) == ["best", *tied]
 
 
 def test_conserved_markers_skips_level_without_comparison_group(small_seurat):
