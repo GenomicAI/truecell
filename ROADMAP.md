@@ -4,10 +4,12 @@ This document tracks features planned for future releases, organized by mileston
 Each item includes the R Seurat equivalent, implementation notes, and dependencies
 so any item can be picked up and scoped independently.
 
-> **Status at 2.0.0 (2026-09-18):** every milestone on this page, v0.2.0 to v0.10.0,
-> is delivered and released; 0.9.0 released the last of them. The releases since
-> then, 1.0.0 to 2.0.0, are in [`CHANGELOG.md`](CHANGELOG.md). What is still open is
-> gathered in the last section, *After 2.0.0*.
+> **Status at 2.2.0 (2026-12-19):** the plan for what comes next (the open fixes,
+> parity with Seurat 6.0.1 in milestones M0 to M6, and Part B beyond Seurat) is the
+> first section below. Every milestone after it, v0.2.0 to v0.10.0, is delivered and
+> released; 0.9.0 released the last of them. The releases since then are in
+> [`CHANGELOG.md`](CHANGELOG.md). Smaller open items are in the last section,
+> *After 2.0.0*.
 
 **What v0.1.0 already covers** (not listed below):  
 LogNormalize · CLR · VST · ScaleData (+ covariate regression) · SCTransform ·
@@ -17,6 +19,243 @@ DimPlot · FeaturePlot · VlnPlot · DotPlot · ElbowPlot · DoHeatmap · DimHea
 FeatureScatter · VariableFeaturePlot · RidgePlot ·
 CITE-seq storage (Assay5 multi-layer) · AnnData interop ·
 Spatial data structures (FOV/Centroids/Segmentation/Molecules)
+
+---
+
+## Plan from 2.2.0: fixes, Seurat 6.0.1 parity, and beyond
+
+> **Status, 19 December 2026.** 2.2.0 is the latest release. M0 (the re-baseline on
+> Seurat 6.0.1) is merged in #160 to #162. M1 has nine merged pull requests
+> (#163 to #171). Nothing in M2 to M6 or B0 to B4 has started. A review against
+> Seurat 6.0.1 found 48 problems in functions marked *ported*; they are issues #172
+> to #219 and come first (F below). The parity table in
+> [`docs/parity.md`](https://genomicai.github.io/truecell/parity/) names its milestones after the sections here.
+
+### How to pick up work
+
+- **Claim an issue by commenting on it** before you start, and open one pull request
+  per issue. Unclaimed issues are free to take.
+- **Labels:** `priority: high` means a common call gives a wrong result or loses
+  data. `changes results` means the fix changes default output, so its changelog
+  entry says so and it waits for a major release (see *Releases*).
+  `good first issue` marks small, self-contained fixes. The `area:` labels follow
+  the lanes below.
+- **Lanes.** Issues in different lanes touch different files and can go ahead at
+  the same time. Inside one lane, agree the order on the issues first, or keep the
+  pull requests small and rebase often.
+
+| Lane (`area:` label) | Main files | Issues |
+|---|---|---|
+| transfer-integration | `transfer.py`, `mapping.py`, `anchors.py`, `integration.py`, `sketch.py` | #172 → #173 → #205 (share one helper); #174; #175 |
+| markers | `markers.py`, `aggregate.py` | #176, #177, #178, #179, #180, #181, #182; #212 |
+| objects | `assay5.py`, `assay.py`, `truecell.py`, `diet.py`, `compat/anndata.py` | #188, #189, #190, #191, #186, #187, #192, #193, #194, #195, #196, #213 |
+| preprocessing | `preprocessing.py`, `sctransform.py`, `module_score.py` | #183, #197; #184, #185; #201, #202 |
+| clustering-reductions | `neighbors.py`, `clustering.py`, `reduction.py`, `umap.py` | #198, #199, #200, #214 |
+| plotting | `plotting.py` | #208, #209, #210, #211 |
+| spatial | `spatial/` | #206, #207, #215 |
+| demultiplexing | `hto.py`, `multiseq.py` | #203, #204 |
+| tests-ci and docs | `tools/`, `tests/data/`, `tutorials/`, `docs/`, `skills/` | #216, #217, #218, #219 |
+
+`assay5.py` is the busiest file: #188, #189, #190 and #191 all change how layers are
+named and listed, so one person taking the four together is simplest. #197 touches
+`preprocessing.py` and `plotting.py` and is best done after #191.
+
+### F: fix what is marked ported but differs (before new features)
+
+1. **Wrong or lost results, first:** label transfer (#172), integration anchors
+   (#174), fold change on CLR data and other layers (#176), conserved markers
+   (#179), the regression that turns itself off (#183), `rename_cells` (#188),
+   `merge` (#189, #190), `hto_demux` (#203), the default `dims` (#198), and
+   `fetch_data`'s speed (#213).
+2. **Then the rest of the issues by lane.**
+3. **Make silent fallbacks loud** (#182, #197 and the input checks in #181, #194,
+   #201): raise where Seurat stops, warn where it warns.
+4. **Tell 2.2.0 users.** A list of known differences in `docs/fidelity.md`, kept
+   until each is fixed (#216).
+
+### A: audit every ported function against R
+
+Re-running the tutorials did not catch the problems in F: they sit on calls the
+tutorials do not make. For each of the 148 ported exports that returns a result:
+
+- run the default call and the common non-default ones (other layers, subsampling,
+  unbalanced or single-type input, split layers) through both tools on a small fixed
+  input;
+- store the R numbers under `tests/data/` with the Seurat version (#218), so CI
+  checks them;
+- record the result in the parity table as its own field (which test, which Seurat
+  version, what agreement), separate from `ported`.
+
+The parity table should also cover the methods `merge`, `subset`, `split` and `[[`,
+and the user-facing `SeuratObject` exports that `Seurat` does not re-export
+(`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
+
+Argument-level gaps are not in the table yet: the defaults checker finds no
+same-named parameter for 468 Seurat arguments, many of which exist under another
+name (#217). Examples that matter: `min.cells.group` and `fc.slot` in `FindMarkers`,
+`scale` and `l2.norm` in `FindTransferAnchors`, `weight.reduction` in `TransferData`,
+`split.by` and `model.use` in `ScaleData`.
+
+### M0 leftovers
+
+- **Seurat 5.6 and 6.0 fixes with no recorded result:** the `FindConservedMarkers`
+  column name (#179), `IntegrateLayers` on fewer than two layers (#175),
+  `PercentageFeatureSet`'s layer fix, `FindSpatiallyVariableFeatures`'s `nfeatures`,
+  SCT `variable.features.rv.th`, `GetResidual` with several models, the SCT query
+  variance floor, and per-feature `RunMarkVario`.
+- **Handled in code or tests, not recorded in `docs/fidelity.md`:** `LeverageScore`
+  under 50 features, SCT `clip.range`, `AddModuleScore` on on-disk assays.
+- **Not done:** the remaining "Seurat 5.5.1" statements (#216), and the benchmark
+  rerun against 6.0.1 with matched threads, which sets the M3 targets.
+
+### M1: core scRNA parity
+
+Done: readers (#163), object helpers (#164), and the fixes in #165 to #171.
+
+- **Still planned (35 exports):** `AnnotateAnchors`, `BarcodeInflectionsPlot`,
+  `BuildClusterTree`, `CalculateBarcodeInflections`, `CellScatter`,
+  `CollapseEmbeddingOutliers`, `ColorDimSplit`, `CustomDistance`, `DiscretePalette`,
+  `FastRPCAIntegration`, `FetchResiduals`, `FindSubCluster`, `FoldChange`,
+  `GetResidual`, `GroupCorrelation`, `GroupCorrelationPlot`, `HTOHeatmap`,
+  `JackStrawPlot`, `JointPCAIntegration`, `LocalStruct`, `MappingScore`,
+  `MetaFeature`, `MixingMetric`, `NNPlot`, `PCASigGenes`, `PlotClusterTree`,
+  `PolyDimPlot`, `PolyFeaturePlot`, `PrepSCTIntegration`, `ProjectDim`, `SampleUMI`,
+  `SelectIntegrationFeatures5`, `SelectSCTIntegrationFeatures`,
+  `SubsetByBarcodeInflections`, `UnSketchEmbeddings`.
+- **Arguments added in Seurat 5.2 to 5.5:** `FindAllMarkers(group.by)`,
+  `ElbowPlot(plot_type)`, `RunUMAP(uwot.init)`, `DimPlot(label.size.cutoff,
+  stroke.size)`, `VlnPlot(raster.dpi)`, `DimHeatmap(legend.position)`, the igraph
+  Leiden option, `FindTransferAnchors(reduction = "rpca")`.
+- **Order:** the SCT integration path and residuals are the largest item, and need
+  the object fixes in F (#188 to #191) first.
+- **New tutorial:** SCT-integrated reference mapping on panc8. **Extended:** pbmc8k
+  with `FindSubCluster` and `BuildClusterTree`; tutorial 11 with `JackStrawPlot`;
+  hashing with `HTOHeatmap`.
+
+### M2: Seurat 6 sample-level analysis (scSLIDE) and trajectory
+
+`SketchDataByGroup`, `PrepareSampleObject`, `FindmmNN`, `FindsmNN`,
+`GenerateSampleObject`, `NormalizeChiSquared`, `QuickCorTest`, `RunPLS` (with
+`kernelpls` and `cppls_ondisk`), `RunDiffusionMap`, `TrajDETest`,
+`PlotAnnotatedHeatmap`.
+
+- `RunPLS` ports `pls::kernelpls` and cppls exactly; scikit-learn's PLS uses NIPALS
+  and would not match. spls is ported from its paper.
+- `RunDiffusionMap` ports destiny's kernel (local sigma, density normalisation);
+  eigenvectors must match up to sign.
+- `TrajDETest` builds on `_glm_nb.py`, with glmGamPoi's overdispersion estimate in a
+  band.
+- New tutorial: sample-level analysis on a multi-donor dataset, chosen at the start
+  (ifnb has no donor labels).
+- The R side needs glmGamPoi, destiny and spls. Keep them in a separate R library
+  that only the M2 scripts load: glmGamPoi in the main library changes the path R's
+  `SCTransform` takes.
+
+### M3: speed
+
+`setThreads` / `getThreads` as `set_threads` / `get_threads` (numba, BLAS through
+threadpoolctl, joblib); threaded normalise, vst and scale; PCA on an implicitly
+centred sparse operator; approximate neighbours as an option, exact stays the
+default; a one-pass Wilcoxon for `find_all_markers` (now 60 to 80 times slower than
+Seurat with presto); parallel modularity starts; `fetch_data` (#213).
+
+**Gate:** each step's wall time at or below Seurat 6.0.1's on PBMC 3k and on a named
+dataset of more than 100,000 cells, with the thread setting stated for both tools,
+and every anchor unchanged. The benchmark is rerun after the loess port (#165)
+before targets are set.
+
+### M4: spatial platforms
+
+`Read10X_Segmentations`, `Read10X_HD_GeoJson`, `Read10X_Coordinates` (Visium HD, 2,
+8 and 16 µm bins, Space Ranger 4 segmentations); `ReadAtera`, `LoadAtera`,
+`LoadAteraMolecules`, `LoadAteraSegmentations`, `LoadAteraCodewords`; Xenium gene
+and region selection and protein; `LoadAkoya`, `ReadAkoya`, `LoadHuBMAPCODEX`,
+`ReadSlideSeq`, `FilterSlideSeq`, `LoadSTARmap`, `LoadCurioSeeker`, `ReadVitessce`;
+`SpatialPlot(stroke.alpha)`; spatial plots that follow a categorical's order (see
+*After 2.0.0*). Each loader gets an R comparison on a public sample, cropped where it
+is several GB. New tutorial: Visium HD.
+
+### M5: interactive plots (optional `[interactive]` extra)
+
+`HoverLocator`, `CellSelector`, `FeatureLocator`, `IFeaturePlot`, `ISpatialDimPlot`,
+`ISpatialFeaturePlot`, `InteractiveSpatialPlot`, `LinkedDimPlot`,
+`LinkedFeaturePlot`. There is no R number to compare: tests check the figure data and
+the selection callbacks.
+
+### M6: ATAC and bridge integration (after M1)
+
+A light chromatin assay (peaks × cells, optional fragments), TF-IDF and LSI,
+`RunSLSI`, `lsiproject` transfer; `PrepareBridgeReference`,
+`FindBridgeTransferAnchors`, `FindBridgeIntegrationAnchors`, `ProjectIntegration`,
+`ProjectCellEmbeddings`, `ProjectDimReduc`, `BridgeCellsRepresentation`,
+`RunGraphLaplacian`, `CountSketch`, `GaussianSketch`, `PredictAssay`; a 10x multiome
+h5 reader. Checked against Signac and Seurat's multiome bridge vignette. Signac's
+genome-annotation features stay out of M6.
+
+**Parity gate (end of Part A):** every applicable Seurat 6.0.1 export is ported with a
+recorded check (A), or not applicable with a reason, and every tutorial passes its
+bands on 6.0.1.
+
+### Part B: beyond Seurat
+
+**B0: a verification standard for features Seurat does not have** (can start now).
+Each feature names two oracles: the reference implementation it follows, run on the
+same data with anchors and bands, and a simulation with a planted truth. Bands come
+from sweeps, a missing measurement fails, and guards are mutation-tested. The
+docstring and the parity row name the oracle. truecell is MIT: GPL tools are
+reimplemented from their papers, never translated, and bundled resources
+(ligand–receptor databases, gene sets, marker lists) each get a licence check.
+
+- **B1, QC:** doublet scores (scDblFinder-style and Scrublet-style), ambient RNA
+  (SoupX-style), EmptyDrops-style cell calling.
+- **B2, trajectory** (needs M2): diffusion pseudotime, a PAGA-style cluster graph,
+  Slingshot-style lineages, `traj_de_test` per lineage, Milo-style differential
+  abundance building on `composition_test`.
+- **B3, communication and enrichment:** a bundled ligand–receptor resource,
+  CellPhoneDB-style permutation scoring and LIANA-style consensus, spatially
+  restricted communication with `spatial_knn`, offline ORA and preranked GSEA (in
+  place of `DEenrichRPlot`).
+- **B4, annotation and deconvolution:** marker-set annotation, CellTypist-style
+  logistic regression beside `transfer_data` (after #172), RCTD-style Visium
+  deconvolution, spatial domains building on `build_niche_assay` (after #207). The
+  Visium HD part needs M4.
+
+Later candidates: GPU (CuPy), MuData and SpatialData, Signac's annotation layer, RNA
+velocity.
+
+### Project engineering
+
+- **Contributing guide:** how to claim work, what a pull request needs (CI green, a
+  changelog entry, an R check for anything that claims Seurat parity), who reviews,
+  and the release steps. With two maintainers, each pull request gets an approval
+  from the other one.
+- **Releases:** the unreleased section already holds a `BREAKING` entry, and the
+  project follows Semantic Versioning, so the next release is 3.0.0. To decide:
+  release it now and collect the `changes results` fixes for 4.0.0, or hold 3.0.0
+  until the high-priority ones are in. A release workflow with trusted publishing.
+- **R side:** an R lock file and the Seurat version in every reference (#218). Keep
+  the Seurat 5.5.1 reference snapshot as a release asset rather than on one machine.
+- **CI:** ruff and mypy gate (a rule set chosen in `pyproject.toml`); a coverage
+  floor; actions pinned by SHA; a `permissions:` block in `ci.yml`; Dependabot; a
+  Windows job, since the install page gives a Windows command.
+- **Repository:** CONTRIBUTING, SECURITY, issue and pull-request templates; delete
+  merged branches; move `REVIEW_PLAN.md` out of the root; checksums and atomic writes
+  for dataset downloads; a `Development Status` classifier that matches a 2.x
+  release.
+
+### Order and what can run at once
+
+```
+F (lanes in parallel) ──┬─ A (per function, in parallel) ── parity gate
+                        ├─ M1 (SCT integration after #188–#191) ── M6
+                        ├─ M3 (after the benchmark rerun)
+                        ├─ M2 ── B2
+                        ├─ M4 ── B4
+                        └─ M5
+B0 (now) ── B1, B3 (and gates every B feature)
+```
+
+F, B0, M4, M5 and the engineering items share no files and can start together.
 
 ---
 
@@ -1451,7 +1690,7 @@ Candidates, not commitments. Each says why it is open.
   tutorials were re-run on 6.0.1, `tests/data/seurat_formals.json` was refreshed, and
   `docs/parity.md` now lists every Seurat export with what truecell does about it.
   What moved is recorded in `docs/fidelity.md`. The parity table names what is left:
-  99 exports planned across six milestones.
+  88 exports planned across M1 to M6 (see the first section).
 - **The Visium radius wording.** Some docs and skills call Seurat's
   diameter-in-a-radius-slot a Seurat error: `skills/truecell-from-seurat`,
   `skills/truecell-spatial`, `skills/truecell-dev` and `tutorials/README.md`. It is
