@@ -586,9 +586,11 @@ That is the same drift the DE tutorial's `deseq2 top50` band *did* catch at the
 time (25 → 22). The bands were re-measured when `find_clusters` became Seurat's
 optimiser, which raised every ARI in the table above, and again when vst's loess
 became R's. They are now **floors**: a ceiling below 1 would fail the port for
-agreeing *more* with Seurat. Two of them, at 0.5 and 1.2, sit inside the spread
-of 20 clustering seeds, so a failure there wants a seed sweep before it is
-called a regression.
+agreeing *more* with Seurat. Each floor also sits under the spread of 30
+clustering seeds (`CLUSTER_SEED_SPREAD`), so a change that only reshuffles the
+clustering's random stream cannot fail one: the floors at 0.5 and 1.2 were
+lowered to 0.90 and 0.88 for that reason, about 0.02 under their lowest seeds
+(0.9175 and 0.9017).
 
 What is left comes from the graph, not the clustering. Seurat's
 `FindClusters`, given truecell's own SNN graph, returns truecell's labels
