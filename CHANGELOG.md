@@ -266,6 +266,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reshuffled the random stream could fail them. They are now 0.90 and 0.88. The
   spread is recorded as `CLUSTER_SEED_SPREAD`, and a new test fails any floor
   set less than 0.01 under it.
+- **BREAKING: `create_truecell_object` filters cells before genes, as Seurat does
+  (#186).** `min_cells` was applied first, over every barcode, and
+  `min_features` after it. Seurat's `CreateSeuratObject` drops the cells first
+  and then counts each gene's cells among those left. On an unfiltered matrix
+  the old order kept genes that no remaining cell expresses and could drop
+  cells Seurat keeps. For raw PBMC 3k with `min_cells=3`, it kept 85 extra genes
+  at `min_features=500`, and 2,195 extra genes and 3 fewer cells at 1,000. The
+  tutorial's 200 was unaffected. The kept genes and cells now equal Seurat
+  6.0.1's on two test bundles, for v5 and v3 assays and for counts on disk.
+  The same order applies to `create_assay5_object` and `create_assay_object`.
+
 - **`run_mixscape`'s mixture is now `normalmixEM` as `RunMixscape` calls it;
   the THP-1 calls match Seurat for every cell.** truecell fit a free
   two-component sklearn `GaussianMixture` to each round's perturbation scores
