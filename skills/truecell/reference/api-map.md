@@ -273,7 +273,7 @@ calc_perturb_sig(seurat, assay="RNA", features=None, layer="data", labels="gene"
 run_mixscape(seurat, assay="PRTB", labels="gene", nt_class="NT", de_assay="RNA",
              layer="scale.data", min_de_genes=5, min_cells=5, logfc_threshold=0.25,
              min_pct=0.1, pval_cutoff=0.05, iter_num=10, prtb_type="KO",
-             new_class="mixscape_class", de_test="wilcox", seed=0, verbose=False)
+             new_class="mixscape_class", de_test="wilcox", seed=1, verbose=False)
 mixscape_lda(seurat, labels="gene", nt_class="NT", assay="PRTB", de_assay="RNA",
              layer="data", npcs=10, logfc_threshold=0.25, min_pct=0.1,
              pval_cutoff=0.05, de_test="wilcox", reduction_name="lda",

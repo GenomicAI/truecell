@@ -898,3 +898,188 @@ def test_plot_perturb_score_reports_an_absent_guide_column():
     obj.misc["mixscape"]["PRTB"]["genes"]["G1"]["scores"] = only_pvec
     with pytest.raises(KeyError, match="No guide-label column"):
         plot_perturb_score(obj, target_gene_ident="G1")
+
+
+# ----------------------------------------------------------------------
+# run_mixscape — the mixture is mixtools::normalmixEM, pinned at the NT cells
+# ----------------------------------------------------------------------
+# R references (Seurat 6.0.1, mixtools 2.0.0.1, R 4.6.1). The per-guide case is
+# RunMixscape's loop run verbatim on the matrix _oracle_guide_matrix builds,
+# with set.seed(1) before each normalmixEM, as WhichCells does in RunMixscape.
+
+
+def test_r_random_is_rs_generator():
+    from truecell.mixscape import _RRandom
+
+    # set.seed(7); c(runif(3), rnorm(3, c(0, 1, 2), c(1, 2, 3)),
+    #              rexp(6, rate = c(0.5, 2, 3, 10, 1, 1)))
+    r = [
+        0.98890929785557091, 0.39774545328691602, 0.11569777876138687,
+        -1.477665405833172, 2.6268335079813045, 7.7360279079648233,
+        1.6243877515186906, 0.27281194576062262, 0.87342206943304546,
+        0.075185724092165923, 4.2730718736810216, 0.20463315324323916,
+    ]
+    g = _RRandom(7)
+    got = np.concatenate([
+        g.uniform(size=3),
+        g.normal(np.array([0.0, 1.0, 2.0]), np.array([1.0, 2.0, 3.0])),
+        g.exponential(1.0 / np.array([0.5, 2.0, 3.0, 10.0, 1.0, 1.0])),
+    ])
+    np.testing.assert_allclose(got, r, rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize(
+    "seed,want",
+    [
+        # set.seed(s); normalmix.init's weights loop: seed 4 rejects one pair
+        # (a weight under 0.05), seed 11 two.
+        (4, [0.51432694499743647, 0.48567305500256347]),
+        (11, [0.063450026427961881, 0.93654997357203817]),
+    ],
+)
+def test_start_weights_are_normalmix_inits(seed, want):
+    from truecell.mixscape import _random_lambda, _RRandom
+
+    np.testing.assert_allclose(_random_lambda(_RRandom(seed)), want, rtol=0, atol=1e-15)
+
+
+def test_normalmix_em_pinned_is_mixtools():
+    from truecell.mixscape import _normalmix_em_pinned, _RRandom
+
+    i = np.arange(1, 61)
+    x = 0.5 * np.sin(0.37 * i) + np.where(i % 3 == 0, 1.5, 0.0)
+    nt, g = x[i % 3 != 0], x[i % 3 == 0]
+    mu, sd, _ = _normalmix_em_pinned(
+        x, [nt.mean(), g.mean()], [nt.std(ddof=1), g.std(ddof=1)], _RRandom(1)
+    )
+    # set.seed(1); normalmixEM(x, mu = .., sigma = .., k = 2,
+    #   mean.constr = c(mean(nt), NA), sd.constr = c(sd(nt), NA), maxit = 5000)
+    np.testing.assert_allclose(mu, [0.046127187742155601, 1.5417095379864136], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(sd, [0.35308566287393683, 0.35603194401342192], rtol=0, atol=1e-12)
+    assert mu[0] == nt.mean() and sd[0] == nt.std(ddof=1)     # pinned exactly
+
+
+def test_normalmix_em_restarts_as_mixtools():
+    """A free SD collapsing under 1e-8 restarts from normalmix.init's random
+    values: three times here before the fit holds, as in R."""
+    from truecell.mixscape import _normalmix_em_pinned, _RRandom
+
+    x = np.concatenate([0.3 * np.sin(np.arange(1, 41)), 2 + 1e-10 * np.arange(1, 9)])
+    nt, g = x[:40], x[40:]
+    mu, sd, restarts = _normalmix_em_pinned(
+        x, [nt.mean(), g.mean()], [nt.std(ddof=1), g.std(ddof=1)], _RRandom(1)
+    )
+    assert restarts == 3
+    np.testing.assert_allclose(mu, [0.01423658555695863, 0.00060124839149921247],
+                               rtol=0, atol=1e-12)
+    np.testing.assert_allclose(sd, [0.21669044983764632, 0.30929245730003396],
+                               rtol=0, atol=1e-12)
+
+
+def _oracle_guide_matrix(effect, n_hit):
+    """8 DE genes × (40 NT + 30 guide cells); the first ``n_hit`` guide cells
+    shifted by ``effect`` on genes 1-4. Built the same way in the R oracle."""
+    g = np.arange(1, 9)[:, None]
+    c = np.arange(1, 71)[None, :]
+    dat = 0.8 * np.sin(1.1 * g + 0.37 * c) + 0.3 * np.cos(0.21 * g * c)
+    dat[:4, 40:40 + n_hit] += effect
+    return dat
+
+
+_RUNMIXSCAPE_CASES = [
+    (
+        1.2, 18, 5, 3,
+        [
+            "KO", "KO", "KO", "KO", "KO", "KO", "KO", "KO", "KO", "KO", "KO", "KO",
+            "KO", "KO", "KO", "KO", "KO", "KO", "gene NP", "gene NP", "gene NP",
+            "gene NP", "gene NP", "gene NP", "gene NP", "gene NP", "gene NP",
+            "gene NP", "gene NP", "gene NP",
+        ],
+        [
+            0.98872668325102986, 0.9968962800278014, 0.99945054694940771,
+            0.99991758380488505, 0.99998082557470647, 0.99999014612851334,
+            0.99999095242726221, 0.99998871286378044, 0.99998034494258958,
+            0.99995274634065023, 0.99986938691433735, 0.99953972427503601,
+            0.99704830707172243, 0.97361476978201245, 0.90012666223507909,
+            0.93136154067780863, 0.99055055057981611, 0.99933952052160235,
+            0.0022662426386174071, 0.018734230910198508, 0.054314813843632556,
+            0.053332877333969179, 0.02284021214773297, 0.0087257725724439131,
+            0.006366454340184317, 0.0076155834247979975, 0.0053477871174363555,
+            0.0011189442308145137, 0.00010784566508080214, 1.1663986216396229e-05,
+        ],
+    ),
+    (
+        0.05, 3, 5, 3,
+        [
+            "gene NP", "gene NP", "gene NP", "gene NP", "KO", "KO", "KO", "KO",
+            "gene NP", "gene NP", "gene NP", "gene NP", "gene NP", "gene NP",
+            "gene NP", "gene NP", "gene NP", "gene NP", "gene NP", "gene NP",
+            "gene NP", "KO", "KO", "gene NP", "gene NP", "gene NP", "gene NP",
+            "gene NP", "gene NP", "gene NP",
+        ],
+        [
+            1.6457734519346487e-119, 1.5064055627758572e-61, 5.5770842065454081e-27,
+            0.0021764299154195181, 0.96884677152414533, 0.95812328472426911,
+            0.97706735099139475, 0.87554296042054014, 1.189360583205545e-11,
+            3.2080015717505576e-58, 5.2047292116854925e-110, 5.4028609605559085e-151,
+            9.6585824308145077e-251, 0, 0, 0, 5.5879209471044943e-199,
+            2.1224438611193905e-131, 9.4062364636035541e-79, 1.0708156422066643e-33,
+            1.1768546059367522e-06, 0.97696167922179467, 0.96845806964524439,
+            0.00099572055500309498, 1.0718942324825047e-26, 3.8986952042051715e-36,
+            6.3109650010871307e-41, 2.6171167897860818e-91, 2.921137415916658e-195,
+            1.5812869614930476e-261,
+        ],
+    ),
+    (
+        0.05, 3, 10, 2,
+        [
+            "gene NP", "NP", "NP", "NP", "NP", "NP", "NP", "NP", "NP", "NP", "NP",
+            "gene NP", "gene NP", "gene NP", "gene NP", "gene NP", "gene NP",
+            "gene NP", "NP", "NP", "NP", "NP", "NP", "NP", "NP", "NP", "NP", "NP",
+            "gene NP", "gene NP",
+        ],
+        [
+            1.3190634794345396e-126, 4.6165510016507101e-69, 2.8986010563403276e-33,
+            3.4740989300886988e-06, 0.97629539231962159, 0.96603026546060955,
+            0.97535167133474321, 0.97171878136611778, 2.6922156102157621e-06,
+            1.0410807146762222e-42, 5.6978292486721857e-85, 7.3957713379936945e-124,
+            8.0861094879099183e-227, 0, 0, 6.9711475458204869e-306,
+            1.0732310021884133e-206, 3.8658979194437158e-143, 1.667482919996946e-80,
+            4.7387464766855952e-32, 7.4909017499465559e-08, 0.95460692364001987,
+            0.9641210567532198, 0.13631719296439593, 7.2957377669831521e-20,
+            2.4922835177413239e-28, 1.8155046477035661e-29, 6.497775343854382e-69,
+            3.5105555909709712e-163, 6.90683220721022e-232,
+        ],
+    ),
+]
+
+
+# R keeps a guide whose KO count equals min_cells: the "weak" case, 6 KO cells.
+_RUNMIXSCAPE_CASES.append((0.05, 3, 6, *_RUNMIXSCAPE_CASES[1][3:]))
+
+
+@pytest.mark.parametrize(
+    "effect,n_hit,min_cells,n_iter,states,post", _RUNMIXSCAPE_CASES,
+    ids=["strong", "weak", "weak-too-few-ko", "weak-ko-equals-min-cells"],
+)
+def test_mixscape_em_is_runmixscapes_loop(effect, n_hit, min_cells, n_iter, states, post):
+    from truecell.mixscape import _mixscape_em
+
+    dat = _oracle_guide_matrix(effect, n_hit)
+    got_state, got_post, got_iter, _ = _mixscape_em(
+        dat, list(range(8)), np.arange(40), np.arange(40, 70), 10, min_cells, 1,
+        scale=True,
+    )
+    assert got_iter == n_iter
+    assert list(got_state) == states
+    np.testing.assert_allclose(got_post, post, rtol=1e-9, atol=1e-13)
+
+
+def test_too_few_ko_cells_are_labelled_np():
+    obj, _, _ = _screen_object()
+    calc_perturb_sig(obj)
+    run_mixscape(obj, min_cells=40)          # 50 cells per guide, ~35 KO
+    md = obj.meta_data
+    guide = md["gene"].to_numpy() != "NT"
+    assert (md.loc[guide, "mixscape_class"] == "NP").all()
+    assert (md.loc[guide, "mixscape_class.global"] == "NP").all()

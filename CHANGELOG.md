@@ -108,6 +108,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reshuffled the random stream could fail them. They are now 0.90 and 0.88. The
   spread is recorded as `CLUSTER_SEED_SPREAD`, and a new test fails any floor
   set less than 0.01 under it.
+- **`run_mixscape`'s mixture is now `normalmixEM` as `RunMixscape` calls it;
+  the THP-1 calls match Seurat for every cell.** truecell fit a free
+  two-component sklearn `GaussianMixture` to each round's perturbation scores
+  and called a cell KO on its weighted posterior. `RunMixscape` fits
+  `mixtools::normalmixEM` with the first component's mean and SD fixed at the
+  NT cells' (`mean.constr`, `sd.constr`) and the second started at the current
+  KO cells'. With a constraint set, mixtools runs ECM: posteriors and weights
+  are recomputed between the mean and SD steps. R then calls a cell KO on the
+  likelihood ratio alone, leaving the mixing weights out. truecell now does each
+  of these, plus R's two loop rules: a posterior of exactly 0.5 (or one that
+  cannot be computed) keeps the cell's previous call, and when fewer than
+  `min_cells` cells are left KO, the cells that were KO going into the round
+  are labelled plain `"NP"` and the loop stops. `normalmixEM` draws its starting
+  weights with `runif`, and `RunMixscape` runs `set.seed(1)` (through
+  `WhichCells(seed = 1)`) before every fit. A trace of R showed every fit
+  entering in that state. truecell draws from a copy of R's Mersenne Twister
+  (`runif`, `rnorm` and `rexp` within 9e-16 of R's), so each fit starts where
+  R's does, restarts after a collapsing SD included. `seed` now defaults to 1
+  (it seeded the sklearn mixture before; it now seeds that generator). On the
+  THP-1 tutorial, run from the counts in both languages, all 20,729 calls agree
+  (up from 98.53 %, 304 differed), and KO posteriors agree to 1e-13. Across 8
+  R seeds R's own calls and posteriors did not move, since each fit reseeds.
+  Guards (21 mutants, all killed): R references for the generator, the weight
+  redraw, `normalmixEM` (with and without restarts), and four runs of
+  `RunMixscape`'s loop on a fixed matrix, including the `min_cells` labelling
+  and the case where the KO count equals `min_cells`. One mutant (an exact tie
+  called NP) is equivalent: it needs the two densities to be equal to the bit.
 - **BREAKING: `run_mixscape` and `mixscape_lda` now use every DE gene, and
   `calc_perturb_sig` is Seurat's `PerturbDiff`.** `RunMixscape` and `PrepLDA`
   call `GetMissingPerturb` to compute the signature of any DE gene the `PRTB`
