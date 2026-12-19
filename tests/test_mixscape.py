@@ -388,6 +388,76 @@ def test_lda_deterministic():
     )
 
 
+def _r_prep_lda_block(sig, ref_cols, npcs, scale_max=10.0):
+    """Oracle: Seurat 6.0.1 ``PrepLDA``'s block, written from its source.
+
+    ``ScaleData`` on the guide + NT reference (sample SD, clipped at +scale_max
+    only), ``RunPCA`` = uncentred exact SVD of that scaled reference, then
+    ``ProjectCellEmbeddings``: every cell scaled by the reference's mean/SD
+    (again +scale_max only) and multiplied by the feature loadings.
+    """
+    ref = sig[:, ref_cols]
+    mu = ref.mean(1, keepdims=True)
+    sd = ref.std(1, ddof=1, keepdims=True)
+    sd[sd == 0] = 1.0
+    scaled = np.minimum((sig - mu) / sd, scale_max)
+    _, _, vt = np.linalg.svd(scaled[:, ref_cols].T, full_matrices=False)
+    return scaled.T @ vt[:npcs].T
+
+
+def _lda_block_input(n_de, n_nt, n_guide, n_other, seed=0):
+    """A signature with every feature R's chain is sensitive to.
+
+    A flat noise spectrum (so trailing PCs are only pinned down by an exact
+    solver), a few cells far *below* the reference mean (kept by R's
+    upper-only clip), and a few far *above* it (clipped, which leaves the
+    scaled reference off-centre — so a second centring changes the PCs).
+    """
+    rng = np.random.default_rng(seed)
+    n_all = n_nt + n_guide + n_other
+    sig = rng.standard_normal((n_de, n_all))
+    sig[: n_de // 4, n_nt:n_nt + n_guide] += 1.5          # the guide's response
+    for g in range(0, n_de, 7):
+        sig[g, rng.integers(0, n_nt + n_guide)] = -60.0   # below -10 SD: kept
+        sig[g, rng.integers(0, n_nt + n_guide)] = 60.0    # above +10 SD: clipped
+        sig[g, n_all - 1 - (g % n_other)] = -60.0         # query-only low tail
+    nt_idx = np.arange(n_nt)
+    gene_local = np.arange(n_nt, n_nt + n_guide)
+    return sig, nt_idx, gene_local
+
+
+def _assert_same_block(got, want):
+    # SVD sign is arbitrary per component; everything else must agree.
+    signs = np.sign((got * want).sum(0))
+    np.testing.assert_allclose(got * signs, want, rtol=0, atol=1e-8 * np.abs(want).max())
+
+
+@pytest.mark.parametrize(
+    "n_de, n_nt, n_guide",
+    [
+        (40, 150, 100),     # small block: sklearn would take an exact solver
+        (600, 700, 500),    # >500-gene block: sklearn goes randomized
+    ],
+)
+def test_lda_guide_block_is_seurats_prep_lda(n_de, n_nt, n_guide):
+    """Guard: each guide block is PrepLDA's, not an sklearn PCA of it.
+
+    Replayed on R's own inputs from the THP-1 screen, sklearn PCA plus a
+    symmetric clip changed 342 of 20,729 MixscapeLDA assignments and moved
+    posteriors by up to 0.29; this chain matched R to 1e-10. Mutation-tested:
+    a two-sided clip, a centred PCA (exact solver), sklearn's default PCA,
+    and no clip all fail one or both cases.
+    """
+    from truecell.mixscape import _lda_guide_block
+
+    npcs = 10
+    sig, nt_idx, gene_local = _lda_block_input(n_de, n_nt, n_guide, n_other=200)
+    got = _lda_guide_block(sig, np.arange(n_de), nt_idx, gene_local, npcs, 10.0, 0)
+    want = _r_prep_lda_block(sig, np.concatenate([nt_idx, gene_local]), npcs)
+    assert got.shape == (sig.shape[1], npcs)
+    _assert_same_block(got, want)
+
+
 # ----------------------------------------------------------------------
 # Perturbation scores in misc — what plot_perturb_score reads
 # ----------------------------------------------------------------------
