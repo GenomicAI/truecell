@@ -123,12 +123,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_analysis_defaults.py`; both the symmetric clip and no clip fail it.
   The clip is latent on most data: across all 18 tutorials only pbmc3k (6 values),
   lazy_bpcells (12) and pbmc8k subclustering (82, min −16.0) have a value below −10.
-  lazy_bpcells' report does not change. In pbmc3k and pbmc8k the seed-0 partitions
-  shift slightly (pbmc8k's T/NK compartment now matches Seurat's to the cell,
-  Jaccard 0.9998 → 1.0000). Over 20–30 clustering seeds the old and new clips give
-  indistinguishable ARI distributions (paired Wilcoxon p ≥ 0.05 everywhere), so no
-  band moved. The quoted single-run numbers and the 15 affected figures were
-  updated.
+  lazy_bpcells' report does not change. With vst's loess now R's, pbmc8k
+  subclustering matches Seurat cell for cell at both stages: ARI 1.0000 for the
+  12 global clusters and the 11 T/NK subclusters, the same SNN graph (523,663
+  entries, weights to 2.7e-12) and the same 3,468 T/NK markers. With the
+  symmetric clip it was 0.9975 and 0.9518, with 12 subclusters against 11.
+  pbmc3k's seed-0 ARIs move to 0.945 / 0.957 / 0.966 / 0.942 at 0.4 / 0.5 /
+  0.8 / 1.2 (from 0.963 / 0.979 / 0.898 / 0.962). Over 20 clustering seeds the
+  two clips are indistinguishable at 0.4, 0.5 and 0.8 (paired Wilcoxon p =
+  0.075 / 0.88 / 0.48) and 0.005 lower at 1.2 (median 0.942 vs 0.947, p = 0.040).
+  Seed 0 clears every floor, so no band moved; the sweep does show the 0.5 and
+  1.2 floors sitting inside the seed spread (the 0.5 one with either clip).
+  The quoted numbers and the affected figures were updated.
 - **`mixscape_lda`'s per-guide PCA was not Seurat's `PrepLDA`.** Each guide block
   went through sklearn `PCA`, which centres a second time and switches to a
   randomized solver once a guide has more than 500 DE genes, and the scaled
