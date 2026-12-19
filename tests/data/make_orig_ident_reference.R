@@ -3,6 +3,9 @@
 # Run from tests/data:  Rscript make_orig_ident_reference.R
 # Seurat 6.0.1, SeuratObject 5.4.0, R 4.6.1.
 suppressPackageStartupMessages({library(Seurat); library(jsonlite)})
+# factor() sorts levels by the collation locale; a UTF-8 session puts "a" before
+# "A". truecell sorts by code point, which is R's C locale.
+invisible(Sys.setlocale("LC_COLLATE", "C"))
 mk <- function(names, ...) {
   m <- matrix(1, 3, length(names), dimnames = list(paste0("g", 1:3), names))
   w <- character(0)

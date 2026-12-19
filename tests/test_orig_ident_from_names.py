@@ -24,9 +24,9 @@ R = json.loads((Path(__file__).parent / "data" / "orig_ident_r_reference.json").
 CASES = [k for k in R if k != "seurat"]
 
 
-def _make(args):
+def _make(args, use_v5=True):
     names = args["names"]
-    kw = {}
+    kw = {"use_v5": use_v5}
     if "names.field" in args:
         kw["names_field"] = args["names.field"][0]
     if "names.delim" in args:
@@ -49,7 +49,8 @@ def test_the_reference_is_seurat_6():
 @pytest.mark.parametrize("use_v5", [True, False])
 def test_orig_ident_and_identities_are_seurats(case, use_v5):
     r = R[case]
-    obj, warned = _make(r["args"])
+    obj, warned = _make(r["args"], use_v5)
+    assert type(obj.get_assay()).__name__ == ("Assay5" if use_v5 else "Assay")
     orig = obj.meta_data["orig.ident"]
     assert list(orig.astype(str)) == r["orig"]
     assert list(orig.cat.categories) == r["levels"]
@@ -89,3 +90,41 @@ def test_names_field_counts_from_one():
     with pytest.raises(ValueError, match="counts from 1"):
         tc.create_truecell_object(sp.csc_matrix(np.ones((3, 2))), cell_names=["a_1", "b_2"],
                                   names_field=0)
+
+
+# Seurat 6.0.1's AggregateExpression / AverageExpression(return.seurat = TRUE)
+# on 8 cells, celltype T/B alternating, donor d1 d1 d2 d2 repeated, identities
+# x x x x y y y y: Idents are the group labels, orig.ident the labels or, with
+# "ident" in group.by, the identity field, and the project "Aggregate" or
+# "Average". (Seurat's AverageExpression also renames the pseudo-cells
+# Cell_1..; truecell keeps the labels.)
+PSEUDOBULK_R = {
+    ("celltype", "donor"): (["B_d1", "B_d2", "T_d1", "T_d2"], ["B_d1", "B_d2", "T_d1", "T_d2"]),
+    ("donor", "ident"): (["d1_x", "d1_y", "d2_x", "d2_y"], ["x", "y", "x", "y"]),
+    ("celltype",): (["B", "T"], ["B", "T"]),
+}
+
+
+def _pseudobulk_source():
+    obj = tc.create_truecell_object(
+        sp.csc_matrix(np.random.default_rng(1).poisson(5, (5, 8)).astype(float)),
+        feature_names=[f"g{i}" for i in range(1, 6)], cell_names=[f"c{i}" for i in range(1, 9)],
+        project="src")
+    obj.meta_data["celltype"] = ["T", "B"] * 4
+    obj.meta_data["donor"] = ["d1", "d1", "d2", "d2"] * 2
+    obj.idents = pd.Categorical(["x"] * 4 + ["y"] * 4)
+    return obj
+
+
+@pytest.mark.parametrize("group_by", list(PSEUDOBULK_R))
+@pytest.mark.parametrize("fn, project", [(tc.aggregate_expression, "Aggregate"),
+                                          (tc.average_expression, "Average")])
+def test_pseudobulk_objects_take_seurats_identities(group_by, fn, project):
+    idents, orig = PSEUDOBULK_R[group_by]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out = fn(_pseudobulk_source(), group_by=list(group_by), return_object=True)
+    assert [str(i) for i in out.idents] == idents
+    assert list(pd.Categorical(out.idents).categories) == sorted(idents)
+    assert list(out.meta_data["orig.ident"]) == orig
+    assert out.project_name == project

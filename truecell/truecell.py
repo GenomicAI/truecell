@@ -701,13 +701,21 @@ def create_truecell_object(
     names_field, names_delim : Seurat's ``names.field`` and ``names.delim``.
                    ``orig.ident`` and the identities are field ``names_field``
                    (1-based; ``"1,2"`` or ``[1, 2]`` joins several) of each
-                   cell name split on ``names_delim``, a regular expression, as
+                   cell name split on ``names_delim``, as SeuratObject's
                    ``CreateSeuratObject`` does: ``S1_AAAC`` gives ``S1``. They
                    are the project name instead when a name has no such field
                    (with a warning), or when the fields give more than 100
-                   values, none, or one per cell, as for 10x barcodes. Levels
-                   are sorted by code point, as R's C locale sorts them.
+                   values, none, or one per cell, as for 10x barcodes.
                    Generated names (no ``cell_names``) always give the project.
+                   ``names_delim`` is a Python ``re`` pattern; R reads it as
+                   its own regular expression, and the two agree on plain
+                   delimiters and simple patterns (``"-"``, ``"\\."``,
+                   ``"[._]"``) but not on POSIX classes such as
+                   ``[[:punct:]]``. ``names_field`` below 1 is an error where
+                   R would quietly fall back. Levels are sorted by code point,
+                   as R sorts them in the C locale (``Rscript`` with no
+                   ``LANG``); an R session in a UTF-8 locale puts ``a`` before
+                   ``A`` instead.
     """
     key = f"{assay.lower()}_"
 
@@ -786,6 +794,10 @@ def _r_strsplit(string: str, pattern: str) -> list[str]:
         return []
     if pattern == "":
         return list(string)
+    if re.escape(pattern) == pattern:
+        # A plain delimiter: str.split, dropping the one trailing empty piece.
+        pieces = string.split(pattern)
+        return pieces[:-1] if pieces[-1] == "" else pieces
     rx = re.compile(pattern)
     out: list[str] = []
     rest = string

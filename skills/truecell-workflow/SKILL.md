@@ -52,8 +52,9 @@ Sources: `truecell.io.read_10x(dir)` for a 10x matrix directory,
 Construction writes `orig.ident`, `nCount_RNA`, `nFeature_RNA` into `meta_data`.
 `orig.ident` and the starting identities come from the cell names as in Seurat:
 the text before the first `_` (`names_field=1`, `names_delim="_"`), so
-`S1_AAAC` gives `S1`. Plain 10x barcodes give one value per cell, so they get the
-project name instead.
+`S1_AAAC` gives `S1`. They are the project name instead when the names give one
+value per cell (plain 10x barcodes), more than 100 values, or a name lacks the
+field (with a warning).
 
 ## Step 2 — QC
 

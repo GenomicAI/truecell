@@ -87,7 +87,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 
 | Task | R (Seurat) | Python (truecell) |
 |---|---|---|
-| Create object | `CreateSeuratObject(counts, min.cells, min.features)` | `create_truecell_object(counts, min_cells=, min_features=)` |
+| Create object | `CreateSeuratObject(counts, min.cells, min.features, names.field, names.delim)` | `create_truecell_object(counts, min_cells=, min_features=, names_field=, names_delim=)` |
 | % mito | `PercentageFeatureSet(obj, pattern="^MT-")` | `percentage_feature_set(obj, pattern=r"^MT-")` |
 | Normalize | `NormalizeData(obj, normalization.method, scale.factor)` | `normalize_data(obj, normalization_method=, scale_factor=)` |
 | CLR (ADT) | `NormalizeData(obj, method="CLR", margin=2)` | `normalize_data(obj, normalization_method="CLR", margin=2)` |
