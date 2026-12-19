@@ -46,8 +46,8 @@ same runs on Linux x86-64.
 
 | # | Tutorial | Dataset | Key Concepts | Complexity |
 |---|----------|---------|--------------|-----------|
-| 1 | [PBMC 3k — Guided Clustering](pbmc3k_tutorial.md) | 3,000 PBMCs · 10x Genomics (2016) | QC · Normalization · HVG/VST · PCA · Louvain · UMAP · Markers. **Compared end to end**, both sides running their own pipeline: the same 2,638 barcodes survive QC, 1,998/2,000 variable features shared, PCA matched \|r\| **0.9986**, clusters at **ARI 0.928** (9 vs 9), and on the three clusters whose cells match exactly the marker tables are **identical gene sets** agreeing to 4.6e-14 | Beginner |
-| 2 | [PBMC 8k — Advanced Subclustering](advanced_pbmc8k_subclustering.md) | 8,400 PBMCs · GRCh38 · 10x Genomics | All of Tutorial 1 + subclustering, hierarchical cell-type gating, T/NK annotation. **Both stages compared by barcode**: same 7,475 cells after QC, global clusters at **ARI 0.983**, and the T/NK compartment handed to stage 2 matches at **Jaccard 0.9998** (4,634 of 4,635 cells) — subclusters then at ARI 0.934 and subset labels **96.3%** concordant | Intermediate |
+| 1 | [PBMC 3k — Guided Clustering](pbmc3k_tutorial.md) | 3,000 PBMCs · 10x Genomics (2016) | QC · Normalization · HVG/VST · PCA · Louvain · UMAP · Markers. **Compared end to end**, both sides running their own pipeline: the same 2,638 barcodes survive QC, 1,999/2,000 variable features shared (the other an exact tie), PCA matched \|r\| **0.9994**, clusters at **ARI 0.957** (9 vs 9), and on the three clusters whose cells match exactly the marker tables are **identical gene sets** agreeing to 4.6e-14 | Beginner |
+| 2 | [PBMC 8k — Advanced Subclustering](advanced_pbmc8k_subclustering.md) | 8,400 PBMCs · GRCh38 · 10x Genomics | All of Tutorial 1 + subclustering, hierarchical cell-type gating, T/NK annotation. **Both stages compared by barcode**: same 7,475 cells after QC, global clusters at **ARI 1.0000**, the T/NK compartment handed to stage 2 at **Jaccard 1.0000** (all 4,635 cells), and subclusters at **ARI 1.0000**: both stages match Seurat cell for cell | Intermediate |
 | 3 | [CBMC CITE-seq — Multimodal](multimodal_citeseq.md) | 8,600 CBMCs · RNA + 13 surface proteins | Multi-assay objects · CLR normalization · Protein feature plots · RNA-protein comparison · WNN joint clustering. **Compared per protein and per cell**: CLR to **4.9e-15**, WNN modality weights at Pearson **0.9838** over 8,617 shared barcodes, cell-type labels **98.72%** concordant, the same 21 WNN clusters (RNA alone: 15 against Seurat's 16). Settled the long-open progenitor question — it was a labelling difference, not a WNN one | Advanced |
 | 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes — `detection_rate`/`gmean` to machine precision, intercept and theta at **Spearman 1.0000**, the 3,848 non-overdispersed genes exactly the same set, residual variance at 0.9986; both arms now agree on cluster count (12 and 11) | Advanced |
 | 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` — verified to 8 s.f. vs R Seurat | Spatial |
@@ -61,7 +61,7 @@ same runs on Linux x86-64.
 | 13 | [The Object Model Itself](objects_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | The **container**, not an algorithm: `Cells`/`Features` · the v5 layered assay (`Layers`/`LayerData`/`split`/`JoinLayers`) · `Key` · `Embeddings`/`Loadings`/`Stdev` · `Graphs` · `FetchData` · `Idents`/`WhichCells`/`RenameIdents`/`subset` · `Command` — **91 of 91 anchors match exactly**, no tolerance (the two neighbour-graph anchors closed by PR #55); **caught eleven bugs, all fixed** (a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log) | Advanced |
 | 14 | [Spatial Statistics & the Spatial Container](svf_vignette.md) | 36,602 cells · 248 genes · 10x Xenium mouse brain | The spatial **container** and the one spatial **statistic** never checked against R: `LoadXenium` ↔ `load_xenium` · `CreateFOV`/`CreateCentroids`/`CreateSegmentation` ↔ `create_fov`/`create_centroids`/`create_segmentation` · `GetTissueCoordinates` · `Radius` · `FindSpatiallyVariableFeatures` ↔ `find_spatially_variable_features` — **39 of 39 anchors match exactly**; Moran's I to **1.6e-14** and 10/10 of Seurat's top genes, on a slide R cannot hold in memory; **caught three bugs, all fixed** (Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons) | Advanced |
 | 15 | [The Differential-Expression Test Suite](de_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | All **nine** `find_markers` tests against `FindMarkers` — `wilcox` · `t` · `bimod` · `LR` · `negbinom` · `poisson` · `roc` · `MAST` · `DESeq2` — on a shared cell assignment so no clustering difference can pose as a DE difference. **All eight p-value tests reproduce Seurat's top 50 exactly**, `DESeq2` included now that it runs Seurat's per-cell test; `avg_log2FC` to **1.8e-15**; **caught two bugs, both fixed** (Seurat's pseudocount on the group mean instead of the sum, which also changed which genes `logfc_threshold` returned; and a moment-dispersion LRT where Seurat runs an ML-dispersion Wald test) | Advanced |
-| 16 | [Out of Core — `LazyMatrix` vs BPCells](lazy_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | truecell's on-disk layer against **BPCells**, Seurat's: `write_lazy_matrix`/`open_lazy_matrix` ↔ `write_matrix_dir`/`open_matrix_dir` · streaming `LogNormalize`/`VST`/`ScaleData` ↔ Seurat's `IterableMatrix` methods · `.CalcN` · storage formats. **14 of 14 anchors match**, 1998/2000 variable features shared with Seurat. The finding is each tool against *itself*: truecell's on-disk and in-memory paths are **bit-identical**, Seurat's differ by 1.0e-06 and pick a different variable feature. **Caught seven bugs, all fixed** (five functions that densified the whole store — so going on disk *raised* peak memory 4.6× — a constructor that ended laziness before analysis began, and a LOESS whose fit moved 28.8 % under a 1e-15 nudge) | Advanced |
+| 16 | [Out of Core — `LazyMatrix` vs BPCells](lazy_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | truecell's on-disk layer against **BPCells**, Seurat's: `write_lazy_matrix`/`open_lazy_matrix` ↔ `write_matrix_dir`/`open_matrix_dir` · streaming `LogNormalize`/`VST`/`ScaleData` ↔ Seurat's `IterableMatrix` methods · `.CalcN` · storage formats. **15 of 15 anchors match**, 1999/2000 variable features shared with Seurat (the other an exact tie). The finding is each tool against *itself*: truecell's on-disk and in-memory paths are **bit-identical**, Seurat's differ by 1.0e-06 and pick a different variable feature. **Caught seven bugs, all fixed** (five functions that densified the whole store — so going on disk *raised* peak memory 4.6× — a constructor that ended laziness before analysis began, and a LOESS whose fit moved 28.8 % under a 1e-15 nudge) | Advanced |
 | 17 | [Visium — the Spatial Container](visium_vignette.md) | 2,695 spots · 10x V1_Mouse_Brain_Sagittal_Anterior | The Visium loader and container: `Load10X_Spatial`/`Read10X_Image` ↔ `load_visium` · `VisiumV2` · `ScaleFactors` · `Radius` · `GetTissueCoordinates` · `SpatialDimPlot` ↔ `spatial_dim_plot` — **24 of 24 anchors match**, 17 exactly, coordinates to `max\|dx\| = 0`. **The first tutorial where Seurat is the one that's wrong**: it stores `spot_diameter_fullres` in the FOV's `radius`, which the slide's fixed 100 µm pitch shows is a diameter, and `Radius()` on its own `VisiumV2` returns `NULL`. **Caught one truecell bug** (the tissue image came back 255× apart depending on whether matplotlib or Pillow was installed) and **aligned three defaults** to Seurat | Spatial |
 | 18 | [Anchor Internals — CCA & RPCA](anchors_vignette.md) | 2,400 cells · CTRL/STIM · ifnb (Kang 2018) | Both anchor paths at the level of the anchors and embeddings themselves, not the clustering they produce: v4 `FindIntegrationAnchors` ↔ `find_integration_anchors` · `IntegrateData` ↔ `integrate_data` · `RunCCA` · `ReciprocalProject` · `ScoreAnchors` · `FilterAnchors` · `FindWeights`; v5 `IntegrateLayers` ↔ `integrate_layers` · `IntegrateEmbeddings` — **RPCA agrees on 100 % of Seurat's v4 anchors** (649/649) and **30/30 PCs** on the v5 embedding, up from 1/30; CCA v4 anchors **99.9 %**, up from 70.0 %. **Caught eighteen bugs, all fixed** — CCA standardizing vs L2-normalizing, sklearn's randomized SVD drifting reciprocal-PCA's trailing PCs, `integrate_layers` silently running v4's `IntegrateData` behind the v5 `IntegrateEmbeddings` name, and a symmetrized KNN graph plus a missing SNN diagonal | Advanced |
 
@@ -224,25 +224,25 @@ python tutorials/generate_plots.py     # writes tutorials/figures/
 | `10_marker_heatmap.png` | Top-10 markers per cluster heatmap |
 | `11_umap_labeled.png` | UMAP with cell-type labels |
 
-**Measured against R Seurat 5.5.1** — run `Rscript tutorials/pbmc3k_verify.R`
+**Measured against R Seurat 6.0.1** — run `Rscript tutorials/pbmc3k_verify.R`
 then `python tutorials/pbmc3k_tutorial.py --report`. Both sides run their own
 pipeline from the same 10x bytes; nothing is pinned across them.
 
 | Step | truecell vs Seurat |
 |------|------------------|
 | Cells surviving QC | **the same 2,638 barcodes**, nCount/nFeature exact, percent.mt to 5.3e-15 |
-| VST per gene, all 13,714 | mean 4.8e-14, variance 1.6e-11, `variance.expected` 2.5e-2 and `variance.standardized` 2.6e-2 relative — the whole gap is the LOESS fit |
-| The 2,000 variable features | **1,998 shared**; the two swaps are genes 0.03 apart in a LOESS fit, at ranks 1,982–2,000 |
-| PCA, the 10 dims clustering uses | matched \|r\| mean **0.9986**, min 0.9905, no reordering |
+| VST per gene, all 13,714 | mean 5.0e-15, variance 4.9e-15, `variance.expected` 2.6e-13 and `variance.standardized` 2.6e-13 relative — the LOESS is R's interpolating surface, ported |
+| The 2,000 variable features | **1,999 shared**; the other is an exact tie at rank 2,000 (HEMGN and GINS2 have identical counts), which R breaks by one ulp |
+| PCA, the 10 dims clustering uses | matched \|r\| mean **0.9994**, min 0.9950, no reordering; on Seurat's own 2,000 features the stdev agrees to 4.3e-6 |
 | kNN graph | **52,760 = 2,638 × 20 on both** |
-| Clusters at resolution 0.5 | truecell **9**, Seurat **9**, numbered alike — ARI **0.928**, 2,562/2,638 cells agree |
-| Clusters across the sweep | 0.4 → 9 vs 9 (ARI 0.919) · 0.8 → 11 vs 11 (0.943) · 1.2 → 11 vs 12 (0.925). The cluster **count** matches at every resolution except 1.2 |
-| Markers on the three clusters whose cells match exactly | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 4.9e-15, 5.3e-15 and 4.6e-14 respectively |
+| Clusters at resolution 0.5 | truecell **9**, Seurat **9**, numbered alike — ARI **0.957**, 2,594/2,638 cells agree |
+| Clusters across the sweep | 0.4 → 9 vs 9 (ARI 0.945) · 0.8 → 11 vs 11 (0.966) · 1.2 → 11 vs 12 (0.942); over 20 clustering seeds the medians are 0.968 / 0.957 / 0.909 / 0.942 at 0.4 / 0.5 / 0.8 / 1.2 |
+| Markers on the three clusters whose cells match exactly | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 6.4e-15, 6.7e-15 and 4.6e-14 respectively |
 
-The DC split is the honest caveat: at resolution 0.5 a 32-cell dendritic-cell
-population sits on the boundary, and the two runs land on opposite sides of it.
-Tutorial 2 shows the same boundary going the other way — there truecell resolves
-DC from Platelet and Seurat merges them.
+What is left is the Naive CD4 T / CD8 T boundary (683/297 cells here, 711/270 in
+Seurat), downstream of the one tied variable feature. The 32-cell dendritic-cell
+population, which used to sit on a boundary, holds the same 32 cells in both
+runs. In Tutorial 2, a harder dataset, both stages match Seurat cell for cell.
 
 ---
 
@@ -286,11 +286,11 @@ tutorials/pbmc8k_subclustering_verify.R` then
 | Step | truecell vs Seurat |
 |------|------------------|
 | Cells surviving QC | **the same 7,475 barcodes**, metrics exact to 5.3e-15 |
-| Stage 1 — global clusters | truecell **12**, Seurat **12**; ARI **0.983**, 7,413/7,475 cells agree |
-| Broad lineage label, per cell | **0.9964** |
-| **The compartment handed to stage 2** | **Jaccard 0.9998** — 4,634 of 4,635 T/NK cells are the same barcodes |
-| Stage 2 — T/NK subclusters | truecell **11**, Seurat **11**; ARI **0.934** on the shared cells |
-| T/NK subset label, per cell | **0.9629**; subset sizes agree except CD4 memory and CD8 T, 149 cells apart |
+| Stage 1 — global clusters | truecell **12**, Seurat **12**; ARI **1.0000**, all 7,475 cells agree; SNN graph 523,663 entries on both |
+| Broad lineage label, per cell | **1.0000** |
+| **The compartment handed to stage 2** | **Jaccard 1.0000** — all 4,635 T/NK cells are the same barcodes |
+| Stage 2 — T/NK subclusters | truecell **11**, Seurat **11**; ARI **1.0000**; 3,468 markers on both |
+| T/NK subset label, per cell | **1.0000**; every subset the same size |
 | kNN graph | **149,500 = 7,475 × 20 on both** |
 
 The compartment Jaccard is the load-bearing number. Everything in stage 2 is
@@ -299,10 +299,10 @@ wrong global clusters would still produce a compartment, still produce
 subclusters, and still pass a count check — which is why the handoff compares
 barcodes rather than sizes.
 
-The extra truecell cluster is the mirror image of Tutorial 1's caveat: Seurat's
-100-cell cluster 11 holds both Platelet and DC, and truecell splits it in two
-(54 DC + 53 Platelet). Here truecell resolves what Seurat merges; on PBMC 3k it
-is the other way round. Neither run is uniformly finer than the other.
+Nothing is left to explain. The last difference was `scale_data` clipping
+the negative tail at −10, which Seurat leaves alone; with that clip stage 1 sat
+at ARI 0.9975 and stage 2 at 0.9518. Seurat's 100-cell Platelet/DC cluster 11 is
+the same 100 cells in truecell.
 
 ---
 
@@ -1025,8 +1025,8 @@ python tutorials/generate_lazy_plots.py
 
 | Comparison | Agreement |
 |---|---:|
-| Anchors matching Seurat | **14 / 14** (7 exact) |
-| Variable features shared with Seurat's in-memory run | 1998 / 2000 |
+| Anchors matching Seurat | **15 / 15** (8 exact) |
+| Variable features shared with Seurat's in-memory run | 1999 / 2000 (the other an exact tie) |
 | truecell on-disk vs in-memory, normalised values | **0 — bit-identical** (Seurat's own: 1.02e-06) |
 | truecell on-disk vs in-memory, variable features agreeing | **2000 / 2000** (Seurat's own: 1999 / 2000) |
 | DE tests supported out of core | **all 8** (Seurat's IterableMatrix: `wilcox` only) |

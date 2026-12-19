@@ -48,7 +48,11 @@ FIGURES.mkdir(exist_ok=True)
 # label from position 7 on: the platelet cluster (14 cells, PPBP 5.85) was
 # captioned "DC" in the annotated UMAP and no cluster carried "Platelet" at all.
 # Before that, 1<->2 and 3<->4 were transposed and the monocyte compartment wore
-# T-cell names. Both shipped. `test_cell_type_map_matches_the_markers` now pins
+# T-cell names. Both shipped. Clusters 1 and 2 are a 480/473-cell pair, so the
+# size order between them is fragile: it flipped twice, most recently when
+# `scale_data` stopped clipping the negative tail and CD14+ Mono became 1, as in
+# Seurat (478/471). The map follows this pipeline, not Seurat's numbering, and
+# now matches both. `test_cell_type_map_matches_the_markers` now pins
 # the labels *and* the cluster ids against the data, and CI's tutorials job runs
 # it. Run it before changing anything here:
 #

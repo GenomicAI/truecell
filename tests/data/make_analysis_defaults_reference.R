@@ -9,6 +9,10 @@
 #               embedding column, the negative half reversed back, unlisted
 #   * scale_data - ScaleData on a dense matrix, the call RunMixscape makes when
 #               slot = "scale.data" and PrepLDA makes before its PCA
+#   * scale_data_paths - ScaleData on a Seurat object's layer, through the
+#               default, do.scale = FALSE, vars.to.regress and block paths:
+#               every one clips the upper tail at scale.max and not the lower;
+#               with do.center = FALSE each divides by the root mean square
 suppressPackageStartupMessages({
   library(Seurat)
   library(SeuratObject)
@@ -68,6 +72,32 @@ m[3, 1] <- 40
 m[4, 2] <- -40
 scaled <- ScaleData(m, features = rownames(m), verbose = FALSE)
 ref$scale_data <- list(input = unname(m), scaled = unname(scaled))
+
+# ---- ScaleData on an object, every path ---------------------------------------
+# Same matrix as a sparse counts layer. Row 3's outlier scores +12 (clipped);
+# row 4's scores -12 and, with do.scale = FALSE, the centred values reach +-40.
+obj <- suppressWarnings(CreateSeuratObject(counts = as(m, "dgCMatrix")))
+set.seed(11)
+obj$cov <- round(rnorm(ncol(m)), 3)
+paths <- list(
+  default = list(),
+  no_scale = list(do.scale = FALSE),
+  regress = list(vars.to.regress = "cov"),
+  regress_no_scale = list(vars.to.regress = "cov", do.scale = FALSE),
+  block = list(min.cells.to.block = 10, block.size = 1),
+  # do.center = FALSE: every path divides by the root mean square,
+  # sqrt(sum(x^2) / (n - 1)), not by the standard deviation.
+  no_center = list(do.center = FALSE),
+  no_center_block = list(do.center = FALSE, min.cells.to.block = 10, block.size = 1),
+  no_center_regress = list(do.center = FALSE, vars.to.regress = "cov"),
+  no_center_no_scale = list(do.center = FALSE, do.scale = FALSE)
+)
+ref$scale_data_paths <- list(cov = unname(obj$cov))
+for (nm in names(paths)) {
+  o <- do.call(ScaleData, c(list(obj, layer = "counts", features = rownames(obj),
+                                 verbose = FALSE), paths[[nm]]))
+  ref$scale_data_paths[[nm]] <- unname(as.matrix(LayerData(o, layer = "scale.data")))
+}
 
 writeLines(toJSON(ref, auto_unbox = TRUE, digits = 22, pretty = FALSE), out_path)
 cat("wrote", out_path, "\n")

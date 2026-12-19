@@ -380,9 +380,14 @@ def test_jackstraw_null_is_calibrated_on_noise_pcs():
     The observable: on a PC carrying no structure, a correct permutation null
     yields roughly uniform empirical p-values (median near 0.5). The fixed-basis
     null crushed those medians to ~0.25 and pushed 8-13 % of features below
-    1e-5; the refit null gives medians ≥ 0.45 and under 2 %. On real pbmc3k data
-    the same defect put 109-203 features below threshold on PCs 14-20, where R
-    finds 0-5.
+    1e-5. On real pbmc3k data the same defect put 109-203 features below
+    threshold on PCs 14-20, where R finds 0-5.
+
+    The floors come from 40-seed sweeps, not one run. The refit null's smallest
+    noise-PC median spans 0.348-0.53 (at most 2.7 % of features below 1e-5);
+    the fixed-basis defect, put back for the sweep, never exceeds 0.263 (7.3-18 %
+    below 1e-5). A 0.40 floor sat inside the correct spread: seed 0 lands on
+    0.400 on one BLAS and 0.39 on another, depending only on feature order.
     """
     from truecell.jackstraw import jack_straw
 
@@ -392,8 +397,58 @@ def test_jackstraw_null_is_calibrated_on_noise_pcs():
     noise = emp[:, 4:]                              # PC 5-10 carry no structure
     medians = np.median(noise, axis=0)
     frac_sig = (noise <= 1e-5).mean(axis=0)
-    assert medians.min() >= 0.40, f"null too tight, medians {medians}"
+    assert medians.min() >= 0.30, f"null too tight, medians {medians}"
     assert frac_sig.max() <= 0.05, f"too many significant noise features {frac_sig}"
+
+
+def test_jackstraw_refit_is_run_pcas_estimator():
+    """Regression: the null must be refit with the estimator that made the observed loadings.
+
+    R's ``JackRandom`` calls ``RunPCA``, so the null and observed loadings come from
+    the same ``irlba`` fit of the uncentred ``t(scale.data)``. truecell's refit used
+    ``sklearn.decomposition.PCA`` instead. That centres each feature, and clipped
+    ``scale.data`` rows are not zero-mean. Above 500 cells it also switches to the
+    randomized solver, which drifts on trailing components. Replayed on R's own
+    permuted pbmc3k matrices, the sklearn null loadings were up to 0.1 off R's on
+    PCs 8-20 and inflated the null maximum. Over 60 seeds truecell's cutoff then sat
+    a PC below R's (mode 13 against 15, Mann-Whitney p = 1e-8). The fixed refit
+    matches R to 1e-13 through PC 16, and the two 60-seed spreads agree (p = 0.46).
+
+    The invariant: refitting the *unpermuted* matrix must give back the reduction's
+    own loadings. The fixture has the two conditions that exposed the defect: 600
+    cells (sklearn goes randomized) and rare genes that ScaleData clips at 10
+    (non-zero row means, so centring changes the answer).
+    """
+    from truecell.jackstraw import _refit_loadings, _scaled_matrix_for_reduction
+    from truecell.preprocessing import scale_data
+    from truecell.reduction import run_pca
+    from truecell.truecell import create_truecell_object
+
+    rng = np.random.default_rng(1)
+    n_genes, n_cells = 120, 600
+    base = rng.poisson(0.8, size=(n_genes, n_cells)).astype(float)
+    base[:15, :300] += 4.0                          # one real axis
+    base[100:, :] = 0.0
+    for g in range(100, n_genes):                   # rare genes: z > 10, clipped
+        base[g, rng.choice(n_cells, size=2, replace=False)] = 5.0
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(base), assay="RNA",
+        feature_names=[f"g{i}" for i in range(n_genes)],
+        cell_names=[f"c{i}" for i in range(n_cells)],
+    )
+    normalize_data(obj)
+    find_variable_features(obj, nfeatures=n_genes)
+    scale_data(obj)
+    run_pca(obj, n_pcs=30)
+    dr = obj.reductions["pca"]
+
+    X, _ = _scaled_matrix_for_reduction(obj, dr, "scale.data")
+    assert np.abs(X.mean(axis=1)).max() > 1e-3, "fixture lost its clipped rows"
+
+    ndims = 20
+    refit = _refit_loadings(X, ndims, seed=0)
+    observed = np.asarray(dr.feature_loadings)[:, :ndims]
+    np.testing.assert_allclose(np.abs(refit), np.abs(observed), atol=1e-8)
 
 
 def test_jackstraw_stores_the_null_scores():

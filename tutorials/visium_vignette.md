@@ -31,7 +31,7 @@ tool.
 
 ## Result
 
-**24 of 24 compared anchors match**, 17 of them exactly. Coordinates agree to
+**26 of 26 compared anchors match**, 17 of them exactly. Coordinates agree to
 `max|dx| = max|dy| = 0` across all 2,695 spots, all four scale factors are
 exact, and the tissue image matches to **1.68e-08** — float32 epsilon.
 
@@ -145,26 +145,25 @@ the same frame, and `coords$cell` ported from R would fail on it. Both now.
 
 ---
 
-## The one real residual
+## The loess, which was the one real residual
 
-`variance.standardized` differs, the two tools select **1995 of the same 2000**
-variable features, and the PCA that follows differs by 1.9e-3. That chain is
-unchanged from the out-of-core tutorial: truecell's `_loess2` is a NumPy
-local-quadratic fit and R's `loess` is the cloess Fortran with kd-tree
-interpolation.
+Until vst's loess was ported, `variance.standardized` differed, the two tools
+selected **1995 of the same 2000** variable features, and the PCA that followed
+differed by 1.9e-3. Re-running that PCA on Seurat's own 2000 features brought
+it to 2.49e-05, which showed the decomposition was fine and the gap was the
+five features upstream of it. The out-of-core tutorial traces that gap to the
+loess: truecell fitted every point directly, while R interpolates over a
+kd-tree.
 
-The question worth answering is whether the PCA is *also* wrong. It is not:
+With `_loess_interpolate` porting R's surface, the chain closes:
 
-![the PCA gap](figures_visium/py_03_pca_isolation.png)
+| | before | now |
+|---|---|---|
+| `variance.standardized`, head | reported only | **3.8e-14** (matched) |
+| variable features shared | 1995 / 2000 | **2000 / 2000** |
+| PCA stdev, head | 1.9e-3, reported only | **7.8e-15** (matched) |
 
-| PCA stdev, max relative difference vs Seurat | |
-|---|---|
-| on truecell's own 2000 features | 0.00194 |
-| **on Seurat's 2000 features** | **2.49e-05** |
-
-**78× closer** given the same input. The decomposition is fine; the gap is the
-five features upstream of it. So `pca.stdev_head` is reported rather than
-matched — asserting a loose tolerance on it would have hidden exactly this.
+Both former residuals are now matched anchors at 1e-12, which is the 24 → 26.
 
 ---
 

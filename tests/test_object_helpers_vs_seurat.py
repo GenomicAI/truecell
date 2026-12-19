@@ -257,34 +257,24 @@ def test_hvf_info_matches_seurat(method):
     _check_table(tc.hvf_info(obj, method=method, status=True), R["hvf_info"][f"{method}_status"])
 
 
-#: vst's expected variance comes from loess. truecell fits each point directly and
-#: R's loess interpolates over a kd-tree, a documented difference
-#: (tutorials/lazy_vignette.md): up to 2.5e-2 on pbmc3k, 4.7e-2 on this 123-feature
-#: fixture, where interpolation weighs more. Measured, with headroom.
-VST_LOESS_RTOL = 0.06
+#: vst's expected variance comes from R's loess, whose default surface fits at
+#: the vertices of a kd-tree and interpolates between them by cubic Hermite.
+#: `_loess_interpolate` ports that surface; the residual on this fixture is
+#: 7e-15 (it was 4.7e-2 when truecell fitted each point directly).
+VST_LOESS_RTOL = 1e-12
 
 
-def test_hvf_info_vst_matches_seurat_up_to_the_loess():
+def test_hvf_info_vst_matches_seurat():
+    """vst is exact too, loess included: every column, the selection and the rank."""
     obj = _hvf_object("vst", nfeatures=25)
-    want = R["hvf_info"]["vst_status"]
-    got = tc.hvf_info(obj, status=True)
-    loess_cols = ("variance.expected", "variance.standardized")
-    _check_table(got, want, skip=(*loess_cols, "variable", "rank"))
-    for col in loess_cols:
-        np.testing.assert_allclose(got[col].to_numpy(float), _r_numbers(want["values"][col]),
-                                   rtol=VST_LOESS_RTOL, err_msg=col)
-    # The status columns describe truecell's own selection, rank by rank.
-    selected = obj.get_assay().variable_features
-    assert list(got.index[got["variable"]]) == [f for f in got.index if f in set(selected)]
-    assert got.loc[selected, "rank"].tolist() == list(range(1, 26))
-    assert got["rank"].isna().sum() == len(got) - 25
-    overlap = len(set(selected) & set(R["hvf_info"]["vst_variable"]))
-    assert overlap >= 24, overlap
+    assert obj.get_assay().variable_features == R["hvf_info"]["vst_variable"]
+    _check_table(tc.hvf_info(obj, status=True), R["hvf_info"]["vst_status"],
+                 rtol=VST_LOESS_RTOL)
 
 
 def test_hvf_info_without_status_is_seurats_four_columns():
     got = tc.hvf_info(_hvf_object("vst"))
-    _check_table(got, R["hvf_info"]["vst"], skip=("variance.expected", "variance.standardized"))
+    _check_table(got, R["hvf_info"]["vst"], rtol=VST_LOESS_RTOL)
 
 
 def test_hvf_info_refuses_a_method_it_no_longer_holds():
