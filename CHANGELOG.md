@@ -293,15 +293,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RunMixscape`'s loop on a fixed matrix, including the `min_cells` labelling
   and the case where the KO count equals `min_cells`. One mutant (an exact tie
   called NP) is equivalent: it needs the two densities to be equal to the bit.
-- **`hto_demux` stops when a cluster has no counts for a hashtag (#203).** With
-  barcodes that carry no hashtag counts in the input, they form a cluster whose
-  average for every tag is 0. The background fit then had nothing to fit, the
-  cutoff became 0, and one background read made a tag positive: 345 of 400
-  planted clean singlets were called doublets. Seurat's `HTODemux` stops here
-  ("Cells with zero counts exist as a cluster"), and so does `hto_demux` now,
-  saying to remove those cells first. Without them the calls were already
-  Seurat's (7 doublets with `clara`, 4 with `kmeans`, on the planted data).
-
 - **BREAKING: `run_mixscape` and `mixscape_lda` now use every DE gene, and
   `calc_perturb_sig` is Seurat's `PerturbDiff`.** `RunMixscape` and `PrepLDA`
   call `GetMissingPerturb` to compute the signature of any DE gene the `PRTB`
@@ -446,6 +437,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `test_jackstraw_null_is_calibrated_on_noise_pcs` floor moves 0.40 → 0.30, set
   from 40-seed sweeps (correct null ≥ 0.348; the fixed-basis defect it guards
   ≤ 0.263).
+- **BREAKING: `hto_demux` stops where Seurat's `HTODemux` stops, instead of
+  cutting at 0 (#203).** When a cluster averaged 0 for some hashtag, the
+  background fit had nothing to fit, the cutoff became 0, and one background
+  read made a tag positive: with 100 barcodes that carry no hashtag counts
+  among 400 planted clean singlets, 345 singlets were called doublets. A
+  cluster averages 0 for barcodes with no hashtag counts (unless real negatives
+  share their cluster), for a hashtag no cell carries, and for a hashtag with no
+  reads across a whole cluster of real cells. `hto_demux` now stops in each, as
+  `HTODemux` does ("Cells with zero counts exist as a cluster"), so data it ran
+  on before can raise. It also stops when a hashtag's background cluster has no
+  counts, which `normalize=False` with a `data` layer that is not 0 where the
+  counts are can give; Seurat stops there in fitdistrplus. Without the empty
+  barcodes the calls were already Seurat's, cell for cell (7 doublets with
+  `clara`, 4 with `kmeans`). For a hashtag with no reads across a cluster of
+  real cells, `multiseq_demux` gives the same calls as Seurat's `MULTIseqDemux`.
+
 - **vst's `variance` is two-pass, as Seurat's is.** `SparseRowMeanVarLegacy` sums
   squared deviations of the non-zeros and adds `(ncells - nnz) * mean^2`; truecell
   used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about

@@ -471,3 +471,19 @@ def test_one_tag_with_no_counts_in_one_cluster_also_stops(kfunc):
     normalize_data(obj, normalization_method="CLR", margin=1)
     with pytest.raises(ValueError, match="Cells with zero counts exist as a cluster"):
         hto_demux(obj, assay="HTO", kfunc=kfunc, verbose=False)
+
+
+@pytest.mark.parametrize("kfunc", ["clara", "kmeans"])
+def test_a_background_with_no_counts_stops_rather_than_cutting_at_zero(kfunc):
+    """normalize=False with a data layer that is not 0 where the counts are:
+    the empty barcodes no longer average 0, so the first check passes, but their
+    cluster is still the background and has no counts to fit. truecell cut at 0
+    and called 345 clean singlets doublets; Seurat 6.0.1 stops in fitdistrplus."""
+    from truecell.preprocessing import _clr_normalize
+
+    obj = _planted_with_empty_barcodes(100)
+    counts = obj.get_assay("HTO").layer_data("counts")
+    counts = counts.toarray() if sp.issparse(counts) else np.asarray(counts)
+    obj.get_assay("HTO").set_layer_data("data", sp.csc_matrix(_clr_normalize(counts + 1, margin=1)))
+    with pytest.raises(ValueError, match="background cluster for hashtag .* has no counts"):
+        hto_demux(obj, assay="HTO", kfunc=kfunc, normalize=False, verbose=False)
