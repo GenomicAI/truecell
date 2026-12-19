@@ -100,7 +100,7 @@ def run_pca(
     # Get scale.data for the selected features. `used` is what the layer
     # actually carried; it is what labels the loadings below, because a feature
     # the layer does not have has no row to be labelled.
-    scaled, used = _prep_dr(assay_obj, features, layer)
+    scaled, used = _prep_dr(assay_obj, features, layer, "run_pca")
     # scaled shape: (n_features_selected × n_cells)
     # irlba is handed t(scale.data), so transpose to (n_cells × n_features)
     data_t = scaled.T  # (cells × features)
@@ -196,7 +196,7 @@ def run_spca(
     # `_prep_dr` densifies on the way out, so there is nothing left to convert
     # here — the `sp.issparse` branch that used to stand between these two lines
     # could not run.
-    scaled, used = _prep_dr(assay_obj, features, layer)
+    scaled, used = _prep_dr(assay_obj, features, layer, "run_spca")
     X = np.asarray(scaled.T, dtype=float)
     n_cells, n_features = X.shape
 
@@ -261,7 +261,7 @@ def run_ica(
 
     features = _default_features(assay_obj, features)
 
-    scaled, used = _prep_dr(assay_obj, features, layer)  # (features × cells)
+    scaled, used = _prep_dr(assay_obj, features, layer, "run_ica")  # (features × cells)
     data_t = scaled.T  # (cells × features) — already dense, see run_pca
 
     nics = min(nics, min(data_t.shape))
@@ -360,7 +360,7 @@ def _flip_signs(vectors: np.ndarray) -> np.ndarray:
     return vectors * signs
 
 
-def _layer_matrix_and_features(assay_obj, layer: str):
+def _layer_matrix_and_features(assay_obj, layer: str, needed_by: str = "This reduction"):
     """``(matrix, row labels)`` for ``layer``; a missing layer is an error.
 
     Each layer is labelled by its *own* feature list. Only ``scale.data`` holds a
@@ -376,17 +376,20 @@ def _layer_matrix_and_features(assay_obj, layer: str):
     from ._sparse import is_matrix_empty
 
     if isinstance(assay_obj, Assay5):
+        if layer == "scale_data" and layer not in assay_obj.layers:
+            layer = "scale.data"  # the v3 slot's spelling, accepted on v5 too
         if layer in assay_obj.layers:
             names = assay_obj._layer_features.get(layer, assay_obj._all_feature_names)
             return assay_obj.layers[layer], list(names)
-        raise ValueError(missing_layer_message(layer, assay_obj.layers, "This reduction"))
+        raise ValueError(missing_layer_message(layer, assay_obj.layers, needed_by))
 
     slot = "scale_data" if layer in ("scale.data", "scale_data") else layer
     mat = getattr(assay_obj, slot, None) if slot in ("counts", "data", "scale_data") else None
     if mat is None or is_matrix_empty(mat):
-        present = [n for n in ("counts", "data", "scale_data")
-                   if not is_matrix_empty(getattr(assay_obj, n))]
-        raise ValueError(missing_layer_message(layer, present, "This reduction"))
+        present = [name for name, s in (("counts", "counts"), ("data", "data"),
+                                        ("scale.data", "scale_data"))
+                   if not is_matrix_empty(getattr(assay_obj, s))]
+        raise ValueError(missing_layer_message(layer, present, needed_by))
     if slot == "scale_data":
         # `features("scale_data")` — not the assay's full feature list. scale_data
         # holds only the scaled subset, so indexing it by a gene's position in
@@ -395,9 +398,9 @@ def _layer_matrix_and_features(assay_obj, layer: str):
     return mat, list(assay_obj._feature_names)
 
 
-def _layer_feature_names(assay_obj, layer: str) -> list[str]:
+def _layer_feature_names(assay_obj, layer: str, needed_by: str = "This reduction") -> list[str]:
     """The features a reduction on ``layer`` could actually draw on."""
-    return _layer_matrix_and_features(assay_obj, layer)[1]
+    return _layer_matrix_and_features(assay_obj, layer, needed_by)[1]
 
 
 def _select_features(
@@ -440,7 +443,7 @@ def _select_features(
 
 
 def _prep_dr(
-    assay_obj, features: list[str], layer: str
+    assay_obj, features: list[str], layer: str, needed_by: str = "This reduction"
 ) -> tuple[np.ndarray, list[str]]:
     """``(features × cells matrix, the features it actually holds)``.
 
@@ -451,16 +454,17 @@ def _prep_dr(
     """
     from ._sparse import as_dense
 
-    mat, names = _layer_matrix_and_features(assay_obj, layer)
+    mat, names = _layer_matrix_and_features(assay_obj, layer, needed_by)
     idx, kept = _select_features(names, features, layer, stacklevel=4)
     return as_dense(mat[idx, :]).astype(float), kept
 
 
-def _get_scaled_data(assay_obj, features: list[str], layer: str) -> np.ndarray:
+def _get_scaled_data(assay_obj, features: list[str], layer: str,
+                     needed_by: str = "This reduction") -> np.ndarray:
     """Extract scaled data for the given features as a (features × cells) array.
 
     Thin wrapper over :func:`_prep_dr` for callers that genuinely only want the
     numbers. Anything that goes on to *label* the rows must use `_prep_dr` and
     take the feature list with them.
     """
-    return _prep_dr(assay_obj, features, layer)[0]
+    return _prep_dr(assay_obj, features, layer, needed_by)[0]

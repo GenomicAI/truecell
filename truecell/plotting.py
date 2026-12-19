@@ -21,6 +21,7 @@ All functions return a matplotlib Figure so the caller can save or display it:
 """
 from __future__ import annotations
 
+import os
 import re
 import warnings
 from contextlib import contextmanager
@@ -398,6 +399,8 @@ def _get_data_matrix(assay_obj, layer: Optional[str] = None):
     if isinstance(assay_obj, Assay5):
         layers = assay_obj.layers
         present = list(layers)
+        if layer == "scale_data" and layer not in layers:
+            layer = "scale.data"  # the v3 slot's spelling, accepted on v5 too
     else:
         layers = {name: getattr(assay_obj, slot) for name, slot in
                   (("counts", "counts"), ("data", "data"), ("scale.data", "scale_data"))
@@ -414,7 +417,7 @@ def _get_data_matrix(assay_obj, layer: Optional[str] = None):
     if "counts" in layers:
         warnings.warn("The assay has no 'data' layer; plotting 'counts' instead, "
                       "as Seurat does. Run normalize_data() for log-normalised values.",
-                      RuntimeWarning, stacklevel=3)
+                      RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
         return layers["counts"]
     if not present:
         raise ValueError("No layers available.")
@@ -1798,7 +1801,7 @@ def dot_plot(
     features: Union[str, list[str]],
     group_by: Optional[str] = None,
     assay: Optional[str] = None,
-    layer: str = "data",
+    layer: str | None = None,
     cols: tuple = ("lightgrey", "blue"),
     col_min: float = -2.5,
     col_max: float = 2.5,

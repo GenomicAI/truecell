@@ -417,7 +417,7 @@ def _anchor_feature_matrix(obj, features: list[str], layer: str) -> np.ndarray:
     from .reduction import _prep_dr
 
     assay = obj.get_assay()
-    mat, used = _prep_dr(assay, features, layer)
+    mat, used = _prep_dr(assay, features, layer, "find_integration_anchors")
     if used != list(features):
         missing = [f for f in features if f not in set(used)]
         raise ValueError(
@@ -583,7 +583,8 @@ def _pair_features(
     from .reduction import _layer_feature_names
 
     # Every object is read at `layer`, v3 and v5 alike, or stops (#197, #233).
-    present = [set(_layer_feature_names(obj.get_assay(), layer)) for obj in objects]
+    present = [set(_layer_feature_names(obj.get_assay(), layer, "find_integration_anchors"))
+               for obj in objects]
 
     def layers_of(indices) -> str:
         return f"the {layer!r} layer"

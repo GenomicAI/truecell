@@ -20,9 +20,7 @@ from .mixins import KeyMixin
 #: what users write patterns against.
 _SPLIT_SEP = "."
 
-
-
-_LAYER_MAKERS = {"counts": "the counts are loaded with the object",
+_LAYER_MAKERS = {"counts": "create the object from the raw counts",
                  "data": "run normalize_data() first",
                  "scale.data": "run scale_data() first"}
 
@@ -36,8 +34,10 @@ def missing_layer_message(layer: str, present, needed_by: str) -> str:
            f"have (it has {present}); {_LAYER_MAKERS.get(name, 'pass layer= to choose one')}.")
     split = [p for p in present if p.startswith(name + ".")]
     if split:
-        msg += f" Its {name!r} is split into {split}; run join_layers() first."
+        msg += (f" Its {name!r} is split into {split}; join them first with "
+                f"obj.assays[name] = obj.assays[name].join_layers().")
     return msg
+
 
 class StdAssay(KeyMixin, ABC):
     """Abstract base for layered assays (v5 architecture).

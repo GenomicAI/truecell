@@ -420,26 +420,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now
   shares `top_cells`'s selection.
 - **BREAKING: a missing layer stops instead of another one being used (#197, #233).**
-  Each case below is now a `ValueError` that names the layer, what the assay
-  has, and what makes it (a split layer such as `counts.x` is named too):
-  - `find_variable_features(selection_method="vst")` with no `counts` ran on
-    `data`. On PBMC 3k only 700 of 2,000 genes matched the counts run. Seurat
-    warns and selects nothing; `dispersion` and `mean.var.plot` with no `data`
-    ran on `counts`.
+  Each case below is now a `ValueError` that names the function, the layer,
+  what the assay has, and what makes the layer (a split layer such as
+  `counts.x` is named too, with how to join it):
+  - `find_variable_features(selection_method="vst")` with no `counts` on a v5
+    assay ran on `data`. On PBMC 3k only 700 of 2,000 genes matched the counts
+    run. Seurat warns and selects nothing there. On split counts Seurat selects
+    per layer, which truecell does not yet do (#191), so it asks for the layers
+    to be joined. On a v3 assay Seurat's vst warns ("count slot is empty; will
+    use data slot instead") and uses `data`, and truecell now does the same.
+    `dispersion` and `mean.var.plot` with no `data` ran on `counts`.
   - `run_pca`, `run_ica`, `run_spca` and `jack_straw` with no `scale.data`
-    centred `data` and reduced that. Seurat's `RunPCA` stops ("Please run
-    ScaleData and retry"). On a v3 assay they also ignored `layer=` and read
-    `scale_data` whenever it existed, so `run_pca(layer="data", features=...)`
-    kept only the scaled ones and `find_integration_anchors(scale=False,
-    layer="data")` read `scale.data` (#233).
+    centred `data` and reduced that. Seurat's `RunPCA`, `RunICA` and `RunSPCA`
+    stop ("Please run ScaleData and retry"). On a v3 assay they also ignored
+    `layer=` and read `scale_data` whenever it existed, so
+    `run_pca(layer="data", features=...)` kept only the scaled ones and
+    `find_integration_anchors(scale=False, layer="data")` read `scale.data`
+    (#233). They now read the layer named, as on v5. Seurat's v3 `RunPCA` has no
+    `layer` argument and always reads `scale.data`, so on v3 this is truecell's
+    choice, the same as its v5 behaviour.
   - `do_heatmap` and `dim_heatmap` with no `scale.data`, and any plot given a
     `layer=` the assay lacks, drew another layer. That included
     `vln_plot(layer="counts")` on split counts, which drew `data`.
 
   A plot with no `layer=` still reads `data`, or `counts` with a warning when
-  there is no `data`, as Seurat's FetchData does. Scripts that relied on a
-  fallback must call `scale_data`, `normalize_data` or `join_layers` first, or
-  pass `layer=` to name the layer they mean.
+  there is no `data`, as Seurat's FetchData does. `dot_plot`'s `layer` now
+  defaults to `None` for this reason: Seurat's `DotPlot` has no `layer`
+  argument. `layer="scale_data"`, the v3 slot's spelling, now also works on v5
+  assays. Scripts that relied on a fallback must call `scale_data`,
+  `normalize_data` or `join_layers` first, or pass `layer=` to name the layer
+  they mean.
 - **Duplicate feature names are now made unique the way R's `make.unique` does.**
   `read_10x` gave the second `DUP` in `["DUP", "DUP", "DUP.1"]` the name `DUP.1`, so
   two features shared a name; R gives `DUP.2`, skipping a name already taken. The

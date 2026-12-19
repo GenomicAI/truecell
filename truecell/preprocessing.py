@@ -355,9 +355,11 @@ def find_variable_features(
         from ._sparse import is_matrix_empty
         # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
         # whether NormalizeData() has run; dispersion and mean.var.plot read the
-        # log-normalized data. A missing layer stops rather than falling back
-        # to the other one: vst on `data` picks different genes (700 of 2,000
-        # in common on PBMC 3k). Seurat warns and selects none there.
+        # log-normalized data. On a v5 assay a missing layer stops rather than
+        # falling back to the other one: vst on `data` picks different genes
+        # (700 of 2,000 in common on PBMC 3k), and Seurat warns and selects
+        # none there. On a v3 assay Seurat's vst warns and uses `data`, so
+        # that one fallback stays, with Seurat's warning.
         wanted = "counts" if selection_method == "vst" else "data"
         if isinstance(assay_obj, Assay5):
             data = assay_obj.layers.get(wanted)
@@ -366,11 +368,18 @@ def find_variable_features(
             data = getattr(assay_obj, wanted)
             data = None if is_matrix_empty(data) else data
             present = [n for n in ("counts", "data") if not is_matrix_empty(getattr(assay_obj, n))]
+            if data is None and wanted == "counts" and "data" in present:
+                warnings.warn("selection.method set to 'vst' but count slot is empty; "
+                              "will use data slot instead", UserWarning, stacklevel=2)
+                data = assay_obj.data
         if data is None:
-            raise ValueError(missing_layer_message(
+            msg = missing_layer_message(
                 wanted, present,
-                f"find_variable_features(selection_method={selection_method!r})"
-            ) + " Seurat selects no features here.")
+                f"find_variable_features(selection_method={selection_method!r})")
+            if isinstance(assay_obj, Assay5) and not any(
+                    p.startswith(wanted + ".") for p in present):
+                msg += " Seurat selects no features here."
+            raise ValueError(msg)
 
     # `stats` becomes the per-feature columns written to meta_data below. The
     # keys are Seurat's, taken from `HVFInfo()` rather than from the raw slot:
