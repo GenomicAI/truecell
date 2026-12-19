@@ -106,6 +106,161 @@ def test_find_transfer_anchors_cca_reduction():
     anchors = find_transfer_anchors(reference, query, reduction="cca")
     assert anchors.reduction == "cca"
     assert len(anchors.anchors) > 0
+    assert anchors.loadings is None and anchors.feature_mean is None
+
+
+def _drop_scale_data(obj):
+    assay = obj.get_assay()
+    assay.layers.pop("scale.data", None)
+    assay._layer_features.pop("scale.data", None)
+    assay._layer_cells.pop("scale.data", None)
+
+
+def test_query_needs_no_scale_data():
+    """The query is scaled with the reference's statistics, inside the call."""
+    reference, query, _, ct_query = _ref_query()
+    with_scaled = find_transfer_anchors(reference, query)
+    _drop_scale_data(query)
+    assert "scale.data" not in query.get_assay().layers
+    without = find_transfer_anchors(reference, query)
+    pd.testing.assert_frame_equal(with_scaled.anchors, without.anchors)
+    pred = transfer_data(without, refdata="celltype")
+    assert _accuracy(pred["predicted.id"], ct_query) > 0.85
+
+
+def test_query_is_scaled_with_the_reference_statistics():
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    feats = anchors.anchor_features
+    ref_data = reference.get_assay().layer_data("data", features=feats).toarray()
+    np.testing.assert_allclose(anchors.feature_mean, ref_data.mean(axis=1))
+    np.testing.assert_allclose(anchors.feature_sd, ref_data.std(axis=1, ddof=1))
+    q = query.get_assay().layer_data("data", features=feats).toarray()
+    scaled = np.minimum((q - anchors.feature_mean[:, None]) / anchors.feature_sd[:, None], 10)
+    np.testing.assert_allclose(anchors.query_embedding, scaled.T @ anchors.loadings, atol=1e-10)
+
+
+def test_default_features_are_the_reference_variable_features():
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    in_query = set(query.get_assay().features())
+    expected = [f for f in reference.get_assay().variable_features if f in in_query]
+    assert anchors.anchor_features == expected
+
+
+def test_reference_without_variable_features_raises():
+    reference, query, _, _ = _ref_query()
+    reference.get_assay().variable_features = []
+    with pytest.raises(ValueError, match="variable features"):
+        find_transfer_anchors(reference, query)
+
+
+def test_missing_anchor_features_are_dropped_with_a_warning():
+    reference, query, _, _ = _ref_query()
+    feats = list(reference.get_assay().variable_features[:60]) + ["not_a_gene"]
+    with pytest.warns(UserWarning, match="1 of the 61 anchor_features"):
+        anchors = find_transfer_anchors(reference, query, anchor_features=feats)
+    assert "not_a_gene" not in anchors.anchor_features
+
+
+def test_layer_argument_is_deprecated():
+    reference, query, _, _ = _ref_query()
+    with pytest.warns(FutureWarning, match="layer"):
+        find_transfer_anchors(reference, query, layer="scale.data")
+
+
+def test_k_anchor_larger_than_the_query_raises():
+    reference, query, _, _ = _ref_query()
+    small = query.subset(cells=query.cell_names()[:5])
+    with pytest.raises(ValueError, match="k_anchor"):
+        find_transfer_anchors(reference, small)
+
+
+def test_k_filter_larger_than_the_query_turns_the_filter_off():
+    reference, query, _, _ = _ref_query()
+    with pytest.warns(UserWarning, match="without anchor filtering"):
+        filtered = find_transfer_anchors(reference, query, k_filter=10_000)
+    pd.testing.assert_frame_equal(filtered.anchors,
+                                  find_transfer_anchors(reference, query).anchors)
+
+
+def test_dims_accepts_a_count_or_0_based_indices():
+    reference, query, _, _ = _ref_query()
+    by_count = find_transfer_anchors(reference, query, dims=10)
+    by_range = find_transfer_anchors(reference, query, dims=range(10))
+    assert by_count.dims == by_range.dims == 10
+    pd.testing.assert_frame_equal(by_count.anchors, by_range.anchors)
+
+
+def test_dims_below_one_raises():
+    reference, query, _, _ = _ref_query()
+    with pytest.raises(ValueError, match="dims must be at least 1"):
+        find_transfer_anchors(reference, query, dims=0)
+
+
+@pytest.mark.parametrize("reduction", ["pcaproject", "cca"])
+def test_dims_above_what_the_data_allow_are_capped_with_a_warning(reduction):
+    reference, query, _, _ = _ref_query()
+    with pytest.warns(UserWarning, match=r"dims \(10000\) is more than") as record:
+        anchors = find_transfer_anchors(reference, query, reduction=reduction,
+                                        dims=10_000)
+    assert anchors.dims < 10_000
+    # The warning points at the caller's line, on both paths.
+    assert [w.filename for w in record if "dims" in str(w.message)] == [__file__]
+
+
+def test_split_data_layers_get_a_clear_error():
+    reference, query, _, _ = _ref_query()
+    half = len(query.cell_names()) // 2
+    split = query.get_assay().split_layers(
+        ["a" if i < half else "b" for i in range(len(query.cell_names()))],
+        layer="data",
+    )
+    query.assays[query.active_assay] = split
+    assert "data" not in query.get_assay().layers
+    with pytest.raises(ValueError, match="query's 'data' is split into layers"):
+        find_transfer_anchors(reference, query)
+
+
+def test_k_filter_larger_than_the_reference_keeps_every_anchor_with_a_warning():
+    reference, query, _, _ = _ref_query()
+    small = reference.subset(cells=reference.cell_names()[:90])
+    assert len(small.cell_names()) < 100 <= len(query.cell_names())
+    with pytest.warns(UserWarning, match="larger than the number of cells in the reference"):
+        filtered = find_transfer_anchors(small, query, k_filter=100)
+    pd.testing.assert_frame_equal(filtered.anchors,
+                                  find_transfer_anchors(small, query).anchors)
+
+
+def test_features_missing_from_a_data_layer_are_left_out_with_a_warning():
+    """A v5 layer can hold a subset of the assay's features."""
+    reference, query, _, _ = _ref_query()
+    assay = reference.get_assay()
+    gone = assay.variable_features[0]
+    names = assay.features(layer="data")
+    keep = [i for i, f in enumerate(names) if f != gone]
+    assay.layers["data"] = assay.layers["data"][keep]
+    assay._layer_features["data"] = [names[i] for i in keep]
+    with pytest.warns(UserWarning, match=f"does not hold: {gone}"):
+        anchors = find_transfer_anchors(reference, query)
+    assert gone not in anchors.anchor_features
+    assert len(anchors.anchors) > 0
+
+
+def test_features_constant_in_the_reference_stay_in_anchor_features():
+    """RunPCA drops them from the projection; anchor.features keeps them."""
+    reference, query, _, _ = _ref_query()
+    assay = reference.get_assay()
+    flat = assay.variable_features[0]
+    row = assay.features(layer="data").index(flat)
+    data = assay.layers["data"].tolil()
+    data[row, :] = 1.0
+    assay.layers["data"] = data.tocsc()
+    anchors = find_transfer_anchors(reference, query)
+    assert flat in anchors.anchor_features
+    assert flat not in anchors.projection_features
+    assert len(anchors.projection_features) == len(anchors.anchor_features) - 1
+    assert anchors.loadings.shape[0] == len(anchors.projection_features)
 
 
 # ----------------------------------------------------------------------
@@ -152,6 +307,33 @@ def test_transfer_data_accepts_label_array():
     # Same labels, passed as a raw per-reference-cell array instead of a column.
     pred = transfer_data(anchors, refdata=ct_ref)
     assert _accuracy(pred["predicted.id"], ct_query) > 0.85
+
+
+def test_transfer_data_classes_follow_first_appearance():
+    """TransferData orders the classes as `unique(refdata)`, not alphabetically."""
+    reference, query, ct_ref, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    renamed = np.where(ct_ref == "A", "zeta", "alpha")
+    first = renamed[0]
+    pred = transfer_data(anchors, refdata=renamed)
+    cols = [c for c in pred.columns if c.startswith("prediction.score.")]
+    other = "alpha" if first == "zeta" else "zeta"
+    assert cols == [f"prediction.score.{first}", f"prediction.score.{other}",
+                    "prediction.score.max"]
+
+
+def test_transfer_data_l2_norm_weights_on_the_normalised_embedding():
+    reference, query, _, ct_query = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    l2 = transfer_data(anchors, refdata="celltype", l2_norm=True)
+    assert _accuracy(l2["predicted.id"], ct_query) > 0.85
+    # The two toy types separate perfectly, so every label score is 1 either
+    # way; imputed expression shows that the weights themselves differ.
+    feats = ["g10", "g60"]
+    expr = reference.get_assay().layer_data("data", features=feats).toarray()
+    raw_imp = transfer_data(anchors, refdata=expr, refdata_features=feats)
+    l2_imp = transfer_data(anchors, refdata=expr, refdata_features=feats, l2_norm=True)
+    assert not np.allclose(raw_imp.to_numpy(), l2_imp.to_numpy())
 
 
 def test_transfer_data_unknown_column_raises():

@@ -52,7 +52,7 @@ numbers rather than declaring success. A few of them:
 | Anchors, RPCA | 649 of 649 of Seurat's v4 anchors, 30 of 30 v5 embedding PCs |
 | Moran's I on 36,602 Xenium cells | 1.6e-14, on a slide R cannot hold in memory |
 | Cell hashing against cross-species ground truth | 99.81 % call-concordant |
-| Label transfer, celseq2 → smartseq2 | 98.87 % per-cell concordant |
+| Label transfer, celseq2 → smartseq2 | with exact neighbours for the anchors, the same 2,654 anchors; 2,393 of 2,394 labels the same |
 
 The tutorials are not a demo. **They are how the defects were found** — dozens of
 them in this package, and one in Seurat. Each vignette says which bugs its

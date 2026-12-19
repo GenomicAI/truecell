@@ -1206,11 +1206,12 @@ from truecell import find_transfer_anchors, transfer_data, map_query
 
 anchors = find_transfer_anchors(reference=ref, query=query, dims=range(30))
 labels  = transfer_data(anchors, refdata=ref.meta_data["celltype"])
-map_query(anchors, query=query, reference=ref)             # + place it in the reference UMAP
+map_query(anchors, refdata="celltype")                    # labels + place it in the reference UMAP
 ```
 
 → [Reference mapping tutorial](https://genomicai.github.io/truecell/tutorials/refmap_vignette/) —
-98.87% per-cell concordant with R Seurat on the panc8 cross-technology benchmark.
+the same anchors as R Seurat, and the same label for 2,393 of 2,394 cells, on the panc8
+cross-technology benchmark.
 
 ### CITE-seq — RNA and surface protein together
 
