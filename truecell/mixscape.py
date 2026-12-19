@@ -450,8 +450,10 @@ def mixscape_lda(
     * **The per-guide subspace is read from the signature's ``data`` layer, scaled
       against the guide-plus-NT reference**, in place of Seurat's ``ScaleData`` →
       ``RunPCA`` → ``ProjectCellEmbeddings`` chain. The composition is the same map:
-      centre/scale each response gene by the reference cells' mean and SD, project
-      through the reference PCA loadings.
+      centre/scale each response gene by the reference cells' mean and SD (clipped
+      at ``+scale_max`` only, as R does), project through the reference's
+      uncentred-PCA loadings. Replayed on R's own signature and gene sets, the
+      blocks and the LDA match ``MixscapeLDA`` to 1e-10.
     * **The leave-one-out CV posterior** (MASS ``lda(..., CV = TRUE)``) that Seurat
       stashes in ``misc`` is not computed; only the resubstitution assignment and
       posterior are kept, which is all the plot and the metadata columns use.
@@ -478,9 +480,11 @@ def mixscape_lda(
     reduction_name  : key under which the LDA reduction is stored (default
                       ``"lda"``).
     reduction_key   : prefix for the discriminant dimension names (``"LDA_"``).
-    scale_max       : clip scaled values to ``±scale_max`` before PCA, matching
-                      Seurat's ``ScaleData`` (default 10; ``None`` to disable).
-    seed            : random state for the per-guide PCA (determinism).
+    scale_max       : clip scaled values at ``+scale_max`` (upper tail only)
+                      before PCA, matching Seurat's ``ScaleData`` (default 10;
+                      ``None`` to disable).
+    seed            : seeds the per-guide truncated SVD's start vector
+                      (determinism).
     verbose         : print each guide's DE-gene count and whether it contributed.
 
     Returns
@@ -764,24 +768,39 @@ def _lda_guide_block(sig, de_rows, nt_idx, gene_local, npcs, scale_max, seed):
     centring/scaling and the PCA loadings; all cells in the dataset are then pushed
     through that same map, so the block says where each cell falls along *this*
     guide's perturbation axes. Returns ``n_all_cells × npcs``.
+
+    Each step is Seurat's own (``PrepLDA``), not just the same idea:
+
+    * ``ScaleData`` on the reference and ``FastSparseRowScaleWithKnownStats``
+      inside ``ProjectCellEmbeddings`` both clip at ``+scale_max`` **only**; a
+      value far below the mean is kept. Clipping both tails moved guides whose
+      signature has a long negative tail (STAT1, SMAD4, CUL3 on the THP-1 screen).
+    * ``RunPCA`` is an **uncentred** truncated SVD of the scaled reference
+      (``_truncated_svd``, as in :func:`~truecell.reduction.run_pca`). sklearn's
+      ``PCA`` centres a second time, and on blocks with more than 500 DE genes it
+      switches to a randomized solver that rotates the trailing PCs. Together the
+      two changed 342 of 20,729 LDA assignments on the THP-1 screen and moved
+      posteriors by up to 0.29. With both steps matched to R, the replay on R's
+      inputs gives R's LDA to 1e-10 and every assignment the same.
     """
-    from sklearn.decomposition import PCA
+    from .reduction import _truncated_svd
 
     ref_cols = np.concatenate([nt_idx, gene_local])
     X = sig[de_rows, :]                              # n_de × n_all
 
-    # ScaleData against the reference cells.
+    # ScaleData against the reference cells (sample SD, upper clip only).
     ref = X[:, ref_cols]
     mu = ref.mean(axis=1, keepdims=True)
     sd = ref.std(axis=1, ddof=1, keepdims=True)
     sd[sd == 0] = 1.0
     scaled = (X - mu) / sd
     if scale_max is not None:
-        scaled = np.clip(scaled, -scale_max, scale_max)
+        scaled = np.minimum(scaled, scale_max)
 
-    pca = PCA(n_components=npcs, random_state=seed)
-    pca.fit(scaled[:, ref_cols].T)                   # fit on guide + NT
-    return pca.transform(scaled.T)                   # project every cell
+    # RunPCA (uncentred) on guide + NT, then ProjectCellEmbeddings: every cell
+    # through the reference feature loadings.
+    _, _, vt = _truncated_svd(scaled[:, ref_cols].T, npcs, seed)
+    return scaled.T @ vt.T
 
 
 def _assign(mixscape_class, global_class, gene_local, gene, kind, prtb_type):

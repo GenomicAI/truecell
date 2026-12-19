@@ -369,3 +369,6 @@ def test_the_bands_are_not_vacuous():
         assert high > low, f"{name}: empty band"
         assert high - low <= 0.20, f"{name}: band too wide to catch a regression"
         assert 0.0 <= low and high <= 1.0, f"{name}: ARI is bounded by 1"
+        # A ceiling below 1 fails the port for agreeing *more* with Seurat; the
+        # bands guard against drifting away, so they are floors.
+        assert high == 1.0, f"{name}: closer agreement with Seurat must never fail"

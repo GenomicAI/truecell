@@ -8,9 +8,11 @@ for, which are not always the same set.
 `jack_straw` is the permutation test for how many PCs to keep. It is worth
 reading its docstring before trusting the number: R's `JackRandom` seeds each
 replicate from its loop index and is therefore deterministic, while this one
-seeds from its `seed` argument and moves. Across 60 seeds on PBMC 3k it keeps
-12–15 PCs, mode 13, which is R's answer. That spread is asserted as a band, not
-described in prose — see [Fidelity](../fidelity.md#bands).
+seeds from its `seed` argument and moves. R's fixed answer is still one draw:
+with its seeds offset 60 ways on PBMC 3k, R keeps 10–16 PCs with mode 15, and
+truecell over 60 seeds has the same spread and mode. How far one run may sit
+from R's reference is asserted as a band, not described in prose — see
+[Fidelity](../fidelity.md#bands).
 
 ## Linear
 

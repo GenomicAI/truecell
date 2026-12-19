@@ -85,27 +85,24 @@ FLOAT_TOLERANCES = {
     # Accumulated rounding over every non-zero (2.2M and 36M terms). 7.0e-13 / 4.2e-7.
     "mem.normalize_sum": 1e-11,
     "mem.scale_abs_sum": 1e-5,
-    # The one real residual: `variance.standardized` is proportional to
-    # 1/variance.expected, and variance.expected is `10^loess_fitted`. truecell's
-    # `_loess2` is a NumPy local-quadratic fit; R's `loess` is the cloess
-    # Fortran with kd-tree interpolation, and the two differ by up to 2.5e-2 on
-    # the expected variance. The inputs are not in question -- mean and
-    # variance agree to 1.5e-13. This is a pre-existing smoother difference,
-    # not anything to do with going out of core.
-    "mem.vst_var_std_head": 1e-2,
+    # `variance.standardized` is proportional to 1/variance.expected, and
+    # variance.expected is `10^loess_fitted`. truecell fitted that loess directly
+    # at every point, R's interpolates over a kd-tree, and the two differed by
+    # 7.6e-3 here until `_loess_interpolate` ported R's surface. Measured now:
+    # 2.6e-13.
+    "mem.vst_var_std_head": 1e-12,
     # Integer counts, so exact or wrong.
     "calcn.ncount_head": 0.0,
     "calcn.nfeature_head": 0.0,
 }
 
-# `vst_selected_head` is deliberately absent: the LOESS residual above reorders
-# genes whose standardized variance is within 7.6e-3 of each other, so the top
-# of the list is not a stable comparison. The *set* is, and is checked instead.
+# `vst_selected_head` is matched as a list of names, order included. It was
+# reported only while the loess residual reordered genes within 7.6e-3 of each
+# other; the *set* is checked as well, against both of Seurat's runs.
 
 # Anchors that are *reported* rather than matched: the two designs differ here
 # on purpose, and the number is the finding.
 REPORTED_ONLY = (
-    "mem.vst_selected_head",
     "store.dgc_bytes",
     "store.bpcells_double_bytes",
     "store.bpcells_uint32_bytes",
@@ -337,17 +334,25 @@ def report_concordance(py_anchors=None, r_anchors=None):
         print(f"           truecell {np.asarray(py).ravel()[:4]}")
         print(f"           Seurat {np.asarray(r).ravel()[:4]}")
 
-    # The selected *set*, which the head-of-list ordering cannot speak to.
-    r_hvg_path = FIGURES / "r_variable_features.txt"
+    # The selected *set*, against both of Seurat's runs. Its BPCells run
+    # computes in single precision and picks one gene its own in-memory run
+    # does not (`selfcheck.hvg_overlap`), so the in-memory set is the one
+    # truecell's double-precision path should reproduce.
     py_hvg_path = FIGURES / "py_variable_features.txt"
     overlap = None
-    if r_hvg_path.exists() and py_hvg_path.exists():
+    for label, name in (("in-memory", "r_variable_features_mem.txt"),
+                        ("BPCells", "r_variable_features.txt")):
+        r_hvg_path = FIGURES / name
+        if not (r_hvg_path.exists() and py_hvg_path.exists()):
+            continue
         r_hvg = {ln.strip() for ln in r_hvg_path.read_text().splitlines() if ln.strip()}
         py_hvg = {ln.strip().replace("_", "-")
                   for ln in py_hvg_path.read_text().splitlines() if ln.strip()}
-        overlap = len(py_hvg & r_hvg)
+        shared = len(py_hvg & r_hvg)
+        if label == "in-memory":
+            overlap = shared
         print(f"\n  variable features selected out of core: "
-              f"{overlap}/{len(r_hvg)} shared with Seurat")
+              f"{shared}/{len(r_hvg)} shared with Seurat's {label} run")
 
     def _cell(value, width: int = 26) -> str:
         """One value for the table below, never cut mid-number."""

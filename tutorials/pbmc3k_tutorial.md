@@ -384,8 +384,8 @@ print(top10)
 > top-right corner print over one another.
 > **Top-10 gene overlap: 9/10 (90%)** — the same `PPBP, LYZ, S100A9, IGLL5, GNLY, FTL, PF4,
 > FTH1, S100A8` HVGs as the R tutorial; `GNG11` sits just outside the top 10 (rank 11).
-> Minor rank differences come from the LOESS implementation (R: Fortran; Python: local
-> quadratic fit).
+> The LOESS is R's own interpolating surface, ported (kd-tree, vertex fits, cubic
+> Hermite), so the statistics behind these ranks agree with Seurat 6.0.1 to 2.6e-13.
 
 ---
 
@@ -546,11 +546,12 @@ find_clusters(
 
 > Both run Seurat's modularity optimiser: truecell's is a translation of Seurat's
 > C++, with the same ten restarts and the same random stream. At
-> `resolution = 0.5` each returns **9** clusters, numbered alike, and the two runs
-> agree about 2,562 of the 2,638 cells (**ARI 0.928**). Given the same graph they
+> `resolution = 0.5` each returns **9** clusters, numbered alike except that 1 and 2
+> trade places (a one-cell size difference, Step 17), and the two runs
+> agree about 2,617 of the 2,638 cells (**ARI 0.979**). Given the same graph they
 > would agree on every cell, so what is left comes from the graph, traced in the
-> note below. The largest difference is the CD8 T cluster, 303 cells here and 270
-> in Seurat.
+> note below. The largest difference is the Naive/Memory CD4 T boundary: 702 and
+> 481 cells here, 711 and 471 in Seurat.
 
 ### The whole sweep, not one point on it
 
@@ -561,15 +562,16 @@ vector idiom — and scores every one against R:
 
 | resolution | truecell | Seurat | ARI | concordance |
 |---:|---:|---:|---:|---:|
-| 0.4 | 9 | 9 | 0.9142 | 0.9663 |
-| **0.5** | **9** | **9** | **0.9284** | **0.9712** |
-| 0.8 | 11 | 11 | 0.9339 | 0.9697 |
-| 1.2 | 11 | 12 | 0.9228 | 0.9610 |
+| 0.4 | 9 | 9 | 0.9630 | 0.9871 |
+| **0.5** | **9** | **9** | **0.9787** | **0.9920** |
+| 0.8 | 11 | 11 | 0.8979 | 0.9526 |
+| 1.2 | 12 | 12 | 0.9616 | 0.9822 |
 
-The cluster count matches at 0.4, 0.5 and 0.8, and Seurat finds one more at 1.2.
-Agreement stays between 0.92 and 0.94 across the sweep. It used to fall from
-0.90 to 0.80 as the resolution rose, while the two tools ran different
-optimisers.
+The cluster count matches at every resolution. Agreement runs from 0.90 to 0.98.
+It rose at three of the four when vst's loess became R's (0.92–0.94 before) and
+fell at 0.8 (0.943 → 0.898), where a single swapped variable feature, below, is
+enough to move a boundary. It used to fall from 0.90 to 0.80 as the resolution
+rose, while the two tools ran different optimisers.
 
 0.5 is given **last** on purpose. Seurat leaves the object on the last
 resolution in the sequence, so every step below — UMAP, markers, annotation, the
@@ -582,17 +584,30 @@ documents. The number had drifted — most likely with the graph fixes in #67–
 which moved cells between clusters — and with no band on it, nothing failed.
 That is the same drift the DE tutorial's `deseq2 top50` band *did* catch at the
 time (25 → 22). The bands were re-measured when `find_clusters` became Seurat's
-optimiser, which raised every ARI in the table above.
+optimiser, which raised every ARI in the table above, and again when vst's loess
+became R's. They are now **floors** about 0.05 under each measured value: a
+ceiling below 1 would fail the port for agreeing *more* with Seurat.
+
+Resolution 0.8 is the one value that fell with the loess change (0.943 → 0.898),
+and it comes from the graph, not the clustering. Seurat's `FindClusters`, given
+truecell's own SNN graph, returns truecell's labels exactly, cell for cell, at
+all four resolutions. The gap is one boundary in the CD4 T continuum: Seurat's
+cluster 6 (211 cells, mostly naive CD4 T) is truecell's cluster 8 (113) plus 71
+cells from its memory-CD4 cluster and 26 from its naive-CD4 cluster, while the
+other ten clusters match within a few cells.
 >
 > Where it comes from is traceable: the two runs keep the **same 2,638
-> barcodes** and agree on the per-gene VST means to 4.8e-14 and observed
-> variances to 5.1e-14, but `variance.standardized` depends on a degree-2 LOESS
-> fit that differs by up to 2.6e-2 relative — and `variance.expected`, the fit
-> itself, differs by 2.5e-2, so the disagreement is the fit and only the fit. That flips **2 of the 2,000** variable features (both at
-> ranks 1,982–2,000, and 0.03 apart in the fit), which moves the PCA slightly
-> — matched \|r\| 0.9986 over the 10 dims clustering uses — which leaves the two
-> SNN graphs 370 entries apart (194,184 against 194,554), which moves the cells
-> the two partitions disagree about.
+> barcodes** and agree on every per-gene VST statistic to floating point — mean
+> 5.0e-15, variance 4.9e-15, `variance.expected` 2.6e-13, `variance.standardized`
+> 2.6e-13, all relative — since the LOESS became R's interpolating surface (it
+> differed by 2.5e-2 before). One of the 2,000 variable features still differs,
+> and it is a tie, not an error: HEMGN and GINS2 have identical counts in these
+> cells (2,623 zeros, fourteen 1s, one 3), so their scores are equal, and R puts
+> GINS2 at rank 2,000 by one ulp of its own rounding. That one gene moves the PCA
+> — matched \|r\| 0.9994 over the 10 dims clustering uses, stdev 1.2e-3; given
+> Seurat's 2,000 features instead, the stdev agrees to 4.3e-6 — which leaves the
+> two SNN graphs 192 entries apart (194,362 against 194,554), which moves the
+> cells the two partitions disagree about.
 >
 > Run `Rscript tutorials/pbmc3k_verify.R` then
 > `python tutorials/pbmc3k_tutorial.py --report` to reproduce every number in
@@ -639,7 +654,8 @@ fig = dim_plot(pbmc, reduction="umap", label=False)
 > rotated, reflected, or positioned further apart. This is a known and well-documented
 > difference between the two libraries and does **not** indicate an error in the
 > analysis. The important thing is that the **same 9 biologically meaningful clusters**
-> are recovered in both, numbered alike: both tools number clusters by size.
+> are recovered in both. Both tools number clusters by size, so the numbering agrees
+> except for clusters 1 and 2, which differ in size by one cell here (see Step 17).
 
 ---
 
@@ -895,8 +911,8 @@ DimPlot(
 ```python
 cell_type_map = {
     "0": "Naive CD4 T",
-    "1": "CD14+ Mono",
-    "2": "Memory CD4 T",
+    "1": "Memory CD4 T",
+    "2": "CD14+ Mono",
     "3": "B",
     "4": "CD8 T",
     "5": "FCGR3A+ Mono",
@@ -924,9 +940,12 @@ fig = dim_plot(
 </tr>
 </table>
 
-> Both tools number clusters by size, and here the nine come out in the same
-> order on both sides, so the map is Seurat's own, key for key. The two
-> partitions agree at ARI 0.928 — see Step 11.
+> Both tools number clusters by size, and seven of the nine come out in the same
+> order on both sides. Memory CD4 T and CD14+ Mono do not: they are 481 and 480
+> cells here, 471 and 478 in Seurat, so the one-cell margin puts Memory CD4 T at
+> 1 in truecell and CD14+ Mono at 1 in Seurat. The map swaps those two keys
+> and is otherwise Seurat's own. The two partitions agree at ARI 0.979 — see
+> Step 11.
 >
 > Both put each label at the median of its cluster's cells. `repel=True` then moves
 > a label only where it would overlap another, run off the panel, or cover more than
@@ -1069,15 +1088,15 @@ Neither side is pinned to the other: both run their own pipeline from the same
 10x bytes, which is what makes the comparison worth anything. What it reports
 on this dataset:
 
-| | truecell vs Seurat 5.5.1 |
+| | truecell vs Seurat 6.0.1 |
 |---|---|
 | Cells surviving QC | **the same 2,638 barcodes**; nCount and nFeature exact, percent.mt to 5.3e-15 |
-| VST per gene (13,714) | mean 4.8e-14 · variance 1.6e-11 · `variance.expected` 2.5e-2 · `variance.standardized` 2.6e-2, all relative |
-| Variable features | **1,998 of 2,000 shared**, rank Spearman 0.9999 |
-| PCA (10 dims) | matched \|r\| mean **0.9986**, min 0.9905, no reordering |
+| VST per gene (13,714) | mean 5.0e-15 · variance 4.9e-15 · `variance.expected` 2.6e-13 · `variance.standardized` 2.6e-13, all relative |
+| Variable features | **1,999 of 2,000 shared** (the other is an exact tie at rank 2,000), rank Spearman 1.0000 |
+| PCA (10 dims) | matched \|r\| mean **0.9994**, min 0.9950, no reordering |
 | kNN graph | **52,760 on both** (2,638 × 20) |
-| Clusters | 9 vs 9 — **ARI 0.928**, concordance 0.971 (see Step 11) |
-| Markers, where the clusters hold identical cells | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 4.9e-15, 5.3e-15 and 4.6e-14 respectively |
+| Clusters | 9 vs 9 — **ARI 0.979**, concordance 0.992 (see Step 11) |
+| Markers, where the clusters hold identical cells | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 6.4e-15, 6.7e-15 and 4.6e-14 respectively |
 
 That last row is the one to read carefully. Three clusters — B cells, dendritic
 cells and platelets — came out with exactly the same membership on both sides,
