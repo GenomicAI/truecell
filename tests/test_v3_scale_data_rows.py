@@ -54,9 +54,21 @@ def test_a_gene_the_layer_does_not_hold_is_an_error(v3):
         v3.layer_data("scale_data", features=[unscaled])
 
 
-def test_counts_and_cells_are_read_by_name_as_before(v3):
+def test_counts_and_cells_are_read_by_name_and_a_missing_cell_is_a_key_error(v3):
     counts = _dense(v3.layer_data("counts"))
     got = _dense(v3.layer_data("counts", features=["g9", "g2"], cells=["c5", "c0"]))
     np.testing.assert_array_equal(got, counts[[9, 2]][:, [5, 0]])
     with pytest.raises(KeyError, match="cell"):
         v3.layer_data("counts", cells=["nope"])
+
+
+def test_names_may_come_as_a_generator_and_may_repeat(v3):
+    """Names were walked twice, so a generator gave an empty selection."""
+    counts = _dense(v3.layer_data("counts"))
+    got = _dense(v3.layer_data("counts", features=(g for g in ["g3", "g1", "g3"]),
+                               cells=iter(["c2", "c0"])))
+    np.testing.assert_array_equal(got, counts[[3, 1, 3]][:, [2, 0]])
+    names = v3.features("scale_data")
+    full = _dense(v3.layer_data("scale_data"))
+    got = _dense(v3.layer_data("scale_data", features=map(str, [names[4], names[4], names[0]])))
+    np.testing.assert_array_equal(got, full[[4, 4, 0]])

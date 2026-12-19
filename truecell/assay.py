@@ -198,7 +198,10 @@ class Assay(KeyMixin):
         # The v3 layer is `scale_data`; `scale.data` is the v5 name, and Seurat's.
         layer = "scale_data" if layer == "scale.data" else layer
         if layer not in layers:
-            raise KeyError(f"Layer '{layer}' not found. Choose from {list(layers)}.")
+            raise KeyError(
+                f"Layer '{layer}' not found. Choose from {list(layers)} "
+                f"('scale.data' is read as 'scale_data')."
+            )
         return layers[layer]
 
     def _set_layer(self, layer: str, value, features: Optional[list[str]] = None) -> None:
@@ -416,7 +419,9 @@ class Assay(KeyMixin):
 # ------------------------------------------------------------------
 
 def _positions(names: list[str], within: list[str], kind: str, layer: str) -> list[int]:
-    """Positions of ``names`` in ``within``; a name not there is an error."""
+    """Positions of ``names`` in ``within``; a name not there is an error.
+    Repeated names give repeated positions, in the order asked."""
+    names = list(names)  # walked twice: a generator would be empty the second time
     where = {n: i for i, n in enumerate(within)}
     missing = [n for n in names if n not in where]
     if missing:
