@@ -136,6 +136,10 @@ try({
                      nt.label = "NT", npcs = 10, logfc.threshold = 0.25,
                      verbose = FALSE)
   lda_key <- if ("lda" %in% Reductions(obj)) "lda" else Reductions(obj)[length(Reductions(obj))]
+  # Per-cell LDA assignment, the reference for truecell's lda_assignments.
+  calls$R_lda <- as.character(Misc(obj[[lda_key]])$assignments)
+  write.csv(calls, file.path(FIG, "r_calls.csv"), row.names = FALSE)
+  cat("Added R_lda to r_calls.csv\n")
   ggsave(file.path(FIG, "r_02_lda.png"),
          DimPlot(obj, reduction = lda_key, group.by = "mixscape_class.global",
                  pt.size = 0.3) + ggtitle("MixscapeLDA (global class)"),

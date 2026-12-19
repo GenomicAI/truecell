@@ -52,7 +52,7 @@ same runs on Linux x86-64.
 | 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes — `detection_rate`/`gmean` to machine precision, intercept and theta at **Spearman 1.0000**, the 3,848 non-overdispersed genes exactly the same set, residual variance at 0.9986; both arms now agree on cluster count (12 and 11) | Advanced |
 | 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` — verified to 8 s.f. vs R Seurat | Spatial |
 | 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth — **99.81 %** call-concordant with R | Advanced |
-| 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` — **97.68 %** per-cell call-concordant with R | Advanced |
+| 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` — **98.53 %** per-cell call-concordant with R, LDA **100 %** | Advanced |
 | 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — batch mixing within 0.001 of Seurat's for all three (**0.991** Harmony, **0.992** CCA, **0.917** RPCA); **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch. Now that `find_clusters` runs Seurat's own optimiser, RPCA's clusters agree with Seurat's at **ARI 0.942**, that split included | Advanced |
 | 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap` — **98.87 %** per-cell label-concordant with R, both ~98.7 % accurate vs ground truth | Advanced |
 | 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase — **95.9 %** per-cell Phase-concordant with R, scores correlate at Pearson ≥ 0.997 | Advanced |
@@ -512,8 +512,9 @@ python tutorials/generate_mixscape_plots.py   # Truecell figures → figures_mix
 ```
 
 **What you'll learn:**
-- `calc_perturb_sig` — Seurat's `CalcPerturbSig`: subtract each cell's nearest-NT
-  mean (over 40 PCs, within replicate) to leave the local perturbation signature
+- `calc_perturb_sig` — Seurat's `CalcPerturbSig`: subtract each cell from its
+  nearest-NT mean (over 40 PCs, within replicate) to leave the local perturbation
+  signature, which the later steps extend to every DE gene as Seurat does
 - `run_mixscape` — Seurat's `RunMixscape`: an iterative two-component Gaussian
   mixture per guide, splitting KO from NP by perturbation score
 - `mixscape_lda` — Seurat's `MixscapeLDA`: a supervised map of the guide populations
@@ -533,15 +534,18 @@ python tutorials/generate_mixscape_plots.py   # Truecell figures → figures_mix
 
 | Comparison | Agreement |
 |---|---:|
-| Mixscape global class (KO/NP/NT) | **97.68 %** (481 cells differ) |
-| Mixscape full class (`<gene> KO`/`NP`) | **97.68 %** |
+| Mixscape global class (KO/NP/NT) | **98.53 %** (304 cells differ) |
+| Mixscape full class (`<gene> KO`/`NP`) | **98.53 %** |
+| MixscapeLDA guide assignment | **100.00 %** (posteriors within 1e-10) |
 
-Both tools agree on all 2,386 NT cells, sort the same 14 guides to a flat-zero
-knockout rate, and rank the strong interferon-γ hits identically (`STAT1` 98.4 %,
-`JAK2` 98.3 %, `IFNGR2` 97.8 % per-cell concordant). The disagreement concentrates
-in the **weak, boundary guides** (`MYC`, `SPI1`, `BRD4`, `CUL3`) whose score sits
-close to the NT mode — a genuine method-level difference in the EM mixture and the
-per-gene DE, not a bug. No defect found.
+The perturbation signature (4,193 genes after `GetMissingPerturb`) is Seurat's
+value for value, and so is the LDA. Both tools agree on all 2,386 NT cells, sort the
+same 14 guides to a flat-zero knockout rate, and agree on `STAT1` for every cell
+and on the other strong interferon-γ hits for 99 % of cells or more. The
+disagreement is in the weaker guides (`MYC`, `BRD4`, `CUL3`, `STAT2`, `SMAD4`), and
+282 of the 304 cells are KO in R but NP here. The DE genes and scores are now the
+same in both tools, so this comes from the mixture fit, where `RunMixscape` pins
+the NP component to the NT cells' mean and SD. It is still open.
 
 ---
 
