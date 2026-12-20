@@ -24,7 +24,8 @@ contract 1 in the parent skill.
 ```python
 create_truecell_object(counts, assay="RNA", min_cells=0, min_features=0,
                      project="SeuratProject", feature_names=None, cell_names=None,
-                     meta_data=None, use_v5=True) -> Truecell
+                     meta_data=None, use_v5=True, names_field=1,
+                     names_delim="_") -> Truecell
 create_assay_object(counts=None, data=None, min_cells=0, min_features=0,
                     feature_names=None, cell_names=None, key="rna_") -> Assay
 create_assay5_object(counts=None, data=None, min_cells=0, min_features=0,
