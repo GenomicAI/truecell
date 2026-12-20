@@ -475,15 +475,25 @@ def _correct_counts(
 def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
     """The assay an SCT assay was fitted on, or None if ``assay_obj`` is not one.
 
-    Read from its model (``umi_assay``, Seurat's ``umi.assay``), then from
+    Read from its models (``umi_assay``, Seurat's ``umi.assay``), then from
     ``assay_orig``; an assay named "SCT" with neither falls back to "RNA", as
-    Seurat's literal rule does."""
+    Seurat's literal rule does. A recorded source that is the assay itself is
+    passed over: a second call before #185 recorded one. Models fitted on
+    different assays (after a merge) stop with prep_sct_find_markers' error."""
     models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
-    for model in models.values():
-        if isinstance(model, dict) and model.get("umi_assay"):
-            return str(model["umi_assay"])
-    if models and getattr(assay_obj, "assay_orig", None):
-        return str(assay_obj.assay_orig)
+    named = {str(m["umi_assay"]) for m in models.values()
+             if isinstance(m, dict) and m.get("umi_assay")}
+    named.discard(name)
+    if len(named) > 1:
+        raise ValueError(
+            "Multiple UMI assays are used for SCTransform: "
+            + ", ".join(sorted(named))
+            + ". Pass assay= the assay holding the raw counts to model.")
+    if named:
+        return named.pop()
+    orig = getattr(assay_obj, "assay_orig", None)
+    if models and orig and str(orig) != name:
+        return str(orig)
     if name == "SCT" and "RNA" in assays:
         return "RNA"
     return None
@@ -496,11 +506,20 @@ def _counts_assay_for_sctransform(seurat, assay: str | None) -> str:
     a different result from fitting the raw counts again. Seurat's default
     (``assay = "RNA"``) never reads them, and an explicit ``assay = "SCT"``
     is switched to RNA with a warning. truecell's default is the active assay,
-    so an active SCT assay is followed back to its source the same way."""
+    so an active SCT assay is followed back to its source the same way, and
+    so is a chain of them (an SCT assay fitted on another's corrected counts,
+    which a second call before #185 made)."""
     name = assay or seurat.active_assay
     if name not in seurat.assays:
         raise KeyError(f"Assay {name!r} not found. The object has {list(seurat.assays)}.")
     source = _sct_source_assay(seurat.assays[name], name, seurat.assays)
+    seen = {name}
+    while source is not None and source in seurat.assays and source not in seen:
+        seen.add(source)
+        upstream = _sct_source_assay(seurat.assays[source], source, seurat.assays)
+        if upstream is None or upstream in seen:
+            break
+        source = upstream
     if source is None or source == name:
         return name
     if source not in seurat.assays:
@@ -535,7 +554,8 @@ def sctransform(
     """Run SCTransform and attach a normalized assay.
 
     Mirrors R's ``SCTransform(object)``. Fits the regularized NB model on the
-    active assay's counts and stores the result as ``new_assay_name`` ("SCT").
+    raw counts of ``assay`` (below) and stores the result as
+    ``new_assay_name`` ("SCT").
 
     Parameters
     ----------
@@ -544,7 +564,10 @@ def sctransform(
                   assay its model was fitted on, so a second call fits the raw
                   counts again rather than the corrected ones. Naming an SCT
                   assay does the same, with Seurat's warning. (Seurat's default
-                  is ``"RNA"`` whatever the active assay.)
+                  is ``"RNA"`` whatever the active assay, and it switches only
+                  an assay literally named "SCT"; truecell follows any assay
+                  ``sctransform`` made, and a chain of them, back to the raw
+                  counts.)
     n_cells     : cells subsampled for parameter estimation (Seurat default 5000).
     n_genes     : genes used for step-1 estimation, sampled to spread evenly over
                   expression (Seurat default 2000). ``None`` uses every gene.

@@ -131,3 +131,83 @@ def test_an_sct_assay_without_assay_orig_is_followed_by_its_model():
     twice.assays["SCT"].assay_orig = None
     _run(twice)
     _assert_same_sct(once, twice)
+
+
+def test_a_model_naming_its_own_assay_is_followed_back_to_rna():
+    """A second call before #185 recorded the SCT assay as its own source
+    (umi_assay "SCT", no assay_orig). Such an object is followed back by
+    Seurat's literal rule, and an explicit assay="SCT" warns."""
+    once = _toy()
+    _run(once)
+    for kw, orig in (({}, None), ({"assay": "SCT"}, None), ({}, "SCT")):
+        old = _toy()
+        _run(old)
+        old.assays["SCT"].misc["SCTModel.list"]["model1"]["umi_assay"] = "SCT"
+        old.assays["SCT"].assay_orig = orig
+        messages = _run(old, **kw)
+        _assert_same_sct(once, old)
+        assert (SEURAT_WARNING in messages) == bool(kw)
+        assert old.assays["SCT"].misc["SCTModel.list"]["model1"]["umi_assay"] == "RNA"
+
+
+def test_a_chain_of_sct_assays_is_followed_back_to_the_raw_counts():
+    """SCT2 fitted on SCT's corrected counts (what a call with
+    new_assay_name="SCT2" made before #185 while SCT was active)."""
+    once, chain = _toy(), _toy()
+    _run(once)
+    _run(chain)
+    _run(chain, new_assay_name="SCT2")
+    chain.assays["SCT2"].misc["SCTModel.list"]["model1"]["umi_assay"] = "SCT"
+    chain.assays["SCT2"].assay_orig = "SCT"
+    assert chain.active_assay == "SCT2"
+    _run(chain)
+    _assert_same_sct(once, chain)
+
+
+def test_an_sct_assay_with_no_model_or_assay_orig_falls_back_to_rna():
+    """Seurat's literal rule: an assay named "SCT" is switched to RNA."""
+    once, bare = _toy(), _toy()
+    _run(once)
+    _run(bare)
+    bare.assays["SCT"].misc.pop("SCTModel.list")
+    bare.assays["SCT"].assay_orig = None
+    _run(bare)
+    _assert_same_sct(once, bare)
+
+
+def test_a_model_without_umi_assay_falls_back_to_assay_orig():
+    once, old = _toy(assay="Spatial"), _toy(assay="Spatial")
+    _run(once)
+    _run(old)
+    old.assays["SCT"].misc["SCTModel.list"]["model1"].pop("umi_assay")
+    assert old.assays["SCT"].assay_orig == "Spatial"
+    _run(old)
+    _assert_same_sct(once, old)
+
+
+def test_raw_counts_in_an_assay_named_sct_are_modelled_when_there_is_no_rna():
+    """The literal rule needs an RNA assay; without one the "SCT" assay is
+    plain counts and is modelled as it is."""
+    obj = _toy(assay="SCT")
+    _run(obj, new_assay_name="SCT2")
+    assert obj.assays["SCT2"].misc["SCTModel.list"]["model1"]["umi_assay"] == "SCT"
+
+
+def test_assay_orig_alone_does_not_redirect_an_assay_sctransform_did_not_make():
+    """run_mixscape's PRTB assay carries its source's assay_orig but no SCT
+    model; it is modelled as it is."""
+    obj = _toy()
+    obj.assays["PRTB"] = _toy(assay="PRTB").assays["PRTB"]
+    obj.assays["PRTB"].assay_orig = "RNA"
+    obj.active_assay = "PRTB"
+    _run(obj)
+    assert obj.assays["SCT"].misc["SCTModel.list"]["model1"]["umi_assay"] == "PRTB"
+
+
+def test_models_from_different_assays_stop():
+    obj = _toy()
+    _run(obj)
+    models = obj.assays["SCT"].misc["SCTModel.list"]
+    models["model2"] = dict(models["model1"], umi_assay="Spatial")
+    with pytest.raises(ValueError, match="Multiple UMI assays are used for SCTransform: RNA, Spatial"):
+        _run(obj)

@@ -114,8 +114,8 @@ truecell.sctransform(obj, vars_to_regress=["percent.mt"])                # SCT a
 ```
 
 Running `sctransform` again (say, to add a covariate) refits the raw counts of
-the assay the SCT model came from, even though SCT is now the active assay, as
-Seurat does; it never models the corrected SCT counts.
+the assay the SCT model came from, even though SCT is now the active assay.
+Seurat gets the same result because its default is always `assay = "RNA"`.
 
 **Merging several SCTransformed samples? Run `prep_sct_find_markers` first.**
 SCTransform corrects each object's counts to *its own* median sequencing depth,

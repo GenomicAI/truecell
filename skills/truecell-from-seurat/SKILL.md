@@ -73,7 +73,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `merge(a, b)` | `a.merge(b)` |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
 | `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
-| `DefaultAssay(obj) <- "ADT"` | pass `assay="ADT"` to the call |
+| `DefaultAssay(obj) <- "ADT"` | `obj.default_assay = "ADT"`, or pass `assay="ADT"` to the call |
 | `Read10X(dir)` | `truecell.io.read_10x(dir)` |
 | `Read10X_h5(file)` | `truecell.io.read_10x_h5(file)` |
 | `SplitObject(obj, split.by = "x")` | `truecell.split_object(obj, split_by="x")` (dict, first-appearance order) |
@@ -128,8 +128,12 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 
 ## Idioms with no direct translation
 
-**`DefaultAssay(obj) <- "ADT"`** — there is no stateful default-assay switch for
-analysis calls. Pass `assay="ADT"` to whichever function needs it.
+**`DefaultAssay(obj) <- "ADT"`** — `obj.default_assay = "ADT"` (the same as
+`obj.active_assay`). Calls left at `assay=None` use it, as Seurat's do; passing
+`assay="ADT"` to the one call is the explicit form. One difference:
+`sctransform` defaults to the active assay (an SCT assay is followed back to
+its raw counts), where Seurat's `SCTransform` defaults to `"RNA"` whatever the
+default assay is.
 
 **`obj$col <- value`** — `obj.meta_data["col"] = value`, or
 `obj.add_meta_data(series, col_name="col")`.
