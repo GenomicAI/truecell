@@ -160,6 +160,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
   after about 15 minutes with no step run. A new workflow re-runs only those legs,
   30 minutes later, up to three times. A leg that ran and failed is left red.
+- **The sdist size check allows 16 MB, up from 8 MB.** The test data under
+  `tests/data`, mostly references taken in R, is 4.6 of the sdist's 7.4 MB, and
+  #232 and #234 would each have taken it past 8 MB. The check still fails on the
+  tutorial figures, by name, and on the build it was written after, which
+  unpacked to 201 MB.
 - **`find_all_markers` no longer prints and hides errors (#182).** It caught
   every exception, printed one line per cluster and returned an empty table, so
   a mistyped `test_use` looked like "no markers". An unknown `test_use` now
@@ -171,6 +176,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is left out with a `RuntimeWarning` naming it and the reason, as Seurat's
   FindAllMarkers warns "When testing A versus all"; any other error is raised.
   An empty table warns "No DE genes identified", as Seurat's does.
+
+- **BREAKING: `add_module_score` names the genes it cannot find, and stops when
+  a programme has none (#201).** Genes not in the assay were left out silently,
+  and a programme with none of its genes in the assay scored 0 in every cell,
+  which looked like a real result. Each programme now warns with the names of
+  its missing genes, as Seurat's `AddModuleScore` does. If a programme is left
+  with none, every programme is matched again ignoring case, and one still
+  empty raises `ValueError`; Seurat stops there too. A gene listed twice now
+  counts once, as R's `intersect` makes it (so the control draws of the
+  programmes after it in the same call shift too). `cell_cycle_scoring` warns
+  the same way: PBMC 3k, filtered at three cells, lacks 7 of the 43 default S
+  genes and 10 of the 54 G2/M genes, which were already left out, so its
+  scores are unchanged. Data whose gene names differ only in case from the
+  lists, such as mouse symbols scored with the default human lists, now get
+  real scores and phases instead of 0 and "Undecided" for every cell. The
+  case match compares names as text, where R reads each one as a regular
+  expression.
+
+- **BREAKING: `CC_GENES` is Seurat's `cc.genes.updated.2019` (#202).** It said
+  it was, but mixed Seurat's two lists: its S list was `cc.genes` with MCM7 in
+  place of MCM2, so it lacked POLR1B and MRPL36 and had RPA2 and BRIP1 in
+  their place, and three of its symbols (MLF1IP, FAM64A, HN1) were names HGNC
+  has since changed, which data with current symbols does not have. Both of
+  Seurat's lists now ship, equal to the Seurat package's (checked in the tests):
+  `truecell.module_score.CC_GENES_UPDATED_2019`, the default and still
+  `CC_GENES`, and `CC_GENES_2016`, Seurat's `cc.genes`, for data annotated with
+  the older symbols. `cell_cycle_scoring`'s default calls change. On PBMC 3k
+  (whose annotation has CENPU but still FAM64A and HN1), after the usual QC, 1,186 / 985 / 467 cells in G1 / S / G2M became
+  1,106 / 1,025 / 507, and the default lists now lack 5 S and 11 G2/M genes
+  there (7 and 10 before). The cell-cycle tutorial's R side now scores Seurat's
+  own list and stops unless it is the one truecell scored; on THP-1 per-cell
+  phase agreement with R is 95.98 % (it was 95.86 %).
 
 ### Fixed
 
@@ -663,6 +700,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about
   twelve digits on a gene near 1e6 counts. It now agrees with R to 2.9e-16, and
   the dense and sparse paths both use the two-pass form.
+- **`generics.loadings` and `generics.stdev` work on the object (#196).** They
+  raised `NotImplementedError` on a `Truecell`, although `generics.embeddings`
+  took the object and a reduction name. All three now take the object as
+  Seurat's `Embeddings`, `Loadings` and `Stdev` do, with the reduction
+  defaulting to `"pca"`; `loadings` passes `projected=` through. A reduction the
+  object lacks raises a `KeyError` naming the ones it has, from all three.
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now
