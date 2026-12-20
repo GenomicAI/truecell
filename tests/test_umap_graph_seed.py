@@ -72,7 +72,7 @@ def test_numpys_global_random_state_is_left_alone():
 def test_the_data_is_the_zero_diagonal_graph_unshared_with_graph(monkeypatch):
     """RunUMAP.Graph's `data` is the graph with its diagonal zeroed, kept apart
     from the `graph` argument that umap-learn prunes in place."""
-    import umap.umap_ as umap_
+    from umap import umap_
 
     seen = {}
     real = umap_.simplicial_set_embedding
