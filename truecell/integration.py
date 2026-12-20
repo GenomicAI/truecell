@@ -35,7 +35,8 @@ def run_harmony(
     embeddings of ``reduction`` (PCA by default), removes batch effects with
     ``harmonypy``, and stores the corrected embeddings as a new DimReduc under
     ``reduction_name`` — same shape as the input, so it can be passed straight
-    to ``find_neighbors(reduction="harmony")`` / ``run_umap(reduction="harmony")``.
+    to ``find_neighbors(reduction="harmony", dims=...)`` /
+    ``run_umap(reduction="harmony", dims=...)``.
 
     Parameters
     ----------

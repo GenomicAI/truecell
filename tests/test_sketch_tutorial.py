@@ -287,3 +287,15 @@ def test_report_concordance_is_silent_without_the_r_reference(tmp_path, small_ob
     # No r_leverage.csv in an empty directory → returns None rather than raising,
     # so the Python half of the tutorial runs standalone.
     assert report_concordance(summary, figures=tmp_path) is None
+
+
+def test_project_on_r_sketch_is_silent_without_the_r_reference(tmp_path, small_object):
+    """Without R's sketch cells and exact-neighbour projection, it returns None."""
+    from tutorials.ifnb_sketch_tutorial import project_on_r_sketch
+
+    obj, _ = small_object
+    hvg = list(obj.assays[obj.active_assay].variable_features)
+    assert project_on_r_sketch(obj, hvg, figures=tmp_path) is None
+    pd.DataFrame({"method": ["LeverageScore"], "cell": [obj.cell_names()[0]]}).to_csv(
+        tmp_path / "r_sketch_cells.csv", index=False)
+    assert project_on_r_sketch(obj, hvg, figures=tmp_path) is None

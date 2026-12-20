@@ -119,8 +119,8 @@ found in the same area:
 | [Out of core](tutorials/lazy_vignette.md) | **7** — five functions that densified the whole store, so going on disk *raised* peak memory 4.6× |
 | [Spatial statistics](tutorials/svf_vignette.md) | **3** — Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons |
 | [Dim-reduction extras](tutorials/dimreduc_vignette.md) | **2** — a too-tight JackStraw null, and the wrong aggregation test |
-| [Leverage sketching](tutorials/sketch_vignette.md) | **2** — full-rank leverage, anchor-based label transfer |
-| [Reference mapping](tutorials/refmap_vignette.md) | **1, found by a review rather than by the tutorial** — the query scaled with its own means and SDs, and L2-normalised before the PCA, where Seurat scales it with the reference's. A one-type query came out 41 % right where Seurat gets 100 %. The tutorial's query holds every cell type, and it was compared against a non-default Seurat call (`k.filter = 200`), so it agreed at 98.87 % ([#172](https://github.com/GenomicAI/truecell/issues/172)) |
+| [Leverage sketching](tutorials/sketch_vignette.md) | **2** — full-rank leverage, anchor-based label transfer. A review later found a third: `project_data` scaled the full data with its own means and SDs, where Seurat uses the sketch's ([#205](https://github.com/GenomicAI/truecell/issues/205)) |
+| [Reference mapping](tutorials/refmap_vignette.md) | **2, found by a review rather than by the tutorial** — the query scaled with its own means and SDs, and L2-normalised before the PCA, where Seurat scales it with the reference's. A one-type query came out 41 % right where Seurat gets 100 %. The tutorial's query holds every cell type, and it was compared against a non-default Seurat call (`k.filter = 200`), so it agreed at 98.87 % ([#172](https://github.com/GenomicAI/truecell/issues/172)). The UMAP placement had the same scaling defect, left out reference PCA genes the query had not scaled without a warning, and skipped `MapQuery`'s correction across the anchors; the tutorial compared only the pictures ([#173](https://github.com/GenomicAI/truecell/issues/173)) |
 | [The DE test suite](tutorials/de_vignette.md) | **2** — Seurat's pseudocount applied to the group mean instead of the sum, which also changed *which genes* `logfc_threshold` returned |
 | [Visium](tutorials/visium_vignette.md) | **1 in truecell, and 1 in Seurat** — the first tutorial where R is the one that's wrong |
 
@@ -157,7 +157,7 @@ in itself, but it changes which genes a later stage sees, which is why reference
 regenerated together rather than piecemeal.
 
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
-draws control genes at random: per-cell phase calls come out 95.9 % concordant,
+draws control genes at random: per-cell phase calls come out 96.0 % concordant,
 the rate two NumPy seeds agree with each other, and the continuous scores
 correlate at Pearson ≥ 0.997. JackStraw permutes.
 Differences here get proved distribution-against-distribution over matched seeds,

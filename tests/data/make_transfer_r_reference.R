@@ -136,12 +136,93 @@ for (name in names(plan)) {
   runs[[name]] <- run
 }
 
+# MapQuery on the full query, as the reference-mapping tutorial runs it: the
+# reference carries its own PCA (reference.reduction = "pca") and a UMAP model.
+# ref.pca (IntegrateEmbeddings) is recorded whole, and so are the reference
+# cells ProjectUMAP hands the UMAP model for each query cell (query_ref.nn).
+# For ref.umap itself only the cell type around each query cell is recorded
+# (the majority type of its 15 nearest reference cells in the reference UMAP):
+# uwot and umap-learn lay out even the reference differently, so coordinates
+# cannot be compared. ProjectUMAP's neighbour search is exact here as well:
+# rann on L2-normalised embeddings ranks neighbours as annoy's cosine metric
+# does. It hands uwot their distances as sqrt(2 (1 - cos)) where annoy's path
+# hands it 1 - cos (as truecell does), so R's ref.umap here is not quite
+# Seurat's default placement; the neighbour sets are the same.
+# MapQuery calls ProjectUMAP with k.param = the UMAP model's n_neighbors.
+ref_mq <- ScaleData(reference, features = vf, verbose = FALSE)
+ref_mq <- RunPCA(ref_mq, features = vf, npcs = 30, verbose = FALSE)
+umap_ref <- function(n.neighbors) {
+  RunUMAP(ref_mq, dims = 1:30, reduction = "pca", return.model = TRUE,
+          n.neighbors = n.neighbors, verbose = FALSE)
+}
+q_cells <- rownames(meta)[meta$object == "query" & meta$in_full]
+map_one <- function(dims, k.weight, n.neighbors = 30, reduction = "pcaproject") {
+  ref_mq <- umap_ref(n.neighbors)
+  query <- NormalizeData(CreateSeuratObject(counts[, q_cells], meta.data = meta[q_cells, ]),
+                         verbose = FALSE)
+  if (reduction == "cca") {
+    set_irlba(exact_svd)
+    anchors <- FindTransferAnchors(ref_mq, query, reduction = "cca", dims = dims,
+                                   nn.method = "rann", verbose = FALSE)
+    set_irlba(irlba_default)
+  } else {
+    anchors <- FindTransferAnchors(ref_mq, query, reference.reduction = "pca",
+                                   dims = dims, nn.method = "rann", verbose = FALSE)
+  }
+  query <- MapQuery(anchors, query = query, reference = ref_mq, refdata = ref_mq$type,
+                    reference.reduction = "pca", reduction.model = "umap",
+                    new.reduction.name = if (reduction == "cca") "mine" else NULL,
+                    transferdata.args = list(k.weight = k.weight),
+                    projectumap.args = list(nn.method = "rann", l2.norm = TRUE),
+                    verbose = FALSE)
+  ref_umap <- Embeddings(ref_mq[["umap"]])
+  query_umap <- Embeddings(query[["ref.umap"]])
+  near <- RANN::nn2(ref_umap, query_umap, k = 15)$nn.idx
+  around <- apply(near, 1, function(i) names(which.max(table(factor(ref_mq$type[i],
+                                                                    levels = unique(ref_mq$type))))))
+  # ref.pca, or for cca anchors the query's canonical vectors, stored as "cca".
+  stored <- if (reduction == "cca") "cca" else "ref.pca"
+  ref_pca <- Embeddings(query[[stored]])[q_cells, ]
+  nn <- Indices(query[["query_ref.nn"]])          # reference cells, 1-based
+  # Euclidean on L2-normalised vectors (rann with l2.norm), sqrt(2 (1 - cos)).
+  nn_dist <- Distances(query[["query_ref.nn"]])
+  a <- as.data.frame(slot(anchors, "anchors"))
+  list(
+    params = list(dims = I(dims - 1L), k_weight = k.weight,
+                  umap_n_neighbors = n.neighbors, reduction = reduction),
+    cells = I(q_cells),
+    anchors = nrow(a),
+    reductions = I(Reductions(query)),
+    predicted_id = I(as.character(query$predicted.id)),
+    ref_pca = lapply(seq_len(ncol(ref_pca)), function(j) I(signif(unname(ref_pca[, j]), 12))),
+    query_ref_nn = lapply(seq_len(nrow(nn)), function(i) I(nn[i, ] - 1L)),
+    query_ref_dist = lapply(seq_len(nrow(nn_dist)),
+                            function(i) I(signif(nn_dist[i, ], 12))),
+    umap_neighbourhood = I(unname(around))
+  )
+}
+map_query <- list(
+  default = map_one(1:30, 50),
+  # Dimensions that skip some, and another k.weight: ref.pca then has 13
+  # columns, and ProjectUMAP searches the reference's neighbours over those
+  # 13 PCs, not over the 30 its UMAP model was trained on.
+  dims_subset = map_one(c(1:10, 12, 15, 20), 30),
+  # A UMAP model trained on 15 neighbours: each query cell is placed from 15.
+  umap15 = map_one(1:30, 50, n.neighbors = 15),
+  # cca anchors over dims that skip the first two: no IntegrateEmbeddings, the
+  # query's canonical vectors are stored as "cca" whatever new.reduction.name
+  # says, and ProjectUMAP searches the reference's over the anchors' dimensions.
+  # TransferData weighs on "cca", MapQuery's default for these anchors.
+  cca = map_one(3:12, 50, reduction = "cca")
+)
+
 out <- list(
   seurat_version = as.character(packageVersion("Seurat")),
   call = paste("FindTransferAnchors(reference, query, nn.method = 'rann', ...);",
                "TransferData(anchors, refdata = reference$type) with FindWeights",
                "on exact neighbours; RunCCA on an exact SVD in the cca run"),
-  runs = runs
+  runs = runs,
+  map_query = map_query
 )
 write_json(out, file.path(here, "transfer_r_reference.json"), digits = NA, auto_unbox = TRUE,
            null = "null", pretty = FALSE)

@@ -46,12 +46,12 @@ spread (max/median 6.5 rather than 1.3).
 
 :func:`leverage_score` is that computation on its own; :func:`sketch_data` draws
 the weighted subset and returns it as a standalone object; :func:`project_data`
-is the inverse map — it pushes every full-dataset cell through the *sketch's*
-PCA loadings (and, if present, its fitted UMAP model, reusing
-:func:`truecell.project_umap`), and optionally carries the sketch's labels out to
-every cell by the weighted k-nearest-neighbour vote Seurat uses, **not** through
-integration anchors: anchor finding against the full dataset costs precisely what
-sketching is for.
+is the inverse map — it scales every full-dataset cell with the *sketch's* means
+and SDs and pushes it through the sketch's PCA loadings, finds each cell's
+nearest sketch cells there, and from them carries the sketch's labels out to
+every cell by the weighted k-nearest-neighbour vote Seurat uses and places the
+cell in the sketch's UMAP. Not through integration anchors: anchor finding
+against the full dataset costs precisely what sketching is for.
 """
 from __future__ import annotations
 
@@ -235,7 +235,7 @@ def project_data(
     dims: Optional[Union[list[int], range]] = None,
     k_weight: int = 50,
     sd_weight: float = 1.0,
-    layer: str = "scale.data",
+    layer: str | None = None,
 ):
     """Extend a sketch's analysis to the full dataset (Seurat's ``ProjectData``).
 
@@ -243,34 +243,63 @@ def project_data(
     (optionally) clustered, every full-dataset cell is placed into the sketch's
     coordinate system and, if asked, given the sketch's labels.
 
-    1. **PCA.** Each full cell is pushed through the sketch's PCA loadings — the
-       same "project into a space this cell never helped define" linear map that
-       :func:`truecell.project_umap` uses — and stored as
-       ``full.reductions[full_reduction]``.
-    2. **UMAP** (when ``project_umap`` and the sketch carries a fitted UMAP model):
-       the projected cells are run through the sketch's UMAP via
-       :func:`truecell.project_umap`, stored as ``full.reductions[full_umap_reduction]``.
-    3. **Labels** (when ``refdata`` is given): a weighted k-nearest-neighbour vote
-       *inside the projected reduction*, where the sketch's own rows are the
-       reference — Seurat's ``TransferSketchLabels``. Written onto
-       ``full.meta_data``.
+    1. **PCA** (``ProjectCellEmbeddings``). Each cell's ``data`` is scaled with
+       the sketch's per-gene means and SDs (from the sketch's ``data``),
+       clipped above at 10, and pushed through the sketch's PCA loadings over
+       ``dims``; stored as ``full.reductions[full_reduction]``. The full object
+       needs no ``scale.data``, its cells go through in blocks, and the sketch's
+       own cells land on their sketch-PCA coordinates. Genes of the sketch's
+       PCA that the full object lacks are left out with a warning.
+    2. **Neighbours** (``TransferSketchLabels``). Each cell's ``k_weight``
+       nearest sketch cells in that projection (Euclidean, exact, at exact
+       distances; Seurat's default search, annoy, is approximate), the sketch
+       cells' own rows of the projection being the reference.
+    3. **Labels** (when ``refdata`` is given): a weighted vote over those
+       neighbours, written onto ``full.meta_data``.
+    4. **UMAP** (when ``project_umap`` and the sketch carries a fitted UMAP
+       model): the model places each cell from the nearest of those neighbours,
+       as many as it was trained with (when ``k_weight`` is smaller, from
+       ``k_weight``, with a warning, as in Seurat). Stored as
+       ``full.reductions[full_umap_reduction]``, with the neighbours in
+       ``misc["neighbors"]`` as positions in ``sketch.cell_names()``. Seurat
+       names this reduction ``full.umap``.
 
     Step 3 is deliberately **not** the :mod:`truecell.transfer` anchor path, which
     is what an earlier version of this function used. Seurat does not use anchors
     here, and the difference is not academic: finding anchors between the sketch
     and the full dataset costs exactly what sketching exists to avoid, so on the
     million-cell objects this is written for the anchor route is unusable rather
-    than merely different. On ifnb the two now agree per-cell **98.1 %** of the
-    time, at matching accuracy.
+    than merely different.
 
-    ``full`` is mutated in place and returned.
+    An SCTransform sketch, or full object, is refused: Seurat projects SCT data
+    with ``normalization.method = "SCT"`` (the full data's residuals under the
+    sketch's model), which truecell does not offer. So is a sketch PCA run on
+    another assay than the sketch's active one. Everything is checked before
+    ``full`` is changed. ``full`` is mutated in place and returned.
+
+    Where it differs from Seurat:
+
+    - Seurat's ``ProjectData`` skips the projection when ``full`` already holds
+      ``full_reduction``, and ``TransferSketchLabels`` reuses the neighbours it
+      found for the same reduction and ``dims``, even for another ``k_weight``.
+      So in Seurat a second call, after another sketch or with another
+      ``k_weight``, gives the first call's projection or neighbours.
+      ``project_data`` projects and searches again each time: every call gives
+      what a first call gives in Seurat.
+    - Seurat indexes ``dims`` into the already-reduced projection, so it runs
+      only with ``dims`` from the first; any ``dims`` works here.
+    - Labels come back as they are. Seurat's ``TransferLablesNN`` turns ``_``
+      in a label into ``-``, gives NA for a factor label holding ``_``, and
+      gives every cell ``"all"`` when the sketch has a single label.
+    - A cell whose ``k_weight`` neighbours are all at distance 0 (as many
+      identical sketch cells) weights them equally; Seurat's weights are NaN.
 
     Parameters
     ----------
-    full                : the full :class:`~truecell.Truecell` object (normalized +
-                          scaled on the sketch's PCA features).
-    sketch              : the sketched object from :func:`sketch_data`, already
-                          carrying a PCA (and optionally a fitted UMAP).
+    full                : the full :class:`~truecell.Truecell` object, normalized.
+                          It holds every cell of the sketch.
+    sketch              : the sketched object from :func:`sketch_data`, carrying a
+                          PCA (and optionally a fitted UMAP).
     reduction           : sketch reduction whose loadings project the full data.
     full_reduction      : storage key for the projected PCA on ``full``.
     umap_reduction      : sketch reduction holding the fitted UMAP model.
@@ -282,57 +311,154 @@ def project_data(
                           the *sketch* — like R, raw label arrays are not taken.
                           ``None`` skips transfer.
     project_umap        : also project the sketch's UMAP when a fitted model exists.
-    dims                : reduction dimensions used for the UMAP model and the
-                          label vote (default: all).
-    k_weight            : neighbours each cell votes over (Seurat's ``k.weight``).
+    dims                : the sketch reduction's dimensions to project on (0-based;
+                          default: all). The projection holds these, and the
+                          neighbours are found over them.
+    k_weight            : neighbours each cell votes over (Seurat's ``k.weight``);
+                          at least 2, and at most the sketch's cells.
     sd_weight           : bandwidth of the distance kernel (Seurat fixes this at 1).
-    layer               : layer to draw the full data's expression from.
+    layer               : no longer used; passing it gives a ``FutureWarning``.
 
     Returns
     -------
     Truecell
         ``full``, now carrying the projected reduction(s) and any transferred labels.
     """
-    from .mapping import _project_into_reference_pca, project_umap as _project_umap
+    from .mapping import (
+        _checked_dims,
+        _place_from_neighbours,
+        _project_with_reference_stats,
+        _trained_k,
+        _umap_cells,
+    )
 
+    if layer is not None:
+        warnings.warn(
+            "project_data(layer=...) is ignored and will be removed: the full "
+            "data is projected from its 'data' layer, scaled with the sketch's "
+            "means and SDs, as Seurat's ProjectData does.",
+            FutureWarning,
+            stacklevel=2,
+        )
     if reduction not in sketch.reductions:
         raise KeyError(
             f"Sketch reduction {reduction!r} not found; run run_pca(sketch) first."
         )
-
+    for role, obj in (("sketch", sketch), ("full object", full)):
+        if (getattr(obj.get_assay(), "misc", None) or {}).get("SCTModel.list"):
+            raise ValueError(
+                f"The {role}'s active assay ({obj.active_assay!r}) is an "
+                "SCTransform assay. project_data scales its 'data' as "
+                "log-normalised expression, as Seurat's ProjectData does by "
+                "default; Seurat projects SCT data with normalization.method = "
+                "\"SCT\", which truecell does not offer. Use an assay normalised "
+                "with normalize_data()."
+            )
     sketch_pca = sketch.reductions[reduction]
-    full_pca = _project_into_reference_pca(full, sketch, reduction, layer)
+    used = getattr(sketch_pca, "assay_used", None)
+    if used and used != sketch.active_assay:
+        raise ValueError(
+            f"The sketch's {reduction!r} was run on assay {used!r}, but its active "
+            f"assay is {sketch.active_assay!r}; the projection scales with the "
+            "active assay's means and SDs. Set sketch.active_assay to "
+            f"{used!r}, or run the PCA again."
+        )
+    n_components = np.asarray(sketch_pca.cell_embeddings).shape[1]
+    dims = _checked_dims(
+        range(n_components) if dims is None else dims, n_components, reduction
+    )
+    sketch_cells = list(sketch.cell_names())
+    position = {c: i for i, c in enumerate(full.cell_names())}
+    missing = [c for c in sketch_cells if c not in position]
+    if missing:
+        raise ValueError(
+            f"{len(missing)} of the sketch's {len(sketch_cells)} cells are not in "
+            f"the full object ({', '.join(missing[:3])}"
+            f"{', ...' if len(missing) > 3 else ''}); the two were not drawn "
+            "from the same data."
+        )
+    if isinstance(k_weight, bool) or not isinstance(k_weight, (int, float, np.integer, np.floating)) \
+            or not float(k_weight).is_integer() or k_weight < 1:
+        raise ValueError(f"k_weight must be a positive whole number, not {k_weight!r}.")
+    k_weight = int(k_weight)
+    if k_weight < 2:
+        raise ValueError(
+            "k_weight must be at least 2: each cell's distances are rescaled by "
+            "its furthest neighbour's, so with one neighbour every weight is 0 "
+            "(Seurat's scores are then NaN)."
+        )
+    if k_weight > len(sketch_cells):
+        raise ValueError(
+            f"k_weight ({k_weight}) is more than the sketch's {len(sketch_cells)} "
+            "cells."
+        )
+    columns = _refdata_columns(sketch, refdata)
+    model = None
+    if project_umap and umap_reduction in sketch.reductions:
+        model = sketch.reductions[umap_reduction].misc.get("umap_model")
+    if model is not None:
+        umap_cells = _umap_cells(sketch, umap_reduction, model)
+        in_sketch, in_umap = set(sketch_cells), set(umap_cells)
+        stray = [c for c in umap_cells if c not in in_sketch]
+        lacking = [c for c in sketch_cells if c not in in_umap]
+        if stray or lacking:
+            which = stray or lacking
+            raise ValueError(
+                f"The UMAP in {umap_reduction!r} was not run on the sketch's cells: "
+                + ("it holds cells the sketch does not" if stray
+                   else "it lacks some of the sketch's cells")
+                + f" ({', '.join(which[:3])}{', ...' if len(which) > 3 else ''}). "
+                "Run run_umap(sketch) again."
+            )
 
+    full_pca = _project_with_reference_stats(full, sketch, reduction, dims=dims,
+                                             stacklevel=3)
+    ref_rows = [position[c] for c in sketch_cells]
+    distances, neighbours = _sketch_neighbours(full_pca, full_pca[ref_rows], k_weight)
+
+    labels = {}
+    if columns:
+        labels = _vote(sketch, columns, _sketch_weights(distances, sd_weight), neighbours)
+
+    coords = None
+    if model is not None:
+        trained_k = _trained_k(model)
+        idx, dist = neighbours[:, :trained_k], distances[:, :trained_k]
+        to_umap = {c: i for i, c in enumerate(umap_cells)}
+        train_rows = np.array([to_umap[c] for c in sketch_cells])
+        coords = _place_from_neighbours(
+            train_rows[idx], dist, model, umap_reduction,
+            hint=f"pass k_weight={trained_k} or more to place from as many as "
+            "the model was trained with",
+            stacklevel=3,
+        )
+
+    # Every step has run: only now is ``full`` changed.
     key = getattr(sketch_pca, "_key", "PC_") or "PC_"
-    dim_names = [f"{key}{i + 1}" for i in range(full_pca.shape[1])]
+    loadings = np.asarray(sketch_pca.feature_loadings)
     full.reductions[full_reduction] = DimReduc(
         cell_embeddings=full_pca,
         cell_names=full.cell_names(),
-        feature_loadings=np.asarray(sketch_pca.feature_loadings),
-        feature_names=dim_names if not sketch_pca.features() else list(sketch_pca.features()),
+        feature_loadings=loadings[:, dims] if loadings.ndim == 2 else None,
+        feature_names=list(sketch_pca.features()),
         assay_used=full.active_assay,
         key=key,
-        misc={"projected_from": reduction, "sketch_reduction": reduction},
+        misc={"projected_from": reduction, "sketch_reduction": reduction,
+              "dims": dims},
     )
-
-    if (
-        project_umap
-        and umap_reduction in sketch.reductions
-        and sketch.reductions[umap_reduction].misc.get("umap_model") is not None
-    ):
-        _project_umap(
-            full,
-            sketch,
-            reduction=reduction,
-            umap_reduction=umap_reduction,
-            dims=dims,
-            reduction_name=full_umap_reduction,
-            layer=layer,
-        )
-
-    if refdata is not None:
-        _transfer_from_sketch(
-            full, sketch, full_reduction, refdata, k_weight, sd_weight, dims
+    for column, values in labels.items():
+        full.meta_data[column] = values
+    if coords is not None:
+        dim_names = [f"refUMAP_{i + 1}" for i in range(coords.shape[1])]
+        full.reductions[full_umap_reduction] = DimReduc(
+            cell_embeddings=coords,
+            cell_names=full.cell_names(),
+            feature_names=dim_names,
+            assay_used=full.active_assay,
+            key="refUMAP_",
+            misc={"projected_from": umap_reduction, "reference_reduction": reduction,
+                  "reference_dims": dims, "query_reduction": full_reduction,
+                  "neighbors": idx, "neighbor_distances": dist},
         )
 
     return full
@@ -484,81 +610,120 @@ def _leverage_sketched(A, nsketch: int, ndims: int, eps: float,
     return np.einsum("ij,ij->i", z, z)
 
 
-def _sketch_weight_matrix(query_emb, ref_emb, k_weight: int, sd_weight: float):
-    """Seurat's ``FindWeightsNN`` — each full cell weighted over its nearest sketch cells.
+def _sketch_neighbours(query_emb, ref_emb, k_weight: int):
+    """Each cell's ``k_weight`` nearest sketch cells, nearest first (exact, Euclidean).
 
-    Three steps, matching R exactly:
+    Seurat's ``TransferSketchLabels`` searches them with annoy's default
+    (Euclidean) metric. Returns the distances and the neighbours as rows of
+    ``ref_emb``; ties go to the earlier sketch cell.
+    """
+    from sklearn.neighbors import NearestNeighbors
 
-    1. the ``k`` nearest *sketch* cells for every cell, in the projected space;
-    2. distances rescaled per row against the furthest of those k,
+    # scikit-learn's brute search ranks by sqrt(|q|² - 2 q·r + |r|²), which
+    # loses precision as |q| and |r| grow against the distances themselves: a
+    # cell's distance to itself is about 1e-7, and far from the sketch's mean the
+    # wrong cells can come back. So it only proposes candidates, twice as many as
+    # needed. Their distances are computed exactly, as RANN's are, and the
+    # nearest k kept. scikit-learn's error on a squared distance is under
+    # `bound`, so when the last candidate's squared distance less `bound` is
+    # still beyond the k-th kept, no cell outside the candidates can be nearer.
+    # Rows where that cannot be shown (ties, cells far from the mean) are
+    # searched exactly over the whole sketch. Centring on the sketch's mean first
+    # keeps |q| and |r|, and so `bound`, small.
+    ref = np.asarray(ref_emb, dtype=np.float64)
+    centre = ref.mean(axis=0) if len(ref) else 0.0
+    ref = ref - centre
+    query = np.asarray(query_emb, dtype=np.float64) - centre
+    n_ref, n_dims = ref.shape
+    k = int(min(k_weight, n_ref))
+    if k < 1:
+        raise ValueError("the sketch has no cells to transfer from")
+    n_cand = min(n_ref, 2 * k)
+    approx, cand = NearestNeighbors(n_neighbors=n_cand, algorithm="brute").fit(ref).kneighbors(query)
+
+    def exact(rows, cols):
+        diff = ref[cols] - query[rows, None, :]
+        return np.sqrt(np.einsum("ijk,ijk->ij", diff, diff))
+
+    budget = 4_000_000
+    dist = np.empty(cand.shape)
+    step = max(1, budget // max(1, n_cand * n_dims))
+    for start in range(0, len(query), step):
+        rows = np.arange(start, min(start + step, len(query)))
+        dist[rows] = exact(rows, cand[rows])
+    order = np.argsort(dist, axis=1, kind="stable")[:, :k]
+    dist = np.take_along_axis(dist, order, axis=1)
+    idx = np.take_along_axis(cand, order, axis=1)
+
+    if n_cand < n_ref:
+        eps = np.finfo(np.float64).eps
+        q_sq = np.einsum("ij,ij->i", query, query)
+        r_sq = float(np.einsum("ij,ij->i", ref, ref).max())
+        last_sq = approx[:, -1] ** 2
+        bound = 4 * (n_dims + 4) * eps * (q_sq + r_sq) + 4 * eps * last_sq
+        unsure = np.flatnonzero(~(last_sq - bound > dist[:, -1] ** 2))
+        everyone = np.arange(n_ref)
+        step = max(1, budget // max(1, n_ref * n_dims))
+        for start in range(0, len(unsure), step):
+            rows = unsure[start:start + step]
+            full = exact(rows, np.broadcast_to(everyone, (len(rows), n_ref)))
+            nearest = np.argsort(full, axis=1, kind="stable")[:, :k]
+            dist[rows] = np.take_along_axis(full, nearest, axis=1)
+            idx[rows] = nearest
+    return dist, idx
+
+
+def _sketch_weights(dist, sd_weight: float):
+    """Seurat's ``FindWeightsNN`` — each cell's weights over its nearest sketch cells.
+
+    1. distances rescaled per row against the furthest of the k,
        ``d' = 1 - d/d_k``, so the nearest neighbour scores 1 and the furthest 0;
-    3. the Seurat kernel ``w = 1 - exp(-d' / (2/sd)²)``, normalized to sum to 1.
+    2. the Seurat kernel ``w = 1 - exp(-d' / (2/sd)²)``, normalized to sum to 1.
 
     Verified against ``Seurat:::FindWeightsC`` term for term: distances
     ``(0, 0.25, 0.5, 1.0)`` give ``(0, 0.151737, 0.2942806, 0.5539824)`` in both.
     """
-    from sklearn.neighbors import NearestNeighbors
-
-    k = int(min(k_weight, ref_emb.shape[0]))
-    if k < 1:
-        raise ValueError("the sketch has no cells to transfer from")
-
-    nn = NearestNeighbors(n_neighbors=k).fit(ref_emb)
-    dist, idx = nn.kneighbors(query_emb)
-
     furthest = dist[:, -1:].copy()
     furthest[furthest == 0] = 1.0            # a cell sitting on all k neighbours
     scaled = 1.0 - dist / furthest
     w = 1.0 - np.exp(-scaled / (2.0 / sd_weight) ** 2)
     total = w.sum(axis=1, keepdims=True)
     total[total == 0] = 1.0
-    return w / total, idx
+    return w / total
 
 
-def _transfer_from_sketch(full, sketch, full_reduction: str, refdata,
-                          k_weight: int, sd_weight: float, dims) -> None:
-    """Carry ``refdata`` from the sketch onto every cell (``TransferSketchLabels``).
-
-    Seurat's ``ProjectData`` does **not** transfer through integration anchors — it
-    runs a weighted k-nearest-neighbour vote inside the projected reduction, where
-    the sketch's own rows act as the reference. That distinction is not cosmetic:
-    anchor finding between the sketch and the full dataset costs what sketching
-    exists to avoid, so on the million-cell objects this is written for the anchor
-    route is not merely different but unusable.
-    """
-    emb = np.asarray(full.reductions[full_reduction].cell_embeddings, dtype=float)
-    if dims is not None:
-        emb = emb[:, list(dims)]
-
-    full_cells = full.cell_names()
-    position = {c: i for i, c in enumerate(full_cells)}
-    ref_rows = [position[c] for c in sketch.cell_names() if c in position]
-    if not ref_rows:
-        raise ValueError(
-            "none of the sketch's cells are present in the full object — the two "
-            "were not drawn from the same data."
-        )
-
-    weights, neighbours = _sketch_weight_matrix(emb, emb[ref_rows], k_weight, sd_weight)
-    sketch_meta = sketch.meta_data
-    meta = full.meta_data
-
+def _refdata_columns(sketch, refdata) -> list[tuple[str, str]]:
+    """``refdata`` as ``(output column, sketch column)`` pairs, checked."""
+    if refdata is None:
+        return []
     items = refdata.items() if isinstance(refdata, dict) else [(str(refdata), refdata)]
-    for out_col, src_col in items:
-        if src_col not in sketch_meta.columns:
-            raise KeyError(f"refdata column {src_col!r} not found in the sketch's meta_data.")
-        labels = sketch_meta.loc[sketch.cell_names(), src_col].to_numpy().astype(str)
+    columns = [(str(out), src) for out, src in items]
+    for _, src in columns:
+        if src not in sketch.meta_data.columns:
+            raise KeyError(f"refdata column {src!r} not found in the sketch's meta_data.")
+    return columns
 
+
+def _vote(sketch, columns, weights, neighbours) -> dict:
+    """The sketch's labels for every cell (``TransferLablesNN``).
+
+    Each cell's weights over its sketch neighbours are summed per label; the
+    label with the largest sum wins and the sum is its score. Returns the
+    columns to write, ``{column: values}``, label then score for each.
+    """
+    sketch_meta = sketch.meta_data
+    out: dict = {}
+    n = weights.shape[0]
+    for out_col, src_col in columns:
+        labels = sketch_meta.loc[sketch.cell_names(), src_col].to_numpy().astype(str)
         classes = sorted(set(labels))
         index = {c: i for i, c in enumerate(classes)}
-        onehot = np.zeros((len(labels), len(classes)))
-        onehot[np.arange(len(labels)), [index[x] for x in labels]] = 1.0
+        code = np.array([index[x] for x in labels])
 
         # Weighted vote: sum each neighbour's weight into its label's column.
-        scores = np.zeros((emb.shape[0], len(classes)))
+        scores = np.zeros((n, len(classes)))
         for j in range(neighbours.shape[1]):
-            np.add.at(scores, (np.arange(emb.shape[0]), onehot[neighbours[:, j]].argmax(1)),
-                      weights[:, j])
+            np.add.at(scores, (np.arange(n), code[neighbours[:, j]]), weights[:, j])
 
         predicted = np.asarray(classes, dtype=object)[scores.argmax(axis=1)]
         source = sketch_meta[src_col]
@@ -568,7 +733,13 @@ def _transfer_from_sketch(full, sketch, full_reduction: str, refdata,
             # carried over. 5.5.1 returned plain strings. The vote itself is unchanged: ties
             # still go to the alphabetically first class, as `which.max` over the columns of
             # `CreateCategoryMatrix` does.
-            predicted = pd.Categorical(predicted, categories=source.cat.categories,
+            # The vote ran on the labels as strings, so each is mapped back to
+            # its category: integer or boolean categories would not match a
+            # string and come back NaN.
+            category = {str(c): c for c in source.cat.categories}
+            predicted = pd.Categorical([category[x] for x in predicted],
+                                       categories=source.cat.categories,
                                        ordered=source.cat.ordered)
-        meta[out_col] = predicted
-        meta[f"{out_col}.score"] = scores.max(axis=1)
+        out[out_col] = predicted
+        out[f"{out_col}.score"] = scores.max(axis=1)
+    return out
