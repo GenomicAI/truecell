@@ -120,7 +120,7 @@ def project_umap(
 
     The reference must already carry both a PCA reduction (``reduction``, for the
     loadings) and a UMAP reduction (``umap_reduction``) fitted with a returnable
-    model — i.e. ``run_umap(reference)``, which stashes the ``umap-learn`` model
+    model — i.e. ``run_umap(reference, dims=...)``, which stashes the ``umap-learn`` model
     in ``reduction.misc["umap_model"]``. When the query is projected (no
     ``query_reduction``), an SCTransform reference is refused, as Seurat's
     ``FindTransferAnchors`` refuses it without ``normalization.method = "SCT"``.
@@ -442,13 +442,13 @@ def _umap_model(reference, umap_reduction: str):
     if umap_reduction not in reference.reductions:
         raise KeyError(
             f"Reference reduction {umap_reduction!r} not found; run "
-            "run_umap(reference) first."
+            "run_umap(reference, dims=...) first."
         )
     model = reference.reductions[umap_reduction].misc.get("umap_model")
     if model is None:
         raise ValueError(
             f"Reference reduction {umap_reduction!r} has no fitted UMAP model in "
-            "misc['umap_model']; run_umap(reference) must be run from a reduction "
+            "misc['umap_model']; run_umap(reference, dims=...) must be run from a reduction "
             "(not a graph) so the model is stored for transform-only projection."
         )
     _umap_cells(reference, umap_reduction, model)
@@ -463,7 +463,7 @@ def _umap_cells(reference, umap_reduction: str, model) -> list[str]:
         raise ValueError(
             f"The UMAP model in {umap_reduction!r} was trained on {n_train} "
             f"cells, but the reduction holds {len(umap_cells)}: the reference "
-            "was subset after run_umap. Run run_umap(reference) again."
+            "was subset after run_umap. Run run_umap(reference, dims=...) again."
         )
     return umap_cells
 
@@ -530,7 +530,7 @@ def _model_dims(model, reference, reduction: str, umap_reduction: str) -> list[i
                 f"The UMAP model in {umap_reduction!r} was not trained on the "
                 f"reference's {reduction!r} as it is now (its input column "
                 f"{j + 1} is none of its dimensions). Pass dims=, or run "
-                f"run_umap(reference, reduction={reduction!r}) again."
+                f"run_umap(reference, dims=..., reduction={reduction!r}) again."
             )
         found.append(hit[0])
     return found
@@ -837,53 +837,3 @@ def _check_anchor_space(
         "query has.",
         stacklevel=stacklevel,
     )
-
-
-def _project_into_reference_pca(query, reference, reduction: str, layer: str) -> np.ndarray:
-    """The query's own ``layer`` through the reference's loadings (``n_query × n_pcs``).
-
-    Used by :func:`truecell.project_data` only, which scales the full data with
-    its own statistics rather than the sketch's (issue #205). The mapping
-    functions above project with the reference's statistics instead.
-    """
-    ref_pca = reference.reductions[reduction]
-    ref_feats = ref_pca.features()
-    loadings = np.asarray(ref_pca.feature_loadings)  # (n_ref_feats × n_pcs)
-    if loadings.shape[0] != len(ref_feats):
-        raise ValueError(
-            f"Reference reduction {reduction!r} carries no feature loadings; it "
-            "cannot project a query. Use run_pca(reference)."
-        )
-
-    assay = query.get_assay()
-    scaled_here = set(_scaled_feature_names(assay, layer))
-    feat_pos = {f: i for i, f in enumerate(ref_feats)}
-    keep = [f for f in ref_feats if f in scaled_here]
-    if not keep:
-        raise ValueError(
-            "The query shares none of the reference PCA's features (scaled); "
-            "ensure both were scaled on a common feature set."
-        )
-
-    loadings_kept = loadings[[feat_pos[f] for f in keep], :]  # (n_keep × n_pcs)
-    query_scaled = assay.layer_data(layer, features=keep)     # (n_keep × n_query)
-    if sp.issparse(query_scaled):
-        query_scaled = query_scaled.toarray()
-    query_scaled = np.asarray(query_scaled, dtype=float)
-
-    return query_scaled.T @ loadings_kept                     # (n_query × n_pcs)
-
-
-def _scaled_feature_names(assay, layer: str) -> list[str]:
-    """Which features the assay actually carries in its scaled layer."""
-    from .assay5 import Assay5
-
-    if isinstance(assay, Assay5):
-        return list(assay._layer_features.get(layer, assay._all_feature_names))
-    # Classic Assay v3 keeps one scaled matrix, labelled by `_scaled_features`.
-    # Returning the assay's full feature list — which is what stood here — claims
-    # the query carries every reference feature scaled, so nothing is ever
-    # dropped and the loadings are subset against the wrong rows.
-    if layer in ("scale_data", "scale.data"):
-        return assay.features("scale_data")
-    return list(assay._feature_names)
