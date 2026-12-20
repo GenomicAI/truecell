@@ -380,6 +380,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RenameCells` does (checked in R: levels kept, layers and SCT cell tables
   renamed, every boundary renamed, "duplicate 'row.names' are not allowed").
   `merge(add_cell_ids=...)` was not affected.
+- **One missing value in `vars_to_regress` turned the regression off for every
+  gene (#183).** Each gene's fit failed on the NaN and a blanket `except` kept
+  the gene unregressed, with only LAPACK messages on the console; `sctransform`
+  shares the helper. A text column, such as a batch label, raised a conversion
+  error. Now, in both, the covariates are fitted as Seurat's `lm(GENE ~ vars)`
+  fits them: numbers as numbers, logicals as 0/1, dates as seconds (as a
+  POSIXct), and text and categorical columns as one indicator per level in use.
+  They are matched to the cells by name, as `ScaleData` reads
+  `latent.data[colnames(object), ]`; they were taken by row position, so meta
+  data in another order fitted other cells' covariates. Where Seurat stops,
+  truecell raises, naming the column: a missing value ("'qr' and 'y' must have
+  the same number of rows"), an infinite one ("NA/NaN/Inf in 'x'"; it too
+  turned the regression off silently), and a text column with one value
+  ("contrasts can be applied only to factors with 2 or more levels").
+  `scale_data` skips a name the meta data lacks with a warning, and raises if
+  none is there, as `ScaleData`; it also takes one of the genes being scaled as
+  a covariate, as `ScaleData` does. `sctransform` raises on an absent name
+  before fitting, as `SCTransform` stops. One name may be passed as a string
+  again. Which covariates count follows R's QR (`tol = 1e-7` on each column's
+  part outside the earlier ones), not a tolerance on the singular values: a
+  near copy of a column is dropped and a column of seconds since 1970 or of
+  size 1e-18 is kept, as in R; the old rule did the reverse. On the transfer
+  bundle eleven sets of covariates give Seurat 6.0.1's `scale.data` to 1e-9
+  (`tests/test_regress_out_vs_seurat.py`). Ordinary numeric covariates give
+  what they gave before, to 5e-14, four times faster (200 genes by 200,000
+  cells), and the regression works in blocks of genes. A batch coded 1, 2, 3 is still fitted as
+  a number, as R fits a numeric column; make it categorical to fit one level
+  per batch.
 - **`mixscape_lda`'s per-guide PCA was not Seurat's `PrepLDA`.** Each guide block
   went through sklearn `PCA`, which centres a second time and switches to a
   randomized solver once a guide has more than 500 DE genes, and the scaled
