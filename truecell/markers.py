@@ -700,6 +700,12 @@ def find_all_markers(
     the two clusters whose membership matched Seurat exactly the filtered table
     reproduces Seurat's gene set exactly (151 and 242 genes).
 
+    A ``test_use`` truecell does not have stops before any cluster is tested.
+    A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
+    left out with a ``RuntimeWarning`` naming it and the reason, as Seurat
+    warns "When testing A versus all"; other errors are raised. An empty table
+    warns "No DE genes identified", as Seurat's does.
+
     Within each cluster, rows follow Seurat 5.5.1's
     ``order(p_val, -abs(pct.1 - pct.2))``, which is how :func:`find_markers`
     returns them. The tie-break matters: Wilcoxon p-values tie at 0 for the
@@ -711,12 +717,6 @@ def find_all_markers(
     which means nothing for an AUC, for 0.7 before filtering, so only genes with
     ``myAUC`` above 0.7 or below 0.3 come back. It tests the value, not whether
     it was passed, so an explicit 0.01 is swapped too; truecell does the same.
-
-    A ``test_use`` truecell does not have stops before any cluster is tested.
-    A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
-    left out with a ``RuntimeWarning`` naming it and the reason, as Seurat
-    warns "When testing A versus all"; other errors are raised. An empty table
-    warns "No DE genes identified", as Seurat's does.
     """
     clusters = sorted(set(str(i) for i in seurat.idents), key=ident_sort_key)
     _check_test_use(test_use)
@@ -827,6 +827,7 @@ def find_conserved_markers(
     across levels), sorted by ``combined_p_val``. Only genes that are markers in
     all levels are returned.
     """
+    _check_test_use(test_use)
     from scipy.stats import combine_pvalues
 
     if grouping_var not in seurat.meta_data.columns:

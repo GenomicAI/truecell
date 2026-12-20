@@ -7,8 +7,9 @@ FindAllMarkers catches each cluster's error and warns once the loop is done:
 "No DE genes identified" for an empty table, then "When testing A versus all:"
 with the reason (checked with a 400 x 300 Poisson matrix: one identity, and
 return.thresh = 0). truecell stops on an unknown test before any cluster is
-tested, which goes beyond Seurat (it warns three times there and returns no
-rows).
+tested, which goes beyond Seurat (there it warns "No DE genes identified",
+"The following tests were not performed" and once per cluster, and returns no
+rows). find_conserved_markers checks the name first too.
 """
 from __future__ import annotations
 
@@ -58,6 +59,35 @@ def test_find_markers_stops_on_a_mistyped_test_even_when_no_gene_passes():
     with pytest.raises(ValueError, match="Unsupported test_use"):
         tc.find_markers(_toy(), ident_1="A", test_use="typo", min_pct=0.999,
                         logfc_threshold=5)
+
+
+@pytest.mark.parametrize("name", ["MAST", "DESeq2", "Wilcox", "roc "])
+def test_test_names_are_case_and_space_sensitive_as_seurats_are(name):
+    with pytest.raises(ValueError, match="Unsupported test_use"):
+        markers_mod._check_test_use(name)
+
+
+def test_find_conserved_markers_stops_on_a_mistyped_test_before_any_level():
+    """It warned per level and then raised a misleading "No level ... yielded
+    markers"."""
+    obj = _toy()
+    obj.meta_data["stim"] = np.where(np.arange(obj.meta_data.shape[0]) % 2, "CTRL", "STIM")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match="Unsupported test_use: 'typo'"):
+            tc.find_conserved_markers(obj, ident_1="A", grouping_var="stim", test_use="typo")
+
+
+def test_a_real_per_cluster_failure_is_reported():
+    """DESeq2 per cell on sparse toy counts fails in every cluster for a data
+    reason (every gene has a zero); each failure is a warning, not a print."""
+    pytest.importorskip("pydeseq2")
+    out, w = _run(_toy(), test_use="deseq2")
+    assert len(out) == 0
+    messages = [str(x.message) for x in w]
+    assert messages[0] == "No DE genes identified"
+    assert [m.split(":")[0] for m in messages[1:]] == [
+        f"The test was not performed when testing {c} versus all" for c in "ABC"]
 
 
 def test_every_supported_test_name_is_accepted():
