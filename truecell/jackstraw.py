@@ -231,10 +231,14 @@ def jack_straw(
 def score_jackstraw(
     seurat,
     reduction: str = "pca",
-    dims: Optional[int] = None,
+    dims: Optional[int] = 5,
     score_thresh: float = 1e-5,
 ) -> np.ndarray:
     """Aggregate per-feature JackStraw p-values into one p-value per PC.
+
+    Scores the first ``dims`` PCs, 5 by default as Seurat's ``dims = 1:5``;
+    ``None`` scores every PC ``jack_straw`` computed. More PCs than
+    ``jack_straw`` computed raises, as Seurat stops.
 
     Mirrors R's ``ScoreJackStraw()``: count the features whose empirical p-value
     falls at or below ``score_thresh``, and test that count against the number
@@ -256,7 +260,13 @@ def score_jackstraw(
         raise ValueError("Run jack_straw() before score_jackstraw().")
 
     emp = js.empirical_p_values
-    ndims = emp.shape[1] if dims is None else int(min(dims, emp.shape[1]))
+    if dims is not None and int(dims) > emp.shape[1]:
+        raise ValueError(
+            f"score_jackstraw: dims={dims}, but jack_straw computed "
+            f"{emp.shape[1]} PCs. Pass dims={emp.shape[1]} or fewer, or run "
+            f"jack_straw(dims={dims})."
+        )
+    ndims = emp.shape[1] if dims is None else int(dims)
     n_features = emp.shape[0]
     expected = float(np.floor(n_features * score_thresh))
 

@@ -279,7 +279,7 @@ def test_glmpca_is_deterministic(counts_obj):
 def test_glmpca_embeddings_feed_downstream_steps(counts_obj):
     obj, _ = counts_obj
     glm_pca(obj, n_components=3, seed=0)
-    find_neighbors(obj, reduction="glmpca", graph_name="glmpca")
+    find_neighbors(obj, reduction="glmpca", dims=range(3), graph_name="glmpca")
     assert "glmpca_snn" in obj.graphs
 
 

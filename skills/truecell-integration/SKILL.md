@@ -39,9 +39,11 @@ makes them interchangeable behind one call.
 
 - `group_by=` is **required for every method**, not just Harmony.
 - `new_reduction` defaults to the method name (`"harmony"`, `"cca"`, `"rpca"`).
-- Downstream steps must be pointed at it: `find_neighbors(reduction="harmony")`
-  and `run_umap(reduction="harmony")`. Forgetting that is the single most common
-  way to "integrate" and see no change.
+- Downstream steps must be pointed at it: `find_neighbors(reduction="harmony",
+  dims=range(30))` and `run_umap(reduction="harmony", dims=range(30))`.
+  Forgetting that is the single most common way to "integrate" and see no
+  change. Like Seurat, `run_umap` has no default `dims`, and `find_neighbors`
+  uses the first 10 dimensions unless told otherwise.
 
 Harmony directly:
 
@@ -114,9 +116,9 @@ qry.meta_data["prediction.score.max"] = pred["prediction.score.max"]
 # Labels + the reference's own UMAP, in one call
 pred = truecell.map_query(anchors, refdata="cell_type",
                         reference_reduction="pca", reduction_model="umap")
-# → qry.reductions["ref.umap"]
+# → qry.reductions["ref.pca"] (corrected across the anchors) and ["ref.umap"]
 
-# UMAP projection alone
+# UMAP projection alone (no correction across anchors)
 truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
 ```
 
@@ -128,9 +130,40 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
   query is scaled with the *reference's* means and SDs inside the call, so the
   cells of a query of one cell type are projected exactly as they would be
   inside a mixed one. (The anchors still depend on which cells are in the
-  query, as in Seurat: they are mutual nearest neighbours.) `project_umap` / `map_query` still project the query's
-  own `scale.data`, so its UMAP placement still depends on which cells are in
-  the query (issue #173).
+  query, as in Seurat: they are mutual nearest neighbours.) `project_umap` and
+  `map_query` project the query the same way, from its `data`; a reference PCA
+  gene the query lacks is left out with a warning that names it.
+- `map_query` is Seurat's `MapQuery`: it also corrects the query's projection
+  across the anchors (`IntegrateEmbeddings`), stores that as `ref.pca`, and
+  places `ref.pca` in the UMAP from each cell's nearest reference cells over
+  the anchors' dimensions, as `ProjectUMAP` does (kept in
+  `misc["neighbors"]`): as many as the UMAP model was trained with, by cosine
+  distance whatever its metric, as in `MapQuery`
+  (`projectumap_args={"annoy_metric": ...}` changes the metric).
+  `project_umap` on its own takes 30, `ProjectUMAP`'s default
+  (`k_param=`, `annoy_metric=`); a `k_param` other than the model's
+  `n_neighbors` warns, as in Seurat. To place `ref.pca` with `project_umap`,
+  pass `query_reduction="ref.pca"`: its `misc["ref.dims"]` gives the anchors'
+  `dims`. Compare `ref.umap` by
+  neighbourhood, not coordinates: umap-learn's placement moves cells by
+  several units for differences in the last digits. `project_umap` alone does no correction, so a batch
+  shift stays in its placement. With `"cca"` anchors `map_query` skips the
+  correction, as Seurat does, and places the query's canonical vectors,
+  stored as `cca` whatever `new_reduction_name` says; `project_umap` does not
+  take them as `query_reduction` (they are not PCA dimensions).
+- The anchors' reference PCA is recomputed from the reference's `data`, while
+  `ref.pca` is corrected in the reference's own PCA
+  (`reference_reduction="pca"`). Run that PCA on the variable features with
+  `scale_data`'s defaults, as Seurat's `MapQuery` workflow does, and keep the
+  anchors' `scale=True`, so the two are the same. `map_query` warns when they
+  are not (`scale=False`, a query missing some PCA genes, a PCA on other
+  genes); `ref.pca` is then not Seurat's. A query missing some of the PCA's
+  genes has no way round it yet: `find_transfer_anchors` has no
+  `reference_reduction`, so its anchors come from a PCA on the shared genes.
+  Anchors with more dimensions than the reference's PCA are an error.
+- An SCTransform reference is refused by `find_transfer_anchors`, and by
+  `project_umap` when it projects the query, as Seurat refuses it without
+  `normalization.method = "SCT"`; map from a `normalize_data` assay.
 - The anchor filter is off by default (`k_filter=None`, Seurat's `k.filter =
   NA`). `layer=` is deprecated and ignored.
 - `refdata` is a metadata column name on the reference, or an array/Series
@@ -144,9 +177,9 @@ On the panc8 cross-technology benchmark, with exact neighbours on the R side
 (`nn.method = "rann"`), label transfer finds the **same 2,654 anchors** as R
 Seurat and gives 2,393 of 2,394 query cells the same label (the one difference
 is Seurat's approximate neighbour search inside `TransferData`); both are
-~98.7 % accurate against held-out ground truth. Balanced, skewed and one-type
-queries, the anchor filter and `reduction="cca"` are tested against stored
-Seurat results.
+~98.7 % accurate against held-out ground truth. `map_query`'s `ref.pca` matches
+`MapQuery`'s to 7e-8. Balanced, skewed and one-type queries, the anchor filter,
+`reduction="cca"` and `map_query` are tested against stored Seurat results.
 
 **Always keep the prediction score.** `prediction.score.max` is how you find the
 query cells whose type is absent from the reference — they get a confident-looking

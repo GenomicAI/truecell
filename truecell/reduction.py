@@ -268,7 +268,11 @@ def run_ica(
 
     ica = FastICA(n_components=nics, random_state=seed, max_iter=max_iter)
     embeddings = ica.fit_transform(data_t)  # (cells × nics)
-    loadings = ica.components_.T  # (features × nics)
+    # Seurat's RunICA.default: feature.loadings <- object %*% cell.embeddings,
+    # the scaled data projected on each component's cell scores. scikit-learn's
+    # `components_` is the unmixing matrix, a different quantity: on PBMC 3k it
+    # correlated with Seurat's loadings at 0.53 to 0.996 by component.
+    loadings = scaled @ embeddings  # (features × nics)
 
     cells = seurat.cell_names()
     seurat.reductions[reduction_name] = DimReduc(
@@ -281,9 +285,13 @@ def run_ica(
     )
 
 
+# Seurat's RunTSNE(dims = 1:5), 0-based. A range is immutable.
+SEURAT_TSNE_DIMS = range(5)
+
+
 def run_tsne(
     seurat,
-    dims: Optional[list[int]] = None,
+    dims: list[int] | range = SEURAT_TSNE_DIMS,
     reduction: str = "pca",
     n_components: int = 2,
     perplexity: float = 30.0,
@@ -294,8 +302,11 @@ def run_tsne(
 ) -> None:
     """t-SNE embedding from an existing reduction.
 
-    Mirrors R's ``RunTSNE(obj, dims = 1:10)``. Stores a DimReduc under
-    ``reduction_name``.
+    Mirrors R's ``RunTSNE(obj, dims = 1:5)``. Stores a DimReduc under
+    ``reduction_name``. ``dims`` are 0-based and default to the first 5
+    (``range(5)``), Seurat's ``dims = 1:5``; ``None`` raises, as Seurat stops
+    without them. A dimension past the reduction's last raises too, where
+    Seurat's RunTSNE warns and embeds the dimensions that exist.
     """
     from sklearn.manifold import TSNE
 
@@ -304,8 +315,9 @@ def run_tsne(
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
     emb = seurat.reductions[reduction].cell_embeddings
-    if dims is not None:
-        emb = emb[:, list(dims)]
+    from .neighbors import _dims_columns
+
+    emb = emb[:, _dims_columns(dims, emb.shape[1], "run_tsne")]
 
     tsne = TSNE(
         n_components=n_components,

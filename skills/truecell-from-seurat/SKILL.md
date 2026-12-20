@@ -63,8 +63,8 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `JoinLayers(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].join_layers()` (returns a new assay) |
 | `split(obj, f = obj$batch)` | `obj.get_assay().split_layers(f)` |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
-| `Loadings(obj[["pca"]])` | `truecell.generics.loadings(obj.reductions["pca"])` |
-| `Stdev(obj, "pca")` | `truecell.generics.stdev(obj.reductions["pca"])` |
+| `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
+| `Stdev(obj, "pca")` | `truecell.generics.stdev(obj, "pca")` |
 | `VariableFeatures(obj)` | `truecell.generics.variable_features(obj)` |
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
@@ -73,7 +73,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `merge(a, b)` | `a.merge(b)` |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
 | `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
-| `DefaultAssay(obj) <- "ADT"` | pass `assay="ADT"` to the call |
+| `DefaultAssay(obj) <- "ADT"` | `obj.default_assay = "ADT"`, or pass `assay="ADT"` to the call |
 | `Read10X(dir)` | `truecell.io.read_10x(dir)` |
 | `Read10X_h5(file)` | `truecell.io.read_10x_h5(file)` |
 | `SplitObject(obj, split.by = "x")` | `truecell.split_object(obj, split_by="x")` (dict, first-appearance order) |
@@ -87,7 +87,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 
 | Task | R (Seurat) | Python (truecell) |
 |---|---|---|
-| Create object | `CreateSeuratObject(counts, min.cells, min.features)` | `create_truecell_object(counts, min_cells=, min_features=)` |
+| Create object | `CreateSeuratObject(counts, min.cells, min.features, names.field, names.delim)` | `create_truecell_object(counts, min_cells=, min_features=, names_field=, names_delim=)` |
 | % mito | `PercentageFeatureSet(obj, pattern="^MT-")` | `percentage_feature_set(obj, pattern=r"^MT-")` |
 | Normalize | `NormalizeData(obj, normalization.method, scale.factor)` | `normalize_data(obj, normalization_method=, scale_factor=)` |
 | CLR (ADT) | `NormalizeData(obj, method="CLR", margin=2)` | `normalize_data(obj, normalization_method="CLR", margin=2)` |
@@ -128,11 +128,17 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 
 ## Idioms with no direct translation
 
-**`DefaultAssay(obj) <- "ADT"`** — there is no stateful default-assay switch for
-analysis calls. Pass `assay="ADT"` to whichever function needs it.
+**`DefaultAssay(obj) <- "ADT"`** — `obj.default_assay = "ADT"` (the same as
+`obj.active_assay`). Calls left at `assay=None` use it, as Seurat's do; passing
+`assay="ADT"` to the one call is the explicit form. One difference:
+`sctransform` defaults to the active assay (an SCT assay is followed back to
+its raw counts), where Seurat's `SCTransform` defaults to `"RNA"` whatever the
+default assay is.
 
 **`obj$col <- value`** — `obj.meta_data["col"] = value`, or
-`obj.add_meta_data(series, col_name="col")`.
+`obj.add_meta_data(series, col_name="col")`. A Series is matched to the cells
+by name, as a named vector in R; one that names no cell raises, as
+`AddMetaData` stops. Pass a list to add by position.
 
 **Adding an assay:**
 ```r
@@ -167,7 +173,7 @@ gets blamed on the wrong function.
 |---|---|---|
 | Seurat's `FindClusters` partition | arm64 vs x86_64, where edge weights tie exactly | On one graph truecell gives Seurat's labels, but Seurat's arm64 build fuses a multiply-add that flips near-tied moves. truecell follows x86_64, as with `clara`. |
 | Variable features | ~2 of 2,000 | Boundary jitter — the swapped genes agree on standardized variance to three decimals. |
-| `add_module_score`, `jack_straw` | RNG-sized | Random control genes / permutations. 95.9 % phase concordance (two NumPy seeds agree 95.8 %), Pearson ≥ 0.997. Prove differences distribution-against-distribution over matched seeds, never from a single pair. |
+| `add_module_score`, `jack_straw` | RNG-sized | Random control genes / permutations. 96.0 % phase concordance (two NumPy seeds agree 95.8–96.1 %), Pearson ≥ 0.997. Prove differences distribution-against-distribution over matched seeds, never from a single pair. |
 | JackStraw PC cutoff | \|Δ\| ≤ 5 | R seeds each replicate from its loop index, so its answer is one fixed draw (14 on PBMC 3k). With R's seeds offset, R spans 10–16 with mode 15, and so does truecell over 60 seeds. |
 | Visium spot radius | truecell = half of Seurat's | `spot_diameter_fullres` is a diameter; Seurat stores it in a `radius` slot. Here Seurat is the one that is wrong. |
 | R's `clara` | arm64 vs x86_64 | R's own function is architecture-dependent. truecell targets IEEE/x86_64 semantics on purpose. |

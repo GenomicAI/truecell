@@ -102,7 +102,7 @@ from truecell.preprocessing import normalize_data, find_variable_features, scale
 from truecell.reduction import run_pca
 from truecell.umap import run_umap
 from truecell.transfer import find_transfer_anchors, transfer_data
-from truecell.mapping import project_umap
+from truecell.mapping import map_query
 
 FIGURES = Path(__file__).parent / "figures_refmap"
 
@@ -251,7 +251,7 @@ def prep_reference(reference, n_hvg=N_HVG, n_pcs=N_PCS, do_umap=False, seed=42):
 
     The reference's standard ``NormalizeData %>% FindVariableFeatures %>%
     ScaleData %>% RunPCA``. When ``do_umap`` is set, also fit a returnable UMAP
-    (``run_umap`` stashes the model) so :func:`truecell.project_umap` can place the
+    (``run_umap`` stashes the model) so :func:`truecell.map_query` can place the
     query in the reference's embedding for the figures. Returns the selected
     variable-feature list — the shared basis written for the R run.
     """
@@ -266,17 +266,15 @@ def prep_reference(reference, n_hvg=N_HVG, n_pcs=N_PCS, do_umap=False, seed=42):
 
 
 def prep_query(query, features):
-    """Prep the query on the reference's variable-feature basis.
+    """Prep the query: ``NormalizeData`` and nothing else.
 
-    ``NormalizeData`` is all the label transfer needs: ``find_transfer_anchors``
-    scales the query with the *reference's* means and SDs itself, as Seurat's
-    ``FindTransferAnchors`` does. The ``ScaleData(features = <reference HVGs>)``
-    here is for :func:`truecell.project_umap`, which still projects the query's
-    own ``scale.data`` into the reference UMAP. The query is never given its own
-    variable features or PCA; it only ever lives in the reference's space.
+    ``find_transfer_anchors`` and :func:`truecell.map_query` scale the query with
+    the *reference's* means and SDs themselves, as Seurat's
+    ``FindTransferAnchors`` and ``MapQuery`` do, so the query needs no
+    ``scale.data``. It is never given its own variable features or PCA; it only
+    ever lives in the reference's space. ``features`` is kept for callers.
     """
     normalize_data(query, assay="RNA")
-    scale_data(query, assay="RNA", features=list(features))
 
 
 def run_mapping(reference, query, features, do_umap=False, k_anchor=K_ANCHOR,
@@ -288,8 +286,11 @@ def run_mapping(reference, query, features, do_umap=False, k_anchor=K_ANCHOR,
     the mutual-nearest-neighbour anchors, and carry the reference's
     :data:`CELLTYPE` across them to a per-query-cell ``predicted.id`` +
     ``prediction.score.*``. When ``do_umap`` is set, also
-    :func:`truecell.project_umap` the query into the reference UMAP (Seurat's
-    ``MapQuery``/``ProjectUMAP``) for the atlas-placement figure.
+    :func:`truecell.map_query` the query into the reference UMAP for the
+    atlas-placement figure, as the R script's ``MapQuery(refdata = NULL)``
+    does: the query's projection is corrected across the anchors
+    (``ref.pca``) and placed through the reference's UMAP model
+    (``ref.umap``).
 
     Returns ``(anchors, predictions)``.
     """
@@ -299,7 +300,7 @@ def run_mapping(reference, query, features, do_umap=False, k_anchor=K_ANCHOR,
     )
     predictions = transfer_data(anchors, refdata=CELLTYPE, k_weight=k_weight)
     if do_umap:
-        project_umap(query, reference)
+        map_query(anchors, k_weight=k_weight)
     return anchors, predictions
 
 
@@ -396,6 +397,74 @@ def report_concordance(query, predictions, r_calls_path=None, verbose=True) -> d
     return out
 
 
+def report_map_query(reference, query, figures=None, verbose=True) -> dict | None:
+    """Compare ``map_query`` with Seurat's ``MapQuery``, if the R script has run.
+
+    ``panc8_reference_mapping_verify.R`` runs ``MapQuery`` with exact neighbour
+    searches and writes its corrected projection (``r_ref_pca.csv``), each
+    query cell's ``ProjectUMAP`` neighbours (``r_query_ref_nn.csv``) and both
+    UMAPs. Reports the largest difference in ``ref.pca`` (each component up to
+    its sign), how many query cells are placed from the same reference cells,
+    and how often the commonest reference type among a cell's 15 nearest
+    reference cells is the same in the two tools' UMAPs (uwot and umap-learn
+    lay out different UMAPs, so the coordinates themselves are not compared).
+    Returns ``None`` (with a hint) when the R files are absent.
+    """
+    from scipy.spatial import cKDTree
+
+    fig = Path(figures) if figures else FIGURES
+    names = ("r_ref_pca.csv", "r_query_ref_nn.csv", "r_ref_umap.csv", "r_reference_umap.csv")
+    if not all((fig / n).exists() for n in names) or "ref.umap" not in query.reductions:
+        if verbose:
+            print("\n  [map_query] run with --umap after "
+                  "`Rscript tutorials/panc8_reference_mapping_verify.R` to compare "
+                  "with MapQuery.")
+        return None
+    cells = query.cell_names()
+
+    def read(name):
+        return pd.read_csv(fig / name, index_col=0, float_precision="round_trip")
+
+    r_pca = read("r_ref_pca.csv").loc[cells].to_numpy()
+    ours = query.reductions["ref.pca"].cell_embeddings
+    worst = max(
+        min(np.abs(ours[:, j] - r_pca[:, j]).max(), np.abs(ours[:, j] + r_pca[:, j]).max())
+        for j in range(r_pca.shape[1])
+    )
+
+    ref_cells = reference.cell_names()
+    r_nn = read("r_query_ref_nn.csv").loc[cells].to_numpy()
+    our_nn = np.asarray(ref_cells)[query.reductions["ref.umap"].misc["neighbors"]]
+    same_nn = float(np.mean([set(a) == set(b) for a, b in zip(our_nn, r_nn)]))
+
+    types = reference.meta_data[CELLTYPE].astype(str).to_numpy()
+
+    def around(ref_umap, query_umap, k=15):
+        near = cKDTree(ref_umap).query(query_umap, k=k)[1]
+        return np.array([pd.Series(types[i]).value_counts().index[0] for i in near])
+
+    ours_around = around(reference.reductions["umap"].cell_embeddings,
+                         query.reductions["ref.umap"].cell_embeddings)
+    r_around = around(read("r_reference_umap.csv").loc[ref_cells].to_numpy(),
+                      read("r_ref_umap.csv").loc[cells].to_numpy())
+    out = {
+        "ref_pca_max_diff": float(worst),
+        "ref_pca_max_value": float(np.abs(r_pca).max()),
+        "same_neighbours": same_nn,
+        "n_neighbours": int(r_nn.shape[1]),
+        "same_type_around": float(np.mean(ours_around == r_around)),
+    }
+    if verbose:
+        section("map_query vs Seurat MapQuery (exact neighbours on both sides)")
+        print(f"  ref.pca, largest difference up to sign: {out['ref_pca_max_diff']:.1e} "
+              f"(values reach {out['ref_pca_max_value']:.0f})")
+        print(f"  placed from the same {out['n_neighbours']} reference cells: "
+              f"{out['same_neighbours']:.2%} of query cells")
+        print(f"  same reference type around the cell in each UMAP: "
+              f"{out['same_type_around']:.2%}")
+    return out
+
+
 def run_full(data_dir=None, verbose=True, do_umap=False,
              reference_tech=REFERENCE_TECH, query_tech=QUERY_TECH):
     """Load, split, prep reference + query, transfer labels, score, compare to R."""
@@ -425,6 +494,8 @@ def run_full(data_dir=None, verbose=True, do_umap=False,
 
     summary = summarize(reference, query, anchors, predictions, verbose=verbose)
     report_concordance(query, predictions, verbose=verbose)
+    if do_umap:
+        report_map_query(reference, query, verbose=verbose)
 
     if verbose:
         section("Summary")

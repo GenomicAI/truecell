@@ -55,9 +55,9 @@ same runs on Linux x86-64.
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` — calls and LDA **100 %** per-cell concordant with R | Advanced |
 | 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — batch mixing within 0.001 of Seurat's for all three (**0.991** Harmony, **0.992** CCA, **0.917** RPCA); **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch. Now that `find_clusters` runs Seurat's own optimiser, RPCA's clusters agree with Seurat's at **ARI 0.942**, that split included | Advanced |
 | 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap` — same 2,654 anchors as R with exact neighbours, **2,393 of 2,394** labels the same, both ~98.7 % accurate vs ground truth | Advanced |
-| 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase — **95.9 %** per-cell Phase-concordant with R, scores correlate at Pearson ≥ 0.997 | Advanced |
+| 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase — **96.0 %** per-cell Phase-concordant with R, scores correlate at Pearson ≥ 0.997 | Advanced |
 | 11 | [Dimensional-Reduction Extras](dimreduc_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | PC significance (`JackStraw`/`ScoreJackStraw` ↔ `jack_straw`/`score_jackstraw`) · `RunICA` ↔ `run_ica` · `RunTSNE` ↔ `run_tsne` — JackStraw keeps **14 PCs** to Seurat's 13, inside the measured \|Δ\| ≤ 2 seed band; ICA matched \|r\| **0.9991**; **caught two JackStraw bugs, both fixed** (a too-tight null + the wrong aggregation test) | Advanced |
-| 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer) | Advanced |
+| 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer); a review later found a third, `project_data` scaling with the full data's own means and SDs, also fixed (#205) | Advanced |
 | 13 | [The Object Model Itself](objects_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | The **container**, not an algorithm: `Cells`/`Features` · the v5 layered assay (`Layers`/`LayerData`/`split`/`JoinLayers`) · `Key` · `Embeddings`/`Loadings`/`Stdev` · `Graphs` · `FetchData` · `Idents`/`WhichCells`/`RenameIdents`/`subset` · `Command` — **91 of 91 anchors match exactly**, no tolerance (the two neighbour-graph anchors closed by PR #55); **caught eleven bugs, all fixed** (a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log) | Advanced |
 | 14 | [Spatial Statistics & the Spatial Container](svf_vignette.md) | 36,602 cells · 248 genes · 10x Xenium mouse brain | The spatial **container** and the one spatial **statistic** never checked against R: `LoadXenium` ↔ `load_xenium` · `CreateFOV`/`CreateCentroids`/`CreateSegmentation` ↔ `create_fov`/`create_centroids`/`create_segmentation` · `GetTissueCoordinates` · `Radius` · `FindSpatiallyVariableFeatures` ↔ `find_spatially_variable_features` — **39 of 39 anchors match exactly**; Moran's I to **1.6e-14** and 10/10 of Seurat's top genes, on a slide R cannot hold in memory; **caught three bugs, all fixed** (Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons) | Advanced |
 | 15 | [The Differential-Expression Test Suite](de_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | All **nine** `find_markers` tests against `FindMarkers` — `wilcox` · `t` · `bimod` · `LR` · `negbinom` · `poisson` · `roc` · `MAST` · `DESeq2` — on a shared cell assignment so no clustering difference can pose as a DE difference. **All eight p-value tests reproduce Seurat's top 50 exactly**, `DESeq2` included now that it runs Seurat's per-cell test; `avg_log2FC` to **1.8e-15**; **caught two bugs, both fixed** (Seurat's pseudocount on the group mean instead of the sum, which also changed which genes `logfc_threshold` returned; and a moment-dispersion LRT where Seurat runs an ML-dispersion Wald test) | Advanced |
@@ -630,9 +630,11 @@ python  tutorials/generate_refmap_plots.py             # Truecell figures → fi
   project the query through the reference's PCA loadings and score the anchors
 - `transfer_data` — Seurat's `TransferData`: a distance-weighted, score-scaled vote
   over the reference labels → `predicted.id` + per-class `prediction.score.*`
-- `map_query` / `project_umap` — Seurat's `MapQuery` / `ProjectUMAP`: run the
-  reference's *fitted* UMAP model in transform-only mode so the query lands on the
-  atlas you already know how to read
+- `map_query` — Seurat's `MapQuery`: correct the query's projection into the
+  reference PCA across the anchors (`ref.pca`), then place it with the
+  reference's *fitted* UMAP model so the query lands on the atlas you already
+  know how to read. `project_umap` (`ProjectUMAP`) places a query without the
+  correction
 - Reading a per-class recall table: where a small single-tech reference annotates
   confidently, and where its rare types are too thin to anchor
 
@@ -653,6 +655,8 @@ python  tutorials/generate_refmap_plots.py             # Truecell figures → fi
 | Same `predicted.id` per cell (truecell vs Seurat) | **99.96 %** (1 cell differs) |
 | truecell accuracy vs ground-truth `celltype` | **98.71 %** |
 | Seurat accuracy vs ground-truth `celltype` | **98.75 %** |
+| `ref.pca` (`MapQuery`'s corrected projection), largest difference | **7e-8** |
+| Same 30 reference cells each query cell is placed from (`ProjectUMAP`) | **2,394 of 2,394** |
 
 With Seurat's defaults (no anchor filter) and exact neighbours on the R side
 (`nn.method = "rann"`, as truecell's are), both tools find the same anchors and
@@ -665,10 +669,15 @@ spread over six abundant types. Seurat's 30 misses are all among them. An earlie
 version of this tutorial compared against a non-default Seurat call and missed a
 query-scaling defect ([#172](https://github.com/GenomicAI/truecell/issues/172)):
 truecell got a one-cell-type query 41 % right where Seurat gets 100 %. It is
-fixed and tested against stored Seurat results. `project_umap` and `map_query`
-still project the query's own scaled data, so the UMAP placement still depends
-on which cells are in the query
-([#173](https://github.com/GenomicAI/truecell/issues/173)).
+fixed and tested against stored Seurat results. So is the UMAP placement
+([#173](https://github.com/GenomicAI/truecell/issues/173)), which projected the
+query's own scaled data and skipped `MapQuery`'s correction across the anchors.
+With exact neighbours on the R side, truecell's `ref.pca` matches Seurat's
+`MapQuery` to 7e-8 on panc8 (values reach 84), every query cell is placed from
+the same 30 reference cells as in Seurat's `ProjectUMAP`, and the same reference
+cell type surrounds 99.7 % of the query cells in the two tools' reference
+UMAPs. `panc8_reference_mapping_verify.R` writes Seurat's side, and the
+tutorial's `--umap` run compares.
 
 ---
 
@@ -693,7 +702,7 @@ python  tutorials/generate_cellcycle_plots.py   # Truecell figures → figures_c
 - `add_module_score` — Seurat's `AddModuleScore`: score a gene program as its mean
   expression minus a control set drawn from the same expression bins
 - `cell_cycle_scoring` — Seurat's `CellCycleScoring`: module scoring on the Tirosh
-  S / G2M sets (`CC_GENES` = `cc.genes.updated.2019`), then a discrete `Phase`
+  S / G2M sets (`CC_GENES` = Seurat's `cc.genes.updated.2019`), then a discrete `Phase`
 - Why the scores are *not* expected to be bit-identical across tools (both sample
   control genes at random, and NumPy's RNG is not R's) — and why the discrete
   Phase is robust to it anyway
@@ -706,18 +715,18 @@ python  tutorials/generate_cellcycle_plots.py   # Truecell figures → figures_c
 | `py_02_phase_bar.png` | Cell count per phase (G1/S/G2M) |
 | `py_03_ifn_hist.png` | Interferon-response module-score distribution (AddModuleScore) |
 
-**Accuracy vs R** (identical counts + shared resolved gene lists, 20,729 cells):
+**Accuracy vs R** (identical counts + Seurat's `cc.genes.updated.2019` on both sides, 20,729 cells):
 
 | Comparison | Agreement |
 |---|---:|
-| Per-cell `Phase` concordance (truecell vs Seurat) | **95.86 %** (859 cells differ) |
-| `S.Score` / `G2M.Score` correlation (Pearson) | **0.9975 / 0.9990** |
+| Per-cell `Phase` concordance (truecell vs Seurat) | **95.98 %** (833 cells differ) |
+| `S.Score` / `G2M.Score` correlation (Pearson) | **0.9973 / 0.9990** |
 | `IFN.Response` module score correlation (Pearson) | **0.9995** |
 
 The continuous scores correlate at Pearson ≥ 0.997 — the algorithm is faithfully
 ported; the only reason they are not bit-identical is the random control-gene set
-(NumPy vs R). **95.86 %** of cells get the same phase, the ceiling that control draw
-sets: truecell agrees with itself across NumPy seeds 95.8 % of the time. The disagreements
+(NumPy vs R). **95.98 %** of cells get the same phase, the ceiling that control draw
+sets: truecell agrees with itself across NumPy seeds 95.8–96.1 % of the time. The disagreements
 sitting on the S=0 / G2M=0 boundary where the small score wobble tips the call —
 the same boundary-sensitivity as Mixscape's weak guides. **No defect found** — the
 same "don't chase the RNG" residual as `clara` (hashing) and the MULTI-seq KDE.
@@ -820,8 +829,8 @@ python  tutorials/generate_sketch_plots.py
 |---|---:|
 | Leverage, exact regime — per-cell Spearman vs R | **1.000000** (max abs diff 4.0e-6) |
 | Does leverage track rarity? Spearman(mean leverage, type size) | truecell −0.918 · R −0.918 |
-| `project_data` labels — per-cell agreement with R | **94.6 %** (99.2 % on a shared sketch) |
-| `project_data` accuracy vs held-out annotations | truecell 0.9074 · R 0.9029 |
+| `project_data` labels — per-cell agreement with R (Seurat 6.0.1) | **100 %** on R's sketch, exact neighbours (94.4 % with each tool's own sketch) |
+| `project_data` accuracy vs held-out annotations (Seurat 6.0.1) | truecell 0.8985 · R 0.9070, each from its own sketch; 0.9067 each from R's |
 
 **Found and fixed two defects** — `leverage_score` whitened against the full
 matrix rank instead of Seurat's rank-50 truncation, which flattened the
@@ -1203,8 +1212,8 @@ ends with 2,638 cells and 9 clusters, as Tutorial 1 does. Contributed by Jing Li
 | CCA/RPCA layers | `IntegrateLayers(obj, method=CCAIntegration)` | `integrate_layers(obj, method="cca", group_by="batch")` (or `"rpca"`) |
 | Transfer anchors | `FindTransferAnchors(reference, query, reduction="pcaproject")` | `find_transfer_anchors(reference, query, reduction="pcaproject")` (or `"cca"`) |
 | Transfer labels | `TransferData(anchors, refdata=reference$celltype)` | `transfer_data(anchors, refdata="celltype")` |
-| Project into reference UMAP | `ProjectUMAP(query, reference, reduction.model="umap")` | `project_umap(query, reference)` |
-| Map query (annotate + place) | `MapQuery(anchors, query, reference, refdata=list(id="celltype"))` | `map_query(anchors, refdata="celltype")` |
+| Project into reference UMAP | `ProjectUMAP(query, query.reduction="ref.pca", reference, reference.reduction="pca", reference.dims=<the anchors' dims>, reduction.model="umap")` | `project_umap(query, reference, query_reduction="ref.pca")` (over the anchors' dims, which `ref.pca` records; without `query_reduction` it projects the query's `data` first) |
+| Map query (annotate + place) | `MapQuery(anchors, query, reference, refdata=list(id="celltype"), reference.reduction="pca", reduction.model="umap")` | `map_query(anchors, refdata="celltype")` |
 | Leverage scores | `LeverageScore(obj)` | `leverage_score(obj)` |
 | Sketch a large dataset | `SketchData(obj, ncells=5000, method="LeverageScore")` | `sketch_data(obj, ncells=5000)` |
 | Project sketch → full data | `ProjectData(obj, sketched.assay="sketch", reduction="pca")` | `project_data(full, sketch, refdata={"cluster_full": "seurat_clusters"})` |
@@ -1398,31 +1407,45 @@ from truecell import run_pca, run_umap, find_transfer_anchors, map_query, projec
 
 # The reference needs a fitted PCA + UMAP; run_umap stashes the umap-learn model
 # in reference.reductions["umap"].misc["umap_model"] for transform-only projection.
-# project_umap (and so map_query) still reads the query's own scale.data, so
-# scale the query on the reference's variable features first.
+# The query needs only normalize_data: it is scaled with the reference's means
+# and SDs.
 run_pca(reference)
-run_umap(reference)                       # embeds from "pca", keeps the model
+run_umap(reference, dims=range(30))      # embeds PCs 1-30 of "pca", keeps the model
 
 anchors = find_transfer_anchors(reference, query, reduction="pcaproject")
 
 # One call: transfer_data writes predicted.id / prediction.score.* onto the
-# query's metadata, and project_umap places it in the reference UMAP.
+# query's metadata, the query's projection is corrected across the anchors, and
+# the reference's UMAP model places it.
 pred = map_query(anchors, refdata="celltype")
+query.reductions["ref.pca"]               # the corrected projection
 query.reductions["ref.umap"]              # the query, on the reference's UMAP
 
 # Or just the projection, without label transfer:
 project_umap(query, reference)            # -> query.reductions["ref.umap"]
 ```
 
-`project_umap` is itself a two-step map: it projects the query through the
-*reference's* PCA loadings into the reference's PC space, then runs the
-reference's UMAP model's `.transform`. Unlike `find_transfer_anchors`, it
-projects the query's *own* `scale.data` rather than the query's `data` scaled with
-the reference's means and SDs, so where a cell lands still depends on which other
-cells are in the query; issue
-[#173](https://github.com/GenomicAI/truecell/issues/173) makes it match. A query cell that resembles reference
-T cells is pinned near the reference's T-cell island and optimised to sit there —
-so the query overlays the atlas, batch block and all.
+`project_umap` takes three steps, as Seurat's `ProjectUMAP` does. It scales the
+query's `data` with the *reference's* means and SDs and projects it through the
+reference's PCA loadings, as `find_transfer_anchors` does. It finds each query
+cell's 30 nearest reference cells there by cosine distance, `ProjectUMAP`'s
+defaults, whatever metric the UMAP model was trained with (`k_param`,
+`annoy_metric`; `map_query` takes as many as the model was trained with, as
+`MapQuery` does).
+And the model places each query cell from those neighbours. Where a cell lands
+in the PCA does not depend on which other cells are in the query. Its UMAP
+coordinates do: umap-learn drops the neighbour weights below the largest
+weight in the whole query over the number of epochs, samples the others
+against that largest weight, and (for a model trained without a set
+`n_epochs`, as `run_umap`'s) runs 30 epochs instead of 100 above 10,000 query
+cells. They are also sensitive to the last digits of the
+distances, so compare neighbourhoods rather than coordinates. A reference PCA
+gene the query lacks is left out with a warning that names it. On its own, `project_umap` places the query
+batch shift and all; `map_query` first corrects the projection across the
+anchors, as Seurat's `MapQuery` does with `IntegrateEmbeddings`, and searches
+the neighbours over the anchors' dimensions. A query cell that resembles
+reference T cells is pinned near the reference's T-cell island and optimised to
+sit there.
 
 ### Sketching — analysing a million cells through a small subset
 
@@ -1436,15 +1459,16 @@ sparse distinctive corner has high leverage (it is the only evidence that corner
 exists) — so leverage sampling keeps the rare states a uniform sample would lose.
 
 ```python
-from truecell import sketch_data, project_data, run_pca, run_umap
+from truecell import sketch_data, project_data, scale_data, run_pca, run_umap
 from truecell.neighbors import find_neighbors
 from truecell.clustering import find_clusters
 
-# full: a large, normalized + scaled object. Draw a leverage-weighted sketch.
+# full: a large, normalized object. Draw a leverage-weighted sketch.
 sketch = sketch_data(full, ncells=5000)   # a standalone object; assay -> "sketch"
 # full.meta_data["leverage.score"] now holds the per-cell scores.
 
 # Do the heavy analysis on the small sketch.
+scale_data(sketch)                        # the sketch, not the full data
 run_pca(sketch, n_pcs=30)
 find_neighbors(sketch, dims=range(30))
 find_clusters(sketch, resolution=0.8)     # -> sketch.meta_data["seurat_clusters"]
@@ -1460,10 +1484,11 @@ full.meta_data["cluster_full"]            # every cell's transferred cluster
 `leverage_score` computes the scores with a sparse **CountSketch** rather than a
 full SVD of the data — the whole reason sketching scales — so it stays cheap on
 millions of cells. `project_data` is the mirror image of reference mapping: the
-sketch plays the role of the reference, and each full cell is pushed through the
-sketch's PCA loadings (and its fitted UMAP model) exactly as `project_umap` places
-a query on an atlas, with `find_transfer_anchors` + `transfer_data` carrying the
-cluster labels across.
+sketch plays the role of the reference. Each full cell is scaled with the
+sketch's means and SDs and pushed through the sketch's PCA loadings, a weighted
+vote over its nearest sketch cells carries the cluster labels across (Seurat's
+`TransferSketchLabels`, no anchors), and the sketch's UMAP model places it from
+those same neighbours.
 
 > `leverage_score` and `sketch_data` default to `nsketch=5000`; the CountSketch is
 > a faithful embedding once it has more rows than roughly the squared feature

@@ -65,6 +65,14 @@ class SpatialImage(KeyMixin, ABC):
     # Provided methods — subclasses MAY override
     # ------------------------------------------------------------------
 
+    def all_cells(self) -> list[str]:
+        """Every cell the image holds, the names ``rename_cells`` takes.
+
+        The same as :meth:`cells` here; an :class:`FOV` holds cells in each of
+        its boundaries, as Seurat's ``Cells(fov, boundary = NA)``.
+        """
+        return self.cells()
+
     def default_assay(self) -> str:
         return self.assay
 

@@ -6,7 +6,9 @@
 # FindTransferAnchors(reduction = "pcaproject") + TransferData to annotate the
 # query, and writes the per-cell predicted labels (r_calls.csv) that the Python
 # tutorial's report_concordance() compares against — the reference for truecell's
-# find_transfer_anchors / transfer_data. Also writes the R-side projection figure.
+# find_transfer_anchors / transfer_data. Also writes the R-side projection figures,
+# and MapQuery's corrected projection and UMAP neighbours, with exact neighbour
+# searches, for the tutorial's --umap comparison (report_map_query).
 #
 # Transferred labels ARE comparable per cell (both tools pick a predicted.id from
 # the same reference label set), so the concordance is a direct per-cell label
@@ -150,6 +152,44 @@ try({
          DimPlot(query, reduction = "ref.umap", group.by = CELLTYPE, label = TRUE) +
            ggtitle(sprintf("Query (%s) projected — true labels", QUERY_TECH)),
          width = 7, height = 5, dpi = 150)
+}, silent = FALSE)
+
+# ---- 6. MapQuery with exact neighbours, for a per-cell comparison -------------
+# The figures above run MapQuery as a user would, with annoy. To compare cell by
+# cell with truecell, whose searches are exact, every search here is exact: the
+# anchors (rann, above); TransferData's weights (FindWeights takes no nn.method
+# from TransferData, so its default is switched to "rann"); and ProjectUMAP's
+# neighbours (rann on the L2-normalised PCA, which ranks like annoy's default
+# cosine; it hands uwot distances of sqrt(2 (1 - cos)) where annoy's path hands
+# it 1 - cos, as truecell does, so r_ref_umap.csv is not quite Seurat's default
+# placement, and the comparison is of neighbours and neighbourhoods, not
+# coordinates). Writes the corrected projection (r_ref_pca.csv), each query cell's
+# 30 ProjectUMAP neighbours by name (r_query_ref_nn.csv), and both UMAPs
+# (r_ref_umap.csv, r_reference_umap.csv). The Python tutorial's --umap run
+# compares them.
+try({
+  options(future.globals.maxSize = 8 * 1024^3)
+  if (!"umap" %in% Reductions(reference)) {
+    reference <- RunUMAP(reference, dims = DIMS, reduction = "pca",
+                         return.model = TRUE, verbose = FALSE)
+  }
+  fw <- Seurat:::FindWeights
+  formals(fw)$nn.method <- "rann"
+  assignInNamespace("FindWeights", fw, "Seurat")
+  exact <- MapQuery(anchorset = anchors, reference = reference, query = query,
+                    refdata = NULL, reference.reduction = "pca",
+                    reduction.model = "umap",
+                    projectumap.args = list(nn.method = "rann", l2.norm = TRUE),
+                    verbose = FALSE)
+  write.csv(Embeddings(exact[["ref.pca"]]), file.path(FIG, "r_ref_pca.csv"))
+  nn <- Indices(exact[["query_ref.nn"]])
+  ref_cells <- rownames(Embeddings(reference[["pca"]]))
+  nn_cells <- matrix(ref_cells[nn], nrow = nrow(nn),
+                     dimnames = list(colnames(exact), NULL))
+  write.csv(nn_cells, file.path(FIG, "r_query_ref_nn.csv"))
+  write.csv(Embeddings(exact[["ref.umap"]]), file.path(FIG, "r_ref_umap.csv"))
+  write.csv(Embeddings(reference[["umap"]]), file.path(FIG, "r_reference_umap.csv"))
+  cat("Wrote r_ref_pca.csv, r_query_ref_nn.csv, r_ref_umap.csv, r_reference_umap.csv\n")
 }, silent = FALSE)
 
 cat("\nDONE — wrote r_calls.csv + figures to", FIG, "\n")

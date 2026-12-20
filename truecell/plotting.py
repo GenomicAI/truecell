@@ -1334,10 +1334,27 @@ def variable_feature_plot(
 # 7. viz_dim_loadings — VizDimLoadings
 # ---------------------------------------------------------------------------
 
+def _pc_columns(dims, n_dims: int, function: str) -> list[int]:
+    """The 0-based columns of the PC numbers ``dims``, which count from 1.
+
+    The two plots that title their panels by PC take Seurat's numbers: 1 is
+    the first PC. A 0 used to wrap round to the last PC, titled "PC 0".
+    """
+    numbers = list(dims)
+    bad = [d for d in numbers if isinstance(d, (bool, np.bool_))
+           or not isinstance(d, (int, np.integer)) or not 1 <= d <= n_dims]
+    if bad:
+        raise ValueError(
+            f"{function} takes PC numbers from 1 to {n_dims}, as Seurat's dims "
+            f"(1 is the first PC), not {bad[0]!r}."
+        )
+    return [int(d) - 1 for d in numbers]
+
+
 def viz_dim_loadings(
     obj,
     reduction: str = "pca",
-    dims: Union[int, list[int]] = [1, 2],
+    dims: Union[int, list[int], tuple[int, ...]] = (1, 2, 3, 4, 5),
     n_features: int = 15,
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
@@ -1348,16 +1365,16 @@ def viz_dim_loadings(
 
     Parameters
     ----------
-    dims       : PC indices (1-based) to visualise
+    dims       : PC indices (1-based) to visualise; PCs 1 to 5 by default, as
+                 Seurat's ``dims = 1:5``
     n_features : number of top genes to show per direction (positive + negative)
     """
     plt = _mpl()
     if isinstance(dims, int):
         dims = [dims]
-    dims_0 = [d - 1 for d in dims]
-
     dr = obj.reductions[reduction]
     loadings = dr.feature_loadings
+    dims_0 = _pc_columns(dims, loadings.shape[1], "viz_dim_loadings")
     feat_names = list(dr._feature_names) if hasattr(dr, "_feature_names") else []
 
     nrow, nc = _subplot_grid(len(dims), ncol)
@@ -1459,11 +1476,10 @@ def dim_heatmap(
 
     if isinstance(dims, int):
         dims = [dims]
-    dims_0 = [d - 1 for d in dims]  # convert to 0-based
-
     dr = obj.reductions[reduction]
     emb = dr.cell_embeddings
     loadings = dr.feature_loadings
+    dims_0 = _pc_columns(dims, emb.shape[1], "dim_heatmap")
     feat_names = dr._feature_names if hasattr(dr, "_feature_names") else []
 
     n_top = 10

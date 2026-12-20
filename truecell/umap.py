@@ -39,14 +39,18 @@ def run_umap(
       in ``dr.misc["umap_model"]`` for later transform-only projection.
     * ``graph``: embed a precomputed neighbour graph directly (e.g. the WNN
       ``"wsnn"`` graph from ``find_multi_modal_neighbors``), via UMAP's
-      ``simplicial_set_embedding``. ``reduction``/``dims`` are ignored.
+      ``simplicial_set_embedding``.
+
+    Give exactly one of ``dims`` and ``graph``, as Seurat's RunUMAP requires one
+    of ``dims``, ``features``, ``graph`` and ``nn.name``; with neither, or both,
+    it raises.
 
     Parameters
     ----------
-    dims           : which dimensions of 'reduction' to use (0-indexed)
+    dims           : which dimensions of 'reduction' to use, 0-based
+                     (``range(10)`` for Seurat's ``dims = 1:10``)
     reduction      : source reduction ('pca' by default)
     graph          : name of a precomputed graph in seurat.graphs to embed
-                     (takes precedence over ``reduction`` when given)
     n_components   : output dimensions (2 for visualization)
     n_neighbors    : UMAP n_neighbors (Seurat default 30)
     min_dist       : UMAP min_dist (Seurat default 0.3)
@@ -65,6 +69,13 @@ def run_umap(
     key = reduction_key if reduction_key is not None else update_key(reduction_name)
     dim_names = [f"{key}{i + 1}" for i in range(n_components)]
 
+    if (dims is None) == (graph is None):
+        raise ValueError(
+            "run_umap needs exactly one of dims (the dimensions of reduction to "
+            "embed, 0-based) and graph, as Seurat's RunUMAP does"
+            + (", not both." if graph is not None else
+               "; Seurat has no default dims for RunUMAP.")
+        )
     if graph is not None:
         coords = _umap_from_graph(seurat, graph, n_components, min_dist, seed)
         seurat.reductions[reduction_name] = DimReduc(
@@ -83,10 +94,15 @@ def run_umap(
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
 
     embeddings = seurat.reductions[reduction].cell_embeddings  # (cells × n_dims)
-    if dims is None:
-        emb = embeddings
-    else:
-        emb = embeddings[:, list(dims)]
+    from .neighbors import _dims_columns
+
+    columns = _dims_columns(dims, embeddings.shape[1], "run_umap")
+    if len(columns) < n_components:
+        raise ValueError(
+            f"Please provide as many or more dims than n_components: {len(columns)} "
+            f"dims for {n_components} components, as Seurat's RunUMAP says."
+        )
+    emb = embeddings[:, columns]
 
     reducer = UMAP(
         n_components=n_components,

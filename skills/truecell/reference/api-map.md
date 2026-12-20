@@ -24,7 +24,8 @@ contract 1 in the parent skill.
 ```python
 create_truecell_object(counts, assay="RNA", min_cells=0, min_features=0,
                      project="SeuratProject", feature_names=None, cell_names=None,
-                     meta_data=None, use_v5=True) -> Truecell
+                     meta_data=None, use_v5=True, names_field=1,
+                     names_delim="_") -> Truecell
 create_assay_object(counts=None, data=None, min_cells=0, min_features=0,
                     feature_names=None, cell_names=None, key="rna_") -> Assay
 create_assay5_object(counts=None, data=None, min_cells=0, min_features=0,
@@ -110,7 +111,7 @@ scale_data(seurat, features=None, vars_to_regress=None, assay=None, do_scale=Tru
 sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000,
             n_features=3000, min_cells=5, vars_to_regress=None, clip_range=None,
             gene_chunk=500, seed=42, set_default=True, vst_flavor="v2",
-            bw_adjust=3.0, verbose=False)
+            bw_adjust=3.0, verbose=False, do_center=True)
 ```
 
 - `normalization_method`: `"LogNormalize"`, `"CLR"`, `"RC"`. `margin=1` = per
@@ -139,7 +140,7 @@ run_ica(seurat, nics=50, features=None, assay=None, reduction_name="ica",
         reduction_key="IC_", seed=42, layer="scale.data", max_iter=200) -> None
 run_spca(seurat, graph, npcs=50, features=None, assay=None, reduction_name="spca",
          reduction_key="SPC_", seed=42, layer="scale.data") -> None     # graph is required
-run_tsne(seurat, dims=None, reduction="pca", n_components=2, perplexity=30.0,
+run_tsne(seurat, dims=range(5), reduction="pca", n_components=2, perplexity=30.0,
          reduction_name="tsne", reduction_key="tSNE_", seed=42, assay=None) -> None
 run_umap(seurat, dims=None, reduction="pca", graph=None, n_components=2,
          n_neighbors=30, min_dist=0.3, metric="cosine", reduction_name="umap",
@@ -150,16 +151,18 @@ glm_pca(seurat, n_components=10, features=None, assay=None, reduction_name="glmp
         seed=42) -> None
 jack_straw(seurat, reduction="pca", dims=20, num_replicate=100, prop_freq=0.01,
            layer="scale.data", seed=42) -> JackStrawData
-score_jackstraw(seurat, reduction="pca", dims=None, score_thresh=1e-5) -> np.ndarray
+score_jackstraw(seurat, reduction="pca", dims=5, score_thresh=1e-5) -> np.ndarray
 ```
 
 `run_umap` takes **either** `dims=` on a reduction **or** `graph=` (a graph name),
-matching `RunUMAP`'s two modes. `glm_pca` runs on `counts`, not scaled data.
+matching `RunUMAP`'s two modes, and raises with neither or both: like `RunUMAP` it
+has no default `dims`. `find_neighbors` uses the first 10 dimensions and
+`run_tsne` the first 5 unless told otherwise, Seurat's `1:10` and `1:5`. `glm_pca` runs on `counts`, not scaled data.
 
 ## Graphs and clustering
 
 ```python
-find_neighbors(seurat, dims=None, k_param=20, assay=None, reduction="pca",
+find_neighbors(seurat, dims=range(10), k_param=20, assay=None, reduction="pca",
                graph_name=None, return_neighbor=False, compute_snn=None,
                prune_snn=1/15, seed=42) -> None
 ```
@@ -239,9 +242,11 @@ transfer_data(anchors, refdata, k_weight=50, sd_weight=1.0,
               refdata_features=None, l2_norm=False) -> pd.DataFrame
 map_query(anchors, refdata=None, reference_reduction="pca", reduction_model="umap",
           reduction_name="ref.umap", reduction_key="refUMAP_", k_weight=50,
-          sd_weight=1.0, refdata_features=None, layer="scale.data")
+          sd_weight=1.0, refdata_features=None, layer=None, new_reduction_name=None,
+          projectumap_args=None)
 project_umap(query, reference, reduction="pca", umap_reduction="umap", dims=None,
-             reduction_name="ref.umap", reduction_key="refUMAP_", layer="scale.data") -> DimReduc
+             reduction_name="ref.umap", reduction_key="refUMAP_", layer=None,
+             query_reduction=None, k_param=30, annoy_metric="cosine") -> DimReduc
 ```
 
 `integrate_layers(method=)`: `"harmony"` · `"cca"` · `"rpca"`. `group_by=` is
@@ -254,12 +259,15 @@ add_module_score(seurat, features, pool=None, nbin=24, ctrl=100, name="Cluster",
                  assay=None, layer="data", seed=1, search=False)
 cell_cycle_scoring(seurat, s_features=None, g2m_features=None, assay=None,
                    layer="data", set_ident=False, nbin=24, ctrl=None, seed=1)
-CC_GENES     # the Tirosh 2016 human S / G2M sets, used when the args are None
+CC_GENES     # Seurat's cc.genes.updated.2019 S / G2M sets, used when the args are None
+# truecell.module_score.CC_GENES_2016 is Seurat's cc.genes (the older symbols)
 ```
 
 `features` for `add_module_score` is a gene list, a list of gene lists, or a
 `{name: genes}` dict. Columns land as `{name}1`, `{name}2`, … or the dict keys.
-`cell_cycle_scoring` writes `S.Score`, `G2M.Score`, `Phase`.
+`cell_cycle_scoring` writes `S.Score`, `G2M.Score`, `Phase`. Genes not in the
+assay are left out with a `RuntimeWarning` naming them; a programme left with
+none, even ignoring case, raises `ValueError`, as Seurat stops.
 
 ## Demultiplexing and screens → `truecell-multimodal`
 
@@ -287,7 +295,8 @@ mixscape_lda(seurat, labels="gene", nt_class="NT", assay="PRTB", de_assay="RNA",
 load_xenium(path, assay="Xenium", fov="fov", fov_column=None, project="Xenium",
             keep_controls=False)
 load_visium(path, assay="Spatial", project="Visium", image=True,
-            image_resolution="lowres", filter_by_tissue=True, slice_name="slice1")
+            image_resolution="lowres", filter_by_tissue=True, slice_name="slice1",
+            filename="filtered_feature_bc_matrix.h5")
 load_cosmx(path, expr_file=None, meta_file=None, assay="Nanostring", fov="fov",
            fov_column=None, project="CosMx")
 load_merscope(path, expr_file=None, meta_file=None, assay="Vizgen", fov="fov",
@@ -329,7 +338,7 @@ sketch_data(obj, ncells=5000, method="LeverageScore", features=None, assay=None,
 project_data(full, sketch, reduction="pca", full_reduction="pca.full",
              umap_reduction="umap", full_umap_reduction="ref.umap", refdata=None,
              project_umap=True, dims=None, k_weight=50, sd_weight=1.0,
-             layer="scale.data")
+             layer=None)                                # layer is deprecated
 write_lazy_matrix(matrix, path, *, overwrite=False) -> LazyMatrix
 open_lazy_matrix(path) -> LazyMatrix
 is_lazy(x) -> bool

@@ -194,7 +194,9 @@ def test_cell_cycle_scoring_assigns_phases():
         feature_names=genes, cell_names=[f"c{i}" for i in range(90)],
     )
     normalize_data(obj)
-    cell_cycle_scoring(obj)
+    # The toy assay holds 20 genes of each list; the rest are named (#201).
+    with pytest.warns(RuntimeWarning, match="not present in the object"):
+        cell_cycle_scoring(obj)
 
     assert {"S.Score", "G2M.Score", "Phase"}.issubset(obj.meta_data.columns)
     phase = obj.meta_data["Phase"].values

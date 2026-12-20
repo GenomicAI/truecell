@@ -31,6 +31,8 @@
 #   * r_sketch_composition.csv   per cell type: share of full data vs of each sketch
 #   * r_sketch_cells.csv         the cells each method drew (leverage / uniform)
 #   * r_projection.csv           cell, r_predicted, truth   (ProjectData labels)
+#   * r_projection_exact.csv     the same, with TransferSketchLabels' neighbour
+#                                search exact (rann) rather than annoy
 #   * r_*.png                    R-side figures for the side-by-side
 #
 # Data: reads the counts exported by tutorials/export_seuratdata.R. Run
@@ -204,6 +206,24 @@ ok <- try({
             file.path(FIG, "r_projection.csv"), row.names = FALSE)
   cat(sprintf("ProjectData: label accuracy vs held-out annotations = %.4f\n",
               mean(as.character(pred) == truth, na.rm = TRUE)))
+
+  # Again with TransferSketchLabels' neighbour search exact, as truecell's is:
+  # NNHelper is called with annoy, approximate, so it is made to use rann, and
+  # the neighbours the call above cached in the object are found again. The
+  # Python tutorial projects on this same sketch and compares cell by cell.
+  nn_helper <- get("NNHelper", envir = asNamespace("Seurat"))
+  assignInNamespace("NNHelper", function(data, query = data, k, method, ...)
+    nn_helper(data = data, query = query, k = k, method = "rann"), ns = "Seurat")
+  exact <- ProjectData(
+    object = sketched_obj, assay = "RNA", full.reduction = "pca.full",
+    sketched.assay = "sketch", sketched.reduction = "pca",
+    umap.model = "umap", dims = 1:N_PCS, recompute.neighbors = TRUE,
+    refdata = list(projected.celltype = CELLTYPE), verbose = FALSE)
+  assignInNamespace("NNHelper", nn_helper, ns = "Seurat")
+  write.csv(data.frame(cell = colnames(exact),
+                       r_predicted = as.character(exact[["projected.celltype"]][, 1]),
+                       truth = truth),
+            file.path(FIG, "r_projection_exact.csv"), row.names = FALSE)
 }, silent = FALSE)
 if (inherits(ok, "try-error"))
   cat("  ProjectData failed; r_projection.csv not written (leverage results stand).\n")
