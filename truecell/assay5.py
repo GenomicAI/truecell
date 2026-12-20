@@ -535,7 +535,7 @@ class StdAssay(KeyMixin, ABC):
         An assay merged with none (``y=[]``, an assay only one object has) keeps
         everything, its variable features included, with its cells renamed.
 
-        SCTransform assays (every assay holds SCT models) follow Seurat's
+        Two or more SCTransform assays (each holds SCT models) follow Seurat's
         ``merge.SCTAssay``: ``scale.data`` keeps the genes every assay scaled,
         and the merge has no variable features. Seurat also recomputes the
         residuals of a gene some assays did not scale, from their models, and

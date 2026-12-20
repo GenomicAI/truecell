@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import warnings
 from typing import Any, Optional, Union, cast
 
@@ -666,7 +667,8 @@ class Truecell:
         if len(set(every)) != len(every):
             warnings.warn(
                 "Some cell names are duplicated across objects provided. "
-                "Renaming to enforce unique cell names.", stacklevel=2)
+                "Renaming to enforce unique cell names.",
+                skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
             names = [[f"{c}_{i + 1}" for c in cells] for i, cells in enumerate(names)]
         cell_maps = [dict(zip(obj.cell_names(), new)) for obj, new in zip(all_objects, names)]
 

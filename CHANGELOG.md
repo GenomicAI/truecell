@@ -170,18 +170,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scale_data` on the merge makes it again over every cell. On v5 assays the
   variable features, and each feature-metadata column, are the last object's
   that has them, as Seurat's are; a v3 merge has none, as Seurat's
-  `merge.Assay`. SCTransform assays follow `merge.SCTAssay`: `scale.data` keeps
-  the genes every object scaled, the merge has no variable features, and a
-  repeated model name becomes `model1.1` (it was `model2`). Seurat also
-  recomputes the residuals of a gene only some objects scaled and keeps it;
-  truecell drops it until residuals can be recomputed. Images are kept; a name
-  already taken gets the object's project added (`"fov.B"`), as Seurat names
-  it. Cell names that repeat are renamed `"<cell>_<i>"` in every object, with
-  Seurat's warning, after any `add_cell_ids` prefix. The identities keep each
-  object's levels in order (they were sorted, so `"10"` came before `"2"`).
-  Reductions and graphs are still dropped, as by Seurat's default
-  `merge.dr = FALSE`. `integrate_data`'s weight step now prefixes the reference
-  and query cells, so a barcode both use no longer breaks it.
+  `merge.Assay`. Two or more SCTransform assays follow `merge.SCTAssay`:
+  `scale.data` keeps the genes every object scaled, the merge has no variable
+  features, and a repeated model name becomes `model1.1` (it was `model2`).
+  Seurat also recomputes the residuals of a gene only some objects scaled and
+  keeps it; truecell drops it until residuals can be recomputed. Images are
+  kept; a name already taken gets the object's project added (`"fov.B"`), as
+  Seurat names it. Cell names that repeat are renamed `"<cell>_<i>"` in every
+  object, with Seurat's warning, after any `add_cell_ids` prefix. The
+  identities keep each object's levels in order (they were sorted, so `"10"`
+  came before `"2"`). Reductions and graphs are still dropped, as by Seurat's
+  default `merge.dr = FALSE`. `integrate_data`'s weight step now prefixes the
+  reference and query cells, so a barcode both use no longer breaks it.
 
 - **The macOS canary retries legs that never got a runner.** Every red canary run
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled

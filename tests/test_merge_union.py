@@ -248,13 +248,64 @@ def test_the_weight_embedding_does_not_depend_on_shared_barcodes():
         _pair_weight_embedding(ref, query, features, dims=5, seed=0), rtol=1e-10, atol=1e-12)
 
 
-def test_the_dropped_layer_warning_points_at_the_callers_line():
+def test_an_assay_merged_with_no_other_gains_nothing_and_stays_joinable():
+    """Rebuilt layer by layer, it forgot which layers were split from which,
+    so join_layers did nothing, and it gained a highly_variable column."""
     genes = [f"g{i}" for i in range(10)]
     a, b = _obj(genes, [f"a{i}" for i in range(6)]), _obj(genes, [f"b{i}" for i in range(4)])
-    tc.normalize_data(a)
-    with pytest.warns(UserWarning, match="are not in every assay") as caught:
-        a.merge(b)
-    assert [w.filename for w in caught] == [__file__]
+    whole = _obj(["P1", "P2", "P3"], a.cell_names(), seed=3).get_assay()
+    adt = whole.split_layers(["s1", "s1", "s1", "s2", "s2", "s2"])
+    a.assays["ADT"] = adt
+    merged = a.merge(b).assays["ADT"]
+    assert list(merged.layers) == list(adt.layers) == ["counts.s1", "counts.s2"]
+    assert "highly_variable" not in merged.meta_data.columns
+    joined = merged.join_layers()
+    assert list(joined.layers) == ["counts"]
+    np.testing.assert_array_equal(_dense(joined.layer_data("counts")),
+                                  _dense(whole.layer_data("counts")))
+
+
+def test_changing_a_merge_does_not_change_the_object_an_assay_came_from():
+    genes = [f"g{i}" for i in range(10)]
+    a, b = _obj(genes, [f"a{i}" for i in range(6)]), _obj(genes, [f"b{i}" for i in range(4)])
+    adt = _obj(["P1", "P2", "P3"], a.cell_names(), seed=3).get_assay()
+    adt.variable_features = ["P1"]
+    a.assays["ADT"] = adt
+    before = _dense(adt.layer_data("counts")).copy()
+    merged = a.merge(b).assays["ADT"]
+    merged.layers["counts"].data[:] = -1
+    merged.meta_data["mine"] = 1
+    merged.variable_features = ["P2", "P3"]
+    np.testing.assert_array_equal(_dense(adt.layer_data("counts")), before)
+    assert "mine" not in adt.meta_data.columns
+    assert adt.variable_features == ["P1"]
+
+
+def _warned_files(call, match):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        call()
+    return [w.filename for w in caught if match in str(w.message)]
+
+
+def test_merge_warnings_point_at_the_callers_line():
+    """However deep the merge is: a line inside truecell helps nobody."""
+    genes = [f"g{i}" for i in range(40)]
+    a = _obj(genes, [f"c{i}" for i in range(30)], seed=1)
+    b = _obj(genes, [f"c{i}" for i in range(30)], seed=2)
+    for o in (a, b):
+        tc.normalize_data(o)
+        tc.find_variable_features(o, nfeatures=30)
+    tc.scale_data(a)
+    dropped, repeated = "are not in every assay", "cell names are duplicated"
+    assert _warned_files(lambda: a.merge(b), dropped) == [__file__]
+    assert _warned_files(lambda: a.merge(b), repeated) == [__file__]
+    x, y = a.get_assay(), b.get_assay()
+    assert _warned_files(lambda: x.merge(y, add_cell_ids=["x", "y"]), dropped) == [__file__]
+    anchors = tc.find_integration_anchors([a, b], dims=5, anchor_features=genes[:30],
+                                          k_filter=10, k_score=10)
+    assert _warned_files(lambda: tc.integrate_data(anchors, k_weight=10), dropped) == [__file__]
+    assert _warned_files(lambda: tc.integrate_data(anchors, k_weight=10), repeated) == [__file__]
 
 
 def test_the_weight_embedding_does_not_warn_about_a_layer_it_makes_again():
