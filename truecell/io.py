@@ -427,23 +427,33 @@ def _read_10x_h5_all_features(filename: PathLike) -> Triple:
 
     For :func:`truecell.load_visium`, as :func:`_read_10x_all_features` is for a
     matrix folder: the same matrix, features and barcodes, the names made unique
-    with R's ``make.unique``. A file with several genomes (Cell Ranger 2) is an
-    error, since there is no one matrix to read.
+    with R's ``make.unique``, and the ``"Protein Expression"`` rows divided by the
+    file's ``protein_scaling_factor``, as :func:`read_10x_h5` and Seurat's
+    ``Read10X_h5`` divide them. Reads Cell Ranger 3's layout and Cell Ranger 2's
+    with one genome; a file with several genomes is an error, since there is no
+    one matrix to read (``Load10X_Spatial`` keeps one layer per genome).
     """
-    result = read_10x_h5(filename)
-    if isinstance(result, tuple):
-        return result
     import h5py
 
     with h5py.File(Path(filename), "r") as f:
-        if "matrix" not in f:
-            raise ValueError(f"{filename} holds several genomes ({', '.join(result)}); "
+        genomes = sorted(k for k in f if isinstance(f[k], h5py.Group))
+        if "matrix" in f:
+            g, name_slot = f["matrix"], "features/name"
+        elif len(genomes) == 1:
+            g, name_slot = f[genomes[0]], "gene_names"
+        else:
+            raise ValueError(f"{filename} holds several genomes ({', '.join(genomes)}); "
                              "load_visium reads one matrix.")
-        g = f["matrix"]
         shape = tuple(int(x) for x in g["shape"][()])
         mat = sp.csc_matrix((g["data"][()], g["indices"][()], g["indptr"][()]), shape=shape)
-        features = _make_unique(_decode(g["features/name"][()]))
+        features = _make_unique(_decode(g[name_slot][()]))
         barcodes = _decode(g["barcodes"][()])
+        if "features/feature_type" in g and "protein_scaling_factor" in f.attrs:
+            protein = np.array(_decode(g["features/feature_type"][()])) == "Protein Expression"
+            if protein.any():
+                factor = float(np.asarray(f.attrs["protein_scaling_factor"]).ravel()[0])
+                scale = np.where(protein, 1.0 / factor, 1.0)
+                mat = sp.csc_matrix(sp.diags(scale) @ mat)
     return mat, features, barcodes
 
 

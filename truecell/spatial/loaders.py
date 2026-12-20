@@ -255,7 +255,8 @@ def _read_visium_matrix(path: Path, filename: str):
             return _read_10x_h5_all_features(h5)
     if mtx_dir is None:
         raise FileNotFoundError(
-            f"No filtered_feature_bc_matrix.h5 or filtered_feature_bc_matrix/ in {path}.")
+            f"No filtered_feature_bc_matrix.h5, filtered_feature_bc_matrix/ or "
+            f"raw_feature_bc_matrix/ in {path}.")
     return _read_10x_all_features(mtx_dir)
 
 
@@ -274,8 +275,11 @@ def load_visium(
     Expects:
       * the count matrix: ``filtered_feature_bc_matrix.h5``, the file Seurat's
         ``Load10X_Spatial`` reads by default, or the ``filtered_feature_bc_matrix/``
-        folder (an MTX triplet), which is read when there is no ``.h5`` file or
-        when ``h5py`` is not installed. Both hold the same matrix.
+        folder (an MTX triplet; ``raw_feature_bc_matrix/`` if there is no filtered
+        one), which is read when there is no ``.h5`` file or when ``h5py`` is not
+        installed. Both hold the same matrix. Every feature goes into one counts
+        layer in file order, whatever its type; ``Load10X_Spatial`` keeps one
+        layer per type, features grouped by type.
       * ``spatial/tissue_positions.csv`` (or ``tissue_positions_list.csv``) with
         barcode, in_tissue, array row/col and pixel row/col columns
 
@@ -299,7 +303,13 @@ def load_visium(
                        ``filename`` (default ``"filtered_feature_bc_matrix.h5"``).
                        Needs ``h5py``, which the ``anndata`` extra installs.
                        Without that file, or without ``h5py``, the default reads
-                       the matrix folder; any other name must exist.
+                       the matrix folder; any other name must exist. An absolute
+                       path is read as given, where Seurat looks for it in
+                       ``path``. With ``filter_by_tissue`` (the default) spots
+                       outside the tissue are dropped from the counts too, so
+                       ``raw_feature_bc_matrix.h5`` gives the tissue's spots;
+                       Seurat keeps every spot in the counts and drops them from
+                       the image only.
 
     Notes
     -----

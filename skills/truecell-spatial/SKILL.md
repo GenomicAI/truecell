@@ -37,7 +37,11 @@ slides; `load_cosmx` and `load_merscope` only on synthetic bundles in each layou
 reads, and falls back to the `filtered_feature_bc_matrix/` folder when there is no
 `.h5` file or no `h5py` (the `anndata` extra installs it). Both hold the same
 matrix. `filename="raw_feature_bc_matrix.h5"` reads another file, as
-`Load10X_Spatial`'s `filename` does; a file named that way must exist.
+`Load10X_Spatial`'s `filename` does; a file named that way must exist. With
+`filter_by_tissue=True` (the default) `load_visium` drops the spots outside the
+tissue from the counts as well, where Seurat drops them from the image only, so
+from the raw file it keeps the tissue's spots; `filter_by_tissue=False` keeps
+them all, as `filter.matrix = FALSE` does.
 
 Test data:
 
