@@ -151,7 +151,7 @@ def test_each_reduction_with_no_scale_data_stops_and_says_who(name, call):
 def test_dim_heatmap_with_no_scale_data_stops():
     o = _scaled_then_unscaled(_obj())
     with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(\) first"):
-        tc.dim_heatmap(o, dims=[0, 1])
+        tc.dim_heatmap(o, dims=[1, 2])
 
 
 def test_v3_errors_spell_the_layer_as_v5_does():

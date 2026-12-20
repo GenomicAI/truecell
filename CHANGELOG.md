@@ -725,8 +725,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     at 10), whatever its `scale.data` holds. The objects are not changed.
     This holds for v3 assays too, which kept their `scale.data` features
     even when asked for `data`.
-  - `scale=False` builds the anchors from `layer` as it is (on a v3 assay,
-    from `scale.data` whatever `layer` says, #233), for objects already
+  - `scale=False` builds the anchors from `layer` as it is, on v3 and v5
+    assays alike (#233, fixed with #197), for objects already
     scaled on the anchor features. Each pair now runs on the anchor features
     both of its objects hold there, as Seurat's `RunCCA` does, where it ran
     on those every object holds; a warning names the features some pair
@@ -790,6 +790,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `do_heatmap` and `dim_heatmap` with no `scale.data`, and any plot given a
     `layer=` the assay lacks, drew another layer. That included
     `vln_plot(layer="counts")` on split counts, which drew `data`.
+  - `leverage_score` and `sketch_data` with no `data`, or given a `layer=` the
+    assay lacks, scored the cells on another layer.
 
   A plot with no `layer=` still reads `data`, or `counts` with a warning when
   there is no `data`, as Seurat's FetchData does. `dot_plot`'s `layer` now

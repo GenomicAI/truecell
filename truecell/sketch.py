@@ -493,7 +493,7 @@ def _leverage_matrix(assay_obj, features: list[str], layer: str):
         stored = list(assay_obj._feature_names)
     else:
         # Anything else (notably "scale.data") goes through the shared accessor,
-        # which handles the fallbacks and returns dense.
+        # which stops when the layer is missing and returns dense.
         return np.asarray(_get_scaled_data(assay_obj, features, layer, "leverage_score"), dtype=float)
 
     idx, _ = _select_features(stored, features, layer, action="score")
