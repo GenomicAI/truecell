@@ -406,7 +406,7 @@ def test_project_data_projects_umap_when_model_present():
     obj, _ = _clustered_object(sizes=(80, 80, 80))
     sk = sketch_data(obj, ncells=90, seed=0)
     run_pca(sk, n_pcs=20)
-    run_umap(sk, min_dist=0.3, seed=42)
+    run_umap(sk, dims=range(20), min_dist=0.3, seed=42)
 
     project_data(obj, sk)  # project_umap=True by default
 
@@ -422,7 +422,7 @@ def test_project_data_places_from_as_many_neighbours_as_the_model_was_trained_wi
     run_pca(sk, n_pcs=20)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="n_jobs value")
-        run_umap(sk, n_neighbors=15, min_dist=0.3, seed=42)
+        run_umap(sk, dims=range(20), n_neighbors=15, min_dist=0.3, seed=42)
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
         warnings.filterwarnings("ignore", message="n_jobs value")
