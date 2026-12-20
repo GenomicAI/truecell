@@ -172,6 +172,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   FindAllMarkers warns "When testing A versus all"; any other error is raised.
   An empty table warns "No DE genes identified", as Seurat's does.
 
+- **BREAKING: `add_module_score` names the genes it cannot find, and stops when
+  a programme has none (#201).** Genes not in the assay were left out silently,
+  and a programme with none of its genes in the assay scored 0 in every cell,
+  which looked like a real result. Each programme now warns with the names of
+  its missing genes, as Seurat's `AddModuleScore` does. If a programme is left
+  with none, every programme is matched again ignoring case, and one still
+  empty raises `ValueError`; Seurat stops there too. A gene listed twice now
+  counts once, as R's `intersect` makes it (so the control draws of the
+  programmes after it in the same call shift too). `cell_cycle_scoring` warns
+  the same way: PBMC 3k, filtered at three cells, lacks 7 of the 43 default S
+  genes and 10 of the 54 G2/M genes, which were already left out, so its
+  scores are unchanged. Data whose gene names differ only in case from the
+  lists, such as mouse symbols scored with the default human lists, now get
+  real scores and phases instead of 0 and "Undecided" for every cell. The
+  case match compares names as text, where R reads each one as a regular
+  expression.
+
 ### Fixed
 
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step

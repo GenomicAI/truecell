@@ -188,9 +188,10 @@ def build_scoreboard(rows: list[dict]) -> pd.DataFrame:
 def resolved_genes(obj, genes, assay: str = "RNA") -> list[str]:
     """The subset of ``genes`` actually present in the assay (order preserved).
 
-    Both cell_cycle_scoring and add_module_score silently drop program genes the
-    assay lacks; writing out exactly what survived lets the R run score the
-    identical gene set, so the comparison isolates the control-gene RNG.
+    Both cell_cycle_scoring and add_module_score drop program genes the assay
+    lacks, with a warning naming them; writing out exactly what survived lets
+    the R run score the identical gene set, so the comparison isolates the
+    control-gene RNG.
     """
     present = set(obj.assays[assay].features())
     return [g for g in genes if g in present]

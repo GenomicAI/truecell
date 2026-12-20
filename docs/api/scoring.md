@@ -9,6 +9,13 @@ an RNG. Against R Seurat the per-cell phase call is 95.9 % concordant, as close
 as two NumPy seeds come to each other, and the continuous scores correlate at
 Pearson ≥ 0.997 — the residual is the control draw, and nothing else. [Cell-cycle vignette](../tutorials/cellcycle_vignette.md).
 
+Genes a programme names that are not in the assay are left out with a warning
+that names them, as Seurat's `AddModuleScore` does, so read the warnings when
+scoring a list made for another dataset or species. If a programme has none of
+its genes in the assay, every programme is matched again ignoring case, and a
+programme still empty stops with an error rather than a score of 0 in every
+cell.
+
 ::: truecell.module_score.add_module_score
 
 ::: truecell.module_score.cell_cycle_scoring

@@ -264,7 +264,9 @@ CC_GENES     # the Tirosh 2016 human S / G2M sets, used when the args are None
 
 `features` for `add_module_score` is a gene list, a list of gene lists, or a
 `{name: genes}` dict. Columns land as `{name}1`, `{name}2`, … or the dict keys.
-`cell_cycle_scoring` writes `S.Score`, `G2M.Score`, `Phase`.
+`cell_cycle_scoring` writes `S.Score`, `G2M.Score`, `Phase`. Genes not in the
+assay are left out with a `RuntimeWarning` naming them; a programme left with
+none, even ignoring case, raises `ValueError`, as Seurat stops.
 
 ## Demultiplexing and screens → `truecell-multimodal`
 
