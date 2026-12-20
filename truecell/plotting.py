@@ -21,6 +21,7 @@ All functions return a matplotlib Figure so the caller can save or display it:
 """
 from __future__ import annotations
 
+import os
 import re
 import warnings
 from contextlib import contextmanager
@@ -384,28 +385,43 @@ def _get_assay_obj(obj, assay: Optional[str]):
 
 
 def _get_data_matrix(assay_obj, layer: Optional[str] = None):
-    """Return the gene-expression matrix (genes × cells) from an assay."""
-    from .assay5 import Assay5
+    """Return the gene-expression matrix (genes × cells) from an assay.
+
+    A layer that was asked for and is missing is an error: this used to draw
+    ``data`` (or ``counts``) in its place without a word, so a heatmap with no
+    ``scale.data`` showed unscaled values and ``vln_plot(layer="counts")`` on
+    split counts showed ``data``. With no ``layer``, ``data`` is used, or
+    ``counts`` with a warning when there is no ``data``, as Seurat's FetchData.
+    """
+    from ._sparse import is_matrix_empty
+    from .assay5 import Assay5, missing_layer_message
 
     if isinstance(assay_obj, Assay5):
-        if layer is not None and layer in assay_obj.layers:
-            return assay_obj.layers[layer]
-        for candidate in ("data", "counts"):
-            if candidate in assay_obj.layers:
-                return assay_obj.layers[candidate]
-        default = assay_obj.default_layer
-        if default is None:
-            raise ValueError("No layers available.")
-        return assay_obj.layers[default]
+        layers = assay_obj.layers
+        present = list(layers)
+        if layer == "scale_data" and layer not in layers:
+            layer = "scale.data"  # the v3 slot's spelling, accepted on v5 too
     else:
-        if layer in ("counts",):
-            return assay_obj.counts
-        elif layer in ("scale.data", "scale_data"):
-            return assay_obj.scale_data
-        else:
-            d = assay_obj.data
-            from ._sparse import is_matrix_empty
-            return d if not is_matrix_empty(d) else assay_obj.counts
+        layers = {name: getattr(assay_obj, slot) for name, slot in
+                  (("counts", "counts"), ("data", "data"), ("scale.data", "scale_data"))
+                  if not is_matrix_empty(getattr(assay_obj, slot))}
+        present = list(layers)
+        if layer == "scale_data":
+            layer = "scale.data"
+    if layer is not None:
+        if layer in layers:
+            return layers[layer]
+        raise ValueError(missing_layer_message(layer, present, "This plot"))
+    if "data" in layers:
+        return layers["data"]
+    if "counts" in layers:
+        warnings.warn("The assay has no 'data' layer; plotting 'counts' instead, "
+                      "as Seurat does. Run normalize_data() for log-normalised values.",
+                      RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
+        return layers["counts"]
+    if not present:
+        raise ValueError("No layers available.")
+    raise ValueError(missing_layer_message("data", present, "This plot"))
 
 
 def _resolve_layer(assay_obj, layer: Optional[str] = None):
@@ -1932,7 +1948,7 @@ def dot_plot(
     features: Union[str, list[str]],
     group_by: Optional[str] = None,
     assay: Optional[str] = None,
-    layer: str = "data",
+    layer: str | None = None,
     cols: tuple = ("lightgrey", "blue"),
     col_min: float = -2.5,
     col_max: float = 2.5,
