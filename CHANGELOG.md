@@ -619,6 +619,21 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   keeps the source's factor, with its levels in their order, unused levels included,
   and `ordered`. A categorical column now comes back categorical; a string column
   stays a string. The vote itself is unchanged.
+- **BREAKING: `sctransform` centres its residuals, as Seurat's `SCTransform`
+  does (#184).** `scale.data` held each gene's clipped residuals uncentred unless
+  `vars_to_regress` was given, and `run_pca` does not centre, so the gene means
+  became an extra principal component. On PBMC 3k with no covariates the largest
+  gene mean was 1.52 (Seurat's is 9e-15). PC 4's loadings correlated 0.92 with
+  Seurat's, and PCs 5 to 11's loadings only 0.08 to 0.39. Now the residuals are
+  clipped and then centred, as `do.center = TRUE` does, so a stored value can
+  pass the clip by its gene's mean, as in Seurat (on PBMC 3k, 5,025 values in
+  truecell and 5,315 in Seurat). PCs 1 to 10 now match Seurat's at 0.994 or
+  better, loadings and embeddings alike, for v2 and v1. The new
+  `do_center=False` (Seurat's `do.center`) gives the old values back. With
+  `vars_to_regress` the regression already centred, so those results, the
+  SCTransform tutorial's included, do not move. The benchmark's `pca_on_sct`
+  anchor, which runs with no covariates, moves from 14.34 to 14.20 (Seurat
+  14.22).
 - **`prep_sct_find_markers` skipped when it should not, and `subset` left the SCT
   models stale.** The skip rule was Seurat 5.5.1's: it skipped whenever every stored
   depth was above the observed minimum, which is the state after a subset removes the

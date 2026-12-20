@@ -111,7 +111,7 @@ scale_data(seurat, features=None, vars_to_regress=None, assay=None, do_scale=Tru
 sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000,
             n_features=3000, min_cells=5, vars_to_regress=None, clip_range=None,
             gene_chunk=500, seed=42, set_default=True, vst_flavor="v2",
-            bw_adjust=3.0, verbose=False)
+            bw_adjust=3.0, verbose=False, do_center=True)
 ```
 
 - `normalization_method`: `"LogNormalize"`, `"CLR"`, `"RC"`. `margin=1` = per

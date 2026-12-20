@@ -8,7 +8,7 @@ genes as smooth functions of average expression, and the Pearson residuals of
 that model become the normalized (`scale.data`) values.
 
 The result is stored as a new assay (default name "SCT") with:
-  * ``scale.data`` — clipped Pearson residuals for the variable features,
+  * ``scale.data`` — clipped, centred Pearson residuals for the variable features,
   * ``data``       — log1p of the corrected counts (depth-adjusted),
   * ``counts``     — corrected counts,
 plus the residual-variance-ranked variable features.
@@ -550,6 +550,7 @@ def sctransform(
     vst_flavor: str = "v2",
     bw_adjust: float = 3.0,
     verbose: bool = False,
+    do_center: bool = True,
 ) -> "object":
     """Run SCTransform and attach a normalized assay.
 
@@ -581,7 +582,14 @@ def sctransform(
                   the model is fitted, as SCTransform stops.
     clip_range  : residual clip for ``scale.data``; default (-√(N/30), √(N/30)).
                   Note this is *not* the clip used when ranking variable features
-                  — see below.
+                  — see below. The residuals are centred after the clip, as in
+                  Seurat, so a stored value can pass it by its gene's mean.
+    do_center   : subtract each gene's mean from the clipped residuals, as
+                  Seurat's ``do.center`` (default ``True``). ``False`` keeps
+                  them uncentred, as truecell did before 2.3; ``run_pca`` does
+                  not centre, so those give PCA an extra component. With
+                  ``vars_to_regress`` the regression centres them either way,
+                  as in Seurat.
     vst_flavor  : "v2" (default, as Seurat 5) or "v1". See the module docstring.
     bw_adjust   : multiplier on the Sheather-Jones smoothing bandwidth (R's 3).
     set_default : make the new assay the active assay.
@@ -763,6 +771,12 @@ def sctransform(
                         -30, 30))
     var = np.maximum(mu + mu * mu / theta_r[top_sorted, None], min_var)
     resid = np.clip((y - mu) / np.sqrt(var), clip_lo, clip_hi)
+    # Centred after the clip, as Seurat's SCTransform (do.center = TRUE): its
+    # residual matrix clips and then subtracts each gene's mean, so stored values
+    # can pass the clip by that mean. run_pca does not centre, so uncentred
+    # residuals gave PCA an extra component made of the gene means.
+    if do_center:
+        resid -= resid.mean(axis=1, keepdims=True)
     scale_feats = [genes[i] for i in top_sorted]
 
     if design is not None:
