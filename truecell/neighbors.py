@@ -46,6 +46,7 @@ def find_neighbors(
     compute_snn : build the SNN graph. Defaults to ``not return_neighbor``,
                   as in Seurat, which cannot do both.
     prune_snn   : edges with Jaccard index below this are pruned (Seurat default 1/15)
+    seed        : unused; the neighbour search is exact. Kept for compatibility.
 
     Notes
     -----
