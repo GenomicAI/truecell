@@ -404,29 +404,66 @@ class Truecell:
     # ------------------------------------------------------------------
 
     def rename_cells(self, new_names: list[str]) -> "Truecell":
+        """A copy with the cells renamed, ``new_names[i]`` for the i-th cell.
+
+        Mirrors ``RenameCells(object, new.names = ...)``: every assay layer,
+        SCT model, graph, neighbour index, reduction and image takes the new
+        names, whichever of the cells it holds, and the identity levels keep
+        their order. Names must be unique and given, as Seurat requires;
+        numbers are taken as text, as R's ``as.character`` takes them.
+        """
         old_names = self.cell_names()
+        new_names = list(new_names)
         if len(new_names) != len(old_names):
             raise ValueError("new_names must match number of cells.")
+        missing = [i for i, n in enumerate(new_names) if n is None or (
+            isinstance(n, float) and np.isnan(n))]
+        if missing:
+            raise ValueError(
+                f"new_names has {len(missing)} missing name(s), the first at "
+                f"position {missing[0]}; every cell needs a name."
+            )
+        new_names = [str(n) for n in new_names]
+        repeated = pd.Index(new_names)[pd.Index(new_names).duplicated()].unique()
+        if len(repeated):
+            shown = ", ".join(map(str, repeated[:5])) + (", ..." if len(repeated) > 5 else "")
+            raise ValueError(
+                f"new_names repeats {len(repeated)} name(s) ({shown}); cell names "
+                "must be unique."
+            )
+        # Each part is renamed over its own cells, which need not be all of
+        # them, nor in this order: a sketch assay, its reductions and graphs
+        # hold only the sketched cells.
+        mapping = dict(zip(old_names, new_names))
+
+        def renamed(names):
+            return [mapping.get(c, c) for c in names]
 
         new_meta = self.meta_data.copy()
         new_meta.index = new_names
 
         new_assays = {
-            name: a.rename_cells(new_names) for name, a in self.assays.items()
+            name: a.rename_cells(renamed(a.cells())) for name, a in self.assays.items()
         }
         new_graphs = {
-            name: Graph(g._matrix, new_names, g.assay_used)
+            name: Graph(g._matrix, renamed(g._cell_names), g.assay_used)
             for name, g in self.graphs.items()
         }
         new_neighbors = {
-            name: n.rename_cells(new_names=new_names)
+            name: n.rename_cells(new_names=renamed(n.cell_names))
             for name, n in self.neighbors.items()
         }
         new_reductions = {
-            name: r.rename_cells(new_names)
+            name: r.rename_cells(renamed(r.cells()))
             for name, r in self.reductions.items()
         }
-        new_ident = pd.Categorical(list(self._active_ident))
+        new_images = {
+            name: img.rename_cells(renamed(img.all_cells()))
+            for name, img in self.images.items()
+        }
+        # The identities are positional, so they carry over as they are: same
+        # values, same levels in the same order.
+        new_ident = self._active_ident.copy()
 
         return Truecell(
             assays=new_assays,
@@ -436,7 +473,7 @@ class Truecell:
             graphs=new_graphs,
             neighbors=new_neighbors,
             reductions=new_reductions,
-            images=self.images,
+            images=new_images,
             project_name=self.project_name,
             misc=dict(self.misc),
             version=self.version,
