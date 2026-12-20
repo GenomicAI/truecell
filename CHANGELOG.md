@@ -481,6 +481,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`test_lda_guide_block_is_seurats_prep_lda`) checks against an oracle written
   from Seurat's source and fails under each wrong step: a two-sided clip, no clip,
   a centred PCA, sklearn's PCA and a randomized SVD.
+- **`subset`, `which_cells` and `add_meta_data` name what they cannot find
+  (#194).** `subset(idents=["typo"])` returned no cells,
+  `subset(idents=["A", "typo"])` dropped the typo without a word, and
+  `add_meta_data` with names that match no cell added a column of missing
+  values. Each now raises, as Seurat 6.0.1 stops: "Cannot find the following
+  identities in the object: typo" (a `KeyError`, from `which_cells` too) and
+  "No cell overlap between new meta data and the object" (a `ValueError`).
+  - An identity level no cell carries counts as missing too, such as a
+    cluster a subset removed when the identities are set again from a
+    metadata column; Seurat's `Idents<-` drops unused levels.
+  - Identities are compared as R's `as.character` writes them, so
+    `subset(idents=[0])` and `0.0` now find cluster `"0"`; they found nothing.
+  - `subset(cells=..., idents=...)` now checks `cells` for unknown names
+    first, as `subset(cells=...)` already did; with `idents` they were
+    dropped. `which_cells(cells=[])` selects no cells rather than all.
+  - A `pandas.Series` with the default 0..n index names no cell; pass a list
+    to add by position. Metadata that names only some cells still leaves the
+    others missing without a word, as Seurat does.
 - **`jack_straw` refits its null with `run_pca`'s estimator, as R does.** R's
   `JackRandom` calls `RunPCA`, the same uncentred `irlba` fit that made the
   observed loadings. truecell refit each replicate with

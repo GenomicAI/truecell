@@ -136,7 +136,9 @@ its raw counts), where Seurat's `SCTransform` defaults to `"RNA"` whatever the
 default assay is.
 
 **`obj$col <- value`** — `obj.meta_data["col"] = value`, or
-`obj.add_meta_data(series, col_name="col")`.
+`obj.add_meta_data(series, col_name="col")`. A Series is matched to the cells
+by name, as a named vector in R; one that names no cell raises, as
+`AddMetaData` stops. Pass a list to add by position.
 
 **Adding an assay:**
 ```r

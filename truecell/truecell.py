@@ -21,6 +21,13 @@ _VERSION = Version("5.4.0")
 AnyAssay = Union[Assay, Assay5]
 
 
+def _ident_text(value: Any) -> str:
+    """An identity as R's ``as.character`` writes it: ``0.0`` is ``"0"``."""
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return str(int(value))
+    return str(value)
+
+
 class Truecell:
     """Top-level Truecell single-cell data object.
 
@@ -253,6 +260,23 @@ class Truecell:
         metadata: Union[pd.DataFrame, pd.Series, dict],
         col_name: Optional[str] = None,
     ) -> "Truecell":
+        """Add per-cell metadata, as Seurat's ``AddMetaData``.
+
+        A Series, dict or DataFrame is matched to the cells by name; a cell it
+        does not name gets a missing value, as in Seurat. One that names no
+        cell at all raises, as Seurat stops ("No cell overlap between new meta
+        data and Seurat object"): it added a column of missing values. A list
+        or array is added by position, one entry per cell.
+        """
+        if isinstance(metadata, (pd.Series, pd.DataFrame, dict)):
+            names = list(metadata.keys() if isinstance(metadata, dict) else metadata.index)
+            if set(self.meta_data.index).isdisjoint(names):
+                raise ValueError(
+                    "No cell overlap between new meta data and the object: none of "
+                    f"its {len(names)} names is a cell name (e.g. "
+                    f"{list(names)[:3]}). Pass a list or array to add values by "
+                    f"position."
+                )
         if isinstance(metadata, pd.Series):
             if col_name is None:
                 col_name = metadata.name or "metadata"
@@ -386,16 +410,41 @@ class Truecell:
 
     def which_cells(
         self,
-        ident: Optional[Union[str, list[str]]] = None,
+        ident: Optional[Union[str, int, float, list[Any]]] = None,
         cells: Optional[list[str]] = None,
     ) -> list[str]:
+        """The cells whose identity is one of ``ident``, as Seurat's
+        ``WhichCells(idents = )``, in the order of ``cells`` (all cells if
+        ``None``).
+
+        An identity no cell carries raises ``KeyError``, as Seurat stops
+        ("Cannot find the following identities in the object"), rather than
+        matching nothing. That includes a level no cell has any more, such as a
+        cluster a subset removed: Seurat's ``Idents<-`` drops unused levels.
+        Identities are compared as R's ``as.character`` writes them, so ``0``
+        and ``0.0`` find cluster ``"0"``. A name in ``cells`` the object does
+        not have is dropped, as in Seurat.
+        """
         all_cells = self.cell_names()
-        result = cells or all_cells
+        result = list(cells) if cells is not None else all_cells
 
         if ident is not None:
-            ident_set = {ident} if isinstance(ident, str) else set(ident)
-            ident_series = pd.Series(list(self._active_ident), index=all_cells)
-            result = [c for c in result if str(ident_series.get(c, "")) in ident_set]
+            wanted = ([ident] if isinstance(ident, (str, int, float, np.number))
+                      else list(ident))
+            current = pd.Categorical(self._active_ident)
+            codes = np.asarray(current.codes)
+            level_text = [_ident_text(level) for level in current.categories]
+            carried = {level_text[k] for k in np.unique(codes[codes >= 0])}
+            unknown = [i for i in wanted if _ident_text(i) not in carried]
+            if unknown:
+                raise KeyError(
+                    "Cannot find the following identities in the object: "
+                    + ", ".join(_ident_text(i) for i in unknown)
+                )
+            wanted_text = {_ident_text(i) for i in wanted}
+            hit = [k for k, text in enumerate(level_text) if text in wanted_text]
+            chosen = set(np.asarray(all_cells, dtype=object)[np.isin(codes, hit)])
+            result = [c for c in result if c in chosen]
 
         return result
 
@@ -506,7 +555,7 @@ class Truecell:
         self,
         cells: Optional[list[str]] = None,
         features: Optional[list[str]] = None,
-        idents: Optional[Union[str, list[str]]] = None,
+        idents: Optional[Union[str, int, float, list[Any]]] = None,
     ) -> "Truecell":
         """Restrict the object to ``cells`` and/or ``features``.
 
@@ -526,21 +575,26 @@ class Truecell:
         levels no retained cell carries (``Idents(x, drop = TRUE)``).
 
         A name in ``cells`` that the object does not have raises ``KeyError``.
-        Seurat drops it silently; a misspelt barcode is better reported.
+        Seurat drops it silently; a misspelt barcode is better reported. An
+        identity in ``idents`` the object does not have raises ``KeyError`` too,
+        as Seurat stops; it used to match no cells.
         """
-        if idents is not None:
-            cells = self.which_cells(ident=idents, cells=cells)
         index = self.meta_data.index
-        if cells is None:
-            positions = np.arange(len(index))
-        else:
+        if cells is not None:
+            # Checked before the identities narrow the list, which drops names
+            # the object does not have.
+            cells = list(cells)
             wanted = set(cells)
-            keep = index.isin(wanted)
-            if int(keep.sum()) < len(wanted):
+            if int(index.isin(wanted).sum()) < len(wanted):
                 known = set(index)
                 missing = [c for c in dict.fromkeys(cells) if c not in known]
                 raise KeyError(f"{len(missing)} cell(s) not in the object: {missing[:5]}")
-            positions = np.flatnonzero(keep)
+        if idents is not None:
+            cells = self.which_cells(ident=idents, cells=cells)
+        if cells is None:
+            positions = np.arange(len(index))
+        else:
+            positions = np.flatnonzero(index.isin(set(cells)))
         cells = index[positions].tolist()
 
         new_meta = self.meta_data.iloc[positions].copy()
