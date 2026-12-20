@@ -907,7 +907,10 @@ def prep_sct_find_markers(
     model has an even number of cells.
     """
     sct = seurat.assays[assay]
-    models = dict(getattr(sct, "misc", {}).get("SCTModel.list") or {})
+    # Each model is copied before its median_umi is rewritten: an object made
+    # from this one (diet_truecell, subset) may hold the same model dicts.
+    models = {name: dict(model) for name, model in
+              (getattr(sct, "misc", {}).get("SCTModel.list") or {}).items()}
 
     if len(models) <= 1:
         if verbose:
