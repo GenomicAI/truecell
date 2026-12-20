@@ -1598,7 +1598,10 @@ def do_heatmap(
                knockout probability.
     disp_min, disp_max : the values are clipped to these, and the colour scale
                spans what is left, as in Seurat. ``disp_max`` defaults to 2.5 for
-               ``scale.data`` and 6 for any other layer, Seurat's defaults.
+               ``scale.data`` and 6 for any other layer, Seurat's defaults. With
+               ``disp_min`` above ``disp_max`` every value becomes ``disp_min``,
+               as Seurat's ``MinMax`` leaves it. The colour bar reads
+               "Expression" whatever the layer, as Seurat's does.
     """
     import scipy.sparse as sp
     plt = _mpl()
@@ -1655,7 +1658,9 @@ def do_heatmap(
     rows = [_extract(g)[cell_order] for g in features]
     # Clipped by layer, and the colour scale spans what is left, as Seurat's
     # SingleRasterMap does; the data layer was clipped at 2.5 as well.
-    matrix = np.clip(np.array(rows, dtype=float), disp_min, disp_max)
+    # Upper bound first, then lower, as MinMax does: with disp_min above disp_max
+    # every value ends at disp_min, where np.clip would give disp_max.
+    matrix = np.maximum(np.minimum(np.array(rows, dtype=float), disp_max), disp_min)
     vmin, vmax = float(np.nanmin(matrix)), float(np.nanmax(matrix))
 
     if figsize is None:
@@ -1708,8 +1713,7 @@ def do_heatmap(
                              ha="center", va="center",
                              fontsize=_fs("tiny"), color="white", fontweight="bold")
 
-    plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01,
-                 label="Scaled expression" if scaled else "Expression")
+    plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01, label="Expression")
     axes[1].set_xlabel("Cells (sorted by cluster)")
     fig.suptitle("Expression Heatmap", fontsize=_fs("suptitle"), fontweight="bold", y=1.0)
     return fig

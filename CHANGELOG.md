@@ -486,7 +486,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them. The colour scale spans the clipped values, as Seurat's does, where it
   was fixed at -2.5 to 2.5: on the PBMC 3k marker heatmap it now runs from
   about -0.7 to 2.5, so most cells are blue where they were near white, as
-  they are purple in Seurat's. A gene listed twice is drawn once, and within a
+  they are purple in Seurat's. With `disp_min` above `disp_max` every value
+  becomes `disp_min`, as Seurat's `MinMax` leaves it. The colour bar reads
+  "Expression" on every layer, as Seurat's does; it read "Scaled expression" on
+  `scale.data`. A gene listed twice is drawn once, and within a
   group the cells keep their order in the object, as in Seurat. Checked against
   Seurat 6.0.1's `DoHeatmap` (`tests/data/make_do_heatmap_reference.R`). The
   three marker heatmaps of the PBMC 3k and 8k tutorials are redrawn.

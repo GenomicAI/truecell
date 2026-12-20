@@ -217,6 +217,9 @@ markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_thre
 top = markers.groupby("cluster").head(10)
 
 fig = truecell.feature_plot(obj, ["MS4A1", "CD3D", "LYZ", "NKG7"], reduction="umap", ncol=2)
+# do_heatmap draws scale.data, which holds the variable features only; scale the
+# markers too, or those outside them are left out with a warning (as in Seurat).
+truecell.scale_data(obj, features=list(set(truecell.generics.variable_features(obj)) | set(top["gene"])))
 fig = truecell.do_heatmap(obj, list(top["gene"]))
 fig = truecell.dot_plot(obj, canonical_markers)
 

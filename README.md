@@ -408,7 +408,7 @@ fig = dim_plot(pbmc, reduction="umap", label=True)
 fig = feature_plot(pbmc, ["LYZ", "MS4A1", "NKG7"], reduction="umap", ncol=3)
 fig = vln_plot(pbmc, ["LYZ", "CD3D", "PPBP"], group_by=None)
 fig = elbow_plot(pbmc, ndims=20)
-fig = do_heatmap(pbmc, top_marker_genes)
+fig = do_heatmap(pbmc, top_marker_genes)   # draws scale.data: genes not scaled are left out, with a warning
 fig.savefig("output.png", dpi=150, bbox_inches="tight")
 ```
 
