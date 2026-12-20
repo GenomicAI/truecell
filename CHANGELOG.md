@@ -446,28 +446,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   colour was the mean of the log-normalised values; Seurat's `DotPlot` averages
   `expm1` of them and takes `log1p` of that mean, before z-scoring across the
   groups. With `scale=False` truecell took a second logarithm (1.53 where
-  Seurat gives 3.99 in the issue's example). The colour bar now spans the
-  values drawn, as ggplot's does, where it was fixed at `col_min` / `col_max`
-  (which only clip). With one group the values are left unscaled with Seurat's
-  warning, where they were NaN. Checked against Seurat 6.0.1's `DotPlot()$data`
-  in both modes (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker
-  dot plot is redrawn.
+  Seurat gives 3.99 in the issue's example). With `scale=True` the colour bar
+  was fixed at `col_min` / `col_max`, which only clip; it now spans every
+  finite value computed, the dots `dot_min` hides included, as ggplot's does.
+  A value that is not finite (R's too: `expm1` of a count total overflows) or a
+  feature equal in every group, whose z-score R gives as NaN, is drawn grey, as
+  ggplot draws it. With one group the values are left unscaled with Seurat's
+  warning, where they were NaN. Seurat's `DotPlot` reads only `data`; with
+  another `layer` the values are averaged as they are. Checked against Seurat
+  6.0.1's `DotPlot()$data` and colour limits
+  (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker dot plot is
+  redrawn.
 - **BREAKING: `feature_plot`'s colour scale starts at the feature's minimum
   (#209).** It started at 0 whatever the values, so a module score, a residual
   or a PC drew every cell at or below 0 in the same grey (53 % of the cells for
   the issue's score), and `nFeature_RNA`'s scale spent its lower part on values
-  no cell had. Left out, `min_cutoff` and `max_cutoff` are now the feature's
-  minimum and maximum, as in Seurat's `FeaturePlot`, and a cutoff beyond the
-  data no longer stretches the scale: Seurat clips to the cutoffs and spans
-  what is left. Genes in `data`, whose minimum is 0, draw as before. Checked
-  against the limits of Seurat 6.0.1's colour scale
-  (`tests/data/make_feature_plot_reference.R`).
+  no cell had. Left out, `min_cutoff` is now the feature's minimum, as in
+  Seurat's `FeaturePlot`, and a cutoff beyond the data no longer stretches the
+  scale: Seurat clips to the cutoffs and spans what is left. Genes in `data`
+  that some cells do not express have a minimum of 0 and draw as before; a
+  gene every cell expresses (TMSB4X on PBMC 3k) now starts at its lowest
+  value, and so does a gene in `scale.data`. When the cutoffs leave the scale
+  no range, the fallback is the feature's own range, not 0 to its maximum.
+  Also as in Seurat: a NaN or infinite value is drawn dark grey and left out
+  of the scale, where one such cell would have blanked the panel; a feature
+  with one value in every cell gets Seurat's warning and is drawn in the
+  middle of the scale (grey if the value is 0); and a quantile cutoff of a
+  feature with no value above 0, which R gives as `NA`, clips nothing, where
+  0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
+  scale (`tests/data/make_feature_plot_reference.R`).
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
-  a row of zeros, which reads
-  as "not expressed". It is now left out with Seurat's warning naming it, and if
-  no gene is left `do_heatmap` raises `ValueError`, as `DoHeatmap` stops. Every
+  a row of zeros, which reads as "not expressed". It is now left out with
+  Seurat's warning naming it, and if no gene is left `do_heatmap` raises
+  `ValueError`, as `DoHeatmap` stops. Every
   layer was clipped at 2.5; now `scale.data` is clipped at 2.5 and any other
   layer at 6, Seurat's defaults, with the new `disp_min` and `disp_max` to set
   them. The colour scale spans the clipped values, as Seurat's does, where it

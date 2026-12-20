@@ -797,7 +797,7 @@ def vln_plot(
 # 2. feature_plot — FeaturePlot
 # ---------------------------------------------------------------------------
 
-def _set_quantile(cutoff, values: np.ndarray) -> float:
+def _set_quantile(cutoff, values: np.ndarray) -> float | None:
     """Seurat's ``SetQuantile``: a number is itself, ``"q05"`` is a percentile.
 
     Any ``q`` and one or two digits is a percentile, and it is taken over the cells
@@ -805,8 +805,8 @@ def _set_quantile(cutoff, values: np.ndarray) -> float:
     cell, a gene detected in under 5% of them has a 5th and a 95th percentile of 0,
     which leaves the colour scale no range.
 
-    A feature nothing expresses has no percentile; R returns ``NA`` there, and 0 is
-    what a colour scale can use.
+    A feature with no value above zero has no percentile: R's is ``NA``, which
+    clips nothing, and so is this ``None``.
     """
     if isinstance(cutoff, str):
         if not re.fullmatch(r"q[0-9]{1,2}", cutoff):
@@ -815,7 +815,7 @@ def _set_quantile(cutoff, values: np.ndarray) -> float:
             )
         expressed = values[values > 0]
         if expressed.size == 0:
-            return 0.0
+            return None
         return float(np.percentile(expressed, int(cutoff[1:])))
     return float(cutoff)
 
@@ -850,16 +850,23 @@ def feature_plot(
                   feature's minimum, as in Seurat, so the scale of a module score,
                   a residual or a PC starts at its lowest value and that of
                   ``nFeature_RNA`` at its fewest genes. For a gene in ``data``
-                  that is 0, the cells that do not express it.
+                  that some cells do not express, that is 0 and the grey cells
+                  are those cells; for one every cell expresses, the grey cell is
+                  the one with the least.
     max_cutoff  : expression above this takes the top of the colour scale. A number,
                   or a quantile such as ``"q95"``; default the feature's maximum.
                   The scale spans the values once clipped to the two cutoffs, as
                   Seurat's does, so a cutoff beyond the data's range has no effect.
                   As in Seurat, a quantile is taken over the cells that express the
                   feature (values above zero), so ``"q05"``/``"q95"`` suit a gene
-                  detected in a few percent of cells. If the two cutoffs leave the
-                  scale no range, a warning says so and the feature is drawn over
-                  its own range instead.
+                  detected in a few percent of cells; with no value above zero
+                  there is no quantile, and nothing is clipped. If the two cutoffs
+                  leave the scale no range, a warning says so and the feature is
+                  drawn over its own range instead. A feature with one value in
+                  every cell gets Seurat's warning, and is drawn grey if that
+                  value is 0, else in the middle colour of the scale. Cells whose
+                  value is NaN or infinite are drawn dark grey, as Seurat draws
+                  them, and are left out of the scale.
     colormap    : matplotlib colormap name for expression
     pt_size     : scatter point size
     raster      : draw the cells as a raster layer instead of vector paths.
@@ -905,13 +912,26 @@ def feature_plot(
         # the row comparable.
         # Seurat's FeaturePlot: a cutoff left as NA is the feature's minimum or
         # maximum (#209), not 0.
-        lo, hi = float(expr.min()), float(expr.max())
-        vmin = lo if min_cutoff is None else _set_quantile(min_cutoff, expr)
-        vmax = hi if max_cutoff is None else _set_quantile(max_cutoff, expr)
+        # A NaN or an infinite value is left out of the scale, as ggplot leaves it,
+        # and drawn in its na.value colour.
+        finite = np.isfinite(expr)
+        values = expr[finite]
+        lo, hi = (float(values.min()), float(values.max())) if values.size else (0.0, 0.0)
+        q_lo = None if min_cutoff is None else _set_quantile(min_cutoff, values)
+        q_hi = None if max_cutoff is None else _set_quantile(max_cutoff, values)
+        vmin = lo if q_lo is None else q_lo
+        vmax = hi if q_hi is None else q_hi
         # Seurat clips the values to the cutoffs and its scale spans what is
         # left, so a cutoff beyond the data does not stretch the scale.
         vmin, vmax = max(vmin, lo), min(vmax, hi)
-        if not vmax > vmin and hi > lo:
+        if hi == lo and values.size:
+            # Seurat's FeaturePlot warns, draws a 0 in its first colour (grey)
+            # and any other value in the middle of its gradient.
+            warnings.warn(f"All cells have the same value ({lo:.15g}) of \u201c{feat}\u201d",
+                          UserWarning, stacklevel=2)
+            if lo != 0:
+                vmin, vmax = lo - 1.0, lo + 1.0
+        elif not vmax > vmin and hi > lo:
             # The feature varies, so it is the cutoffs that left the scale no range:
             # one colour for every cell, and nothing to tell the plot is wrong.
             warnings.warn(
@@ -930,8 +950,8 @@ def feature_plot(
             # Cells at or below the bottom of the scale (for a gene in data, the
             # ones not expressing it) in light grey, as Seurat's gradient starts;
             # the rest drawn on top, sorted by value.
-            zero_mask = (expr <= vmin) & in_panel
-            nonzero_mask = (expr > vmin) & in_panel
+            zero_mask = (expr <= vmin) & finite & in_panel
+            nonzero_mask = (expr > vmin) & finite & in_panel
             ax.scatter(emb[zero_mask, 0], emb[zero_mask, 1],
                        c="#D3D3D3", s=pt_size, linewidths=0, rasterized=rast)
 
@@ -952,6 +972,11 @@ def feature_plot(
             if xlim is not None:
                 ax.set_xlim(*xlim)
                 ax.set_ylim(*ylim)
+            missing = ~finite & in_panel
+            if missing.any():
+                # Last, on top, where R's order() puts NA.
+                ax.scatter(emb[missing, 0], emb[missing, 1], c="#7F7F7F", s=pt_size,
+                           linewidths=0, rasterized=rast)
             ax.set_xlabel(ax1_label, fontsize=_fs("small"))
             ax.set_ylabel(ax2_label, fontsize=_fs("small"))
             ax.set_title(feat if level is None else f"{feat} — {level}",
@@ -1833,41 +1858,52 @@ def _warn_if_panels_collide(fig, func: str, default_figsize: tuple) -> None:
 def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_max):
     """The numbers ``DotPlot`` draws (#208), per feature (rows) and group (columns).
 
-    As Seurat 6.0.1's ``DotPlot`` computes them: the average is
-    ``mean(expm1(x))`` over the group's cells, the values being log-normalised,
-    and the colour is ``log1p`` of that average, z-scored across the groups
-    (``scale``, R's ``scale``: the SD with ``n - 1``) and clipped to
-    ``col_min`` / ``col_max``. The fraction expressing is the share of cells
-    above 0. With one group there is nothing to scale across, and Seurat
-    leaves the values unscaled with a warning; so does this.
+    As Seurat 6.0.1's ``DotPlot`` computes them from the ``data`` layer: the
+    average is ``mean(expm1(x))`` over the group's cells, the values being
+    log-normalised, and the colour is ``log1p`` of that average, z-scored
+    across the groups (``scale``, R's ``scale``: the SD with ``n - 1``) and
+    clipped to ``col_min`` / ``col_max``. A feature whose average is the same
+    in every group has no z-score: R's is NaN, and so is this. The fraction
+    expressing is the share of cells above 0. With one group there is nothing
+    to scale across, and Seurat leaves the values unscaled with a warning; so
+    does this. Seurat's ``DotPlot`` reads only ``data``; any other layer
+    (``counts``, ``scale.data``) is not log-normalised, so its values are
+    averaged as they are and the colour is that average.
 
     Returns the group levels, the averages, the fractions, the colour values
-    and whether they were scaled.
+    and whether they were scaled. A colour value can be infinite or NaN, as in
+    R: ``expm1`` of a metadata column such as ``nFeature_RNA`` overflows.
     """
     groups = _get_groups(obj, group_by)
     unique = _group_levels(obj, group_by, groups)
 
+    logged = layer in (None, "data")
     avg = np.zeros((len(features), len(unique)))
     pct = np.zeros((len(features), len(unique)))
-    for fi, feat in enumerate(features):
-        expr = _get_expression(obj, feat, assay, layer)
-        for gi, g in enumerate(unique):
-            cell_vals = expr[groups == g]
-            if cell_vals.size == 0:
-                continue
-            avg[fi, gi] = np.expm1(cell_vals).mean()
-            pct[fi, gi] = float((cell_vals > 0).mean())
+    with np.errstate(over="ignore", invalid="ignore"):
+        for fi, feat in enumerate(features):
+            expr = _get_expression(obj, feat, assay, layer)
+            for gi, g in enumerate(unique):
+                cell_vals = expr[groups == g]
+                if cell_vals.size == 0:
+                    continue
+                avg[fi, gi] = (np.expm1(cell_vals) if logged else cell_vals).mean()
+                pct[fi, gi] = float((cell_vals > 0).mean())
 
-    if scale and len(unique) == 1:
+    if len(unique) == 1:
         warnings.warn("Only one identity present, the expression values will be not scaled",
                       UserWarning, stacklevel=3)
         scale = False
-    color_vals = np.log1p(avg)
-    if scale:
-        mu = color_vals.mean(axis=1, keepdims=True)
-        sd = color_vals.std(axis=1, ddof=1, keepdims=True)
-        sd[sd == 0] = 1.0
-        color_vals = np.clip((color_vals - mu) / sd, col_min, col_max)
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        color_vals = np.log1p(avg) if logged else avg.copy()
+        if scale:
+            mu = color_vals.mean(axis=1, keepdims=True)
+            sd = color_vals.std(axis=1, ddof=1, keepdims=True)
+            z = (color_vals - mu) / sd
+            # Every group the same: R's scale divides by an SD of 0 and gives NaN.
+            # Compared exactly, as the mean of equal numbers need not be exact.
+            z[np.ptp(color_vals, axis=1) == 0] = np.nan
+            color_vals = np.clip(z, col_min, col_max)
     return unique, avg, pct, color_vals, scale
 
 
@@ -1892,8 +1928,12 @@ def dot_plot(
     expressing the feature (value > 0) and the **colour** encodes the average
     expression, computed as Seurat computes it: the mean of ``expm1`` of the
     log-normalised values, then ``log1p`` of that mean, z-scored across the
-    groups when ``scale=True``. The colour bar spans the values drawn, as
-    Seurat's does.
+    groups when ``scale=True``. The colour bar spans every value computed (the
+    dots ``dot_min`` hides included), as ggplot's does in Seurat's plot, and a
+    value that is not finite, such as ``expm1`` of ``nFeature_RNA``, or a
+    feature equal in every group when scaled, is drawn grey, as there. Seurat
+    reads only the ``data`` layer; with another layer the values are averaged as
+    they are, since they are not log-normalised.
 
     Parameters
     ----------
@@ -1901,7 +1941,7 @@ def dot_plot(
     group_by : metadata column for grouping (default: active idents, y-axis). A
                categorical column is drawn in its category order, as R draws a factor's levels.
     scale    : z-score each feature's average expression across groups. With one
-               group nothing is scaled, with a warning, as in Seurat.
+               group nothing is scaled, and Seurat's warning says so either way.
     col_min/col_max : limits the scaled values are clipped to.
     dot_min  : minimum fraction-expressing to draw a dot.
     dot_scale: scaling factor for dot area.
@@ -1914,8 +1954,17 @@ def dot_plot(
 
     unique, _avg, pct, color_vals, scale = _dot_plot_data(
         obj, features, group_by, assay, layer, scale, col_min, col_max)
-    # ggplot's colour scale spans the values drawn, in both modes.
-    vmin, vmax = float(color_vals.min()), float(color_vals.max())
+    # ggplot's colour scale spans every finite value computed, the dots that
+    # dot_min hides and the 0 % ones included; a value that is not finite is
+    # drawn grey50, its na.value. With no range at all, ggplot puts the value
+    # at the middle of the ramp.
+    finite = np.isfinite(color_vals)
+    if finite.any():
+        vmin, vmax = float(color_vals[finite].min()), float(color_vals[finite].max())
+    else:
+        vmin = vmax = 0.0
+    if vmax == vmin:
+        vmin, vmax = vmin - 1.0, vmax + 1.0
 
     cmap = mpl.colors.LinearSegmentedColormap.from_list("dotplot", list(cols))
     norm = mpl.colors.Normalize(vmin=vmin, vmax=vmax)
@@ -1929,9 +1978,10 @@ def dot_plot(
             frac = pct[fi, gi]
             if frac < dot_min or frac == 0:
                 continue
+            value = color_vals[fi, gi]
             ax.scatter(
                 fi, gi, s=(frac * dot_scale) ** 2 * np.pi,
-                c=[cmap(norm(color_vals[fi, gi]))],
+                c=[cmap(norm(value)) if np.isfinite(value) else "#7F7F7F"],
                 edgecolors="black", linewidths=0.3, zorder=3,
             )
 
