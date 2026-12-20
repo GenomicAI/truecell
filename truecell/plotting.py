@@ -1549,6 +1549,8 @@ def do_heatmap(
     cells: Optional[list[str]] = None,
     figsize: Optional[tuple] = None,
     palette: Optional[list] = None,
+    disp_min: float = -2.5,
+    disp_max: float | None = None,
 ) -> "Figure":
     """Expression heatmap of selected genes across cells, sorted by cluster.
 
@@ -1556,7 +1558,11 @@ def do_heatmap(
 
     Parameters
     ----------
-    features : list of gene names to show as rows
+    features : list of gene names to show as rows, top to bottom. A gene listed
+               twice is drawn once. Genes the layer does not hold are left out with
+               a warning naming them, as in Seurat: ``scale.data`` holds only the
+               genes that were scaled, the variable ones by default. If none is
+               left, it raises ``ValueError``.
     group_by : column used to sort and colour cells (default: active idents). A
                categorical column is ordered by its categories, as R orders a factor's levels.
     layer    : which data layer to use (default: "scale.data")
@@ -1565,19 +1571,50 @@ def do_heatmap(
                rather than the default group-sorted order. Mirrors R's ``cells``
                argument; :func:`mixscape_heatmap` uses it to order cells by
                knockout probability.
+    disp_min, disp_max : the values are clipped to these, and the colour scale
+               spans what is left, as in Seurat. ``disp_max`` defaults to 2.5 for
+               ``scale.data`` and 6 for any other layer, Seurat's defaults.
     """
     import scipy.sparse as sp
     plt = _mpl()
 
     assay_obj = _get_assay_obj(obj, assay)
     mat, all_feats = _resolve_layer(assay_obj, layer)
+    scaled = layer in ("scale.data", "scale_data")
+    if disp_max is None:
+        disp_max = 2.5 if scaled else 6.0
+
+    # Seurat's DoHeatmap: each gene once, and the ones the layer lacks left out
+    # with a warning (#210). They were drawn as rows of zeros, which reads as
+    # "not expressed".
+    row_of = {g: i for i, g in enumerate(all_feats)}
+    features = list(dict.fromkeys(features))
+    missing = [g for g in features if g not in row_of]
+    features = [g for g in features if g in row_of]
+    assay_name = assay or obj.active_assay
+    if not features:
+        raise ValueError(
+            f"No requested features found in the {layer} layer for the {assay_name} assay."
+        )
+    if missing:
+        # Named last to first, as Seurat names them (it reverses the features
+        # before looking them up).
+        warnings.warn(
+            f"The following features were omitted as they were not found in the "
+            f"{layer} layer for the {assay_name} assay: "
+            f"{', '.join(map(str, reversed(missing)))}",
+            UserWarning,
+            stacklevel=2,
+        )
 
     groups = _get_groups(obj, group_by)
     unique = _group_levels(obj, group_by, groups)
     colors = palette or _palette(len(unique))
 
     if cells is None:
-        cell_order = np.argsort([unique.index(g) for g in groups])
+        # Stable, as R's sort of the groups is: within a group, the cells keep
+        # their order in the object.
+        cell_order = np.argsort([unique.index(g) for g in groups], kind="stable")
     else:
         pos = {c: i for i, c in enumerate(obj.cell_names())}
         missing = [c for c in cells if c not in pos]
@@ -1587,15 +1624,14 @@ def do_heatmap(
     sorted_groups = groups[cell_order]
 
     def _extract(gene):
-        if gene not in all_feats:
-            return np.zeros(len(groups))
-        idx = all_feats.index(gene)
-        row = mat[idx, :]
-        arr = np.asarray(row.todense()).flatten() if sp.issparse(row) else np.asarray(row).flatten()
-        return arr
+        row = mat[row_of[gene], :]
+        return np.asarray(row.todense()).flatten() if sp.issparse(row) else np.asarray(row).flatten()
 
     rows = [_extract(g)[cell_order] for g in features]
-    matrix = np.clip(np.array(rows), -2.5, 2.5)
+    # Clipped by layer, and the colour scale spans what is left, as Seurat's
+    # SingleRasterMap does; the data layer was clipped at 2.5 as well.
+    matrix = np.clip(np.array(rows, dtype=float), disp_min, disp_max)
+    vmin, vmax = float(np.nanmin(matrix)), float(np.nanmax(matrix))
 
     if figsize is None:
         figsize = (max(10, len(groups) / 200), min(14, max(4, len(features) * 0.28)))
@@ -1617,7 +1653,7 @@ def do_heatmap(
 
     # Main heatmap
     im = axes[1].imshow(matrix, aspect="auto", cmap="RdBu_r",
-                        vmin=-2.5, vmax=2.5, interpolation="none")
+                        vmin=vmin, vmax=vmax, interpolation="none")
     axes[1].set_yticks(range(len(features)))
     axes[1].set_yticklabels(
         features,
@@ -1647,7 +1683,8 @@ def do_heatmap(
                              ha="center", va="center",
                              fontsize=_fs("tiny"), color="white", fontweight="bold")
 
-    plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01, label="Scaled expression")
+    plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01,
+                 label="Scaled expression" if scaled else "Expression")
     axes[1].set_xlabel("Cells (sorted by cluster)")
     fig.suptitle("Expression Heatmap", fontsize=_fs("suptitle"), fontweight="bold", y=1.0)
     return fig

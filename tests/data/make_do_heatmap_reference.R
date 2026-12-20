@@ -1,0 +1,58 @@
+# Writes the DoHeatmap reference (#210): what Seurat's DoHeatmap draws, on a
+# small counts matrix the reference stores with the results.
+#
+#   Rscript make_do_heatmap_reference.R <out.json>
+#
+# 40 genes over 60 cells in three groups whose cells are interleaved, so the
+# heatmap's column order is the groups' order and, within a group, the cells'.
+# 10 genes are scaled. Each case records the features drawn (top to bottom),
+# the cells (left to right), the clipped values, the colour scale's limits and
+# any warning or error: features of which some are not in scale.data, the data
+# layer (clipped at 6), other display limits, a feature listed twice, and
+# features none of which is in the layer.
+suppressPackageStartupMessages({ library(Seurat); library(jsonlite); library(ggplot2) })
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) != 1) stop("usage: Rscript make_do_heatmap_reference.R <out.json>")
+
+set.seed(210)
+genes <- sprintf("g%02d", 0:39)
+n <- 60
+group <- factor(rep(c("b", "c", "a"), length.out = n), levels = c("b", "c", "a"))
+rate <- outer(seq_along(genes), seq_len(n), function(g, c) 0.5 + (g %% 7) * (as.integer(group[c]) == (g %% 3 + 1)))
+counts <- matrix(rpois(length(rate), rate), nrow = length(genes),
+                 dimnames = list(genes, sprintf("c%02d", seq_len(n))))
+counts["g05", ] <- counts["g05", ] + 40      # above 6 in data, so the clip at 6 shows
+obj <- CreateSeuratObject(counts = as(counts, "dgCMatrix"))
+obj <- NormalizeData(obj, verbose = FALSE)
+scaled <- genes[1:10]
+obj <- ScaleData(obj, features = scaled, verbose = FALSE)
+Idents(obj) <- group
+
+run <- function(features, ...) {
+  warning_text <- ""
+  p <- tryCatch(withCallingHandlers(DoHeatmap(obj, features = features, ...),
+    warning = function(w) { warning_text <<- conditionMessage(w); invokeRestart("muffleWarning") }),
+    error = function(e) e)
+  if (inherits(p, "error")) return(list(error = conditionMessage(p)))
+  d <- p$data
+  d <- d[d$Cell %in% colnames(obj), ]                   # not the group-separator columns
+  feats <- rev(levels(d$Feature))                       # top to bottom
+  cells <- intersect(levels(d$Cell), colnames(obj))     # left to right
+  m <- matrix(NA_real_, length(feats), length(cells), dimnames = list(feats, cells))
+  m[cbind(as.character(d$Feature), as.character(d$Cell))] <- d$Expression
+  list(features = feats, cells = cells, values = unname(m),
+       limits = ggplot_build(p)$plot$scales$get_scales("fill")$get_limits(),
+       warning = warning_text)
+}
+out <- list(
+  seurat_version = as.character(packageVersion("Seurat")),
+  genes = genes, cells = colnames(obj), group = as.character(group), levels = levels(group),
+  scaled = scaled, counts = unname(counts),
+  missing = run(c("g01", "g20", "g03", "g30")),
+  data_layer = run(c("g05", "g01", "g20"), slot = "data"),
+  display = run(c("g01", "g02", "g03"), disp.min = -1, disp.max = 1.5),
+  repeated = run(c("g02", "g01", "g02")),
+  none = run(c("g20", "g30"))
+)
+writeLines(toJSON(out, auto_unbox = TRUE, digits = 22), args[1])
+cat(sprintf("wrote %s: Seurat %s\n", args[1], out$seurat_version))
