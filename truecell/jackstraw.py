@@ -49,7 +49,8 @@ class JackStrawData:
 
 def _scaled_matrix_for_reduction(seurat, dr, layer: str):
     """Return (features_used × cells) scaled matrix in the reduction's feature
-    order, plus the feature-name list. Falls back to the assay's scale.data."""
+    order, plus the feature-name list, read from ``layer`` of the assay the
+    reduction was computed on. A missing layer is an error, as in Seurat."""
     from .reduction import _prep_dr
 
     assay_obj = seurat.assays[dr.assay_used or seurat.active_assay]
@@ -64,7 +65,7 @@ def _scaled_matrix_for_reduction(seurat, dr, layer: str):
     # Take back the list `_prep_dr` actually filled: returning the *requested*
     # names against a shorter matrix hands every per-feature p-value below the
     # first dropped gene to the wrong gene.
-    mat, features = _prep_dr(assay_obj, features, layer)
+    mat, features = _prep_dr(assay_obj, features, layer, "jack_straw")
     # Own the buffer: jack_straw scrambles rows in place while building the null,
     # and must never disturb the layer it read them from.
     return np.array(mat, dtype=float, copy=True), features

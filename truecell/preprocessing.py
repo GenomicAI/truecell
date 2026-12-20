@@ -351,26 +351,35 @@ def find_variable_features(
     if layer is not None:
         data = _get_layer(assay_obj, layer)
     else:
-        from .assay5 import Assay5
+        from .assay5 import Assay5, missing_layer_message
         from ._sparse import is_matrix_empty
-        if selection_method == "vst":
-            # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
-            # whether NormalizeData() has run. Using normalized data here would
-            # change which features are selected.
-            if isinstance(assay_obj, Assay5):
-                data = assay_obj.layers.get("counts")
-                if data is None:
-                    data = assay_obj.layers.get("data")
-            else:
-                data = assay_obj.counts
+        # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
+        # whether NormalizeData() has run; dispersion and mean.var.plot read the
+        # log-normalized data. On a v5 assay a missing layer stops rather than
+        # falling back to the other one: vst on `data` picks different genes
+        # (700 of 2,000 in common on PBMC 3k), and Seurat warns and selects
+        # none there. On a v3 assay Seurat's vst warns and uses `data`, so
+        # that one fallback stays, with Seurat's warning.
+        wanted = "counts" if selection_method == "vst" else "data"
+        if isinstance(assay_obj, Assay5):
+            data = assay_obj.layers.get(wanted)
+            present = list(assay_obj.layers)
         else:
-            # dispersion / mean.var.plot methods operate on log-normalized data
-            if isinstance(assay_obj, Assay5):
-                data = assay_obj.layers.get("data")
-                if data is None:
-                    data = assay_obj.layers.get("counts")
-            else:
-                data = assay_obj.data if not is_matrix_empty(assay_obj.data) else assay_obj.counts
+            data = getattr(assay_obj, wanted)
+            data = None if is_matrix_empty(data) else data
+            present = [n for n in ("counts", "data") if not is_matrix_empty(getattr(assay_obj, n))]
+            if data is None and wanted == "counts" and "data" in present:
+                warnings.warn("selection.method set to 'vst' but count slot is empty; "
+                              "will use data slot instead", UserWarning, stacklevel=2)
+                data = assay_obj.data
+        if data is None:
+            msg = missing_layer_message(
+                wanted, present,
+                f"find_variable_features(selection_method={selection_method!r})")
+            if isinstance(assay_obj, Assay5) and not any(
+                    p.startswith(wanted + ".") for p in present):
+                msg += " Seurat selects no features here."
+            raise ValueError(msg)
 
     # `stats` becomes the per-feature columns written to meta_data below. The
     # keys are Seurat's, taken from `HVFInfo()` rather than from the raw slot:
