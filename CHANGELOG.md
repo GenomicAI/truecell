@@ -160,6 +160,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
   after about 15 minutes with no step run. A new workflow re-runs only those legs,
   30 minutes later, up to three times. A leg that ran and failed is left red.
+- **The sdist size check allows 16 MB, up from 8 MB.** The test data under
+  `tests/data`, mostly references taken in R, is 4.6 of the sdist's 7.4 MB, and
+  #232 and #234 would each have taken it past 8 MB. The check still fails on the
+  tutorial figures, by name, and on the build it was written after, which
+  unpacked to 201 MB.
 - **`find_all_markers` no longer prints and hides errors (#182).** It caught
   every exception, printed one line per cluster and returned an empty table, so
   a mistyped `test_use` looked like "no markers". An unknown `test_use` now
