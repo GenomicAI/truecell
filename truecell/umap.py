@@ -134,8 +134,13 @@ def _umap_from_graph(
     mat = mat.maximum(mat.T)
 
     a, b = find_ab_params(1.0, min_dist)
+    # Seeded dummy data so that when the graph has many connected components
+    # (n_components > 2 * dim), umap-learn's component_layout uses a
+    # deterministic centroid embedding instead of numpy's global RNG.
+    rng = check_random_state(seed)
+    dummy_data = rng.randn(mat.shape[0], n_components).astype(np.float32)
     coords, _ = simplicial_set_embedding(
-        data=None,
+        data=dummy_data,
         graph=mat.tocoo(),
         n_components=n_components,
         initial_alpha=1.0,

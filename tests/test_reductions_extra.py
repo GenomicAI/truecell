@@ -156,3 +156,40 @@ def test_dim_and_feature_plots_title_their_axes_by_the_key():
     ax = fig.axes[0]
     assert (ax.get_xlabel(), ax.get_ylabel()) == ("umap_1", "umap_2")
     plt.close(fig)
+
+
+def test_run_umap_graph_seed_reproducible_with_many_components():
+    """Same seed must give identical embeddings even with >4 connected components.
+
+    umap-learn falls back to numpy's global RNG for component layout when
+    data is None and n_components > 2 * dim. The graph path now supplies a
+    seeded dummy data array so the layout is deterministic.
+    """
+    from scipy.sparse import block_diag, csr_matrix
+
+    n_parts = 5
+    size = 20
+    rng = np.random.default_rng(0)
+    blocks = []
+    for _ in range(n_parts):
+        b = (rng.random((size, size)) < 0.5) * rng.random((size, size))
+        b = np.maximum(b, b.T)
+        np.fill_diagonal(b, 1.0)
+        blocks.append(b)
+    graph = csr_matrix(block_diag(blocks))
+
+    # Minimal object that only needs the graph
+    n_cells = n_parts * size
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(np.ones((10, n_cells))),
+        feature_names=[f"g{i}" for i in range(10)],
+        cell_names=[f"c{i}" for i in range(n_cells)],
+    )
+    obj.graphs["test"] = graph
+
+    runs = []
+    for _ in range(2):
+        run_umap(obj, graph="test", seed=42, reduction_name="umap")
+        runs.append(np.asarray(obj.reductions["umap"].cell_embeddings).copy())
+
+    assert np.allclose(runs[0], runs[1]), "embeddings differed across runs with the same seed"
