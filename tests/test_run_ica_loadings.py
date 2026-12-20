@@ -2,7 +2,7 @@
 
 They were scikit-learn's `components_`, the unmixing matrix. On PBMC 3k those
 correlated with Seurat's RunICA loadings at only 0.53 to 0.996 by component,
-at about a thousandth of the scale; the embeddings were already right. The
+at tens of thousands of times smaller; the embeddings were already right. The
 reference is Seurat 6.0.1's RunICA.default on this file's scaled matrix
 (tests/data/make_ica_r_reference.R).
 """
@@ -92,6 +92,8 @@ def test_loadings_match_seurats_runica():
     k = ours.shape[1]
     corr = np.abs(np.corrcoef(ours.T, theirs.T)[:k, k:])
     i, j = linear_sum_assignment(-corr)
-    assert corr[i, j].min() > 0.99
+    # The branch reaches |r| >= 0.99998 and scale within 0.1 %; the old
+    # components_ reached |r| 0.993 to 0.999 here, so both bars matter.
+    assert corr[i, j].min() > 0.9999
     scale = np.abs(ours[:, i]).sum(axis=0) / np.abs(theirs[:, j]).sum(axis=0)
-    np.testing.assert_allclose(scale, 1.0, rtol=0.05)
+    np.testing.assert_allclose(scale, 1.0, rtol=0.01)
