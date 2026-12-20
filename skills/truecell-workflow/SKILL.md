@@ -161,9 +161,9 @@ Three tools, in increasing cost:
 
 ```python
 fig = truecell.elbow_plot(obj, ndims=50)                    # eyeball the knee
-fig = truecell.dim_heatmap(obj, dims=list(range(9)), cells=500)
+fig = truecell.dim_heatmap(obj, dims=list(range(1, 10)), cells=500)   # PCs 1-9: the PC plots count from 1
 js = truecell.jack_straw(obj, dims=20, num_replicate=100)   # permutation test
-scores = truecell.score_jackstraw(obj)
+scores = truecell.score_jackstraw(obj, dims=20)               # default 5, Seurat's 1:5
 ```
 
 On PBMC 3k Seurat keeps **14 PCs** and truecell, at its default seed, 13. JackStraw's
@@ -213,6 +213,8 @@ pass truecell used up to 1.2.
 ```python
 truecell.run_umap(obj, dims=range(10), seed=42)          # from a reduction
 truecell.run_umap(obj, graph="RNA_snn", seed=42)         # from a precomputed graph
+# One of dims= and graph= is required, as in Seurat's RunUMAP; find_neighbors
+# uses dims=range(10) and run_tsne dims=range(5) by default, Seurat's 1:10 and 1:5.
 ```
 
 `n_neighbors=30` and `min_dist=0.3` are the Seurat defaults. UMAP is for looking

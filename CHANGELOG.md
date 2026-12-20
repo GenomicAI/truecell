@@ -92,6 +92,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: the `dims` defaults are Seurat's (#198).** `find_neighbors` used
+  every computed dimension where Seurat's `FindNeighbors` uses `dims = 1:10`, and
+  `run_tsne` every one where `RunTSNE` uses `1:5`: with the usual 50 PCs, a
+  call that left `dims` out built a different graph, and so other clusters,
+  from the same object as Seurat. Both now default to Seurat's
+  (`range(10)`, `range(5)`). `find_neighbors`, `run_tsne` and `run_umap` stop
+  when `dims` goes past the dimensions computed, as `FindNeighbors` does ("More
+  dimensions specified in dims than have been computed"); `RunTSNE` instead
+  warns and embeds the dimensions that exist. `dims` must be whole-number
+  positions: a boolean mask, a float, a negative position or a bare number
+  raises, where a mask used to index by mask and a float or a negative position
+  picked columns silently. `run_umap` needs `dims=` or `graph=`, exactly one, as
+  `RunUMAP` does: it fell back to every dimension of the reduction. It also
+  stops when `dims` is shorter than `n_components`, as `RunUMAP` does. `find_clusters` reads
+  `"<assay>_snn"` and no longer falls back to the unweighted `"<assay>_nn"`
+  graph, which gave other clusters than any SNN graph; pass `graph_name=` to
+  cluster another graph. `score_jackstraw` scores PCs 1 to 5 (`dims=5`; it
+  scored every PC `jack_straw` computed, still available with `dims=None`) and
+  `viz_dim_loadings` draws PCs 1 to 5 (it drew 1 and 2), as `ScoreJackStraw`
+  and `VizDimLoadings`. `score_jackstraw` stops when asked for more PCs than
+  `jack_straw` computed, as `ScoreJackStraw` does; it scored fewer without a
+  word. `viz_dim_loadings` and `dim_heatmap`, which take PC numbers from 1 as
+  Seurat's do, refuse a 0 or a number past the last PC: a 0 drew the last PC
+  titled "PC 0", and two skill examples passed `range(9)`. `tools/compare_defaults.py`
+  now reads R's `1:10`, which it skipped before; it compares 372 defaults, 6
+  more, and found the last two. Calls that pass valid `dims` are unchanged.
+
 - **The R references now run against Seurat 6.0.1.** They were taken on 5.5.1, and
   Seurat has since released 5.6.0 (threaded numerical backends), 6.0.0 (scSLIDE,
   10x Atera) and 6.0.1. All 18 tutorials were re-run and every R output compared
