@@ -446,12 +446,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   colour was the mean of the log-normalised values; Seurat's `DotPlot` averages
   `expm1` of them and takes `log1p` of that mean, before z-scoring across the
   groups. With `scale=False` truecell took a second logarithm (1.53 where
-  Seurat gives 3.99 in the issue's example). The colour bar now spans the
-  values drawn, as ggplot's does, where it was fixed at `col_min` / `col_max`
-  (which only clip). With one group the values are left unscaled with Seurat's
-  warning, where they were NaN. Checked against Seurat 6.0.1's `DotPlot()$data`
-  in both modes (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker
-  dot plot is redrawn.
+  Seurat gives 3.99 in the issue's example). With `scale=True` the colour bar
+  was fixed at `col_min` / `col_max`, which only clip; it now spans every
+  finite value computed, the dots `dot_min` hides included, as ggplot's does.
+  A value that is not finite (R's too: `expm1` of a count total overflows) or a
+  feature equal in every group, whose z-score R gives as NaN, is drawn grey, as
+  ggplot draws it. With one group the values are left unscaled with Seurat's
+  warning, where they were NaN. Seurat's `DotPlot` reads only `data`; with
+  another `layer` the values are averaged as they are. Checked against Seurat
+  6.0.1's `DotPlot()$data` and colour limits
+  (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker dot plot is
+  redrawn.
 - **BREAKING: `feature_plot`'s colour scale starts at the feature's minimum
   (#209).** It started at 0 whatever the values, so a module score, a residual
   or a PC drew every cell at or below 0 in the same grey (53 % of the cells for
