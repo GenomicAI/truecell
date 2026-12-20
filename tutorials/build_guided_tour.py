@@ -900,8 +900,8 @@ saved = pbmc.idents                       # keep the annotated labels
 for col in ["res_0.1", "res_0.3", "res_0.5", "res_1.0", "res_1.5"]:
     pbmc.idents = pbmc.meta_data[col]
     fcer1a = average_expression(pbmc, features=["FCER1A"]).loc["FCER1A"]
-    top = fcer1a.idxmax()
-    size = (pbmc.meta_data[col] == top).sum()
+    top = fcer1a.idxmax()                 # "g3": Seurat names a numbered cluster g0, g1, ...
+    size = (pbmc.meta_data[col].astype(str) == top.removeprefix("g")).sum()
     print(f"  {col}: FCER1A highest in a {size:>3}-cell cluster, "
           f"{fcer1a[top]:5.2f} against at most {fcer1a.drop(top).max():.2f} elsewhere")
 

@@ -241,6 +241,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default `merge.dr = FALSE`. `integrate_data`'s weight step now prefixes the
   reference and query cells, so a barcode both use no longer breaks it.
 
+- **BREAKING: `aggregate_expression` and `average_expression` group, name and
+  read assays as Seurat does.** They read only the active assay; Seurat reads
+  every assay, so on an object with RNA and ADT they now return a dict of two
+  frames unless `assays=` says otherwise. One missing `group_by` value raised
+  `TypeError`; the cell is now left out. As in Seurat 6.0.1's
+  `PseudobulkExpression`, each with Seurat's message as a warning:
+  - a `group_by` column with one value is ignored, and with none left every
+    cell is in one group, `"all"`;
+  - the groups follow the columns' levels (a categorical's categories, numbers
+    as numbers), where they were sorted as text;
+  - an `_` in a value becomes `-`;
+  - a name that does not start with a letter gets a `g`, so clusters `0`, `1`,
+    … come back as `g0`, `g1`, …;
+  - numbers are named as R writes them (`1`, not `1.0`);
+  - an assay is warned about the `features` it lacks, and one with none of
+    them is skipped;
+  - a v5 assay without the layer gives zeros and a v3 assay with it empty is
+    skipped; the layer was read from another one, so `average_expression` on
+    an ADT assay never normalised applied `expm1` to its counts;
+  - with `return_object=True`, the identities keep the groups' order and each
+    `group_by` column holds the name's field (`g0`, `d-3`), not the original
+    value; the identities get no metadata column of their own.
+  Checked against Seurat 6.0.1 on an object with two assays
+  (`tests/data/make_aggregate_groups_reference.R`). The guided tour's `FCER1A`
+  cell looks its clusters up by the new names (#212).
+
 - **The macOS canary retries legs that never got a runner.** Every red canary run
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
   after about 15 minutes with no step run. A new workflow re-runs only those legs,
