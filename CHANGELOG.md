@@ -556,6 +556,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bundled datasets and the Xenium and Visium loaders use the same helper; none of
   the seven cached datasets has such a collision, and each reads byte-identical
   counts, names and barcodes before and after, so no tutorial number moves.
+- **BREAKING: `run_ica`'s loadings are Seurat's (#199).** They were
+  scikit-learn's `components_`, the unmixing matrix, where Seurat's `RunICA`
+  stores the scaled data times the cell embeddings. On PBMC 3k (10 components,
+  paired with Seurat's) the old loadings correlated with Seurat's at 0.53 to
+  0.996 and were tens of thousands of times smaller; they now correlate at
+  0.997 or better, at the same scale. The embeddings were already Seurat's and
+  do not change. What reads ICA loadings changes with them:
+  - genes ranked by a loading (`viz_dim_loadings`, `dim_heatmap(reduction="ica")`,
+    `top_features`, `generics.loadings`) are now Seurat's;
+  - projecting through an ICA reduction (`project_data(reduction="ica")`,
+    `project_umap` or `map_query` with an ICA reference) gives Seurat's
+    `ProjectCellEmbeddings` result, which no longer reproduces the ICA scores
+    of the reference's own cells;
+  - `jack_straw(reduction="ica")` scores change too (meaningless for ICA, in
+    both tools).
 - **`tools/compare_defaults.py` decodes R's string escapes.** It compared `ReadMtx`'s
   deparsed `"\t"` (a backslash and a `t`) with a tab, and called them different.
 

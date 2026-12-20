@@ -268,7 +268,11 @@ def run_ica(
 
     ica = FastICA(n_components=nics, random_state=seed, max_iter=max_iter)
     embeddings = ica.fit_transform(data_t)  # (cells × nics)
-    loadings = ica.components_.T  # (features × nics)
+    # Seurat's RunICA.default: feature.loadings <- object %*% cell.embeddings,
+    # the scaled data projected on each component's cell scores. scikit-learn's
+    # `components_` is the unmixing matrix, a different quantity: on PBMC 3k it
+    # correlated with Seurat's loadings at 0.53 to 0.996 by component.
+    loadings = scaled @ embeddings  # (features × nics)
 
     cells = seurat.cell_names()
     seurat.reductions[reduction_name] = DimReduc(
