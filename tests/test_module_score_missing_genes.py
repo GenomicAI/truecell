@@ -82,8 +82,8 @@ def test_an_empty_programme_rematches_every_programme_ignoring_case():
 def test_a_gene_listed_twice_counts_once():
     got, w = _score([["g10", "g10", "g11", "nope", "nope"]])
     assert [str(x.message) for x in w] == [
-        "The following features are not present in the object: nope, "
-        "not searching for symbol synonyms"]
+        ("The following features are not present in the object: nope, "
+         "not searching for symbol synonyms")]
     want, _ = _score([["g10", "g11"]])
     np.testing.assert_array_equal(got["Cluster1"], want["Cluster1"])
 
