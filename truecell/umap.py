@@ -54,6 +54,11 @@ def run_umap(
                      in graph mode, between the centroids of the graph's
                      separate components when they are laid out, as
                      ``RunUMAP.Graph`` uses it. ``"cosine"``, Seurat's default.
+                     In graph mode it is used only when the graph has more
+                     than twice ``n_components`` components (isolated cells
+                     count); metrics umap-learn cannot compute on such
+                     centroids, such as ``"correlation"`` with isolated cells
+                     or ``"mahalanobis"``, then raise, as they do in Seurat.
     reduction_name : storage key in seurat.reductions
     reduction_key  : prefix for the dimension names. ``None`` makes it from
                      ``reduction_name`` the way Seurat's ``Key()`` does, so
@@ -141,8 +146,11 @@ def _umap_from_graph(
     # more components than twice n_components, umap-learn lays the components
     # out from their centroids in `data`; given no data it guessed them with
     # numpy's global random state, so `seed` did not fix the result (#200).
+    # A copy: `tocoo()` shares its values with `mat`, and umap-learn zeroes
+    # weak edges of `graph` in place before it takes the centroids, which
+    # Seurat computes from the unpruned graph.
     coords, _ = simplicial_set_embedding(
-        data=mat,
+        data=mat.copy(),
         graph=mat.tocoo(),
         n_components=n_components,
         initial_alpha=1.0,

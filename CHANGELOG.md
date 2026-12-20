@@ -477,11 +477,15 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   given; truecell gave it none, so it guessed them with numpy's global random
   state, and two runs with the same `seed` differed. The graph is now passed as
   the data, with `run_umap`'s `metric`, as Seurat's `RunUMAP.Graph` does, and
-  numpy's global state is left alone. On a nine-component graph, with Seurat's
-  epochs and centring, these inputs place the components within 0.06 of
-  Seurat's own `RunUMAP.Graph` code run through reticulate on the same
-  umap-learn (they were up to 10 apart). Graphs of four components or fewer,
-  such as the CBMC tutorial's `wsnn`, keep the same layout.
+  numpy's global state is left alone. Seurat 6.0.1's `RunUMAP.Graph` does not
+  run on umap-learn 0.5.12 as shipped; with its two stale arguments fixed and
+  Seurat's epochs, it lays out a nine-component graph exactly as these inputs
+  do (with no data the components landed 5 to 11 away). A 2-D layout of a
+  graph with four components or fewer, as umap-learn counts them (isolated
+  cells included), is unchanged; the CBMC tutorial's `wsnn` has two. `metric`
+  now matters in graph mode, as in Seurat: one umap-learn cannot compute on
+  the component centroids, such as `"correlation"` with isolated cells or
+  `"mahalanobis"`, raises where it used to be ignored.
 
 ## [2.2.0] - 2026-12-06
 
