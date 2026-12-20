@@ -81,3 +81,92 @@ def test_cutoffs_that_leave_no_range_fall_back_to_the_features_own_range(obj, co
         assert f"{lo:.3g} to {hi:.3g}" in str(seen[0].message)
     finally:
         plt.close(fig)
+
+
+def _colours(fig, ax=0):
+    """The face colour of every cell drawn in a panel, by the cell's position."""
+    fig.canvas.draw()                                   # colours are mapped at draw time
+    out = {}
+    for c in fig.axes[ax].collections:
+        for xy, rgba in zip(c.get_offsets(), np.broadcast_to(c.get_facecolors(), (len(c.get_offsets()), 4))):
+            out[tuple(np.round(xy, 9))] = tuple(rgba)
+    return out
+
+
+@pytest.mark.parametrize("bad", [np.nan, -np.inf, np.inf])
+def test_a_value_that_is_not_finite_is_drawn_dark_grey_and_left_out_of_the_scale(obj, bad):
+    """One NaN or infinite value blanked the panel: the scale's limits became NaN.
+    ggplot leaves such values out of the scale and draws them in grey50."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    import matplotlib as mpl
+
+    score = np.asarray(REF["score"], dtype=float).copy()
+    score[7] = bad
+    obj.meta_data["with_bad"] = score
+    fig = tc.feature_plot(obj, "with_bad", reduction="emb")
+    try:
+        ok = np.delete(score, 7)
+        assert fig.axes[0].collections[1].get_clim() == pytest.approx((ok.min(), ok.max()))
+        colours = _colours(fig)
+        emb = np.asarray(REF["emb"], dtype=float)
+        assert len(colours) == len(score)                       # every cell drawn,
+        assert sum(len(c.get_offsets()) for c in fig.axes[0].collections) == len(score)  # once
+        assert colours[tuple(np.round(emb[7], 9))] == mpl.colors.to_rgba("#7F7F7F")
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("value", [5.0, -2.0, 0.0])
+def test_a_feature_with_one_value_warns_as_seurat_does(obj, value):
+    """Seurat warns, and draws a 0 in its first colour, grey, and any other value
+    in the middle of its gradient; every cell was grey, which reads as 'at the
+    bottom of the scale'."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    obj.meta_data["flat"] = np.full(len(REF["cells"]), value)
+    with pytest.warns(UserWarning, match=f"^All cells have the same value \\({value:g}\\) of \u201cflat\u201d$"):
+        fig = tc.feature_plot(obj, "flat", reduction="emb")
+    try:
+        grey, coloured = fig.axes[0].collections[:2]
+        if value == 0:
+            assert len(grey.get_offsets()) == len(REF["cells"]) and len(coloured.get_offsets()) == 0
+        else:
+            assert len(grey.get_offsets()) == 0
+            cmap = plt.get_cmap("YlOrRd")
+            fig.canvas.draw()                               # colours are mapped at draw time
+            np.testing.assert_allclose(coloured.get_facecolors(), [cmap(0.5)] * len(REF["cells"]))
+    finally:
+        plt.close(fig)
+
+
+def test_a_quantile_of_a_feature_with_nothing_above_zero_clips_nothing(obj):
+    """R's quantile of no values is NA, which clips nothing: no warning, and the
+    scale is the feature's range. 0 stood in for it, and the cutoffs then looked
+    as though they had left the scale no range."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    obj.meta_data["below"] = -np.abs(np.asarray(REF["score"], dtype=float)) - 1.0
+    values = obj.meta_data["below"].to_numpy()
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fig = tc.feature_plot(obj, "below", reduction="emb", min_cutoff="q05", max_cutoff="q95")
+    try:
+        assert fig.axes[0].collections[1].get_clim() == pytest.approx((values.min(), values.max()))
+    finally:
+        plt.close(fig)
+
+
+def test_with_split_by_every_panel_has_the_features_whole_range(obj):
+    """keep.scale = "feature": the default limits come from every cell, shared by
+    the panels, not from each panel's own cells."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    score = np.asarray(REF["score"], dtype=float)
+    half = np.where(score >= np.median(score), "high", "low")
+    obj.meta_data["half"] = half
+    fig = tc.feature_plot(obj, "score", reduction="emb", split_by="half")
+    try:
+        for ax in (0, 1):
+            coloured = [c for c in fig.axes[ax].collections if c.get_array() is not None]
+            assert coloured[0].get_clim() == pytest.approx((score.min(), score.max()))
+        assert score[half == "high"].min() > score.min()           # a panel's own range differs
+    finally:
+        plt.close(fig)

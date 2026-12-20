@@ -456,12 +456,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#209).** It started at 0 whatever the values, so a module score, a residual
   or a PC drew every cell at or below 0 in the same grey (53 % of the cells for
   the issue's score), and `nFeature_RNA`'s scale spent its lower part on values
-  no cell had. Left out, `min_cutoff` and `max_cutoff` are now the feature's
-  minimum and maximum, as in Seurat's `FeaturePlot`, and a cutoff beyond the
-  data no longer stretches the scale: Seurat clips to the cutoffs and spans
-  what is left. Genes in `data`, whose minimum is 0, draw as before. Checked
-  against the limits of Seurat 6.0.1's colour scale
-  (`tests/data/make_feature_plot_reference.R`).
+  no cell had. Left out, `min_cutoff` is now the feature's minimum, as in
+  Seurat's `FeaturePlot`, and a cutoff beyond the data no longer stretches the
+  scale: Seurat clips to the cutoffs and spans what is left. Genes in `data`
+  that some cells do not express have a minimum of 0 and draw as before; a
+  gene every cell expresses (TMSB4X on PBMC 3k) now starts at its lowest
+  value, and so does a gene in `scale.data`. When the cutoffs leave the scale
+  no range, the fallback is the feature's own range, not 0 to its maximum.
+  Also as in Seurat: a NaN or infinite value is drawn dark grey and left out
+  of the scale, where one such cell would have blanked the panel; a feature
+  with one value in every cell gets Seurat's warning and is drawn in the
+  middle of the scale (grey if the value is 0); and a quantile cutoff of a
+  feature with no value above 0, which R gives as `NA`, clips nothing, where
+  0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
+  scale (`tests/data/make_feature_plot_reference.R`).
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now
