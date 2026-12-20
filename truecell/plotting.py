@@ -1780,6 +1780,47 @@ def _warn_if_panels_collide(fig, func: str, default_figsize: tuple) -> None:
 # dot_plot — DotPlot
 # ---------------------------------------------------------------------------
 
+def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_max):
+    """The numbers ``DotPlot`` draws (#208), per feature (rows) and group (columns).
+
+    As Seurat 6.0.1's ``DotPlot`` computes them: the average is
+    ``mean(expm1(x))`` over the group's cells, the values being log-normalised,
+    and the colour is ``log1p`` of that average, z-scored across the groups
+    (``scale``, R's ``scale``: the SD with ``n - 1``) and clipped to
+    ``col_min`` / ``col_max``. The fraction expressing is the share of cells
+    above 0. With one group there is nothing to scale across, and Seurat
+    leaves the values unscaled with a warning; so does this.
+
+    Returns the group levels, the averages, the fractions, the colour values
+    and whether they were scaled.
+    """
+    groups = _get_groups(obj, group_by)
+    unique = _group_levels(obj, group_by, groups)
+
+    avg = np.zeros((len(features), len(unique)))
+    pct = np.zeros((len(features), len(unique)))
+    for fi, feat in enumerate(features):
+        expr = _get_expression(obj, feat, assay, layer)
+        for gi, g in enumerate(unique):
+            cell_vals = expr[groups == g]
+            if cell_vals.size == 0:
+                continue
+            avg[fi, gi] = np.expm1(cell_vals).mean()
+            pct[fi, gi] = float((cell_vals > 0).mean())
+
+    if scale and len(unique) == 1:
+        warnings.warn("Only one identity present, the expression values will be not scaled",
+                      UserWarning, stacklevel=3)
+        scale = False
+    color_vals = np.log1p(avg)
+    if scale:
+        mu = color_vals.mean(axis=1, keepdims=True)
+        sd = color_vals.std(axis=1, ddof=1, keepdims=True)
+        sd[sd == 0] = 1.0
+        color_vals = np.clip((color_vals - mu) / sd, col_min, col_max)
+    return unique, avg, pct, color_vals, scale
+
+
 def dot_plot(
     obj,
     features: Union[str, list[str]],
@@ -1798,16 +1839,20 @@ def dot_plot(
 
     Mirrors R's ``DotPlot(pbmc, features = c("LYZ", "CD3D"))``. For each
     (feature, group) the **dot size** encodes the fraction of cells in the group
-    expressing the feature (counts > 0) and the **colour** encodes the average
-    expression (z-scored across groups when ``scale=True``, matching Seurat).
+    expressing the feature (value > 0) and the **colour** encodes the average
+    expression, computed as Seurat computes it: the mean of ``expm1`` of the
+    log-normalised values, then ``log1p`` of that mean, z-scored across the
+    groups when ``scale=True``. The colour bar spans the values drawn, as
+    Seurat's does.
 
     Parameters
     ----------
     features : gene name(s) to plot (x-axis).
     group_by : metadata column for grouping (default: active idents, y-axis). A
                categorical column is drawn in its category order, as R draws a factor's levels.
-    scale    : z-score each feature's average expression across groups.
-    col_min/col_max : colour scale limits for the scaled average expression.
+    scale    : z-score each feature's average expression across groups. With one
+               group nothing is scaled, with a warning, as in Seurat.
+    col_min/col_max : limits the scaled values are clipped to.
     dot_min  : minimum fraction-expressing to draw a dot.
     dot_scale: scaling factor for dot area.
     """
@@ -1817,33 +1862,10 @@ def dot_plot(
     if isinstance(features, str):
         features = [features]
 
-    groups = _get_groups(obj, group_by)
-    unique = _group_levels(obj, group_by, groups)
-
-    # Per (feature, group): average expression and fraction expressing.
-    avg = np.zeros((len(features), len(unique)))
-    pct = np.zeros((len(features), len(unique)))
-    for fi, feat in enumerate(features):
-        expr = _get_expression(obj, feat, assay, layer)
-        for gi, g in enumerate(unique):
-            cell_vals = expr[groups == g]
-            if cell_vals.size == 0:
-                continue
-            avg[fi, gi] = cell_vals.mean()
-            pct[fi, gi] = float((cell_vals > 0).mean())
-
-    # Scale average expression across groups (z-score per feature), like Seurat.
-    color_vals = avg.copy()
-    if scale:
-        mu = avg.mean(axis=1, keepdims=True)
-        sd = avg.std(axis=1, ddof=1, keepdims=True)
-        sd[sd == 0] = 1.0
-        color_vals = np.clip((avg - mu) / sd, col_min, col_max)
-        vmin, vmax = col_min, col_max
-    else:
-        # log1p of average expression, as Seurat does for the unscaled case.
-        color_vals = np.log1p(avg)
-        vmin, vmax = float(color_vals.min()), float(color_vals.max())
+    unique, _avg, pct, color_vals, scale = _dot_plot_data(
+        obj, features, group_by, assay, layer, scale, col_min, col_max)
+    # ggplot's colour scale spans the values drawn, in both modes.
+    vmin, vmax = float(color_vals.min()), float(color_vals.max())
 
     cmap = mpl.colors.LinearSegmentedColormap.from_list("dotplot", list(cols))
     norm = mpl.colors.Normalize(vmin=vmin, vmax=vmax)

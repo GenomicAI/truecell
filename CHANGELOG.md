@@ -442,6 +442,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about
   twelve digits on a gene near 1e6 counts. It now agrees with R to 2.9e-16, and
   the dense and sparse paths both use the two-pass form.
+- **BREAKING: `dot_plot` colours each dot with Seurat's average (#208).** The
+  colour was the mean of the log-normalised values; Seurat's `DotPlot` averages
+  `expm1` of them and takes `log1p` of that mean, before z-scoring across the
+  groups. With `scale=False` truecell took a second logarithm (1.53 where
+  Seurat gives 3.99 in the issue's example). The colour bar now spans the
+  values drawn, as ggplot's does, where it was fixed at `col_min` / `col_max`
+  (which only clip). With one group the values are left unscaled with Seurat's
+  warning, where they were NaN. Checked against Seurat 6.0.1's `DotPlot()$data`
+  in both modes (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker
+  dot plot is redrawn.
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now
