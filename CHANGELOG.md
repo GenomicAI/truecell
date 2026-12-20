@@ -471,6 +471,18 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   lower the observed minimum; it now trims the table to the cells that remain and
   drops a model left with none, as `subset.SCTAssay` does.
 
+- **BREAKING: `run_umap(graph=...)` is fixed by `seed` (#200).** On a graph with
+  more components than twice `n_components` (five or more for a 2-D layout),
+  umap-learn places the components from their centroids in the data it is
+  given; truecell gave it none, so it guessed them with numpy's global random
+  state, and two runs with the same `seed` differed. The graph is now passed as
+  the data, with `run_umap`'s `metric`, as Seurat's `RunUMAP.Graph` does, and
+  numpy's global state is left alone. On a nine-component graph, with Seurat's
+  epochs and centring, these inputs place the components within 0.06 of
+  Seurat's own `RunUMAP.Graph` code run through reticulate on the same
+  umap-learn (they were up to 10 apart). Graphs of four components or fewer,
+  such as the CBMC tutorial's `wsnn`, keep the same layout.
+
 ## [2.2.0] - 2026-12-06
 
 Python 3.14 support, a corrected licence line, and two small fixes. Nothing here
