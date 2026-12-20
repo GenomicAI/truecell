@@ -43,7 +43,8 @@ markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_thre
 `create_truecell_object(counts, ...)` wants **features × cells**. `min_cells=3`
 drops genes seen in fewer than 3 cells; `min_features=200` drops cells with
 fewer than 200 detected genes. Both are applied at construction, before anything
-else, exactly as `CreateSeuratObject` does.
+else, in `CreateSeuratObject`'s order: cells first, then genes counted over
+the cells that are left.
 
 Sources: `truecell.io.read_10x(dir)` for a 10x matrix directory,
 `truecell.datasets.*` for the cached benchmark datasets,

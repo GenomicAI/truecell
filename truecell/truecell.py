@@ -782,7 +782,9 @@ def create_truecell_object(
     ----------
     counts       : sparse or dense matrix (features × cells)
     assay        : assay name (default "RNA")
-    min_cells    : min cells a feature must be detected in to be kept
+    min_cells    : min cells a feature must be detected in to be kept, counted
+                   over the cells ``min_features`` keeps: cells are filtered
+                   first, as in Seurat
     min_features : min features a cell must have to be kept
     project      : project name
     feature_names: optional list of feature (gene) names
