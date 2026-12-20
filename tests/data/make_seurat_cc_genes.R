@@ -4,7 +4,8 @@
 #   Rscript tests/data/make_seurat_cc_genes.R tests/data/seurat_cc_genes.json
 #
 # `cc.genes` is the Tirosh et al. (2016) list as Seurat first shipped it;
-# `cc.genes.updated.2019` renames symbols HGNC has since changed. Both are data
+# `cc.genes.updated.2019` renames three symbols HGNC has since changed and puts
+# three other genes in place of MCM2, RPA2 and BRIP1. Both are data
 # in the installed Seurat package, so this reads nothing from the network.
 suppressPackageStartupMessages({library(Seurat); library(jsonlite)})
 out <- commandArgs(trailingOnly = TRUE)[1]

@@ -1,8 +1,9 @@
 """The bundled cell-cycle gene lists are Seurat's (#202).
 
 ``CC_GENES`` claimed to be Seurat's ``cc.genes.updated.2019`` but mixed the two
-lists Seurat ships: its S list was ``cc.genes`` with MCM7 for MCM2, and five of
-its symbols were the old names, which data with current symbols does not have.
+lists Seurat ships: its S list was ``cc.genes`` with MCM7 for MCM2, so it had
+RPA2 and BRIP1 where the 2019 list has POLR1B and MRPL36, and three of its
+symbols (MLF1IP, FAM64A, HN1) were names HGNC has since changed.
 
 ``tests/data/seurat_cc_genes.json`` holds both lists as Seurat 6.0.1 ships
 them (``tests/data/make_seurat_cc_genes.R``).

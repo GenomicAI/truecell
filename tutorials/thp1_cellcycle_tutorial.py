@@ -19,7 +19,7 @@ depth or the genes' baseline abundance.
   * :func:`truecell.cell_cycle_scoring` ↔ ``CellCycleScoring`` — module scoring
     applied to the Tirosh 2016 S and G2/M gene sets (Seurat's
     ``cc.genes.updated.2019``), then a discrete ``Phase`` per cell: ``G1`` when
-    both scores are ≤ 0, else whichever of S / G2M is larger.
+    both scores are below 0, else whichever of S / G2M is larger.
 
 Why this tutorial exists
 ------------------------
@@ -40,7 +40,9 @@ Note on the data and the R comparison
 Both tools read the *same* GEO counts the Mixscape tutorial caches, and — to rule
 out gene-list drift as a source of divergence — the Python run writes the exact
 S / G2M / module gene symbols it resolved against the assay to
-``figures_cellcycle/*.txt``, which the R script reads back. So the only thing
+``figures_cellcycle/*.txt``. The R script builds its S and G2M lists from
+Seurat's own ``cc.genes.updated.2019`` and stops unless they are those, and it
+reads the module list back. So the only thing
 left to differ is the control-gene RNG. The dataset also ships Papalexi's own
 published ``Phase`` (from their Seurat run); we keep it as ``published_Phase`` for
 a bonus external sanity check, but the controlled comparison is truecell vs a fresh

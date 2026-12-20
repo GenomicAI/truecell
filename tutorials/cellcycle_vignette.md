@@ -18,7 +18,7 @@ depth or its genes' baseline abundance.
   put on the same footing.
 - **`cell_cycle_scoring`** ↔ `CellCycleScoring` — module scoring applied to the
   Tirosh 2016 S and G2/M gene sets (Seurat's `cc.genes.updated.2019`), then a
-  discrete `Phase` per cell: `G1` when both scores are ≤ 0, else whichever of
+  discrete `Phase` per cell: `G1` when both scores are below 0, else whichever of
   S / G2M is larger.
 
 > **Why this tutorial exists.** `add_module_score` / `cell_cycle_scoring` landed
@@ -48,7 +48,9 @@ To rule out gene-list drift as a second source of divergence, the Python run
 writes the exact S / G2M / interferon gene symbols it resolved against the assay
 to `figures_cellcycle/*.txt`. The R script takes Seurat's own
 `cc.genes.updated.2019`, keeps the genes the assay has, and stops unless they
-are exactly the Python run's S and G2/M lists (41 and 52 genes); it reads the
+are exactly the Python run's S and G2/M lists (41 of 43 and 52 of 54 genes:
+THP-1's annotation has no UHRF1 or CASP8AP2, and has PIMREG and JPT1 only under
+their old names, FAM64A and HN1); it reads the
 interferon program back as written. So the only thing left to differ is the
 control-gene RNG. The dataset also ships Papalexi's
 own published `Phase` (from their Seurat run); we keep it for a bonus external
@@ -133,7 +135,7 @@ add_module_score(obj, features={"IFN.Response": ifn})
 ## Step 3 · Read the scores
 
 The classic read is `S.Score` against `G2M.Score`, coloured by the assigned
-phase: G1 cells cluster near the origin (both scores ≤ 0), S cells fan out along
+phase: G1 cells cluster near the origin (both scores below 0), S cells fan out along
 the x-axis, G2/M cells up the y-axis.
 
 <table>
