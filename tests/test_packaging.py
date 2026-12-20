@@ -314,8 +314,13 @@ def test_the_sdist_carries_the_package_and_not_the_tutorial_data(tmp_path):
         "the sdist include list has stopped covering them"
     )
 
+    # A ceiling, well below the 201 MB this test was written after. The sdist
+    # grows on purpose: each fix checked against R adds its reference data
+    # under tests/data (4.6 of the 7.4 MB on 20 Dec 2026), and 8 MB stopped
+    # fitting #232 and #234. Only the tutorial figures are caught by name
+    # above; other tutorial output is caught by this size alone.
     total = sum(m.size for m in members)
-    assert total < 8 * 1024 * 1024, (
+    assert total < 16 * 1024 * 1024, (
         f"sdist unpacks to {total / 1048576:.1f} MB; it was 201 MB when the "
         "tutorial directory was being followed"
     )

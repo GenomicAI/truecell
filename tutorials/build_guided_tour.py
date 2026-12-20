@@ -1049,7 +1049,7 @@ md(r"""
 **Taken at face value, that says over half this blood sample is actively replicating.** For
 resting PBMCs that is nonsense — and the second table shows why.
 
-Both scores have a median near zero (about −0.01 and −0.04) and a standard deviation around
+Both scores have a median near zero (about −0.01 and −0.03) and a standard deviation around
 0.05. Essentially every cell is sitting at zero, which is the correct answer. But `Phase` is
 assigned by taking whichever score is *larger*, and when both are noise centred on zero, that
 comparison is close to a coin flip. The label is confident; the underlying signal is absent.

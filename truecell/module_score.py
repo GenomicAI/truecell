@@ -4,6 +4,8 @@ Mirrors Seurat's AddModuleScore() and CellCycleScoring().
 """
 from __future__ import annotations
 
+import os
+import warnings
 from typing import Optional, Sequence, Union
 
 import numpy as np
@@ -70,30 +72,109 @@ def _alnum(s: str) -> str:
     return "".join(ch for ch in s if ch.isalnum()).upper()
 
 
-def _resolve_symbols(genes, feat_names, search: bool) -> list[str]:
+def _resolve_symbols(genes, feat_names, search: bool, unresolved: list | None = None) -> list[str]:
     """Map requested gene symbols onto feature names actually in the assay.
 
     With ``search=False`` this is a plain membership filter. With ``search=True``
     it also matches case-insensitively and ignoring punctuation — a local
     stand-in for Seurat's ``UpdateSymbolList`` (no network lookup), enough to
     reconcile e.g. ``HLA-A`` vs ``HLA.A`` or lower/upper-case panels.
+
+    Genes that match nothing are appended to ``unresolved`` when it is given.
     """
     feat_set = set(feat_names)
-    if not search:
-        return [g for g in genes if g in feat_set]
     lut: dict[str, str] = {}
-    for f in feat_names:
-        lut.setdefault(f.upper(), f)
-        lut.setdefault(_alnum(f), f)
+    if search:
+        for f in feat_names:
+            lut.setdefault(f.upper(), f)
+            lut.setdefault(_alnum(f), f)
     resolved = []
     for g in genes:
         if g in feat_set:
             resolved.append(g)
             continue
-        cand = lut.get(g.upper()) or lut.get(_alnum(g))
+        cand = (lut.get(g.upper()) or lut.get(_alnum(g))) if search else None
         if cand is not None:
             resolved.append(cand)
+        elif unresolved is not None:
+            unresolved.append(g)
     return resolved
+
+
+# Warnings point at the first caller outside truecell, so a program with
+# missing genes is reported at the user's add_module_score or
+# cell_cycle_scoring line. Not abspath'd: frame file names keep any `..` of the
+# sys.path entry truecell was imported through, as __file__ does. The trailing
+# separator keeps a user's `truecell_script.py` or a `truecellx` package from
+# matching too.
+_PACKAGE_DIR = os.path.join(os.path.dirname(__file__), "")
+
+
+def _warn(message: str) -> None:
+    warnings.warn(message, RuntimeWarning, skip_file_prefixes=(_PACKAGE_DIR,))
+
+
+def _case_match(genes, feat_names) -> list[str]:
+    """Seurat's ``CaseMatch``: each gene's case-insensitive matches, in
+    feature order, one after another. Like R's (an ``unlist`` with no
+    ``unique``), a feature matched by two of the genes is listed twice.
+
+    R matches each gene as a regular expression (``^gene$``), so a ``.`` in a
+    gene name matches any character there and ``HLA.A`` finds ``HLA-A``; here
+    names are compared as text, ignoring case only. R also fails outright when
+    a gene matches two features that differ only in case; here both are used.
+    """
+    by_upper: dict[str, list[str]] = {}
+    for f in feat_names:
+        by_upper.setdefault(f.upper(), []).append(f)
+    return [f for g in genes for f in by_upper.get(str(g).upper(), [])]
+
+
+def _match_programs(programs, labels, feat_names, search: bool) -> list[list[str]]:
+    """Match each program's genes to the assay's features as Seurat's
+    ``AddModuleScore`` does (#201).
+
+    Each program with genes not in the assay warns with their names, and
+    keeps the rest once each (R's ``intersect``). If any program is left
+    with none, every program is matched again from its genes as given,
+    ignoring case (``CaseMatch``, see :func:`_case_match` for where it
+    differs from R's); a program still empty after that raises.
+    """
+    feat_set = set(feat_names)
+    used = []
+    for genes in programs:
+        missing = [g for g in dict.fromkeys(genes) if g not in feat_set]
+        if missing:
+            _warn(
+                "The following features are not present in the object: "
+                + ", ".join(map(str, missing))
+                + (", attempting to find updated synonyms" if search
+                   else ", not searching for symbol synonyms")
+            )
+        unresolved: list = []
+        resolved = _resolve_symbols(genes, feat_names, search, unresolved)
+        if search and unresolved:
+            _warn(
+                "The following features are still not present in the "
+                "object: " + ", ".join(map(str, dict.fromkeys(unresolved)))
+            )
+        used.append(list(dict.fromkeys(resolved)))
+
+    empty = [lab for lab, u in zip(labels, used) if not u]
+    if empty:
+        _warn(
+            "Could not find enough features in the object from the following "
+            f"feature lists: {', '.join(map(str, empty))}. Attempting to match case..."
+        )
+        used = [_case_match(genes, feat_names) for genes in programs]
+        empty = [lab for lab, u in zip(labels, used) if not u]
+        if empty:
+            raise ValueError(
+                "The following feature lists do not have enough features "
+                f"present in the object: {', '.join(map(str, empty))}. None of their "
+                "genes is in the assay, even ignoring case."
+            )
+    return used
 
 
 # ---------------------------------------------------------------------------
@@ -117,6 +198,14 @@ def add_module_score(
     Mirrors R's AddModuleScore(): each program's score is the mean expression of
     its genes minus the mean expression of a control set drawn from the same
     average-expression bins (so highly/lowly expressed genes are controlled for).
+
+    Genes not in the assay are left out with a ``RuntimeWarning`` naming them,
+    and a gene listed twice counts once, as in Seurat. If a program is left
+    with no genes, every program is matched again ignoring case, as Seurat
+    does (as plain text, where R reads each gene as a regular expression), and
+    a program still empty raises ``ValueError`` before any column is written:
+    Seurat stops there too, where truecell used to give every cell a score of
+    0.
 
     Parameters
     ----------
@@ -148,6 +237,7 @@ def add_module_score(
         labels = [f"{name}1"]
 
     mat, feat_names = _assay_data(seurat, assay, layer)
+    matched = _match_programs(programs, labels, feat_names, search)
     feat_idx = {f: i for i, f in enumerate(feat_names)}
     pool = list(pool) if pool is not None else list(feat_names)
     pool = [g for g in pool if g in feat_idx]
@@ -167,12 +257,7 @@ def add_module_score(
         bin_to_genes.setdefault(bin_idx, []).append(gene_name)
 
     n_cells = mat.shape[1]
-    for label, genes in zip(labels, programs):
-        used = _resolve_symbols(genes, feat_names, search)
-        if not used:
-            seurat.meta_data[label] = np.zeros(n_cells)
-            continue
-
+    for label, used in zip(labels, matched):
         # Control gene set: per program-gene, sample `ctrl` from its bin.
         # A dict, not a set: a mean depends on the order its terms are added,
         # and Python randomises str hashing per process, so iterating a set of
@@ -206,16 +291,21 @@ def add_module_score(
 # Cell-cycle scoring  (mirrors R CellCycleScoring())
 # ---------------------------------------------------------------------------
 
-# Tirosh et al. 2016 cell-cycle gene sets (human), as shipped in Seurat's
-# `cc.genes.updated.2019`.
-CC_GENES = {
+# Seurat's two human cell-cycle gene lists, from Tirosh et al. (2016), as the
+# Seurat package ships them (tests/data/seurat_cc_genes.json; #202). They
+# differ in six places: `cc.genes.updated.2019` renames MLF1IP, FAM64A and HN1,
+# which HGNC renamed, to CENPU, PIMREG and JPT1, and in place of MCM2, RPA2 and
+# BRIP1 has MCM7, POLR1B and MRPL36, which are other genes. Seurat's help page
+# calls all six updated symbols; data with current symbols has the renamed
+# three only under their new names, and has both genes of each other pair.
+CC_GENES_2016 = {
     "s_genes": [
-        "MCM5", "PCNA", "TYMS", "FEN1", "MCM7", "MCM4", "RRM1", "UNG", "GINS2",
+        "MCM5", "PCNA", "TYMS", "FEN1", "MCM2", "MCM4", "RRM1", "UNG", "GINS2",
         "MCM6", "CDCA7", "DTL", "PRIM1", "UHRF1", "MLF1IP", "HELLS", "RFC2",
         "RPA2", "NASP", "RAD51AP1", "GMNN", "WDR76", "SLBP", "CCNE2", "UBR7",
         "POLD3", "MSH2", "ATAD2", "RAD51", "RRM2", "CDC45", "CDC6", "EXO1",
-        "TIPIN", "DSCC1", "BLM", "CASP8AP2", "USP1", "CLSPN", "POLA1", "CHAF1B",
-        "BRIP1", "E2F8",
+        "TIPIN", "DSCC1", "BLM", "CASP8AP2", "USP1", "CLSPN", "POLA1",
+        "CHAF1B", "BRIP1", "E2F8",
     ],
     "g2m_genes": [
         "HMGB2", "CDK1", "NUSAP1", "UBE2C", "BIRC5", "TPX2", "TOP2A", "NDC80",
@@ -227,6 +317,34 @@ CC_GENES = {
         "CENPE", "CTCF", "NEK2", "G2E3", "GAS2L3", "CBX5", "CENPA",
     ],
 }
+"""Seurat's ``cc.genes``: the S and G2/M lists as first published."""
+
+CC_GENES_UPDATED_2019 = {
+    "s_genes": [
+        "MCM5", "PCNA", "TYMS", "FEN1", "MCM7", "MCM4", "RRM1", "UNG", "GINS2",
+        "MCM6", "CDCA7", "DTL", "PRIM1", "UHRF1", "CENPU", "HELLS", "RFC2",
+        "POLR1B", "NASP", "RAD51AP1", "GMNN", "WDR76", "SLBP", "CCNE2", "UBR7",
+        "POLD3", "MSH2", "ATAD2", "RAD51", "RRM2", "CDC45", "CDC6", "EXO1",
+        "TIPIN", "DSCC1", "BLM", "CASP8AP2", "USP1", "CLSPN", "POLA1",
+        "CHAF1B", "MRPL36", "E2F8",
+    ],
+    "g2m_genes": [
+        "HMGB2", "CDK1", "NUSAP1", "UBE2C", "BIRC5", "TPX2", "TOP2A", "NDC80",
+        "CKS2", "NUF2", "CKS1B", "MKI67", "TMPO", "CENPF", "TACC3", "PIMREG",
+        "SMC4", "CCNB2", "CKAP2L", "CKAP2", "AURKB", "BUB1", "KIF11", "ANP32E",
+        "TUBB4B", "GTSE1", "KIF20B", "HJURP", "CDCA3", "JPT1", "CDC20", "TTK",
+        "CDC25C", "KIF2C", "RANGAP1", "NCAPD2", "DLGAP5", "CDCA2", "CDCA8",
+        "ECT2", "KIF23", "HMMR", "AURKA", "PSRC1", "ANLN", "LBR", "CKAP5",
+        "CENPE", "CTCF", "NEK2", "G2E3", "GAS2L3", "CBX5", "CENPA",
+    ],
+}
+"""Seurat's ``cc.genes.updated.2019``: three symbols renamed (CENPU, PIMREG, JPT1)
+and three genes in place of others (MCM7, POLR1B, MRPL36 for MCM2, RPA2, BRIP1)."""
+
+CC_GENES = CC_GENES_UPDATED_2019
+"""The lists :func:`cell_cycle_scoring` uses by default: Seurat's
+``cc.genes.updated.2019`` (:data:`CC_GENES_UPDATED_2019`). For data
+annotated with older symbols, pass :data:`CC_GENES_2016`'s lists instead."""
 
 
 def cell_cycle_scoring(
@@ -246,7 +364,7 @@ def cell_cycle_scoring(
     sets, writes ``S.Score`` / ``G2M.Score`` to metadata, and assigns ``Phase``
     by Seurat's rule: ``G1`` when both scores are below zero, ``Undecided`` when
     the two tie for the highest, otherwise whichever of S / G2M is larger.
-    Defaults to the Tirosh 2016 human gene sets (``CC_GENES``).
+    Defaults to Seurat's ``cc.genes.updated.2019`` (``CC_GENES``).
 
     ``ctrl`` is the number of control genes drawn per scored gene. ``None`` uses
     the size of the smaller gene set, as CellCycleScoring does, rather than

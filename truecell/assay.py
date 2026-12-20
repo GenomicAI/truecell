@@ -448,19 +448,19 @@ def create_assay_object(
     if cell_names is None:
         cell_names = [f"cell_{i}" for i in range(n_cells)]
 
-    # Filter features by min_cells
-    if min_cells > 0:
-        cell_counts_per_feature = np.diff(mat_csc.T.tocsc().indptr)
-        keep_feat = np.where(cell_counts_per_feature >= min_cells)[0]
-        mat_csc = mat_csc[keep_feat, :]
-        feature_names = [feature_names[i] for i in keep_feat]
-
-    # Filter cells by min_features
+    # Cells first, by min_features, then features by min_cells over the cells
+    # that are left, in Seurat's order.
     if min_features > 0:
         feat_counts_per_cell = np.diff(mat_csc.tocsc().indptr)
         keep_cell = np.where(feat_counts_per_cell >= min_features)[0]
         mat_csc = mat_csc[:, keep_cell]
         cell_names = [cell_names[i] for i in keep_cell]
+
+    if min_cells > 0:
+        cell_counts_per_feature = np.diff(mat_csc.T.tocsc().indptr)
+        keep_feat = np.where(cell_counts_per_feature >= min_cells)[0]
+        mat_csc = mat_csc[keep_feat, :]
+        feature_names = [feature_names[i] for i in keep_feat]
 
     if counts is not None:
         return Assay(counts=mat_csc, feature_names=feature_names, cell_names=cell_names, key=key)

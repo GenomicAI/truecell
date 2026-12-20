@@ -5,6 +5,7 @@ IntegrateLayers() dispatch API.
 """
 from __future__ import annotations
 
+import warnings
 from typing import Optional, Union
 
 import numpy as np
@@ -34,7 +35,8 @@ def run_harmony(
     embeddings of ``reduction`` (PCA by default), removes batch effects with
     ``harmonypy``, and stores the corrected embeddings as a new DimReduc under
     ``reduction_name`` — same shape as the input, so it can be passed straight
-    to ``find_neighbors(reduction="harmony")`` / ``run_umap(reduction="harmony")``.
+    to ``find_neighbors(reduction="harmony", dims=...)`` /
+    ``run_umap(reduction="harmony", dims=...)``.
 
     Parameters
     ----------
@@ -202,12 +204,20 @@ def _integrate_anchor_reduction(
 
     * ``k.filter`` is ``NA`` for **both** methods here, so the expression-space
       anchor filter never runs (v4 applies it to CCA);
-    * ``RPCAIntegration`` runs ``ScaleData`` on each batch, while
-      ``CCAIntegration`` slices the object's *existing* ``scale.data``. Scaling
+    * ``RPCAIntegration`` runs ``ScaleData`` on each batch, on the anchor
+      features, while ``CCAIntegration`` slices the object's *existing*
+      ``scale.data``. Scaling
       per batch centres each on its own mean, which is what reciprocal PCA
       needs and what CCA is deliberately not given.
     """
-    from .anchors import find_integration_anchors, integrate_embeddings
+    from pathlib import Path
+
+    from .anchors import (
+        _SCALE_HINT,
+        find_integration_anchors,
+        integrate_embeddings,
+        select_integration_features,
+    )
     from .preprocessing import scale_data
 
     # `integrate_layers` accepts Harmony's list of covariates; the anchor path
@@ -249,15 +259,26 @@ def _integrate_anchor_reduction(
         for g in groups
     ]
 
-    # RPCAIntegration re-scales each batch (ScaleData per object → per-object
+    # RPCAIntegration re-scales each batch on the anchor features
+    # (`VariableFeatures <- features`, then ScaleData per object → per-object
     # PCA), so every batch is centred on its own mean before the reciprocal
     # spaces are built; global scaling leaves the batch mean-shift in PC1 and
-    # RPCA then under-finds mutual pairs. CCAIntegration does the opposite — it
-    # assigns each batch a *slice* of the object's existing scale.data — and
-    # subsetting already carried that slice through, so CCA is left alone.
+    # RPCA then under-finds mutual pairs. Scaling on the batch's variable
+    # features instead dropped every anchor feature outside them. A feature
+    # scales the same whichever others are scaled with it, so where the anchor
+    # features are variable features nothing changes. CCAIntegration does the
+    # opposite: it assigns each batch a *slice* of the object's existing
+    # scale.data, and subsetting already carried that slice through, so CCA is
+    # left alone.
     if reduction == "rpca":
+        wanted = kwargs.get("anchor_features", 2000)
+        if wanted is None or isinstance(wanted, (int, np.integer)):
+            wanted = select_integration_features(objects, nfeatures=int(wanted or 2000))
+        kwargs["anchor_features"] = list(dict.fromkeys(wanted))
         for obj in objects:
-            scale_data(obj, assay=assay)
+            held = set(obj.get_assay().features())
+            scale_data(obj, assay=assay,
+                       features=[f for f in kwargs["anchor_features"] if f in held])
 
     # Seurat corrects the SMALLER dataset onto the larger one:
     # PairwiseIntegrateReference reverses the merge pair whenever the second
@@ -267,9 +288,30 @@ def _integrate_anchor_reduction(
     reference = kwargs.pop(
         "reference", int(np.argmax([len(o.cell_names()) for o in objects]))
     )
-    anchors = find_integration_anchors(
-        objects, reduction=reduction, reference=reference, seed=seed, **kwargs
-    )
+    # CCAIntegration and RPCAIntegration call FindIntegrationAnchors with
+    # scale = FALSE: each batch's scale.data is already set above. truecell's
+    # own warnings are given again here, at the caller's line; the one about
+    # features some batch has not scaled (CCA only: RPCA scaled them all above)
+    # with advice that works for integrate_layers.
+    advice = " Scale the object on all of them first (scale_data(obj, features=...))."
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            anchors = find_integration_anchors(
+                objects, reduction=reduction, reference=reference, seed=seed,
+                scale=False, **kwargs
+            )
+        except ValueError as err:
+            if _SCALE_HINT not in str(err):
+                raise
+            raise ValueError(str(err).replace(_SCALE_HINT, advice)) from None
+    package = str(Path(__file__).resolve().parent)
+    for w in caught:
+        message = str(w.message).replace(_SCALE_HINT, advice)
+        if str(Path(w.filename).resolve()).startswith(package):
+            warnings.warn(message, w.category, stacklevel=3)   # integrate_layers' caller
+        else:
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
     corrected = integrate_embeddings(
         anchors,
         seurat.reductions[orig_reduction],
