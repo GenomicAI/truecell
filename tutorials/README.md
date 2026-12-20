@@ -1408,7 +1408,7 @@ from truecell import run_pca, run_umap, find_transfer_anchors, map_query, projec
 # The query needs only normalize_data: it is scaled with the reference's means
 # and SDs.
 run_pca(reference)
-run_umap(reference)                       # embeds from "pca", keeps the model
+run_umap(reference, dims=range(30))      # embeds PCs 1-30 of "pca", keeps the model
 
 anchors = find_transfer_anchors(reference, query, reduction="pcaproject")
 
