@@ -55,7 +55,7 @@ same runs on Linux x86-64.
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` — calls and LDA **100 %** per-cell concordant with R | Advanced |
 | 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — batch mixing within 0.001 of Seurat's for all three (**0.991** Harmony, **0.992** CCA, **0.917** RPCA); **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch. Now that `find_clusters` runs Seurat's own optimiser, RPCA's clusters agree with Seurat's at **ARI 0.942**, that split included | Advanced |
 | 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap` — same 2,654 anchors as R with exact neighbours, **2,393 of 2,394** labels the same, both ~98.7 % accurate vs ground truth | Advanced |
-| 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase — **95.9 %** per-cell Phase-concordant with R, scores correlate at Pearson ≥ 0.997 | Advanced |
+| 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase — **96.0 %** per-cell Phase-concordant with R, scores correlate at Pearson ≥ 0.997 | Advanced |
 | 11 | [Dimensional-Reduction Extras](dimreduc_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | PC significance (`JackStraw`/`ScoreJackStraw` ↔ `jack_straw`/`score_jackstraw`) · `RunICA` ↔ `run_ica` · `RunTSNE` ↔ `run_tsne` — JackStraw keeps **14 PCs** to Seurat's 13, inside the measured \|Δ\| ≤ 2 seed band; ICA matched \|r\| **0.9991**; **caught two JackStraw bugs, both fixed** (a too-tight null + the wrong aggregation test) | Advanced |
 | 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer) | Advanced |
 | 13 | [The Object Model Itself](objects_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | The **container**, not an algorithm: `Cells`/`Features` · the v5 layered assay (`Layers`/`LayerData`/`split`/`JoinLayers`) · `Key` · `Embeddings`/`Loadings`/`Stdev` · `Graphs` · `FetchData` · `Idents`/`WhichCells`/`RenameIdents`/`subset` · `Command` — **91 of 91 anchors match exactly**, no tolerance (the two neighbour-graph anchors closed by PR #55); **caught eleven bugs, all fixed** (a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log) | Advanced |
@@ -702,7 +702,7 @@ python  tutorials/generate_cellcycle_plots.py   # Truecell figures → figures_c
 - `add_module_score` — Seurat's `AddModuleScore`: score a gene program as its mean
   expression minus a control set drawn from the same expression bins
 - `cell_cycle_scoring` — Seurat's `CellCycleScoring`: module scoring on the Tirosh
-  S / G2M sets (`CC_GENES` = `cc.genes.updated.2019`), then a discrete `Phase`
+  S / G2M sets (`CC_GENES` = Seurat's `cc.genes.updated.2019`), then a discrete `Phase`
 - Why the scores are *not* expected to be bit-identical across tools (both sample
   control genes at random, and NumPy's RNG is not R's) — and why the discrete
   Phase is robust to it anyway
@@ -715,18 +715,18 @@ python  tutorials/generate_cellcycle_plots.py   # Truecell figures → figures_c
 | `py_02_phase_bar.png` | Cell count per phase (G1/S/G2M) |
 | `py_03_ifn_hist.png` | Interferon-response module-score distribution (AddModuleScore) |
 
-**Accuracy vs R** (identical counts + shared resolved gene lists, 20,729 cells):
+**Accuracy vs R** (identical counts + Seurat's `cc.genes.updated.2019` on both sides, 20,729 cells):
 
 | Comparison | Agreement |
 |---|---:|
-| Per-cell `Phase` concordance (truecell vs Seurat) | **95.86 %** (859 cells differ) |
-| `S.Score` / `G2M.Score` correlation (Pearson) | **0.9975 / 0.9990** |
+| Per-cell `Phase` concordance (truecell vs Seurat) | **95.98 %** (833 cells differ) |
+| `S.Score` / `G2M.Score` correlation (Pearson) | **0.9973 / 0.9990** |
 | `IFN.Response` module score correlation (Pearson) | **0.9995** |
 
 The continuous scores correlate at Pearson ≥ 0.997 — the algorithm is faithfully
 ported; the only reason they are not bit-identical is the random control-gene set
-(NumPy vs R). **95.86 %** of cells get the same phase, the ceiling that control draw
-sets: truecell agrees with itself across NumPy seeds 95.8 % of the time. The disagreements
+(NumPy vs R). **95.98 %** of cells get the same phase, the ceiling that control draw
+sets: truecell agrees with itself across NumPy seeds 95.8–96.1 % of the time. The disagreements
 sitting on the S=0 / G2M=0 boundary where the small score wobble tips the call —
 the same boundary-sensitivity as Mixscape's weak guides. **No defect found** — the
 same "don't chase the RNG" residual as `clara` (hashing) and the MULTI-seq KDE.

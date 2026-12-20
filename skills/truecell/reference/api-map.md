@@ -259,12 +259,15 @@ add_module_score(seurat, features, pool=None, nbin=24, ctrl=100, name="Cluster",
                  assay=None, layer="data", seed=1, search=False)
 cell_cycle_scoring(seurat, s_features=None, g2m_features=None, assay=None,
                    layer="data", set_ident=False, nbin=24, ctrl=None, seed=1)
-CC_GENES     # the Tirosh 2016 human S / G2M sets, used when the args are None
+CC_GENES     # Seurat's cc.genes.updated.2019 S / G2M sets, used when the args are None
+# truecell.module_score.CC_GENES_2016 is Seurat's cc.genes (the older symbols)
 ```
 
 `features` for `add_module_score` is a gene list, a list of gene lists, or a
 `{name: genes}` dict. Columns land as `{name}1`, `{name}2`, … or the dict keys.
-`cell_cycle_scoring` writes `S.Score`, `G2M.Score`, `Phase`.
+`cell_cycle_scoring` writes `S.Score`, `G2M.Score`, `Phase`. Genes not in the
+assay are left out with a `RuntimeWarning` naming them; a programme left with
+none, even ignoring case, raises `ValueError`, as Seurat stops.
 
 ## Demultiplexing and screens → `truecell-multimodal`
 
