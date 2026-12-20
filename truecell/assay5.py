@@ -485,10 +485,26 @@ class StdAssay(KeyMixin, ABC):
     # ------------------------------------------------------------------
 
     def rename_cells(self, new_names: list[str]) -> Self:
+        """A copy with ``new_names[i]`` for the i-th cell, in every layer.
+
+        Each layer keeps its own cell list (one may hold only some cells, in
+        its own order), so each is renamed through the old-to-new mapping, and
+        so are the cell tables of the SCT models.
+        """
         if len(new_names) != len(self._all_cell_names):
             raise ValueError("new_names must match the number of cells.")
+        mapping = dict(zip(self._all_cell_names, new_names))
         obj = self._copy()
         obj._all_cell_names = list(new_names)
+        obj._layer_cells = {
+            layer: [mapping.get(c, c) for c in cells]
+            for layer, cells in obj._layer_cells.items()
+        }
+        models = obj.misc.get("SCTModel.list")
+        if models:
+            obj.misc["SCTModel.list"] = {
+                name: _rename_model_cells(model, mapping) for name, model in models.items()
+            }
         return obj
 
     # ------------------------------------------------------------------
@@ -633,6 +649,16 @@ class StdAssay(KeyMixin, ABC):
             f"  Layers: {layer_names}\n"
             f"  Default layer: {self.default_layer!r}"
         )
+
+
+def _rename_model_cells(model, mapping: dict):
+    """An SCT model entry with its cell table's rows renamed."""
+    table = model.get("cell_attributes") if isinstance(model, dict) else None
+    if table is None:
+        return model
+    table = table.copy()
+    table.index = [mapping.get(c, c) for c in table.index]
+    return {**model, "cell_attributes": table}
 
 
 def _subset_sct_models(models, keep_cells: set):
