@@ -700,6 +700,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about
   twelve digits on a gene near 1e6 counts. It now agrees with R to 2.9e-16, and
   the dense and sparse paths both use the two-pass form.
+- **BREAKING: `dot_plot` colours each dot with Seurat's average (#208).** The
+  colour was the mean of the log-normalised values; Seurat's `DotPlot` averages
+  `expm1` of them and takes `log1p` of that mean, before z-scoring across the
+  groups. With `scale=False` truecell took a second logarithm (1.53 where
+  Seurat gives 3.99 in the issue's example). With `scale=True` the colour bar
+  was fixed at `col_min` / `col_max`, which only clip; it now spans every
+  finite value computed, the dots `dot_min` hides included, as ggplot's does.
+  A value that is not finite (R's too: `expm1` of a count total overflows) or a
+  feature equal in every group, whose z-score R gives as NaN, is drawn grey, as
+  ggplot draws it. With one group the values are left unscaled with Seurat's
+  warning, where they were NaN. Seurat's `DotPlot` reads only `data`; with
+  another `layer` the values are averaged as they are. Checked against Seurat
+  6.0.1's `DotPlot()$data` and colour limits
+  (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker dot plot is
+  redrawn.
 - **`generics.loadings` and `generics.stdev` work on the object (#196).** They
   raised `NotImplementedError` on a `Truecell`, although `generics.embeddings`
   took the object and a reduction name. All three now take the object as

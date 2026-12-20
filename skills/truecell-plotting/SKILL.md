@@ -35,7 +35,7 @@ matplotlib.use("Agg")
 | `DimPlot` | `dim_plot` | Cells on an embedding, coloured by identity |
 | `FeaturePlot` | `feature_plot` | Expression of one or more features on an embedding |
 | `VlnPlot` | `vln_plot` | Violin per group |
-| `DotPlot` | `dot_plot` | Mean expression + fraction detecting, per group × feature |
+| `DotPlot` | `dot_plot` | Average expression (Seurat's `log1p(mean(expm1(x)))`, z-scored across groups) + fraction detecting, per group × feature |
 | `RidgePlot` | `ridge_plot` | Ridgeline per group |
 | `ElbowPlot` | `elbow_plot` | Standard deviation per PC |
 | `FeatureScatter` | `feature_scatter` | Two features against each other |
