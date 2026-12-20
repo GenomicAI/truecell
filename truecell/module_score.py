@@ -4,6 +4,8 @@ Mirrors Seurat's AddModuleScore() and CellCycleScoring().
 """
 from __future__ import annotations
 
+import os
+import warnings
 from typing import Optional, Sequence, Union
 
 import numpy as np
@@ -70,30 +72,99 @@ def _alnum(s: str) -> str:
     return "".join(ch for ch in s if ch.isalnum()).upper()
 
 
-def _resolve_symbols(genes, feat_names, search: bool) -> list[str]:
+def _resolve_symbols(genes, feat_names, search: bool, unresolved: list | None = None) -> list[str]:
     """Map requested gene symbols onto feature names actually in the assay.
 
     With ``search=False`` this is a plain membership filter. With ``search=True``
     it also matches case-insensitively and ignoring punctuation — a local
     stand-in for Seurat's ``UpdateSymbolList`` (no network lookup), enough to
     reconcile e.g. ``HLA-A`` vs ``HLA.A`` or lower/upper-case panels.
+
+    Genes that match nothing are appended to ``unresolved`` when it is given.
     """
     feat_set = set(feat_names)
-    if not search:
-        return [g for g in genes if g in feat_set]
     lut: dict[str, str] = {}
-    for f in feat_names:
-        lut.setdefault(f.upper(), f)
-        lut.setdefault(_alnum(f), f)
+    if search:
+        for f in feat_names:
+            lut.setdefault(f.upper(), f)
+            lut.setdefault(_alnum(f), f)
     resolved = []
     for g in genes:
         if g in feat_set:
             resolved.append(g)
             continue
-        cand = lut.get(g.upper()) or lut.get(_alnum(g))
+        cand = (lut.get(g.upper()) or lut.get(_alnum(g))) if search else None
         if cand is not None:
             resolved.append(cand)
+        elif unresolved is not None:
+            unresolved.append(g)
     return resolved
+
+
+# Warnings point at the first caller outside truecell, so a programme with
+# missing genes is reported at the user's add_module_score or
+# cell_cycle_scoring line.
+_PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _warn(message: str) -> None:
+    warnings.warn(message, RuntimeWarning, skip_file_prefixes=(_PACKAGE_DIR,))
+
+
+def _case_match(genes, feat_names) -> list[str]:
+    """Seurat's ``CaseMatch``: each gene's case-insensitive matches, in
+    feature order, one after another. Like R's (an ``unlist`` with no
+    ``unique``), a feature matched by two of the genes is listed twice."""
+    by_upper: dict[str, list[str]] = {}
+    for f in feat_names:
+        by_upper.setdefault(f.upper(), []).append(f)
+    return [f for g in genes for f in by_upper.get(str(g).upper(), [])]
+
+
+def _match_programs(programs, labels, feat_names, search: bool) -> list[list[str]]:
+    """Match each programme's genes to the assay's features as Seurat's
+    ``AddModuleScore`` does (#201).
+
+    Each programme with genes not in the assay warns with their names, and
+    keeps the rest once each (R's ``intersect``). If any programme is left
+    with none, every programme is matched again from its genes as given,
+    ignoring case (``CaseMatch``); a programme still empty after that raises.
+    """
+    feat_set = set(feat_names)
+    used = []
+    for genes in programs:
+        missing = [g for g in dict.fromkeys(genes) if g not in feat_set]
+        if missing:
+            _warn(
+                "The following features are not present in the object: "
+                + ", ".join(map(str, missing))
+                + (", attempting to find updated synonyms" if search
+                   else ", not searching for symbol synonyms")
+            )
+        unresolved: list = []
+        resolved = _resolve_symbols(genes, feat_names, search, unresolved)
+        if search and unresolved:
+            _warn(
+                "The following features are still not present in the "
+                "object: " + ", ".join(map(str, dict.fromkeys(unresolved)))
+            )
+        used.append(list(dict.fromkeys(resolved)))
+
+    empty = [lab for lab, u in zip(labels, used) if not u]
+    if empty:
+        _warn(
+            "Could not find enough features in the object from the following "
+            f"feature lists: {', '.join(empty)}. Attempting to match case..."
+        )
+        used = [_case_match(genes, feat_names) for genes in programs]
+        empty = [lab for lab, u in zip(labels, used) if not u]
+        if empty:
+            raise ValueError(
+                "The following feature lists do not have enough features "
+                f"present in the object: {', '.join(empty)}. None of their "
+                "genes is in the assay, even ignoring case."
+            )
+    return used
 
 
 # ---------------------------------------------------------------------------
@@ -117,6 +188,12 @@ def add_module_score(
     Mirrors R's AddModuleScore(): each program's score is the mean expression of
     its genes minus the mean expression of a control set drawn from the same
     average-expression bins (so highly/lowly expressed genes are controlled for).
+
+    Genes not in the assay are left out with a ``RuntimeWarning`` naming them,
+    and a gene listed twice counts once, as in Seurat. If a program is left
+    with no genes, every program is matched again ignoring case, as Seurat
+    does, and a program still empty raises ``ValueError``: Seurat stops there
+    too, where truecell used to give every cell a score of 0.
 
     Parameters
     ----------
@@ -148,6 +225,7 @@ def add_module_score(
         labels = [f"{name}1"]
 
     mat, feat_names = _assay_data(seurat, assay, layer)
+    matched = _match_programs(programs, labels, feat_names, search)
     feat_idx = {f: i for i, f in enumerate(feat_names)}
     pool = list(pool) if pool is not None else list(feat_names)
     pool = [g for g in pool if g in feat_idx]
@@ -167,12 +245,7 @@ def add_module_score(
         bin_to_genes.setdefault(bin_idx, []).append(gene_name)
 
     n_cells = mat.shape[1]
-    for label, genes in zip(labels, programs):
-        used = _resolve_symbols(genes, feat_names, search)
-        if not used:
-            seurat.meta_data[label] = np.zeros(n_cells)
-            continue
-
+    for label, used in zip(labels, matched):
         # Control gene set: per program-gene, sample `ctrl` from its bin.
         # A dict, not a set: a mean depends on the order its terms are added,
         # and Python randomises str hashing per process, so iterating a set of

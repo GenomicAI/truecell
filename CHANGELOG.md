@@ -111,6 +111,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after about 15 minutes with no step run. A new workflow re-runs only those legs,
   30 minutes later, up to three times. A leg that ran and failed is left red.
 
+- **BREAKING: `add_module_score` names the genes it cannot find, and stops when
+  a programme has none (#201).** Genes not in the assay were left out silently,
+  and a programme with none of its genes in the assay scored 0 in every cell,
+  which looked like a real result. Each programme now warns with the names of
+  its missing genes, as Seurat's `AddModuleScore` does. If a programme is left
+  with none, every programme is matched again ignoring case, and one still
+  empty raises `ValueError`; Seurat stops there too. A gene listed twice now
+  counts once, as R's `intersect` makes it. `cell_cycle_scoring` warns the same
+  way: PBMC 3k, filtered at three cells, lacks 7 of the 43 default S genes and
+  10 of the 54 G2/M genes, which were already left out, so its scores are
+  unchanged.
+
 ### Fixed
 
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
