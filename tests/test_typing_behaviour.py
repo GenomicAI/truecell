@@ -88,4 +88,10 @@ def test_a_populated_assay5_still_resolves_without_a_named_layer(getter):
     odd = Assay5(
         layers={"scale.data": mat}, feature_names=["g1"], cell_names=["c1", "c2"],
     )
-    assert (getter(odd, None).toarray() == mat.toarray()).all()
+    if getter is _get_data_matrix:
+        # A plot with no layer named reads `data`, or `counts` with a warning,
+        # as Seurat's FetchData; it no longer draws whatever layer is default.
+        with pytest.raises(ValueError, match="needs the 'data' layer"):
+            getter(odd, None)
+    else:
+        assert (getter(odd, None).toarray() == mat.toarray()).all()
