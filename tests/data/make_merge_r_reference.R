@@ -10,8 +10,9 @@
 # checks the merge and not variable-feature selection.
 #
 # Also recorded: repeated cell names, add.cell.ids, a feature-metadata column
-# two objects both have, images of two objects with the same project, and an
-# SCTransform assay that one or both objects have.
+# two objects both have, images of two objects with the same project, an
+# SCTransform assay that one or both objects have, and FindMarkers on a protein
+# assay only the second object has.
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -113,6 +114,41 @@ out$sct <- list(
   first = assay(suppressWarnings(merge(s1, plain))),
   second = assay(suppressWarnings(merge(plain, s1))),
   both = assay(suppressWarnings(merge(s1, s2))))
+
+# FindMarkers compares the cells the assay has, wherever they are in the merge,
+# and stops for a group with none of them.
+mk <- CreateSeuratObject(x[, 1:25], project = "M1")
+pr <- CreateSeuratObject(x[, 26:105], project = "M2")
+raised <- matrix(outer(1:6, 1:80, function(i, j) (i * j * j + 7 * i + 3 * j) %% 11) * 1.0, 6, 80,
+                 dimnames = list(paste0("P", 1:6), colnames(pr)))
+raised[1, 1:30] <- raised[1, 1:30] + 12
+# One untied top value each: presto leaves the ties at the top value out of its
+# tie correction, where base R's wilcox.test and truecell count them.
+raised[cbind(1:6, 1:6)] <- 60
+pr[["ADT"]] <- CreateAssay5Object(counts = as(raised, "dgCMatrix"))
+pr <- NormalizeData(pr, assay = "ADT", verbose = FALSE)
+both <- suppressWarnings(merge(mk, pr))
+Idents(both) <- c(rep("p", 25), rep("x", 30), rep("y", 30), rep("z", 20))
+markers <- function(i, j, test) {
+  r <- FindMarkers(both, ident.1 = i, ident.2 = j, assay = "ADT", test.use = test,
+                   logfc.threshold = 0, min.pct = 0, verbose = FALSE)
+  list(genes = I(rownames(r)), p_val = r$p_val, avg_log2FC = r$avg_log2FC,
+       pct.1 = r$pct.1, pct.2 = r$pct.2, p_val_adj = r$p_val_adj)
+}
+stopped <- function(i, j) tryCatch({ markers(i, j, "wilcox"); "" }, error = conditionMessage)
+all.warned <- character()
+every <- withCallingHandlers(
+  FindAllMarkers(both, assay = "ADT", logfc.threshold = 0, min.pct = 0, return.thresh = 1.1,
+                 verbose = FALSE),
+  warning = function(w) { all.warned <<- c(all.warned, conditionMessage(w)); invokeRestart("muffleWarning") })
+out$markers <- list(
+  counts = unname(raised), cells_without = I(colnames(mk)), cells_with = I(colnames(pr)),
+  idents = I(as.character(Idents(both))),
+  x_y = list(wilcox = markers("x", "y", "wilcox"), t = markers("x", "y", "t")),
+  x_rest = list(wilcox = markers("x", NULL, "wilcox"), t = markers("x", NULL, "t")),
+  x_py = list(wilcox = markers("x", c("p", "y"), "wilcox")),
+  stopped = list(p_x = stopped("p", "x"), x_p = stopped("x", "p"), p_rest = stopped("p", NULL)),
+  all_clusters = I(unique(as.character(every$cluster))), all_warnings = I(all.warned))
 
 write_json(out, file.path(here, "merge_r_reference.json"), digits = NA, auto_unbox = TRUE)
 cat("wrote merge_r_reference.json\n")

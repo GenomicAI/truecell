@@ -373,6 +373,10 @@ def find_markers(
     ----------
     ident_1         : cluster label(s) for group 1
     ident_2         : cluster label(s) for group 2 (None = all others)
+    assay           : the assay to test (default: the active one). If it holds
+                      only some of the object's cells, as after a merge where
+                      only one object had it, only those are compared, as in
+                      Seurat; a group with none of them raises ``ValueError``.
     test_use        : statistical test — 'wilcox' (default), 't', 'bimod'
                       (McDavid 2013 bimodal LRT), 'LR' (logistic-regression LRT),
                       'negbinom' (negative-binomial GLM Wald test on counts),
@@ -452,6 +456,21 @@ def find_markers(
             else f"No cells left outside ident {ident_1} to compare against."
         )
 
+    # An assay may hold only some of the object's cells: merge keeps one that
+    # only one object has. As in Seurat, only the assay's cells are compared,
+    # and a group with none of them is an error.
+    held = set(assay_obj.cells())
+    cells_1 = [c for c in cells_1 if c in held]
+    cells_2 = [c for c in cells_2 if c in held]
+    if not cells_1 or not cells_2:
+        absent = (f"with ident {ident_1}" if not cells_1
+                  else f"with ident {ident_2}" if ident_2 is not None
+                  else f"outside ident {ident_1}")
+        raise ValueError(
+            f"No cells {absent} are in assay {assay_name!r}, which holds "
+            f"{len(held)} of the object's {len(cells)} cells."
+        )
+
     # Optional downsampling
     if max_cells_per_ident is not None:
         rng = np.random.default_rng(random_seed)
@@ -461,11 +480,9 @@ def find_markers(
             cells_2 = list(rng.choice(cells_2, max_cells_per_ident, replace=False))
 
     # Get expression matrix for all genes (features × cells)
-    data, feature_names = _get_expression_matrix(assay_obj, layer)
-
-    cell_idx_map = {c: i for i, c in enumerate(cells)}
-    idx_1 = [cell_idx_map[c] for c in cells_1]
-    idx_2 = [cell_idx_map[c] for c in cells_2]
+    data, feature_names, data_cells = _get_expression_layer(assay_obj, layer)
+    idx_1 = _columns_of(cells_1, data_cells, "layer tested")
+    idx_2 = _columns_of(cells_2, data_cells, "layer tested")
 
     # Column-slice each group and leave it sparse. A lazy layer indexes like a
     # sparse one and hands back a scipy CSC, so it takes the same branch -- the
@@ -626,14 +643,16 @@ def find_markers(
     elif test_use in ("negbinom", "poisson"):
         # Seurat's two GLMDETest families. Both read counts, not the data layer
         # — and restricted to the tested genes for the same reason as above.
-        counts_mat, _ = _get_expression_matrix(assay_obj, "counts")
+        counts_mat, _, counts_cells = _get_expression_layer(assay_obj, "counts")
+        at_1 = _columns_of(cells_1, counts_cells, "counts layer")
+        at_2 = _columns_of(cells_2, counts_cells, "counts layer")
         if sp.issparse(counts_mat) or is_lazy(counts_mat):
-            c1 = _dense_rows(counts_mat[:, idx_1], test_indices)
-            c2 = _dense_rows(counts_mat[:, idx_2], test_indices)
+            c1 = _dense_rows(counts_mat[:, at_1], test_indices)
+            c2 = _dense_rows(counts_mat[:, at_2], test_indices)
         else:
             dense_counts = np.asarray(counts_mat)
-            c1 = dense_counts[np.ix_(test_indices, np.asarray(idx_1))]
-            c2 = dense_counts[np.ix_(test_indices, np.asarray(idx_2))]
+            c1 = dense_counts[np.ix_(test_indices, np.asarray(at_1))]
+            c2 = dense_counts[np.ix_(test_indices, np.asarray(at_2))]
         group = np.concatenate([np.ones(n1), np.zeros(n2)])
         glm_test = _negbinom_pvalue if test_use == "negbinom" else _poisson_pvalue
         for i in range(len(test_indices)):
@@ -641,7 +660,7 @@ def find_markers(
             p_vals[i] = glm_test(cnts, group, latent)
     elif test_use == "deseq2":
         p_vals = _deseq2_pvalues(
-            seurat, assay_obj, cells_1, cells_2, idx_1, idx_2, sample_col,
+            seurat, assay_obj, cells_1, cells_2, sample_col,
             feature_names, test_indices,
         )
     else:
@@ -905,8 +924,6 @@ def _deseq2_pvalues(
     assay_obj,
     cells_1: list[str],
     cells_2: list[str],
-    idx_1: list[int],
-    idx_2: list[int],
     sample_col: Optional[str],
     feature_names: list[str],
     test_indices: np.ndarray,
@@ -930,15 +947,15 @@ def _deseq2_pvalues(
         ) from e
     from . import _deseq2
 
-    counts_mat, _ = _get_expression_matrix(assay_obj, "counts")
-    columns = list(idx_1) + list(idx_2)
+    counts_mat, _, counts_cells = _get_expression_layer(assay_obj, "counts")
+    cells = list(cells_1) + list(cells_2)
+    columns = _columns_of(cells, counts_cells, "counts layer")
     if sp.issparse(counts_mat) or is_lazy(counts_mat):
         sub = _dense_rows(counts_mat[:, columns], test_indices)
     else:
         sub = np.asarray(counts_mat)[np.ix_(test_indices, np.asarray(columns))]
     sub = np.rint(sub).astype(np.int64)                  # tested genes × cells
     genes = [feature_names[i] for i in test_indices]
-    cells = list(cells_1) + list(cells_2)
     in_group1 = np.arange(len(cells)) < len(cells_1)
 
     if sample_col is None:
@@ -987,6 +1004,24 @@ def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
     if layer in ("scale_data", "scale.data"):
         return ("scale.data", "scale_data")
     return (layer,)
+
+
+def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int]:
+    """Where ``cells`` are among a layer's columns, which ``layer_cells`` name.
+
+    A layer may hold fewer cells than its assay. Testing the ones it has would
+    give a result for other groups than those asked for, so this raises, as
+    Seurat stops with "subscript out of bounds".
+    """
+    at = {c: i for i, c in enumerate(layer_cells)}
+    absent = [c for c in cells if c not in at]
+    if absent:
+        raise ValueError(
+            f"{len(absent)} of the {len(cells)} cells compared are not in the {what} "
+            f"({', '.join(map(str, absent[:3]))}{', ...' if len(absent) > 3 else ''}). "
+            "Make the layer again over every cell, with normalize_data or scale_data."
+        )
+    return [at[c] for c in cells]
 
 
 def _get_expression_matrix(assay_obj, layer: Optional[str]):

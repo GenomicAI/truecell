@@ -70,6 +70,13 @@ so without this a fold change across the merge partly measures how deeply each
 batch was sequenced. It is a no-op on a single-model object, so it is safe to
 call unconditionally.
 
+## An assay only some cells have
+
+After a merge where only one object had, say, a protein assay, `find_markers` on
+it compares only the cells that have it, as Seurat does. A group with none of
+them raises `ValueError`, and `find_all_markers` leaves that cluster out with a
+warning.
+
 ## Output columns
 
 For `wilcox` / `t` / `bimod` / `LR` / `negbinom` / `poisson` / `mast` / `deseq2`,
