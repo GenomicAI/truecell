@@ -84,8 +84,32 @@ class FOV(SpatialImage):
             return self.boundaries[bname].get_tissue_coordinates(cells=cells)
         return pd.DataFrame(columns=["x", "y", "cell"])
 
+    def all_cells(self) -> list[str]:
+        """The cells of every boundary, the default boundary's first.
+
+        Seurat's ``Cells(fov, boundary = NA)``: a segmentation may hold cells
+        the centroids do not.
+        """
+        order = list(self.boundaries)
+        if self._default_boundary in self.boundaries:
+            order.remove(self._default_boundary)
+            order.insert(0, self._default_boundary)
+        seen: set[str] = set()
+        result = []
+        for key in order:
+            for c in self.boundaries[key].cells():
+                if c not in seen:
+                    seen.add(c)
+                    result.append(c)
+        return result
+
     def rename_cells(self, new_names: list[str]) -> "FOV":
-        old_names = self.cells()
+        """A copy with ``new_names[i]`` for the i-th of :meth:`all_cells`.
+
+        Every boundary, and the molecules assigned to those cells, take the new
+        names, as Seurat's ``RenameCells`` renames ``Cells(fov, boundary = NA)``.
+        """
+        old_names = self.all_cells()
         if len(new_names) != len(old_names):
             raise ValueError("new_names length must match number of cells.")
         mapping = dict(zip(old_names, new_names))

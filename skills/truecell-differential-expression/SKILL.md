@@ -91,6 +91,10 @@ that assumes `p_val` exists breaks on `roc`.
 `find_all_markers` adds `cluster` and `gene` columns and keeps rows with
 `p_val < return_thresh` (0.01). For `roc`, which has no p-value, it keeps `myAUC`
 above 0.7 or below 0.3: Seurat swaps the default threshold to 0.7 for that test.
+A mistyped `test_use` raises before any cluster runs. A cluster whose test fails
+with a `ValueError` is left out with a `RuntimeWarning` that names it and the
+reason (other errors raise), and an empty table warns "No DE genes identified",
+as in Seurat: read the warnings before taking an empty table as "no markers".
 
 ### `avg_log2FC` is computed Seurat's way
 

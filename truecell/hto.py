@@ -125,6 +125,21 @@ def hto_demux(
     -------
     Truecell
         ``seurat``, with the classification metadata and ``hash.ID`` identity.
+
+    Raises
+    ------
+    ValueError
+        "Cells with zero counts exist as a cluster", as Seurat stops, when some
+        cluster averages 0 for some hashtag in the layer the clusters are built
+        on (``data``): typically barcodes with no hashtag counts, or a hashtag
+        no cell carries. Drop those barcodes and hashtags first. A hashtag with
+        no reads across a whole cluster of real cells leaves no background to
+        fit; ``multiseq_demux`` handles that case.
+    ValueError
+        When a hashtag's background cluster has no counts, so no negative
+        binomial can be fitted to it. Seurat stops there too, in fitdistrplus.
+        It can happen with ``normalize=False`` when the ``data`` layer is not 0
+        where the counts are.
     """
     if kfunc not in ("kmeans", "clara"):
         raise NotImplementedError(
@@ -148,6 +163,17 @@ def hto_demux(
         mask = labels == c
         if mask.any():
             avg[:, c] = expd[:, mask].mean(axis=1)
+    # A cluster with no counts for a hashtag leaves nothing to fit: the cutoff
+    # would be 0 and one background read would call a cell positive, so most
+    # clean singlets became doublets. Seurat stops here.
+    if (avg == 0).any():
+        raise ValueError(
+            "Cells with zero counts exist as a cluster. Drop the barcodes with no "
+            "hashtag counts, and any hashtag no cell carries, before hto_demux, "
+            "as Seurat's HTODemux requires. A hashtag with no reads across a "
+            "whole cluster of real cells leaves no background to fit; "
+            "multiseq_demux handles that case."
+        )
 
     # Per-hashtag negative-binomial threshold on its background cluster.
     discrete = np.zeros((n_htos, n_cells), dtype=bool)
@@ -155,7 +181,7 @@ def hto_demux(
     for i in range(n_htos):
         neg_cluster = int(np.argmin(avg[i]))
         values_use = counts[i, labels == neg_cluster]
-        cutoff = _positive_cutoff(values_use, positive_quantile)
+        cutoff = _positive_cutoff(values_use, positive_quantile, feats[i])
         cutoffs[feats[i]] = cutoff
         discrete[i] = counts[i] > cutoff
         if verbose:
@@ -292,19 +318,29 @@ def _fit_nbinom(x: np.ndarray) -> Optional[tuple[float, float]]:
     return float(np.exp(res.x)), mu
 
 
-def _positive_cutoff(values_use: np.ndarray, positive_quantile: float) -> float:
+def _positive_cutoff(values_use: np.ndarray, positive_quantile: float,
+                     hashtag: str) -> float:
     """Positive cutoff for one hashtag: the ``positive_quantile`` of the negative
-    binomial fit to its background counts (falls back sanely when degenerate)."""
+    binomial fit to its background counts.
+
+    A background with no counts has nothing to fit. A cutoff of 0 there called
+    any cell with one read positive; Seurat's fit stops instead.
+    """
     from scipy.stats import nbinom
 
     fit = _fit_nbinom(values_use)
     if fit is None:
-        return 0.0
+        raise ValueError(
+            f"The background cluster for hashtag {hashtag!r} has no counts, so no "
+            f"negative binomial can be fitted to it (Seurat's HTODemux stops "
+            f"there too). With normalize=False, check that the data layer is 0 "
+            f"where the counts are."
+        )
     r, mu = fit
     p = r / (r + mu)
     cutoff = float(nbinom.ppf(positive_quantile, r, p))
     if not np.isfinite(cutoff):
-        return float(values_use.max()) if values_use.size else 0.0
+        return float(values_use.max())
     return cutoff
 
 

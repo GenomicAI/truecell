@@ -120,14 +120,15 @@ def find_clusters(
 
     assay_name = seurat.active_assay
     if graph_name is None:
+        # Seurat's `graph.name %||% paste0(DefaultAssay(object), "_snn")`, with
+        # no fall-back: clustering the unweighted `_nn` graph instead gives other
+        # clusters than any SNN graph would.
         graph_name = f"{assay_name}_snn"
-        if graph_name not in seurat.graphs:
-            # Try knn graph
-            graph_name = f"{assay_name}_nn"
 
     if graph_name not in seurat.graphs:
         raise KeyError(
-            f"Graph '{graph_name}' not found. Run find_neighbors() first."
+            f"Graph '{graph_name}' not found. Run find_neighbors() first, or name "
+            "the graph with graph_name."
         )
 
     graph = seurat.graphs[graph_name]

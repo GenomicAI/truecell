@@ -337,6 +337,18 @@ def _order_like_seurat(results: pd.DataFrame) -> pd.DataFrame:
     return results.iloc[np.lexsort((-gap, results["p_val"].to_numpy(float)))]
 
 
+_TESTS = ("wilcox", "t", "bimod", "LR", "negbinom", "poisson", "mast", "deseq2", "roc")
+
+
+def _check_test_use(test_use: str) -> None:
+    """Stop on a test truecell does not have, before any work is done (#182)."""
+    if test_use not in _TESTS:
+        raise ValueError(
+            f"Unsupported test_use: {test_use!r}. Use 'wilcox', 't', 'bimod', "
+            "'LR', 'negbinom', 'poisson', 'mast', 'deseq2', or 'roc'."
+        )
+
+
 def find_markers(
     seurat,
     ident_1: Union[str, list[str]],
@@ -413,6 +425,7 @@ def find_markers(
     keeps ``p_val`` a p-value. The ``min_pct`` pre-filter already removes most
     such genes before either rule could fire.
     """
+    _check_test_use(test_use)
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
@@ -687,6 +700,12 @@ def find_all_markers(
     the two clusters whose membership matched Seurat exactly the filtered table
     reproduces Seurat's gene set exactly (151 and 242 genes).
 
+    A ``test_use`` truecell does not have stops before any cluster is tested.
+    A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
+    left out with a ``RuntimeWarning`` naming it and the reason, as Seurat
+    warns "When testing A versus all"; other errors are raised. An empty table
+    warns "No DE genes identified", as Seurat's does.
+
     Within each cluster, rows follow Seurat 5.5.1's
     ``order(p_val, -abs(pct.1 - pct.2))``, which is how :func:`find_markers`
     returns them. The tie-break matters: Wilcoxon p-values tie at 0 for the
@@ -700,6 +719,8 @@ def find_all_markers(
     it was passed, so an explicit 0.01 is swapped too; truecell does the same.
     """
     clusters = sorted(set(str(i) for i in seurat.idents), key=ident_sort_key)
+    _check_test_use(test_use)
+    not_tested: list[tuple[str, str]] = []
     all_results = []
 
     for cluster in clusters:
@@ -723,10 +744,13 @@ def find_all_markers(
                 df["cluster"] = cluster
                 df["gene"] = df.index
                 all_results.append(df)
-        except Exception as e:
-            print(f"Warning: cluster {cluster} marker finding failed: {e}")
+        except ValueError as e:
+            # Seurat's FindAllMarkers catches each cluster's error and reports
+            # it once the loop is done; a print could not be caught or tested.
+            not_tested.append((cluster, str(e)))
 
     if not all_results:
+        _warn_not_tested(not_tested, empty=True)
         return pd.DataFrame(
             columns=["p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj", "cluster", "gene"]
         )
@@ -744,11 +768,24 @@ def find_all_markers(
             combined = combined[(auc > thresh) | (auc < 1 - thresh)]
         else:
             combined = combined[combined["p_val"] < return_thresh]
+    _warn_not_tested(not_tested, empty=combined.empty)
     if test_use == "roc":
         cols = ["cluster", "gene", "myAUC", "avg_diff", "power", "avg_log2FC",
                 "pct.1", "pct.2"]
         return combined[[c for c in cols if c in combined.columns]]
     return combined[["cluster", "gene", "p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj"]]
+
+
+def _warn_not_tested(not_tested: list[tuple[str, str]], empty: bool) -> None:
+    """Seurat's ``.FindAllMarkersBuildTable`` warnings, in its order: "No DE
+    genes identified" for an empty table, then one per cluster not tested.
+    (Seurat skips both when ``only.pos = TRUE`` leaves rows; truecell does not.)"""
+    if empty:
+        warnings.warn("No DE genes identified", RuntimeWarning, stacklevel=3)
+    for cluster, message in not_tested:
+        warnings.warn(
+            f"The test was not performed when testing {cluster} versus all: "
+            f"{message}", RuntimeWarning, stacklevel=3)
 
 
 def find_conserved_markers(
@@ -790,6 +827,7 @@ def find_conserved_markers(
     across levels), sorted by ``combined_p_val``. Only genes that are markers in
     all levels are returned.
     """
+    _check_test_use(test_use)
     from scipy.stats import combine_pvalues
 
     if grouping_var not in seurat.meta_data.columns:

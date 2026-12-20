@@ -68,19 +68,27 @@ renamed to `sketched_assay` (default `"sketch"`) so the provenance is visible, a
 
 ## `project_data` does three things
 
-1. **PCA** — every full-dataset cell is pushed through the sketch's loadings →
-   `full.reductions[full_reduction]`.
-2. **UMAP** — when `project_umap=True` and the sketch has a fitted UMAP model →
-   `full.reductions[full_umap_reduction]`.
-3. **Labels** — when `refdata=` is given: a weighted k-nearest-neighbour vote
-   *inside the projected reduction*, with the sketch's own rows as reference
-   (Seurat's `TransferSketchLabels`). Written to `full.meta_data`.
+1. **PCA** — every full-dataset cell's `data` is scaled with the **sketch's**
+   means and SDs and pushed through the sketch's loadings →
+   `full.reductions[full_reduction]`. The full object needs no `scale.data`;
+   scale the sketch, not the full data. `dims=` picks the dimensions.
+2. **Labels** — when `refdata=` is given: a weighted vote over each cell's
+   `k_weight` nearest sketch cells *inside the projected reduction*, with the
+   sketch's own rows as reference (Seurat's `TransferSketchLabels`). Written to
+   `full.meta_data`.
+3. **UMAP** — when `project_umap=True` and the sketch has a fitted UMAP model:
+   the model places each cell from those same neighbours, as many as it was
+   trained with → `full.reductions[full_umap_reduction]`. With `k_weight`
+   below the model's `n_neighbors` it places from `k_weight` and warns, as
+   Seurat does.
 
-Step 3 is deliberately **not** the anchor path. Finding anchors between the
+Step 2 is deliberately **not** the anchor path. Finding anchors between the
 sketch and the full dataset costs exactly what sketching exists to avoid — on a
-million-cell object the anchor route is unusable, not merely different. Given the
-same sketch, truecell and Seurat project the same label onto 99.2 % of cells, at
-matching accuracy.
+million-cell object the anchor route is unusable, not merely different. Given
+Seurat's own sketch, with exact neighbours on both sides, truecell gives every
+one of ifnb's 13,999 cells Seurat's label (99.7 % against Seurat's default,
+approximate, search). An SCTransform sketch or full object is refused, and
+`k_weight` must be between 2 and the sketch's cell count.
 
 `project_data` takes no `seed`: the label vote is deterministic.
 
@@ -93,7 +101,8 @@ matching accuracy.
   knob; the default is fine unless leverage looks degenerate.
 
 Measured against Seurat: exact-regime Spearman **1.000000**; projected label
-accuracy 0.9074 in truecell and 0.9029 in Seurat, each from its own sketch.
+accuracy 0.8985 in truecell and 0.9070 in Seurat 6.0.1, each from its own
+sketch (the draws differ), and 0.9067 in both from Seurat's sketch.
 
 **Cautionary note from this feature's own history.** `project_data` scored
 *above* Seurat while it was broken. A divergence that flatters the port is a
