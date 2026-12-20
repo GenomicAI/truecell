@@ -128,6 +128,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   case match compares names as text, where R reads each one as a regular
   expression.
 
+- **BREAKING: `CC_GENES` is Seurat's `cc.genes.updated.2019` (#202).** It said
+  it was, but mixed Seurat's two lists: its S list was `cc.genes` with MCM7 in
+  place of MCM2, and five of its symbols (MLF1IP, RPA2, BRIP1, FAM64A, HN1)
+  were the old names, which data with current symbols does not have. Both of
+  Seurat's lists now ship, equal to the Seurat package's (checked in the tests):
+  `truecell.module_score.CC_GENES_UPDATED_2019`, the default and still
+  `CC_GENES`, and `CC_GENES_2016`, Seurat's `cc.genes`, for data annotated with
+  the older symbols. `cell_cycle_scoring`'s default calls change. PBMC 3k is
+  such data: after the usual QC, 1,186 / 985 / 467 cells in G1 / S / G2M became
+  1,106 / 1,025 / 507, and the default lists now lack 5 S and 11 G2/M genes
+  there (7 and 10 before). The cell-cycle tutorial's R side now scores Seurat's
+  own list and stops unless it is the one truecell scored; on THP-1 per-cell
+  phase agreement with R is 95.98 % (it was 95.86 %).
+
 ### Fixed
 
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step

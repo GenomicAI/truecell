@@ -1,0 +1,16 @@
+#!/usr/bin/env Rscript
+# Seurat's two bundled cell-cycle gene lists, for tests/test_cc_genes.py (#202).
+#
+#   Rscript tests/data/make_seurat_cc_genes.R tests/data/seurat_cc_genes.json
+#
+# `cc.genes` is the Tirosh et al. (2016) list as Seurat first shipped it;
+# `cc.genes.updated.2019` renames symbols HGNC has since changed. Both are data
+# in the installed Seurat package, so this reads nothing from the network.
+suppressPackageStartupMessages({library(Seurat); library(jsonlite)})
+out <- commandArgs(trailingOnly = TRUE)[1]
+lists <- list(
+  seurat_version = as.character(packageVersion("Seurat")),
+  cc.genes = Seurat::cc.genes,
+  cc.genes.updated.2019 = Seurat::cc.genes.updated.2019
+)
+writeLines(toJSON(lists, auto_unbox = TRUE, pretty = TRUE), out)
