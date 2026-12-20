@@ -139,7 +139,7 @@ run_ica(seurat, nics=50, features=None, assay=None, reduction_name="ica",
         reduction_key="IC_", seed=42, layer="scale.data", max_iter=200) -> None
 run_spca(seurat, graph, npcs=50, features=None, assay=None, reduction_name="spca",
          reduction_key="SPC_", seed=42, layer="scale.data") -> None     # graph is required
-run_tsne(seurat, dims=None, reduction="pca", n_components=2, perplexity=30.0,
+run_tsne(seurat, dims=range(5), reduction="pca", n_components=2, perplexity=30.0,
          reduction_name="tsne", reduction_key="tSNE_", seed=42, assay=None) -> None
 run_umap(seurat, dims=None, reduction="pca", graph=None, n_components=2,
          n_neighbors=30, min_dist=0.3, metric="cosine", reduction_name="umap",
@@ -150,16 +150,18 @@ glm_pca(seurat, n_components=10, features=None, assay=None, reduction_name="glmp
         seed=42) -> None
 jack_straw(seurat, reduction="pca", dims=20, num_replicate=100, prop_freq=0.01,
            layer="scale.data", seed=42) -> JackStrawData
-score_jackstraw(seurat, reduction="pca", dims=None, score_thresh=1e-5) -> np.ndarray
+score_jackstraw(seurat, reduction="pca", dims=5, score_thresh=1e-5) -> np.ndarray
 ```
 
 `run_umap` takes **either** `dims=` on a reduction **or** `graph=` (a graph name),
-matching `RunUMAP`'s two modes. `glm_pca` runs on `counts`, not scaled data.
+matching `RunUMAP`'s two modes, and raises with neither or both: like `RunUMAP` it
+has no default `dims`. `find_neighbors` uses the first 10 dimensions and
+`run_tsne` the first 5 unless told otherwise, Seurat's `1:10` and `1:5`. `glm_pca` runs on `counts`, not scaled data.
 
 ## Graphs and clustering
 
 ```python
-find_neighbors(seurat, dims=None, k_param=20, assay=None, reduction="pca",
+find_neighbors(seurat, dims=range(10), k_param=20, assay=None, reduction="pca",
                graph_name=None, return_neighbor=False, compute_snn=None,
                prune_snn=1/15, seed=42) -> None
 ```
@@ -289,7 +291,8 @@ mixscape_lda(seurat, labels="gene", nt_class="NT", assay="PRTB", de_assay="RNA",
 load_xenium(path, assay="Xenium", fov="fov", fov_column=None, project="Xenium",
             keep_controls=False)
 load_visium(path, assay="Spatial", project="Visium", image=True,
-            image_resolution="lowres", filter_by_tissue=True, slice_name="slice1")
+            image_resolution="lowres", filter_by_tissue=True, slice_name="slice1",
+            filename="filtered_feature_bc_matrix.h5")
 load_cosmx(path, expr_file=None, meta_file=None, assay="Nanostring", fov="fov",
            fov_column=None, project="CosMx")
 load_merscope(path, expr_file=None, meta_file=None, assay="Vizgen", fov="fov",

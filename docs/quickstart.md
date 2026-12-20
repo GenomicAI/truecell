@@ -109,7 +109,10 @@ variances agree to three decimals; see [Fidelity](fidelity.md#what-actually-diff
 
 !!! warning "`dims` is 0-based here, 1-based in R"
     `range(10)` and `1:10` are the same ten PCs. This is the one indexing
-    difference in the API, and it follows Python rather than R on purpose.
+    difference in the API, and it follows Python rather than R on purpose. The
+    two plots that title their panels by PC, `dim_heatmap` and
+    `viz_dim_loadings`, take PC numbers as Seurat does: `dims=[1, 2]` is PCs 1
+    and 2.
 
 !!! tip "Use `nn.method = \"rann\"` when comparing against R"
     Seurat's default neighbour search is `annoy`, which is approximate; truecell's

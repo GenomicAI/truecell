@@ -64,7 +64,7 @@ from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
 from .assay5 import Assay5
-from .preprocessing import _regress_out
+from .preprocessing import _latent_design, _regress_out
 
 _SQRT2PI = np.sqrt(2.0 * np.pi)
 # R's bandwidths.c cuts the kernel off at sqrt(DELMAX) standard deviations.
@@ -574,7 +574,11 @@ def sctransform(
     n_features  : number of variable features by residual variance (default 3000).
     min_cells   : drop genes detected in fewer than this many cells (default 5).
     vars_to_regress : metadata columns (e.g. 'percent.mt') regressed out of the
-                  Pearson residuals, mirroring SCTransform's vars.to.regress.
+                  Pearson residuals, mirroring SCTransform's vars.to.regress;
+                  fitted as :func:`scale_data` fits them (text and categorical
+                  columns as one indicator per level; a missing or infinite
+                  value raises). A name not in the meta data raises before
+                  the model is fitted, as SCTransform stops.
     clip_range  : residual clip for ``scale.data``; default (-√(N/30), √(N/30)).
                   Note this is *not* the clip used when ranking variable features
                   — see below.
@@ -606,6 +610,11 @@ def sctransform(
     counts = counts.tocsc() if sp.issparse(counts) else sp.csc_matrix(counts)
     cell_names = seurat.cell_names()
     G_all, N = counts.shape
+    # The covariates are checked before the model is fitted, as SCTransform
+    # checks them: a name not in the meta data stops it.
+    design = (_latent_design(seurat.meta_data, vars_to_regress, cell_names,
+                             function="sctransform")
+              if vars_to_regress else None)
 
     # Drop genes detected in too few cells.
     nnz_per_gene = np.diff(counts.tocsr().indptr)
@@ -756,8 +765,8 @@ def sctransform(
     resid = np.clip((y - mu) / np.sqrt(var), clip_lo, clip_hi)
     scale_feats = [genes[i] for i in top_sorted]
 
-    if vars_to_regress:
-        resid = _regress_out(resid, seurat.meta_data, list(vars_to_regress), scale_feats)
+    if design is not None:
+        resid = _regress_out(resid, design)
 
     sct = Assay5(
         layers={"counts": corrected, "data": _log1p_sparse(corrected)},

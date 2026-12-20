@@ -39,9 +39,11 @@ makes them interchangeable behind one call.
 
 - `group_by=` is **required for every method**, not just Harmony.
 - `new_reduction` defaults to the method name (`"harmony"`, `"cca"`, `"rpca"`).
-- Downstream steps must be pointed at it: `find_neighbors(reduction="harmony")`
-  and `run_umap(reduction="harmony")`. Forgetting that is the single most common
-  way to "integrate" and see no change.
+- Downstream steps must be pointed at it: `find_neighbors(reduction="harmony",
+  dims=range(30))` and `run_umap(reduction="harmony", dims=range(30))`.
+  Forgetting that is the single most common way to "integrate" and see no
+  change. Like Seurat, `run_umap` has no default `dims`, and `find_neighbors`
+  uses the first 10 dimensions unless told otherwise.
 
 Harmony directly:
 

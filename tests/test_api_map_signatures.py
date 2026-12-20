@@ -47,9 +47,11 @@ def _calls(text: str):
 
 
 def _value(node: ast.expr):
-    """A default as the map writes it: a literal, ``inf``, a tuple, or ``1/15``."""
+    """A default as the map writes it: a literal, ``inf``, a tuple, ``1/15``, or ``range(10)``."""
     if isinstance(node, ast.Name) and node.id == "inf":
         return math.inf
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range":
+        return range(*(_value(arg) for arg in node.args))
     if isinstance(node, ast.Tuple):
         return tuple(_value(item) for item in node.elts)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
