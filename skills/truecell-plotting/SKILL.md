@@ -96,7 +96,9 @@ outlier cell flattens the whole colour scale. As in Seurat, a quantile is taken 
 the cells that express the feature, the values above zero, so it suits a gene detected
 in a few percent of cells too. If two cutoffs leave no range, for instance when every
 expressing cell has the same value, `feature_plot` warns and draws the feature over
-its own range.
+its own range. Left out, the cutoffs are the feature's minimum and maximum, as in
+Seurat, so a module score, a residual or a PC is coloured over its whole range, not
+from 0, and the cells drawn grey are those at its minimum.
 
 `do_heatmap` reads `scale.data` by default, so the genes you pass must have been
 scaled. If your heatmap is empty, that is usually why: `scale_data` defaults to

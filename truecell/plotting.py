@@ -845,10 +845,16 @@ def feature_plot(
     features    : gene name(s) or metadata column(s) to plot
     reduction   : which reduction to use ("umap", "pca", …)
     order       : plot cells with highest expression on top
-    min_cutoff  : expression at or below this is drawn as not expressed (grey). A
-                  number, or a quantile such as ``"q05"``; default 0.
+    min_cutoff  : values at or below this are drawn grey, at the bottom of the
+                  scale. A number, or a quantile such as ``"q05"``; default the
+                  feature's minimum, as in Seurat, so the scale of a module score,
+                  a residual or a PC starts at its lowest value and that of
+                  ``nFeature_RNA`` at its fewest genes. For a gene in ``data``
+                  that is 0, the cells that do not express it.
     max_cutoff  : expression above this takes the top of the colour scale. A number,
                   or a quantile such as ``"q95"``; default the feature's maximum.
+                  The scale spans the values once clipped to the two cutoffs, as
+                  Seurat's does, so a cutoff beyond the data's range has no effect.
                   As in Seurat, a quantile is taken over the cells that express the
                   feature (values above zero), so ``"q05"``/``"q95"`` suit a gene
                   detected in a few percent of cells. If the two cutoffs leave the
@@ -897,26 +903,33 @@ def feature_plot(
 
         # Cutoffs from every cell, not the panel's subset — that is what makes
         # the row comparable.
-        vmin = 0.0 if min_cutoff is None else _set_quantile(min_cutoff, expr)
-        vmax = float(expr.max()) if max_cutoff is None else _set_quantile(max_cutoff, expr)
-        if not vmax > vmin and expr.max() > 0:
+        # Seurat's FeaturePlot: a cutoff left as NA is the feature's minimum or
+        # maximum (#209), not 0.
+        lo, hi = float(expr.min()), float(expr.max())
+        vmin = lo if min_cutoff is None else _set_quantile(min_cutoff, expr)
+        vmax = hi if max_cutoff is None else _set_quantile(max_cutoff, expr)
+        # Seurat clips the values to the cutoffs and its scale spans what is
+        # left, so a cutoff beyond the data does not stretch the scale.
+        vmin, vmax = max(vmin, lo), min(vmax, hi)
+        if not vmax > vmin and hi > lo:
             # The feature varies, so it is the cutoffs that left the scale no range:
             # one colour for every cell, and nothing to tell the plot is wrong.
             warnings.warn(
                 f"feature_plot: for {feat!r}, min_cutoff={min_cutoff!r} and "
                 f"max_cutoff={max_cutoff!r} give {vmin:.3g} and {vmax:.3g}, which leaves "
                 f"the colour scale no range. Drawing it over the feature's own range, "
-                f"0 to {expr.max():.3g}, instead.",
+                f"{lo:.3g} to {hi:.3g}, instead.",
                 stacklevel=2,
             )
-            vmin, vmax = 0.0, float(expr.max())
+            vmin, vmax = lo, hi
         vmax = max(vmax, vmin + 1e-9)
 
         for ci, (level, in_panel) in enumerate(cells):
             ax = axes_flat[fi * len(cells) + ci]
 
-            # R Seurat default: non-expressing (zero) cells rendered in light gray,
-            # expressing cells drawn on top sorted by expression level.
+            # Cells at or below the bottom of the scale (for a gene in data, the
+            # ones not expressing it) in light grey, as Seurat's gradient starts;
+            # the rest drawn on top, sorted by value.
             zero_mask = (expr <= vmin) & in_panel
             nonzero_mask = (expr > vmin) & in_panel
             ax.scatter(emb[zero_mask, 0], emb[zero_mask, 1],

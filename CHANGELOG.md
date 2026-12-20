@@ -452,6 +452,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning, where they were NaN. Checked against Seurat 6.0.1's `DotPlot()$data`
   in both modes (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker
   dot plot is redrawn.
+- **BREAKING: `feature_plot`'s colour scale starts at the feature's minimum
+  (#209).** It started at 0 whatever the values, so a module score, a residual
+  or a PC drew every cell at or below 0 in the same grey (53 % of the cells for
+  the issue's score), and `nFeature_RNA`'s scale spent its lower part on values
+  no cell had. Left out, `min_cutoff` and `max_cutoff` are now the feature's
+  minimum and maximum, as in Seurat's `FeaturePlot`, and a cutoff beyond the
+  data no longer stretches the scale: Seurat clips to the cutoffs and spans
+  what is left. Genes in `data`, whose minimum is 0, draw as before. Checked
+  against the limits of Seurat 6.0.1's colour scale
+  (`tests/data/make_feature_plot_reference.R`).
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now
