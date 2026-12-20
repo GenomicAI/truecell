@@ -54,6 +54,7 @@ this model wrong once are pinned separately in
 """
 from __future__ import annotations
 
+import warnings
 from typing import Any, Optional
 
 import numpy as np
@@ -471,6 +472,68 @@ def _correct_counts(
     return sp.vstack(blocks, format="csc")
 
 
+def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
+    """The assay an SCT assay was fitted on, or None if ``assay_obj`` is not one.
+
+    Read from its models (``umi_assay``, Seurat's ``umi.assay``), then from
+    ``assay_orig``; an assay named "SCT" with neither falls back to "RNA", as
+    Seurat's literal rule does. A recorded source that is the assay itself is
+    passed over: a second call before #185 recorded one. Models fitted on
+    different assays (after a merge) stop with prep_sct_find_markers' error."""
+    models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
+    named = {str(m["umi_assay"]) for m in models.values()
+             if isinstance(m, dict) and m.get("umi_assay")}
+    named.discard(name)
+    if len(named) > 1:
+        raise ValueError(
+            "Multiple UMI assays are used for SCTransform: "
+            + ", ".join(sorted(named))
+            + ". Pass assay= the assay holding the raw counts to model.")
+    if named:
+        return named.pop()
+    orig = getattr(assay_obj, "assay_orig", None)
+    if models and orig and str(orig) != name:
+        return str(orig)
+    if name == "SCT" and "RNA" in assays:
+        return "RNA"
+    return None
+
+
+def _counts_assay_for_sctransform(seurat, assay: str | None) -> str:
+    """The assay sctransform reads counts from (#185).
+
+    An SCT assay's counts are already corrected; fitting a model on them gives
+    a different result from fitting the raw counts again. Seurat's default
+    (``assay = "RNA"``) never reads them, and an explicit ``assay = "SCT"``
+    is switched to RNA with a warning. truecell's default is the active assay,
+    so an active SCT assay is followed back to its source the same way, and
+    so is a chain of them (an SCT assay fitted on another's corrected counts,
+    which a second call before #185 made)."""
+    name = assay or seurat.active_assay
+    if name not in seurat.assays:
+        raise KeyError(f"Assay {name!r} not found. The object has {list(seurat.assays)}.")
+    source = _sct_source_assay(seurat.assays[name], name, seurat.assays)
+    seen = {name}
+    while source is not None and source in seurat.assays and source not in seen:
+        seen.add(source)
+        upstream = _sct_source_assay(seurat.assays[source], source, seurat.assays)
+        if upstream is None or upstream in seen:
+            break
+        source = upstream
+    if source is None or source == name:
+        return name
+    if source not in seurat.assays:
+        raise ValueError(
+            f"The {name!r} assay holds sctransform's corrected counts, made from "
+            f"the {source!r} assay, which this object no longer has. Pass "
+            f"assay= the assay holding the raw counts.")
+    if assay is not None:
+        warnings.warn(
+            f"Running SCTransform on the {source} assay while default assay is {name}.",
+            UserWarning, stacklevel=3)
+    return source
+
+
 def sctransform(
     seurat,
     assay: Optional[str] = None,
@@ -491,10 +554,20 @@ def sctransform(
     """Run SCTransform and attach a normalized assay.
 
     Mirrors R's ``SCTransform(object)``. Fits the regularized NB model on the
-    active assay's counts and stores the result as ``new_assay_name`` ("SCT").
+    raw counts of ``assay`` (below) and stores the result as
+    ``new_assay_name`` ("SCT").
 
     Parameters
     ----------
+    assay       : the assay whose counts are modelled. Default: the active
+                  assay, or, when that is an assay ``sctransform`` made, the
+                  assay its model was fitted on, so a second call fits the raw
+                  counts again rather than the corrected ones. Naming an SCT
+                  assay does the same, with Seurat's warning. (Seurat's default
+                  is ``"RNA"`` whatever the active assay, and it switches only
+                  an assay literally named "SCT"; truecell follows any assay
+                  ``sctransform`` made, and a chain of them, back to the raw
+                  counts.)
     n_cells     : cells subsampled for parameter estimation (Seurat default 5000).
     n_genes     : genes used for step-1 estimation, sampled to spread evenly over
                   expression (Seurat default 2000). ``None`` uses every gene.
@@ -520,7 +593,7 @@ def sctransform(
     if vst_flavor not in ("v1", "v2"):
         raise ValueError(f"vst_flavor must be 'v1' or 'v2', got {vst_flavor!r}")
 
-    umi_assay_name = assay or seurat.active_assay
+    umi_assay_name = _counts_assay_for_sctransform(seurat, assay)
     src = seurat.assays[umi_assay_name]
     # A layer may be dense, sparse, or an on-disk LazyMatrix — `sp.csc_matrix`
     # is what accepts all three, so keep `issparse` as the discriminator below.
@@ -700,6 +773,7 @@ def sctransform(
         feature_names=list(genes),
         cell_names=list(cell_names),
         key=f"{new_assay_name.lower()}_",
+        assay_orig=umi_assay_name,  # Seurat's SCTAssay(assay.orig = assay)
     )
     sct.set_layer_data("scale.data", sp.csc_matrix(resid), feature_names=scale_feats)
     sct._scaled_features = scale_feats

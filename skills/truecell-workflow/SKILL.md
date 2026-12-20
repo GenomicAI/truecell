@@ -106,6 +106,10 @@ truecell.run_pca(obj, n_pcs=50)                # then continue with more PCs, e.
 SCTransform normally supports **more PCs** downstream (30 rather than 10) because
 the residuals carry more usable structure.
 
+Running `sctransform` again (say, to add a covariate) refits the raw counts of
+the assay the SCT model came from, even though SCT is now the active assay.
+Seurat gets the same result because its default is always `assay = "RNA"`.
+
 Regressing covariates out:
 
 ```python
