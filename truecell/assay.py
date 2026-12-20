@@ -288,7 +288,8 @@ class Assay(KeyMixin):
         )
 
         def _sub(mat):
-            if is_matrix_empty(mat):
+            # An assay without features still has a column per cell to drop.
+            if mat is None or mat.shape != (len(self._feature_names), len(self._cell_names)):
                 return mat
             return mat[row_idx, :][:, col_idx]
 
@@ -369,7 +370,9 @@ class Assay(KeyMixin):
             mats = []
             for a in all_assays:
                 m = a.counts if layer_name == "counts" else a.data
-                if m is None or is_matrix_empty(m):
+                # Not "is it empty": a subset may leave an assay no cells, or no
+                # features, and its matrices are then empty but not missing.
+                if m is None or m.shape != (len(a._feature_names), len(a._cell_names)):
                     return None
                 mats.append(_rows_placed(m, list(a._feature_names), features))
             if any(sp.issparse(m) for m in mats):

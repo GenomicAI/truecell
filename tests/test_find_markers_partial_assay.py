@@ -184,6 +184,58 @@ def test_subset_keeps_the_cells_each_assay_has(order, use_v5):
 
 
 @pytest.mark.parametrize("use_v5", [True, False])
+def test_a_merge_split_by_object_merges_again(use_v5):
+    """One part has no protein cells. For v3 that read as an assay without
+    counts, and the merge stopped. Seurat keeps the protein over its 80 cells."""
+    merged = _merged("second", use_v5)
+    without = set(R["cells_without"])
+    merged.meta_data["half"] = [f"M1{i % 2}" if c in without else "M2"
+                                for i, c in enumerate(merged.cell_names())]
+    parts = tc.split_object(merged, "half")
+    again = parts["M10"].merge([parts["M2"], parts["M11"]])
+    assert again.assays["ADT"].cells() == R["cells_with"]
+    assert again.assays["ADT"].features() == PROTEINS
+    for layer in ("counts", "data"):
+        np.testing.assert_array_equal(
+            again.assays["ADT"].layer_data(layer).toarray(),
+            merged.assays["ADT"].layer_data(layer).toarray())
+    both_without = parts["M10"].merge(parts["M11"])
+    assert both_without.assays["ADT"].cells() == []
+    assert both_without.assays["ADT"].features() == PROTEINS
+    pd.testing.assert_frame_equal(
+        tc.find_markers(_labelled(again), "x", "y", **EVERY),
+        tc.find_markers(_merged("alone"), "x", "y", **EVERY))
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_subset_takes_the_features_each_assay_has(use_v5):
+    merged = _merged("second", use_v5)
+    both = merged.subset(features=["g2", "P1"])
+    assert both.assays["RNA"].features() == ["g2"]
+    assert both.assays["ADT"].features() == ["P1"]
+    rna = merged.subset(features=["g2", "g1"])
+    assert sorted(rna.assays["RNA"].features()) == ["g1", "g2"]
+    assert rna.assays["ADT"].features() == []
+    assert rna.assays["ADT"].cells() == R["cells_with"]
+    fewer = rna.subset(cells=merged.cell_names()[15:60])
+    assert fewer.assays["ADT"].cells() == R["cells_with"][:35]
+    assert fewer.assays["ADT"].layer_data("counts").shape == (0, 35)
+    again = rna.merge(_with_protein(use_v5).rename_cells([f"n{i}" for i in range(80)]))
+    counts = again.assays["ADT"].layer_data("counts").toarray()
+    assert again.assays["ADT"].features() == PROTEINS
+    np.testing.assert_array_equal(counts, np.hstack([np.zeros((6, 80)), np.asarray(R["counts"])]))
+
+
+def test_a_v3_subset_still_refuses_names_nothing_has():
+    merged = _merged("second", use_v5=False)
+    with pytest.raises(ValueError, match="'nope' is not in list"):
+        merged.subset(features=["g2", "nope"])
+    merged.meta_data.index = [f"s_{c}" for c in merged.cell_names()]
+    with pytest.raises(ValueError, match="is not in list"):
+        merged.subset(cells=merged.cell_names()[:30])
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
 @pytest.mark.parametrize("marker_call", [
     lambda o: tc.find_markers(o, "x", "y", **EVERY),
     lambda o: tc.find_all_markers(o, **EVERY),
@@ -192,7 +244,8 @@ def test_an_assay_named_unlike_the_object_is_not_read_by_position(marker_call, u
     obj = _merged("alone")
     make = tc.create_assay5_object if use_v5 else tc.create_assay_object
     obj.assays["ADT"] = make(counts=obj.assays["ADT"].layer_data("counts"),
-                             feature_names=PROTEINS)
+                             feature_names=PROTEINS,
+                             cell_names=list(np.array([f"cell_{i}" for i in range(80)])))
     with pytest.raises(ValueError, match=rf"the assay names its cells 'cell_0', ... and the "
                                          rf"object '{R['cells_with'][0]}'"):
         marker_call(obj)

@@ -1019,9 +1019,12 @@ def _cells_held(seurat, assay_name: str) -> set[str]:
     names, object_names = seurat.assays[assay_name].cells(), seurat.cell_names()
     held = set(names) & set(object_names)
     if not held and names and object_names:
+        # .item(): a name from a NumPy array would print as np.str_('cell_0').
+        first, other = (n.item() if isinstance(n, np.generic) else n
+                        for n in (names[0], object_names[0]))
         raise ValueError(
             f"No cell of assay {assay_name!r} is in the object: the assay names its "
-            f"cells {names[0]!r}, ... and the object {object_names[0]!r}, .... Create "
+            f"cells {first!r}, ... and the object {other!r}, .... Create "
             "the assay with the object's cell names (cell_names=), and keep them as "
             "the metadata's index."
         )

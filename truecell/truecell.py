@@ -599,11 +599,20 @@ class Truecell:
         cells = index[positions].tolist()
 
         new_meta = self.meta_data.iloc[positions].copy()
-        # An assay may hold only some of the object's cells, as after a merge.
+        # An assay may hold only some of the object's cells, as after a merge,
+        # and each has its own features: ask each for what it has. An assay that
+        # has none of the object's cells is misnamed, and a feature no assay has
+        # is a mistake; both are passed on, for the assay to refuse if it does.
+        known = {f for a in self.assays.values() for f in a.features()}
         new_assays = {}
         for name, a in self.assays.items():
-            held = set(a.cells())
-            new_assays[name] = a.subset(cells=[c for c in cells if c in held], features=features)
+            own_cells, own_features = set(a.cells()), set(a.features())
+            misnamed = bool(own_cells) and own_cells.isdisjoint(index)
+            new_assays[name] = a.subset(
+                cells=cells if misnamed else [c for c in cells if c in own_cells],
+                features=None if features is None else
+                [f for f in features if f in own_features or f not in known],
+            )
         new_ident = self._subset_idents(self._active_ident, positions)
         new_reductions = {name: r.subset(cells=cells) for name, r in self.reductions.items()}
         new_images = {name: img.subset(cells) for name, img in self.images.items()}

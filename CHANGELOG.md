@@ -881,8 +881,9 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   `ValueError`, where Seurat stops too, and `find_all_markers` leaves that cluster
   out with a warning. A layer that lacks some of the cells compared raises, and so
   does an assay whose cell names are not the object's, such as one made without
-  `cell_names`, which used to be read by position. `subset` on an object with v3
-  assays keeps the cells each assay has, as it does for v5.
+  `cell_names`, which used to be read by position. On such a merge with v3
+  assays, `subset` keeps the cells and features each assay has, as it does for
+  v5, and an object split or subset until an assay has no cells merges again.
 - **`prep_sct_find_markers` skipped when it should not, and `subset` left the SCT
   models stale.** The skip rule was Seurat 5.5.1's: it skipped whenever every stored
   depth was above the observed minimum, which is the state after a subset removes the
