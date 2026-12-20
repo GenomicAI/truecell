@@ -156,7 +156,7 @@ in itself, but it changes which genes a later stage sees, which is why reference
 regenerated together rather than piecemeal.
 
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
-draws control genes at random: per-cell phase calls come out 95.9 % concordant,
+draws control genes at random: per-cell phase calls come out 96.0 % concordant,
 the rate two NumPy seeds agree with each other, and the continuous scores
 correlate at Pearson ≥ 0.997. JackStraw permutes.
 Differences here get proved distribution-against-distribution over matched seeds,

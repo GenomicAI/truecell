@@ -18,7 +18,7 @@ depth or its genes' baseline abundance.
   put on the same footing.
 - **`cell_cycle_scoring`** ↔ `CellCycleScoring` — module scoring applied to the
   Tirosh 2016 S and G2/M gene sets (Seurat's `cc.genes.updated.2019`), then a
-  discrete `Phase` per cell: `G1` when both scores are ≤ 0, else whichever of
+  discrete `Phase` per cell: `G1` when both scores are below 0, else whichever of
   S / G2M is larger.
 
 > **Why this tutorial exists.** `add_module_score` / `cell_cycle_scoring` landed
@@ -41,13 +41,18 @@ Both tools read the **same GEO counts** the Mixscape tutorial caches. THP-1
 divides actively in culture, so a real minority of cells sit in S and G2/M:
 
 ```
-~18.4k genes × 20,729 cells   ·   G1 72% / S 15% / G2M 13%
+~18.4k genes × 20,729 cells   ·   G1 71% / S 16% / G2M 13%
 ```
 
 To rule out gene-list drift as a second source of divergence, the Python run
 writes the exact S / G2M / interferon gene symbols it resolved against the assay
-to `figures_cellcycle/*.txt`, and the R script reads them back — so the only
-thing left to differ is the control-gene RNG. The dataset also ships Papalexi's
+to `figures_cellcycle/*.txt`. The R script takes Seurat's own
+`cc.genes.updated.2019`, keeps the genes the assay has, and stops unless they
+are exactly the Python run's S and G2/M lists (41 of 43 and 52 of 54 genes:
+THP-1's annotation has no UHRF1 or CASP8AP2, and has PIMREG and JPT1 only under
+their old names, FAM64A and HN1); it reads the
+interferon program back as written. So the only thing left to differ is the
+control-gene RNG. The dataset also ships Papalexi's
 own published `Phase` (from their Seurat run); we keep it for a bonus external
 sanity check, but the controlled comparison is truecell vs a fresh R
 `CellCycleScoring` on identical input.
@@ -92,15 +97,18 @@ normalize_data(obj, assay="RNA")
 `CellCycleScoring` writes `S.Score` / `G2M.Score` / `Phase`; `AddModuleScore`
 scores any program — here a compact interferon-response signature, apt for a
 dataset whose screen targets interferon-γ regulators. Both tools score the
-**same resolved gene lists** (written by the Python run).
+**same resolved gene lists**: Seurat's `cc.genes.updated.2019` on both sides,
+checked to match, and the interferon program written by the Python run.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
 <tr><td>
 
 ```r
-s   <- readLines("figures_cellcycle/s_genes.txt")
-g2m <- readLines("figures_cellcycle/g2m_genes.txt")
+s   <- intersect(cc.genes.updated.2019$s.genes, rownames(obj))
+g2m <- intersect(cc.genes.updated.2019$g2m.genes, rownames(obj))
+stopifnot(identical(s, readLines("figures_cellcycle/s_genes.txt")),
+          identical(g2m, readLines("figures_cellcycle/g2m_genes.txt")))
 ifn <- readLines("figures_cellcycle/ifn_genes.txt")
 
 obj <- CellCycleScoring(obj, s.features = s, g2m.features = g2m)
@@ -127,7 +135,7 @@ add_module_score(obj, features={"IFN.Response": ifn})
 ## Step 3 · Read the scores
 
 The classic read is `S.Score` against `G2M.Score`, coloured by the assigned
-phase: G1 cells cluster near the origin (both scores ≤ 0), S cells fan out along
+phase: G1 cells cluster near the origin (both scores below 0), S cells fan out along
 the x-axis, G2/M cells up the y-axis.
 
 <table>
@@ -151,9 +159,9 @@ the flat all-G1 that resting PBMCs would give:
 
 | phase | Truecell | R Seurat |
 |-------|---:|---:|
-| G1 | 70.3 % | 70.8 % |
-| S | 16.9 % | 16.5 % |
-| G2M | 12.7 % | 12.8 % |
+| G1 | 70.8 % | 71.1 % |
+| S | 16.4 % | 16.3 % |
+| G2M | 12.8 % | 12.7 % |
 
 `add_module_score` on the interferon program produces the expected distribution —
 most cells near zero, a positive tail of responders:
@@ -170,27 +178,31 @@ extremely tightly, and the discrete phase is robust to the residual wobble:
 
 | metric | Pearson | Spearman |
 |--------|---:|---:|
-| `S.Score` | **0.9975** | 0.9766 |
-| `G2M.Score` | **0.9990** | 0.9773 |
+| `S.Score` | **0.9973** | 0.9757 |
+| `G2M.Score` | **0.9990** | 0.9776 |
 | `IFN.Response` (`add_module_score`) | **0.9995** | 0.9993 |
 
-> **Per-cell Phase concordance: 0.9586 (19,870 / 20,729 cells).**
+> **Per-cell Phase concordance: 0.9598 (19,896 / 20,729 cells).**
 > (Agreement with Papalexi's *published* phase — a different pipeline — is 0.86,
 > for context.)
 
-### Why per-cell agreement is lower than it was
+### Why per-cell agreement stops near 96 %
 
 `CellCycleScoring` draws as many control genes per scored gene as the smaller
-gene set has: 40 here, the S genes found on this panel. truecell used to pass
-`AddModuleScore`'s own 100. Matching Seurat moved the phase split onto R's
-(72.4 / 15.1 / 12.5 % became 70.3 / 16.9 / 12.7 %, against R's 70.8 / 16.5 /
-12.8 %) and lowered per-cell agreement from 96.62 % to 95.86 %.
+gene set has: 41 here, the S genes found on this panel. truecell used to pass
+`AddModuleScore`'s own 100. Matching Seurat moved the phase split onto R's: at
+100 controls truecell calls 73.9 / 13.9 / 12.2 % of cells G1 / S / G2M, at 41
+it calls 70.8 / 16.4 / 12.8 %, against R's 71.1 / 16.3 / 12.7 %.
 
-The lower number is the ceiling the control draw sets, not a regression. With 40
-controls, truecell agrees with *itself* across four NumPy seeds 95.75–95.88 % of
-the time, and with R 95.86–95.99 %. With 100 it agreed with itself 97.64–97.90 %
-but with R only 96.44–96.79 %, a point short of its own ceiling. That point was
+About 96 % is the ceiling the control draw sets. With 41 controls, truecell
+agrees with *itself* across four NumPy seeds (1 to 4) 95.78–96.06 % of the
+time, and with R 95.82–95.98 %: as often as with itself. With 100 it agrees with
+itself 97.65–97.80 %, but with R only 95.79–96.23 %, short of its own ceiling by
 the parameter difference.
+
+These numbers are on Seurat's `cc.genes.updated.2019`. Until truecell's
+`CC_GENES` became that list (#202), it mixed Seurat's two lists, and both
+tools scored truecell's mix.
 
 ### Taking the RNG out, so the algorithm can be checked exactly
 
@@ -223,16 +235,16 @@ exhausts the largest.
 ### Three programs in one call, at non-default settings
 
 Everything above runs one program at a time at `nbin = 24`, with `ctrl` at
-Seurat's 40 for the cell cycle and 100 for the interferon program. Scoring
+Seurat's 41 for the cell cycle and 100 for the interferon program. Scoring
 S, G2/M and interferon in a single call at `nbin = 12, ctrl = 40` exercises both
-the multi-program path and settings nothing had used: Pearson 0.9972 / 0.9988 /
-0.9986, with column order preserved. Order is the part worth pinning — programs
+the multi-program path and settings nothing had used: Pearson 0.9972 / 0.9989 /
+0.9984, with column order preserved. Order is the part worth pinning — programs
 are identified by position alone, so a transposition would leave every
 correlation high and every label wrong.
 
 The scores correlate at Pearson ≥ 0.997 — the algorithm is faithfully ported, and
 the only reason the numbers are not bit-identical is the random control set.
-**95.86 % of cells get the same phase call**, and the ~4.1 % that differ sit right
+**95.98 % of cells get the same phase call**, and the ~4.0 % that differ sit right
 on the phase boundary (`S.Score` or `G2M.Score` near 0), where the small
 RNG-driven score shift tips the discrete call one way or the other — the same
 boundary-sensitivity as Mixscape's weak guides. **No defect found**:
