@@ -733,6 +733,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   feature with no value above 0, which R gives as `NA`, clips nothing, where
   0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
   scale (`tests/data/make_feature_plot_reference.R`).
+- **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
+  by layer (#210).** A gene not in `scale.data`, such as one outside the
+  variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
+  a row of zeros, which reads as "not expressed". It is now left out with
+  Seurat's warning naming it, and if no gene is left `do_heatmap` raises
+  `ValueError`, as `DoHeatmap` stops. Every
+  layer was clipped at 2.5; now `scale.data` is clipped at 2.5 and any other
+  layer at 6, Seurat's defaults, with the new `disp_min` and `disp_max` to set
+  them. The colour scale spans the clipped values, as Seurat's does, where it
+  was fixed at -2.5 to 2.5: on the PBMC 3k marker heatmap it now runs from
+  about -0.7 to 2.5, so most cells are blue where they were near white, as
+  they are purple in Seurat's. With `disp_min` above `disp_max` every value
+  becomes `disp_min`, as Seurat's `MinMax` leaves it. The colour bar reads
+  "Expression" on every layer, as Seurat's does; it read "Scaled expression" on
+  `scale.data`. A gene listed twice is drawn once, and within a
+  group the cells keep their order in the object, as in Seurat. Checked against
+  Seurat 6.0.1's `DoHeatmap` (`tests/data/make_do_heatmap_reference.R`). The
+  three marker heatmaps of the PBMC 3k and 8k tutorials are redrawn.
 - **`generics.loadings` and `generics.stdev` work on the object (#196).** They
   raised `NotImplementedError` on a `Truecell`, although `generics.embeddings`
   took the object and a reduction name. All three now take the object as

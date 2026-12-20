@@ -108,8 +108,9 @@ are drawn dark grey and left out of the scale; a feature with one value in every
 gets Seurat's "All cells have the same value" warning.
 
 `do_heatmap` reads `scale.data` by default, so the genes you pass must have been
-scaled. If your heatmap is empty, that is usually why: `scale_data` defaults to
-the variable features, and your marker list may reach outside them.
+scaled. `scale_data` defaults to the variable features, and a marker list may
+reach outside them: those genes are left out with a warning naming them, as in
+Seurat, and if none is left it raises `ValueError`. Scale them too:
 
 ```python
 truecell.scale_data(obj, features=list(set(truecell.generics.variable_features(obj)) | set(genes)))
@@ -181,7 +182,7 @@ for gene in genes:
 | Nothing displays | The function returns a figure; it does not call `plt.show()`. |
 | `ModuleNotFoundError: matplotlib` | Install `truecell[analysis]`. |
 | Hangs or errors in CI / headless | Set `matplotlib.use("Agg")` before importing pyplot. |
-| `do_heatmap` blank | Genes not in `scale.data` — see above. |
+| `do_heatmap` warns that features were omitted, or raises | Genes not in `scale.data` — see above. |
 | Colour scale washed out | One outlier cell; use `min_cutoff="q05"`, `max_cutoff="q95"`. They are taken over the cells expressing the gene, as in Seurat, so a sparse gene is fine. |
 | Plotting protein shows RNA | Pass `assay="ADT"`; there is no default-assay switch. |
 | Spatial plot mirrored | Toggle `flip_y`. |
