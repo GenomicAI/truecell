@@ -10,7 +10,8 @@
 # checks the merge and not variable-feature selection.
 #
 # Also recorded: repeated cell names, add.cell.ids, a feature-metadata column
-# two objects both have, and images of two objects with the same project.
+# two objects both have, images of two objects with the same project, and an
+# SCTransform assay that one or both objects have.
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -92,6 +93,26 @@ fm <- merge(fa, fb)[["RNA"]][[]]
 out$feature_meta <- list(features = I(rownames(fm)), foo = fm$foo, onlya = fm$onlya)
 # Two objects with the same project: images are numbered by object.
 out$same_project_images <- I(Images(suppressWarnings(merge(with_fov(fa, "fov"), with_fov(fb, "fov")))))
+
+# An SCT assay one object has is kept as it is, whichever object that is; only a
+# merge of two SCT assays loses the variable features.
+sct <- function(cells, project) {
+  suppressWarnings(SCTransform(CreateSeuratObject(x[, cells], project = project),
+                               variable.features.n = 20, min_cells = 1, verbose = FALSE))
+}
+s1 <- sct(1:150, "S1"); s2 <- sct(261:400, "S2")
+plain <- CreateSeuratObject(x[, 151:200], project = "P")
+assay <- function(o) {
+  a <- o[["SCT"]]
+  list(variable = I(VariableFeatures(a)), cells = I(colnames(a)),
+       scaled = I(rownames(GetAssayData(a, layer = "scale.data"))),
+       models = I(names(slot(a, "SCTModel.list"))), default_layer = DefaultLayer(a))
+}
+out$sct <- list(
+  alone = assay(s1), other = assay(s2),
+  first = assay(suppressWarnings(merge(s1, plain))),
+  second = assay(suppressWarnings(merge(plain, s1))),
+  both = assay(suppressWarnings(merge(s1, s2))))
 
 write_json(out, file.path(here, "merge_r_reference.json"), digits = NA, auto_unbox = TRUE)
 cat("wrote merge_r_reference.json\n")

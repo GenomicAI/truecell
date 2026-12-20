@@ -1061,7 +1061,10 @@ def _pair_weight_embedding(
     from .reduction import run_pca
 
     # Prefixed, so a barcode both objects use names two cells, not one.
-    merged = ref_obj.merge([query_obj], add_cell_ids=["ref", "query"])
+    with warnings.catch_warnings():
+        # A scale.data only one of them has is dropped, and made again below.
+        warnings.filterwarnings("ignore", message=r"Layer\(s\) .* are not in every assay")
+        merged = ref_obj.merge([query_obj], add_cell_ids=["ref", "query"])
     scale_data(merged, features=features)
     run_pca(merged, n_pcs=dims, features=features, reduction_name="_weights", seed=seed)
     emb = merged.reductions["_weights"].cell_embeddings

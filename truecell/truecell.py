@@ -799,10 +799,8 @@ def _image_renamed(img, mapping: dict[str, str]):
     """``img`` with its cells renamed by ``mapping`` (old name to new)."""
     if all(old == new for old, new in mapping.items()):
         return img
-    # An image's rename_cells takes one new name per cell it lists: every
-    # boundary's cells where it can list them all, else its default boundary's.
-    cells = img.all_cells() if hasattr(img, "all_cells") else img.cells()
-    return img.rename_cells([mapping.get(c, c) for c in cells])
+    # An image's rename_cells takes one new name per cell in all_cells().
+    return img.rename_cells([mapping.get(c, c) for c in img.all_cells()])
 
 
 def create_truecell_object(

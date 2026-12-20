@@ -196,3 +196,72 @@ def test_images_of_objects_with_the_same_project_are_numbered():
         obj.images["fov"] = create_fov(pd.DataFrame(
             {"x": np.arange(1.0, n + 1), "y": np.zeros(n), "cell": obj.cell_names()}), assay="RNA")
     assert list(fa.merge(fb).images) == R["same_project_images"]
+
+
+def _sct_object(key, project):
+    """An object whose SCT assay has the features R's SCTransform gave ``key``;
+    the values are made up, as the test checks what the merge keeps."""
+    spec = R["sct"][key]
+    obj = _plain_counts(spec["cells"], project)
+    genes = obj.get_assay().features()
+    counts = obj.get_assay().layer_data("counts")
+    residuals = np.random.default_rng(len(spec["cells"])).normal(
+        size=(len(spec["scaled"]), len(spec["cells"])))
+    sct = tc.Assay5(
+        layers={"counts": counts, "data": counts.copy(), "scale.data": residuals},
+        feature_names=genes, cell_names=list(spec["cells"]),
+        layer_features={"scale.data": list(spec["scaled"])},
+        misc={"SCTModel.list": {name: {"cell_attributes": pd.DataFrame(
+            {"umi": 1.0}, index=list(spec["cells"]))} for name in spec["models"]}})
+    sct.default_layer = spec["default_layer"]
+    sct.variable_features = list(spec["variable"])
+    obj.assays["SCT"] = sct
+    return obj
+
+
+def _plain_counts(cells, project):
+    counts, genes, all_cells = read_10x(DATA / "transfer")
+    col = {c: i for i, c in enumerate(all_cells)}
+    return tc.create_truecell_object(counts[:, [col[c] for c in cells]], feature_names=genes,
+                                     cell_names=list(cells), project=project)
+
+
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_an_sct_assay_one_object_has_is_kept_as_it_is(order):
+    """It lost its variable features: the rule for a merge of SCT assays, which
+    leaves none, also took an SCT assay merged with nothing."""
+    taken = set(R["sct"]["alone"]["cells"])
+    others = [c for c in read_10x(DATA / "transfer")[2] if c not in taken][:20]
+    s1, plain = _sct_object("alone", "S1"), _plain_counts(others, "P")
+    before = s1.assays["SCT"]
+    merged = (s1.merge(plain) if order == "first" else plain.merge(s1)).assays["SCT"]
+    want = R["sct"][order]
+    assert list(merged.variable_features) == want["variable"] == list(before.variable_features)
+    assert merged.cells() == want["cells"]
+    assert list(merged.features("scale.data")) == want["scaled"]
+    assert list(merged.misc["SCTModel.list"]) == want["models"]
+    assert merged.default_layer == want["default_layer"]
+    for layer in before.layers:
+        np.testing.assert_array_equal(_dense(merged.layer_data(layer)),
+                                      _dense(before.layer_data(layer)))
+    pd.testing.assert_frame_equal(merged.meta_data, before.meta_data)
+
+
+def test_an_sct_assay_one_object_has_follows_add_cell_ids():
+    s1 = _sct_object("alone", "S1")
+    cells = s1.cell_names()
+    plain = _plain_counts(R["sct"]["other"]["cells"], "P")
+    merged = s1.merge(plain, add_cell_ids=["x", "y"]).assays["SCT"]
+    renamed = [f"x_{c}" for c in cells]
+    assert merged.cells() == renamed
+    assert list(merged.misc["SCTModel.list"]["model1"]["cell_attributes"].index) == renamed
+    assert list(merged.variable_features) == R["sct"]["alone"]["variable"]
+    assert s1.assays["SCT"].cells() == cells   # the input keeps its own names
+
+
+def test_two_sct_assays_merge_without_variable_features():
+    merged = _sct_object("alone", "S1").merge(_sct_object("other", "S2")).assays["SCT"]
+    want = R["sct"]["both"]
+    assert list(merged.variable_features) == want["variable"] == []
+    assert merged.cells() == want["cells"]
+    assert list(merged.misc["SCTModel.list"]) == want["models"]

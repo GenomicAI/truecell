@@ -532,6 +532,9 @@ class StdAssay(KeyMixin, ABC):
         each column from the last object, so ``VariableFeatures`` of a merge is
         the last object's.
 
+        An assay merged with none (``y=[]``, an assay only one object has) keeps
+        everything, its variable features included, with its cells renamed.
+
         SCTransform assays (every assay holds SCT models) follow Seurat's
         ``merge.SCTAssay``: ``scale.data`` keeps the genes every assay scaled,
         and the merge has no variable features. Seurat also recomputes the
@@ -560,6 +563,9 @@ class StdAssay(KeyMixin, ABC):
         namers = [namer(i) for i in range(len(all_assays))]
         new_cell_names = [namers[i](c) for i, a in enumerate(all_assays)
                           for c in a._all_cell_names]
+        # merge.Seurat takes an assay only one object has as it is.
+        if not others:
+            return self.rename_cells(new_cell_names)
         features = list(dict.fromkeys(f for a in all_assays for f in a._all_feature_names))
 
         # The first assay's layers in its own order. A set here gave an order,
@@ -573,7 +579,7 @@ class StdAssay(KeyMixin, ABC):
                 f"Layer(s) {dropped} are not in every assay being merged, so the "
                 f"merge drops them. Run normalize_data or scale_data on the merged "
                 f"object to make them again over every cell.",
-                stacklevel=2,
+                skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),),
             )
         sct = all(a.misc.get("SCTModel.list") for a in all_assays)
         new_layers: dict = {}

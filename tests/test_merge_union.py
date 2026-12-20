@@ -17,6 +17,9 @@ import scipy.sparse as sp
 
 import truecell as tc
 from truecell.anchors import _pair_weight_embedding
+from truecell.spatial.centroids import create_centroids
+from truecell.spatial.fov import FOV
+from truecell.spatial.segmentation import create_segmentation
 
 
 def _counts(n_genes, n_cells, seed):
@@ -243,6 +246,46 @@ def test_the_weight_embedding_does_not_depend_on_shared_barcodes():
     np.testing.assert_allclose(
         _pair_weight_embedding(ref, twin, features, dims=5, seed=0),
         _pair_weight_embedding(ref, query, features, dims=5, seed=0), rtol=1e-10, atol=1e-12)
+
+
+def test_the_dropped_layer_warning_points_at_the_callers_line():
+    genes = [f"g{i}" for i in range(10)]
+    a, b = _obj(genes, [f"a{i}" for i in range(6)]), _obj(genes, [f"b{i}" for i in range(4)])
+    tc.normalize_data(a)
+    with pytest.warns(UserWarning, match="are not in every assay") as caught:
+        a.merge(b)
+    assert [w.filename for w in caught] == [__file__]
+
+
+def test_the_weight_embedding_does_not_warn_about_a_layer_it_makes_again():
+    """integrate_data's weight step scales the pair itself, so a scale.data
+    only one object has is nothing to tell the user about."""
+    genes = [f"g{i}" for i in range(40)]
+    ref = _obj(genes, [f"c{i}" for i in range(30)], seed=1)
+    query = _obj(genes, [f"q{i}" for i in range(20)], seed=2)
+    for o in (ref, query):
+        tc.normalize_data(o)
+    want = _pair_weight_embedding(ref, query, genes[:30], dims=5, seed=0)
+    tc.scale_data(ref, features=genes)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        got = _pair_weight_embedding(ref, query, genes[:30], dims=5, seed=0)
+    np.testing.assert_allclose(got, want, rtol=1e-10, atol=1e-12)
+
+
+def test_merge_renames_the_cells_only_an_images_outlines_hold():
+    """A segmentation may hold cells the centroids do not; they are prefixed
+    too, or the outline would no longer belong to a cell of the merge."""
+    genes = [f"g{i}" for i in range(10)]
+    a, b = _obj(genes, [f"c{i}" for i in range(6)]), _obj(genes, [f"d{i}" for i in range(4)])
+    points = pd.DataFrame({"x": np.arange(6.0), "y": np.arange(6.0), "cell": a.cell_names()})
+    ring = pd.concat([points.assign(x=points.x + dx, y=points.y + dy)
+                      for dx, dy in ((0, 0), (0.4, 0), (0.4, 0.4))], ignore_index=True)
+    a.images["fov"] = FOV(boundaries={"centroids": create_centroids(points.iloc[:4]),
+                                      "segmentation": create_segmentation(ring)})
+    fov = a.merge(b, add_cell_ids=["x", "y"]).images["fov"]
+    assert fov.boundaries["centroids"].cells() == [f"x_c{i}" for i in range(4)]
+    assert sorted(fov.boundaries["segmentation"].cells()) == [f"x_c{i}" for i in range(6)]
 
 
 def test_dense_layers_are_zero_where_an_assay_lacks_a_gene():
