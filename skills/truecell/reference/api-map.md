@@ -227,7 +227,7 @@ integrate_layers(seurat, method="harmony", orig_reduction="pca", new_reduction=N
                  group_by=None, assay=None, **kwargs) -> None
 find_integration_anchors(objects, anchor_features=2000, reduction="cca", dims=30,
                          k_anchor=5, k_filter=200, k_score=30, reference=0,
-                         layer="scale.data", seed=42) -> IntegrationAnchors
+                         layer="scale.data", seed=42, scale=True) -> IntegrationAnchors
 select_integration_features(objects, nfeatures=2000, assay=None,
                             fvf_nfeatures=2000) -> list[str]
 integrate_data(anchors, new_assay="integrated", k_weight=100, sd_weight=1.0,

@@ -291,6 +291,14 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   query onto the reference with a Gaussian-weighted sum of anchor correction
   vectors and returns a merged object carrying an active `"integrated"` assay.
   Verified (`tests/test_integration.py`) to cluster by cell type, not batch.
+- **Anchor features (#174):** `find_integration_anchors` used only the anchor
+  features every object had already scaled, with no warning; it now scales
+  each object on all of them (`scale=True`), as `FindIntegrationAnchors` does,
+  and `scale=False` runs each pair on the features both objects scaled. Both
+  match Seurat 6.0.1's anchors on three batches with different variable
+  features, for v5 and v3 assays (`tests/test_integration_anchors_vs_seurat.py`).
+  Reciprocal PCA still computes each object's PCA itself, where Seurat uses
+  each object's own `pca` (#230).
 - **RPCA (found in T6, `integration_vignette.md`):** the `reduction="rpca"` path had
   two real defects the synthetic tests missed, **both now fixed** — a crash on
   unequal batch sizes (fixed in #41) and a 4× under-integration (batch-mix 0.222 →
