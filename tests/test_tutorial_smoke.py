@@ -138,9 +138,9 @@ def test_thp1_cellcycle_recovers_phases():
     THP-1 is a proliferating line, so cell_cycle_scoring should place a
     substantial minority of cells in S and G2/M — not collapse everything to G1
     (which a broken module score, e.g. all-zero, would do since G1 is the
-    both-scores-<=0 default). Also checks agreement with Papalexi's published
+    both-scores-below-0 default). Also checks agreement with Papalexi's published
     phase, a signal that the scoring is producing sensible values. Observed:
-    G1 0.72 / S 0.15 / G2M 0.13, published concordance 0.88.
+    G1 0.71 / S 0.16 / G2M 0.13, published concordance 0.86.
     """
     if not (DATA_ROOT / "thp1_eccite").is_dir():
         pytest.skip("dataset 'thp1_eccite' not cached")
@@ -150,10 +150,10 @@ def test_thp1_cellcycle_recovers_phases():
 
     _obj, summary = run_full(verbose=False)
     dist = summary["phase_distribution"].set_index("phase")
-    assert dist.loc["S", "fraction"] >= 0.08            # observed 0.15
+    assert dist.loc["S", "fraction"] >= 0.08            # observed 0.16
     assert dist.loc["G2M", "fraction"] >= 0.06          # observed 0.13
     assert dist.loc["G1", "fraction"] <= 0.90           # not collapsed to all-G1
-    assert summary["published_concordance"] >= 0.75     # observed 0.88
+    assert summary["published_concordance"] >= 0.75     # observed 0.86
 
 
 def test_pbmc3k_dimreduc_extras_hold_up():
