@@ -203,7 +203,9 @@ def test_object_has_orig_ident(small_seurat):
     # The first column of every Seurat object's metadata, and the default
     # identity class; scripts group and split on it.
     assert small_seurat.meta_data.columns[0] == "orig.ident"
-    assert set(small_seurat.meta_data["orig.ident"]) == {"TestProject"}
+    # The fixture's cells are cell_0 .. cell_19, and Seurat 6.0.1 takes the
+    # text before the first "_" (names.field = 1): "cell", not the project.
+    assert set(small_seurat.meta_data["orig.ident"]) == {"cell"}
 
 
 def test_add_meta_data_accepts_a_plain_vector(small_seurat):

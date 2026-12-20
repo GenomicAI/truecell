@@ -41,7 +41,7 @@ obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
 obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object
 obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object
-obj.rename_cells(new_names)          -> Truecell
+obj.rename_cells(new_names)          -> Truecell   # RenameCells(); NEW object, unique names
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
 obj.rename_idents(mapping)           -> Truecell           # RenameIdents()
@@ -168,6 +168,9 @@ sub = obj.subset(cells=list_of_barcodes)          # by barcode
 sub = obj.subset(idents=["0", "3"])               # by active identity
 sub = obj.subset(features=gene_list)              # by feature
 ```
+
+A barcode the object does not have, or an identity no cell carries, raises
+`KeyError`, naming it (Seurat stops on the identity and drops the barcode).
 
 `subset` returns a new object — this is the one place in the API where not
 rebinding is the bug. QC filtering is normally expressed as a boolean mask over
