@@ -459,7 +459,7 @@ def find_markers(
     # An assay may hold only some of the object's cells: merge keeps one that
     # only one object has. As in Seurat, only the assay's cells are compared,
     # and a group with none of them is an error.
-    held = set(assay_obj.cells())
+    held = _cells_held(seurat, assay_name)
     cells_1 = [c for c in cells_1 if c in held]
     cells_2 = [c for c in cells_2 if c in held]
     if not cells_1 or not cells_2:
@@ -739,6 +739,7 @@ def find_all_markers(
     """
     clusters = sorted(set(str(i) for i in seurat.idents), key=ident_sort_key)
     _check_test_use(test_use)
+    _cells_held(seurat, assay or seurat.active_assay)
     not_tested: list[tuple[str, str]] = []
     all_results = []
 
@@ -855,6 +856,7 @@ def find_conserved_markers(
             f"(columns: {list(seurat.meta_data.columns)})."
         )
 
+    _cells_held(seurat, assay or seurat.active_assay)
     cells = seurat.cell_names()
     group_of = seurat.meta_data.loc[cells, grouping_var].astype(str)
     levels = sorted(group_of.unique())
@@ -1006,6 +1008,26 @@ def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
     return (layer,)
 
 
+def _cells_held(seurat, assay_name: str) -> set[str]:
+    """The object's cells that an assay holds; none at all is an error.
+
+    An assay made without ``cell_names`` names its cells ``cell_0``, ..., and a
+    metadata table put back without its index names the object's 0, 1, .... The
+    two cannot be told apart from an assay of other cells, so neither is read by
+    position.
+    """
+    names, object_names = seurat.assays[assay_name].cells(), seurat.cell_names()
+    held = set(names) & set(object_names)
+    if not held and names and object_names:
+        raise ValueError(
+            f"No cell of assay {assay_name!r} is in the object: the assay names its "
+            f"cells {names[0]!r}, ... and the object {object_names[0]!r}, .... Create "
+            "the assay with the object's cell names (cell_names=), and keep them as "
+            "the metadata's index."
+        )
+    return held
+
+
 def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int]:
     """Where ``cells`` are among a layer's columns, which ``layer_cells`` name.
 
@@ -1018,8 +1040,8 @@ def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int
     if absent:
         raise ValueError(
             f"{len(absent)} of the {len(cells)} cells compared are not in the {what} "
-            f"({', '.join(map(str, absent[:3]))}{', ...' if len(absent) > 3 else ''}). "
-            "Make the layer again over every cell, with normalize_data or scale_data."
+            f"({', '.join(map(str, absent[:3]))}{', ...' if len(absent) > 3 else ''}), "
+            f"which covers {len(at)} cells of the assay."
         )
     return [at[c] for c in cells]
 

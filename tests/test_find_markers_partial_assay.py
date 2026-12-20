@@ -2,9 +2,8 @@
 
 `merge` keeps an assay only one object has, over that object's cells.
 find_markers took column positions from the object's cell list, so on such an
-assay it compared other cells than the ones asked for, or ran off the end. With
-the object that has the assay second in the merge, a comparison with p = 6e-8
-came out at 0.18, and a group with no cells in the assay got a full table.
+assay it compared other cells than the ones asked for, or ran off the end, and a
+group with no cells in the assay could get a full table.
 
 Checked against Seurat 6.0.1: `tests/data/make_merge_r_reference.R` merged 25
 cells without a protein assay and 80 with one, in that order. The numbers for
@@ -57,7 +56,8 @@ def _labelled(obj):
     # A covariate and a replicate that follow the cell, not its position.
     number = {c: i for i, c in enumerate(R["cells_without"] + R["cells_with"])}
     obj.meta_data["depth"] = [float(number[c] * 37 % 11) for c in obj.cell_names()]
-    obj.meta_data["donor"] = [f"d{number[c] % 3}" for c in obj.cell_names()]
+    # Not number % 3: a shift by 25 cells would only rename those donors.
+    obj.meta_data["donor"] = [f"d{number[c] * 37 % 11 % 3}" for c in obj.cell_names()]
     return obj
 
 
@@ -143,11 +143,59 @@ def test_find_all_markers_leaves_out_the_cluster_the_assay_has_no_cells_of(order
     pd.testing.assert_frame_equal(got, tc.find_all_markers(_merged("alone"), **kwargs))
 
 
+@pytest.mark.parametrize("use_v5", [True, False])
 @pytest.mark.parametrize("order", ["first", "second"])
-def test_find_conserved_markers_uses_the_assays_cells(order):
+def test_find_conserved_markers_uses_the_assays_cells(order, use_v5):
     want = tc.find_conserved_markers(_merged("alone"), "x", "donor", ident_2="y", **EVERY)
-    got = tc.find_conserved_markers(_merged(order), "x", "donor", ident_2="y", **EVERY)
+    got = tc.find_conserved_markers(_merged(order, use_v5), "x", "donor", ident_2="y", **EVERY)
     pd.testing.assert_frame_equal(got.loc[want.index], want)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_find_conserved_markers_skips_a_level_without_the_assay(use_v5):
+    merged = _merged("second", use_v5)
+    without = set(R["cells_without"])
+    merged.meta_data["batch"] = ["M1" if c in without else f"M2{i % 2}"
+                                 for i, c in enumerate(merged.cell_names())]
+    merged.idents = ["xy"[i % 2] if c in without else str(merged.idents[i])
+                     for i, c in enumerate(merged.cell_names())]
+    with pytest.warns(RuntimeWarning, match=r"Skipping batch='M1': No cells with ident x") as got:
+        table = tc.find_conserved_markers(merged, "x", "batch", ident_2="y", **EVERY)
+    assert len(got) == 1
+    assert {"M20_p_val", "M21_p_val"} <= set(table.columns)
+    assert "M1_p_val" not in table.columns
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_subset_keeps_the_cells_each_assay_has(order, use_v5):
+    """A v3 assay stopped at the first cell it did not have."""
+    merged = _merged(order, use_v5)
+    held = set(R["cells_with"])
+    for cells in (merged.cell_names()[15:95], R["cells_without"][:5]):
+        sub = merged.subset(cells=cells)
+        assert sub.assays["RNA"].cells() == sub.cell_names() == cells
+        want = [c for c in cells if c in held]
+        assert sub.assays["ADT"].cells() == want
+        column = {c: i for i, c in enumerate(R["cells_with"])}
+        np.testing.assert_array_equal(
+            np.asarray(sub.assays["ADT"].layer_data("counts").todense()),
+            np.asarray(R["counts"], dtype=float)[:, [column[c] for c in want]])
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("marker_call", [
+    lambda o: tc.find_markers(o, "x", "y", **EVERY),
+    lambda o: tc.find_all_markers(o, **EVERY),
+    lambda o: tc.find_conserved_markers(o, "x", "donor", ident_2="y", **EVERY)])
+def test_an_assay_named_unlike_the_object_is_not_read_by_position(marker_call, use_v5):
+    obj = _merged("alone")
+    make = tc.create_assay5_object if use_v5 else tc.create_assay_object
+    obj.assays["ADT"] = make(counts=obj.assays["ADT"].layer_data("counts"),
+                             feature_names=PROTEINS)
+    with pytest.raises(ValueError, match=rf"the assay names its cells 'cell_0', ... and the "
+                                         rf"object '{R['cells_with'][0]}'"):
+        marker_call(obj)
 
 
 @pytest.mark.parametrize("test", ["wilcox", "negbinom"])
@@ -174,16 +222,20 @@ def _with_layer_over(layer, keep):
 
 
 @pytest.mark.parametrize("layer, test", [
-    ("data", "wilcox"), ("counts", "negbinom"), ("counts", "deseq2")])
+    ("data", "wilcox"), ("data", "LR"), ("counts", "negbinom"), ("counts", "deseq2")])
 def test_a_layer_with_its_own_cells_is_read_by_its_own_names(layer, test):
     if test == "deseq2":
         pytest.importorskip("pydeseq2")
     ident = dict(zip(R["cells_without"] + R["cells_with"], R["idents"]))
     obj = _with_layer_over(layer, [c for c in R["cells_with"] if ident[c] != "z"])
+    # The covariate goes with the cell, so the columns must keep the cells' order.
+    kwargs = dict(EVERY, test_use=test)
+    if test in ("LR", "negbinom"):
+        kwargs["latent_vars"] = ["depth"]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        want = tc.find_markers(_merged("alone"), "x", "y", test_use=test, **EVERY)
-        got = tc.find_markers(obj, "x", "y", test_use=test, **EVERY)
+        want = tc.find_markers(_merged("alone"), "x", "y", **kwargs)
+        got = tc.find_markers(obj, "x", "y", **kwargs)
     pd.testing.assert_frame_equal(got, want)
     what = "layer tested" if layer == "data" else "counts layer"
     with pytest.raises(ValueError, match=rf"20 of the 20 cells compared are not in the {what}"

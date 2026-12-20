@@ -874,12 +874,15 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   have (#189).** It took column positions from the object's cell list, so on an
   assay that covers only part of the object it compared other cells, or stopped
   with an `IndexError`. `merge` now keeps such assays, a protein assay only one
-  object has for example: on a test merge the same comparison gave p = 6e-8 or
-  0.18, depending on the merge order, and a group with no cells in the assay got a
-  full table. Cells are now found by name in the layer read, for all nine tests,
-  and the table is Seurat 6.0.1's. A group with no cells in the assay raises
-  `ValueError`, where Seurat stops too; `find_all_markers` leaves that cluster out
-  with a warning. A layer that lacks some of the cells compared also raises.
+  object has for example, so a p-value could depend on the merge order, and a
+  group with no cells in the assay could get a full table. Cells are now found by
+  name in the layer read, whichever test is used; `wilcox` and `t` on such a merge
+  are checked against Seurat 6.0.1. A group with no cells in the assay raises
+  `ValueError`, where Seurat stops too, and `find_all_markers` leaves that cluster
+  out with a warning. A layer that lacks some of the cells compared raises, and so
+  does an assay whose cell names are not the object's, such as one made without
+  `cell_names`, which used to be read by position. `subset` on an object with v3
+  assays keeps the cells each assay has, as it does for v5.
 - **`prep_sct_find_markers` skipped when it should not, and `subset` left the SCT
   models stale.** The skip rule was Seurat 5.5.1's: it skipped whenever every stored
   depth was above the observed minimum, which is the state after a subset removes the

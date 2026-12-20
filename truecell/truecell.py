@@ -599,7 +599,11 @@ class Truecell:
         cells = index[positions].tolist()
 
         new_meta = self.meta_data.iloc[positions].copy()
-        new_assays = {name: a.subset(cells=cells, features=features) for name, a in self.assays.items()}
+        # An assay may hold only some of the object's cells, as after a merge.
+        new_assays = {}
+        for name, a in self.assays.items():
+            held = set(a.cells())
+            new_assays[name] = a.subset(cells=[c for c in cells if c in held], features=features)
         new_ident = self._subset_idents(self._active_ident, positions)
         new_reductions = {name: r.subset(cells=cells) for name, r in self.reductions.items()}
         new_images = {name: img.subset(cells) for name, img in self.images.items()}
