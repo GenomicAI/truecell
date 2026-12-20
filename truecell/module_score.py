@@ -101,10 +101,13 @@ def _resolve_symbols(genes, feat_names, search: bool, unresolved: list | None = 
     return resolved
 
 
-# Warnings point at the first caller outside truecell, so a programme with
+# Warnings point at the first caller outside truecell, so a program with
 # missing genes is reported at the user's add_module_score or
-# cell_cycle_scoring line.
-_PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
+# cell_cycle_scoring line. Not abspath'd: frame file names keep any `..` of the
+# sys.path entry truecell was imported through, as __file__ does. The trailing
+# separator keeps a user's `truecell_script.py` or a `truecellx` package from
+# matching too.
+_PACKAGE_DIR = os.path.join(os.path.dirname(__file__), "")
 
 
 def _warn(message: str) -> None:
@@ -114,7 +117,13 @@ def _warn(message: str) -> None:
 def _case_match(genes, feat_names) -> list[str]:
     """Seurat's ``CaseMatch``: each gene's case-insensitive matches, in
     feature order, one after another. Like R's (an ``unlist`` with no
-    ``unique``), a feature matched by two of the genes is listed twice."""
+    ``unique``), a feature matched by two of the genes is listed twice.
+
+    R matches each gene as a regular expression (``^gene$``), so a ``.`` in a
+    gene name matches any character there and ``HLA.A`` finds ``HLA-A``; here
+    names are compared as text, ignoring case only. R also fails outright when
+    a gene matches two features that differ only in case; here both are used.
+    """
     by_upper: dict[str, list[str]] = {}
     for f in feat_names:
         by_upper.setdefault(f.upper(), []).append(f)
@@ -122,13 +131,14 @@ def _case_match(genes, feat_names) -> list[str]:
 
 
 def _match_programs(programs, labels, feat_names, search: bool) -> list[list[str]]:
-    """Match each programme's genes to the assay's features as Seurat's
+    """Match each program's genes to the assay's features as Seurat's
     ``AddModuleScore`` does (#201).
 
-    Each programme with genes not in the assay warns with their names, and
-    keeps the rest once each (R's ``intersect``). If any programme is left
-    with none, every programme is matched again from its genes as given,
-    ignoring case (``CaseMatch``); a programme still empty after that raises.
+    Each program with genes not in the assay warns with their names, and
+    keeps the rest once each (R's ``intersect``). If any program is left
+    with none, every program is matched again from its genes as given,
+    ignoring case (``CaseMatch``, see :func:`_case_match` for where it
+    differs from R's); a program still empty after that raises.
     """
     feat_set = set(feat_names)
     used = []
@@ -154,14 +164,14 @@ def _match_programs(programs, labels, feat_names, search: bool) -> list[list[str
     if empty:
         _warn(
             "Could not find enough features in the object from the following "
-            f"feature lists: {', '.join(empty)}. Attempting to match case..."
+            f"feature lists: {', '.join(map(str, empty))}. Attempting to match case..."
         )
         used = [_case_match(genes, feat_names) for genes in programs]
         empty = [lab for lab, u in zip(labels, used) if not u]
         if empty:
             raise ValueError(
                 "The following feature lists do not have enough features "
-                f"present in the object: {', '.join(empty)}. None of their "
+                f"present in the object: {', '.join(map(str, empty))}. None of their "
                 "genes is in the assay, even ignoring case."
             )
     return used
@@ -192,8 +202,10 @@ def add_module_score(
     Genes not in the assay are left out with a ``RuntimeWarning`` naming them,
     and a gene listed twice counts once, as in Seurat. If a program is left
     with no genes, every program is matched again ignoring case, as Seurat
-    does, and a program still empty raises ``ValueError``: Seurat stops there
-    too, where truecell used to give every cell a score of 0.
+    does (as plain text, where R reads each gene as a regular expression), and
+    a program still empty raises ``ValueError`` before any column is written:
+    Seurat stops there too, where truecell used to give every cell a score of
+    0.
 
     Parameters
     ----------
