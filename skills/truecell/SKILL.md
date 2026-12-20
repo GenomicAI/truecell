@@ -54,7 +54,9 @@ Functions that compute a *result* rather than mutating return it: `find_markers`
 `leverage_score`, and every plotting function (→ `matplotlib.figure.Figure`).
 
 **2. `dims` is 0-based.** `range(10)` here is `1:10` in R. This is the one
-indexing difference in the API and it follows Python on purpose.
+indexing difference in the API and it follows Python on purpose. The two plots
+that title their panels by PC, `dim_heatmap` and `viz_dim_loadings`, take PC
+numbers as Seurat does (`dims=[1, 2]` is PCs 1 and 2) and refuse a 0.
 
 **3. Matrices are features × cells** — genes as rows, same as Seurat, transposed
 relative to AnnData/scanpy. `create_truecell_object(counts, ...)` expects

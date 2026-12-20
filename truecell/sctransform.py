@@ -8,7 +8,7 @@ genes as smooth functions of average expression, and the Pearson residuals of
 that model become the normalized (`scale.data`) values.
 
 The result is stored as a new assay (default name "SCT") with:
-  * ``scale.data`` — clipped Pearson residuals for the variable features,
+  * ``scale.data`` — clipped, centred Pearson residuals for the variable features,
   * ``data``       — log1p of the corrected counts (depth-adjusted),
   * ``counts``     — corrected counts,
 plus the residual-variance-ranked variable features.
@@ -54,6 +54,7 @@ this model wrong once are pinned separately in
 """
 from __future__ import annotations
 
+import warnings
 from typing import Any, Optional
 
 import numpy as np
@@ -63,7 +64,7 @@ from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
 from .assay5 import Assay5
-from .preprocessing import _regress_out
+from .preprocessing import _latent_design, _regress_out
 
 _SQRT2PI = np.sqrt(2.0 * np.pi)
 # R's bandwidths.c cuts the kernel off at sqrt(DELMAX) standard deviations.
@@ -471,6 +472,68 @@ def _correct_counts(
     return sp.vstack(blocks, format="csc")
 
 
+def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
+    """The assay an SCT assay was fitted on, or None if ``assay_obj`` is not one.
+
+    Read from its models (``umi_assay``, Seurat's ``umi.assay``), then from
+    ``assay_orig``; an assay named "SCT" with neither falls back to "RNA", as
+    Seurat's literal rule does. A recorded source that is the assay itself is
+    passed over: a second call before #185 recorded one. Models fitted on
+    different assays (after a merge) stop with prep_sct_find_markers' error."""
+    models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
+    named = {str(m["umi_assay"]) for m in models.values()
+             if isinstance(m, dict) and m.get("umi_assay")}
+    named.discard(name)
+    if len(named) > 1:
+        raise ValueError(
+            "Multiple UMI assays are used for SCTransform: "
+            + ", ".join(sorted(named))
+            + ". Pass assay= the assay holding the raw counts to model.")
+    if named:
+        return named.pop()
+    orig = getattr(assay_obj, "assay_orig", None)
+    if models and orig and str(orig) != name:
+        return str(orig)
+    if name == "SCT" and "RNA" in assays:
+        return "RNA"
+    return None
+
+
+def _counts_assay_for_sctransform(seurat, assay: str | None) -> str:
+    """The assay sctransform reads counts from (#185).
+
+    An SCT assay's counts are already corrected; fitting a model on them gives
+    a different result from fitting the raw counts again. Seurat's default
+    (``assay = "RNA"``) never reads them, and an explicit ``assay = "SCT"``
+    is switched to RNA with a warning. truecell's default is the active assay,
+    so an active SCT assay is followed back to its source the same way, and
+    so is a chain of them (an SCT assay fitted on another's corrected counts,
+    which a second call before #185 made)."""
+    name = assay or seurat.active_assay
+    if name not in seurat.assays:
+        raise KeyError(f"Assay {name!r} not found. The object has {list(seurat.assays)}.")
+    source = _sct_source_assay(seurat.assays[name], name, seurat.assays)
+    seen = {name}
+    while source is not None and source in seurat.assays and source not in seen:
+        seen.add(source)
+        upstream = _sct_source_assay(seurat.assays[source], source, seurat.assays)
+        if upstream is None or upstream in seen:
+            break
+        source = upstream
+    if source is None or source == name:
+        return name
+    if source not in seurat.assays:
+        raise ValueError(
+            f"The {name!r} assay holds sctransform's corrected counts, made from "
+            f"the {source!r} assay, which this object no longer has. Pass "
+            f"assay= the assay holding the raw counts.")
+    if assay is not None:
+        warnings.warn(
+            f"Running SCTransform on the {source} assay while default assay is {name}.",
+            UserWarning, stacklevel=3)
+    return source
+
+
 def sctransform(
     seurat,
     assay: Optional[str] = None,
@@ -487,24 +550,46 @@ def sctransform(
     vst_flavor: str = "v2",
     bw_adjust: float = 3.0,
     verbose: bool = False,
+    do_center: bool = True,
 ) -> "object":
     """Run SCTransform and attach a normalized assay.
 
     Mirrors R's ``SCTransform(object)``. Fits the regularized NB model on the
-    active assay's counts and stores the result as ``new_assay_name`` ("SCT").
+    raw counts of ``assay`` (below) and stores the result as
+    ``new_assay_name`` ("SCT").
 
     Parameters
     ----------
+    assay       : the assay whose counts are modelled. Default: the active
+                  assay, or, when that is an assay ``sctransform`` made, the
+                  assay its model was fitted on, so a second call fits the raw
+                  counts again rather than the corrected ones. Naming an SCT
+                  assay does the same, with Seurat's warning. (Seurat's default
+                  is ``"RNA"`` whatever the active assay, and it switches only
+                  an assay literally named "SCT"; truecell follows any assay
+                  ``sctransform`` made, and a chain of them, back to the raw
+                  counts.)
     n_cells     : cells subsampled for parameter estimation (Seurat default 5000).
     n_genes     : genes used for step-1 estimation, sampled to spread evenly over
                   expression (Seurat default 2000). ``None`` uses every gene.
     n_features  : number of variable features by residual variance (default 3000).
     min_cells   : drop genes detected in fewer than this many cells (default 5).
     vars_to_regress : metadata columns (e.g. 'percent.mt') regressed out of the
-                  Pearson residuals, mirroring SCTransform's vars.to.regress.
+                  Pearson residuals, mirroring SCTransform's vars.to.regress;
+                  fitted as :func:`scale_data` fits them (text and categorical
+                  columns as one indicator per level; a missing or infinite
+                  value raises). A name not in the meta data raises before
+                  the model is fitted, as SCTransform stops.
     clip_range  : residual clip for ``scale.data``; default (-√(N/30), √(N/30)).
                   Note this is *not* the clip used when ranking variable features
-                  — see below.
+                  — see below. The residuals are centred after the clip, as in
+                  Seurat, so a stored value can pass it by its gene's mean.
+    do_center   : subtract each gene's mean from the clipped residuals, as
+                  Seurat's ``do.center`` (default ``True``). ``False`` keeps
+                  them uncentred, as truecell did before 2.3; ``run_pca`` does
+                  not centre, so those give PCA an extra component. With
+                  ``vars_to_regress`` the regression centres them either way,
+                  as in Seurat.
     vst_flavor  : "v2" (default, as Seurat 5) or "v1". See the module docstring.
     bw_adjust   : multiplier on the Sheather-Jones smoothing bandwidth (R's 3).
     set_default : make the new assay the active assay.
@@ -516,7 +601,7 @@ def sctransform(
     if vst_flavor not in ("v1", "v2"):
         raise ValueError(f"vst_flavor must be 'v1' or 'v2', got {vst_flavor!r}")
 
-    umi_assay_name = assay or seurat.active_assay
+    umi_assay_name = _counts_assay_for_sctransform(seurat, assay)
     src = seurat.assays[umi_assay_name]
     # A layer may be dense, sparse, or an on-disk LazyMatrix — `sp.csc_matrix`
     # is what accepts all three, so keep `issparse` as the discriminator below.
@@ -533,6 +618,11 @@ def sctransform(
     counts = counts.tocsc() if sp.issparse(counts) else sp.csc_matrix(counts)
     cell_names = seurat.cell_names()
     G_all, N = counts.shape
+    # The covariates are checked before the model is fitted, as SCTransform
+    # checks them: a name not in the meta data stops it.
+    design = (_latent_design(seurat.meta_data, vars_to_regress, cell_names,
+                             function="sctransform")
+              if vars_to_regress else None)
 
     # Drop genes detected in too few cells.
     nnz_per_gene = np.diff(counts.tocsr().indptr)
@@ -681,16 +771,23 @@ def sctransform(
                         -30, 30))
     var = np.maximum(mu + mu * mu / theta_r[top_sorted, None], min_var)
     resid = np.clip((y - mu) / np.sqrt(var), clip_lo, clip_hi)
+    # Centred after the clip, as Seurat's SCTransform (do.center = TRUE): its
+    # residual matrix clips and then subtracts each gene's mean, so stored values
+    # can pass the clip by that mean. run_pca does not centre, so uncentred
+    # residuals gave PCA an extra component made of the gene means.
+    if do_center:
+        resid -= resid.mean(axis=1, keepdims=True)
     scale_feats = [genes[i] for i in top_sorted]
 
-    if vars_to_regress:
-        resid = _regress_out(resid, seurat.meta_data, list(vars_to_regress), scale_feats)
+    if design is not None:
+        resid = _regress_out(resid, design)
 
     sct = Assay5(
         layers={"counts": corrected, "data": _log1p_sparse(corrected)},
         feature_names=list(genes),
         cell_names=list(cell_names),
         key=f"{new_assay_name.lower()}_",
+        assay_orig=umi_assay_name,  # Seurat's SCTAssay(assay.orig = assay)
     )
     sct.set_layer_data("scale.data", sp.csc_matrix(resid), feature_names=scale_feats)
     sct._scaled_features = scale_feats

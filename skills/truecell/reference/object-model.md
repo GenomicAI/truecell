@@ -41,7 +41,7 @@ obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
 obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object
 obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object
-obj.rename_cells(new_names)          -> Truecell
+obj.rename_cells(new_names)          -> Truecell   # RenameCells(); NEW object, unique names
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
 obj.rename_idents(mapping)           -> Truecell           # RenameIdents()
