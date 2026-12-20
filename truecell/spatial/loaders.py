@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ..io import _read_10x_all_features
+from ..io import _read_10x_all_features, _read_10x_h5_all_features
 from .centroids import _auto_radius
 from .fov import create_fov, create_fovs
 
@@ -234,6 +234,31 @@ def load_xenium(
 # Visium
 # ---------------------------------------------------------------------------
 
+_VISIUM_H5 = "filtered_feature_bc_matrix.h5"
+
+
+def _read_visium_matrix(path: Path, filename: str):
+    """The spot matrix: the HDF5 file Seurat reads, or else the matrix folder (#215)."""
+    h5 = path / filename
+    named = filename != _VISIUM_H5           # only the default name falls back
+    if named and not h5.exists():
+        raise FileNotFoundError(f"No {filename} in {path}.")
+    mtx_dir = _first_existing(path, ["filtered_feature_bc_matrix", "raw_feature_bc_matrix"])
+    if h5.exists():
+        try:
+            import h5py  # noqa: F401
+        except ImportError:
+            if named or mtx_dir is None:
+                raise ImportError(f"Reading {h5.name} needs h5py: pip install h5py "
+                                  "(or truecell[anndata]).") from None
+        else:
+            return _read_10x_h5_all_features(h5)
+    if mtx_dir is None:
+        raise FileNotFoundError(
+            f"No filtered_feature_bc_matrix.h5 or filtered_feature_bc_matrix/ in {path}.")
+    return _read_10x_all_features(mtx_dir)
+
+
 def load_visium(
     path: Union[str, Path],
     assay: str = "Spatial",
@@ -242,11 +267,15 @@ def load_visium(
     image_resolution: str = "lowres",
     filter_by_tissue: bool = True,
     slice_name: str = "slice1",
+    filename: str = _VISIUM_H5,
 ):
     """Load a 10x Visium output into a Truecell object with spot coordinates.
 
     Expects:
-      * ``filtered_feature_bc_matrix/`` — 10x MTX triplet
+      * the count matrix: ``filtered_feature_bc_matrix.h5``, the file Seurat's
+        ``Load10X_Spatial`` reads by default, or the ``filtered_feature_bc_matrix/``
+        folder (an MTX triplet), which is read when there is no ``.h5`` file or
+        when ``h5py`` is not installed. Both hold the same matrix.
       * ``spatial/tissue_positions.csv`` (or ``tissue_positions_list.csv``) with
         barcode, in_tissue, array row/col and pixel row/col columns
 
@@ -266,6 +295,11 @@ def load_visium(
                        matching ``Read10X_Image``'s ``filter.matrix = TRUE``.
     slice_name       : key for the FOV in ``obj.images`` (default ``"slice1"``,
                        the name ``Load10X_Spatial`` uses).
+    filename         : the HDF5 matrix in ``path`` to read, as ``Load10X_Spatial``'s
+                       ``filename`` (default ``"filtered_feature_bc_matrix.h5"``).
+                       Needs ``h5py``, which the ``anndata`` extra installs.
+                       Without that file, or without ``h5py``, the default reads
+                       the matrix folder; any other name must exist.
 
     Notes
     -----
@@ -280,10 +314,7 @@ def load_visium(
     from .visium import VisiumV2, read_scale_factors, read_tissue_image
 
     path = Path(path)
-    mtx_dir = _first_existing(path, ["filtered_feature_bc_matrix", "raw_feature_bc_matrix"])
-    if mtx_dir is None:
-        raise FileNotFoundError(f"No filtered_feature_bc_matrix/ in {path}.")
-    counts, feats, cells = _read_10x_all_features(mtx_dir)
+    counts, feats, cells = _read_visium_matrix(path, filename)
 
     pos_file = _first_existing(path / "spatial",
                                ["tissue_positions.csv", "tissue_positions_list.csv"])

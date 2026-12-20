@@ -422,6 +422,31 @@ def read_10x_h5(
     return output
 
 
+def _read_10x_h5_all_features(filename: PathLike) -> Triple:
+    """One HDF5 matrix with every feature in file order, whatever its type.
+
+    For :func:`truecell.load_visium`, as :func:`_read_10x_all_features` is for a
+    matrix folder: the same matrix, features and barcodes, the names made unique
+    with R's ``make.unique``. A file with several genomes (Cell Ranger 2) is an
+    error, since there is no one matrix to read.
+    """
+    result = read_10x_h5(filename)
+    if isinstance(result, tuple):
+        return result
+    import h5py
+
+    with h5py.File(Path(filename), "r") as f:
+        if "matrix" not in f:
+            raise ValueError(f"{filename} holds several genomes ({', '.join(result)}); "
+                             "load_visium reads one matrix.")
+        g = f["matrix"]
+        shape = tuple(int(x) for x in g["shape"][()])
+        mat = sp.csc_matrix((g["data"][()], g["indices"][()], g["indptr"][()]), shape=shape)
+        features = _make_unique(_decode(g["features/name"][()]))
+        barcodes = _decode(g["barcodes"][()])
+    return mat, features, barcodes
+
+
 def read_10x_probe_metadata(data_dir: PathLike, filename: str = "raw_probe_bc_matrix.h5"):
     """Probe names and regions from a Cell Ranger probe-level HDF5 file.
 

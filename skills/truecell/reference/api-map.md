@@ -289,7 +289,8 @@ mixscape_lda(seurat, labels="gene", nt_class="NT", assay="PRTB", de_assay="RNA",
 load_xenium(path, assay="Xenium", fov="fov", fov_column=None, project="Xenium",
             keep_controls=False)
 load_visium(path, assay="Spatial", project="Visium", image=True,
-            image_resolution="lowres", filter_by_tissue=True, slice_name="slice1")
+            image_resolution="lowres", filter_by_tissue=True, slice_name="slice1",
+            filename="filtered_feature_bc_matrix.h5")
 load_cosmx(path, expr_file=None, meta_file=None, assay="Nanostring", fov="fov",
            fov_column=None, project="CosMx")
 load_merscope(path, expr_file=None, meta_file=None, assay="Vizgen", fov="fov",
