@@ -706,6 +706,17 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   `Assay5.subset` copied each model's cell table whole, so a subset could never
   lower the observed minimum; it now trims the table to the cells that remain and
   drops a model left with none, as `subset.SCTAssay` does.
+- **The sdist carried files its include list did not mean to.** The patterns
+  matched at any depth, so `README.md` also took `docs/tutorials/README.md`, the
+  tutorial benchmark README and the logo README, `truecell/` took the
+  `.claude/skills/truecell/` files, and `CHANGELOG.md` and `ROADMAP.md` took their
+  `docs/` symlinks: 9 entries, 166 KB. Each pattern is now anchored to the
+  project root. The wheel is unchanged.
+  - The sdist check now allows only the files the include list names, symlinks
+    included, and fails on anything else by name. Its old check, for
+    `tutorials/...` and figure folders, missed tutorial files outside the figure
+    folders: they reach the sdist through the `docs/tutorials` symlink, as
+    `docs/tutorials/...`, never as `tutorials/...`.
 
 ## [2.2.0] - 2026-12-06
 
