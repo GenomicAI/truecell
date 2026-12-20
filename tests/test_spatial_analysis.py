@@ -168,11 +168,19 @@ def test_add_module_score_search_writes_column():
     obj = create_truecell_object(counts, feature_names=feats,
                                cell_names=[f"c{i}" for i in range(40)])
     normalize_data(obj)
-    # aliases resolve only when search=True; missing → all-zero column
-    add_module_score(obj, {"hit": ["HLA.A", "CD8A"]}, nbin=3, ctrl=2, search=True, seed=1)
-    add_module_score(obj, {"miss": ["HLA.A", "CD8A"]}, nbin=3, ctrl=2, search=False, seed=1)
+    # Aliases resolve only when search=True. Without it a programme with no
+    # verbatim match is matched again ignoring case (#201): CD8A finds cd8a,
+    # and HLA.A finds nothing. Seurat's CaseMatch reads HLA.A as a regular
+    # expression and would find HLA-A too; truecell compares text.
+    with pytest.warns(RuntimeWarning) as w:
+        add_module_score(obj, {"hit": ["HLA.A", "CD8A"]}, nbin=3, ctrl=2, search=True, seed=1)
+    assert "attempting to find updated synonyms" in str(w[0].message)
+    with pytest.warns(RuntimeWarning) as w:
+        add_module_score(obj, {"miss": ["HLA.A", "CD8A"]}, nbin=3, ctrl=2, search=False, seed=1)
+    assert "Attempting to match case" in str(w[-1].message)
+    add_module_score(obj, {"cd8a": ["cd8a"]}, nbin=3, ctrl=2, seed=1)
     assert "hit" in obj.meta_data.columns
-    assert np.allclose(obj.meta_data["miss"].to_numpy(), 0)
+    np.testing.assert_array_equal(obj.meta_data["miss"], obj.meta_data["cd8a"])
 
 
 # ---------------------------------------------------------------------------

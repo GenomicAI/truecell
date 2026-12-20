@@ -485,10 +485,26 @@ class StdAssay(KeyMixin, ABC):
     # ------------------------------------------------------------------
 
     def rename_cells(self, new_names: list[str]) -> Self:
+        """A copy with ``new_names[i]`` for the i-th cell, in every layer.
+
+        Each layer keeps its own cell list (one may hold only some cells, in
+        its own order), so each is renamed through the old-to-new mapping, and
+        so are the cell tables of the SCT models.
+        """
         if len(new_names) != len(self._all_cell_names):
             raise ValueError("new_names must match the number of cells.")
+        mapping = dict(zip(self._all_cell_names, new_names))
         obj = self._copy()
         obj._all_cell_names = list(new_names)
+        obj._layer_cells = {
+            layer: [mapping.get(c, c) for c in cells]
+            for layer, cells in obj._layer_cells.items()
+        }
+        models = obj.misc.get("SCTModel.list")
+        if models:
+            obj.misc["SCTModel.list"] = {
+                name: _rename_model_cells(model, mapping) for name, model in models.items()
+            }
         return obj
 
     # ------------------------------------------------------------------
@@ -641,6 +657,16 @@ class StdAssay(KeyMixin, ABC):
         )
 
 
+def _rename_model_cells(model, mapping: dict):
+    """An SCT model entry with its cell table's rows renamed."""
+    table = model.get("cell_attributes") if isinstance(model, dict) else None
+    if table is None:
+        return model
+    table = table.copy()
+    table.index = [mapping.get(c, c) for c in table.index]
+    return {**model, "cell_attributes": table}
+
+
 def _subset_sct_models(models, keep_cells: set):
     """Trim each SCT model's cell table to the cells that remain.
 
@@ -746,24 +772,26 @@ def create_assay5_object(
         cell_names = [f"cell_{i}" for i in range(n_cells)]
 
 
-    # Filter features by min_cells. Either filter subsets the lazy store
-    # through its own indexer, which yields an in-memory sparse block of just
-    # the kept entries -- a filtered assay cannot stay on disk without writing
-    # a second store, but it need never be dense to get there.
-    if min_cells > 0:
-        nnz_per_feat = (mat.nnz_per_row() if is_lazy(mat)
-                        else np.diff(mat.T.tocsc().indptr))
-        keep_feat = np.where(nnz_per_feat >= min_cells)[0]
-        mat = mat[keep_feat, :]
-        feature_names = [feature_names[i] for i in keep_feat]
-
-    # Filter cells by min_features
+    # Cells first, by min_features, then features by min_cells over the cells
+    # that are left, in Seurat's order: filtering features first kept features
+    # seen in fewer than min_cells of the remaining cells, and could drop cells
+    # Seurat keeps. The first filter to run subsets the lazy store through its
+    # own indexer, which yields an in-memory sparse block of just the kept
+    # entries -- a filtered assay cannot stay on disk without writing a second
+    # store, but it need never be dense to get there.
     if min_features > 0:
         nnz_per_cell = (mat.nnz_per_col() if is_lazy(mat)
                         else np.diff(mat.tocsc().indptr))
         keep_cell = np.where(nnz_per_cell >= min_features)[0]
         mat = mat[:, keep_cell]
         cell_names = [cell_names[i] for i in keep_cell]
+
+    if min_cells > 0:
+        nnz_per_feat = (mat.nnz_per_row() if is_lazy(mat)
+                        else np.diff(mat.T.tocsc().indptr))
+        keep_feat = np.where(nnz_per_feat >= min_cells)[0]
+        mat = mat[keep_feat, :]
+        feature_names = [feature_names[i] for i in keep_feat]
 
     layer_name = "counts" if counts is not None else "data"
     return Assay5(

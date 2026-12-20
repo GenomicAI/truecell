@@ -95,8 +95,8 @@ sctransform(pbmc, vars_to_regress=["percent.mt"], n_features=3000)
 > to `vst.flavor="v2"` (`vst_flavor="v2"`) — depth slope fixed at `log(10)`,
 > non-overdispersed genes modelled as pure Poisson, and a variance floor — with
 > `vst_flavor="v1"` available for the original 2019 model. `scale.data` holds the
-> clipped Pearson residuals for the 3,000 variable features (a genuine
-> feature-subset layer).
+> clipped, centred Pearson residuals, with `percent.mt` regressed out, for the
+> 3,000 variable features (a genuine feature-subset layer).
 
 ---
 

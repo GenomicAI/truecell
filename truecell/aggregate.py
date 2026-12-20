@@ -128,7 +128,7 @@ def aggregate_expression(
         )
 
     if return_object:
-        obj = _to_truecell(seurat, agg_frames, labels, groups, group_cols)
+        obj = _to_truecell(seurat, agg_frames, labels, groups, group_cols, "Aggregate")
         if normalization_method is not None:
             from .preprocessing import normalize_data
             for name in assay_names:
@@ -228,7 +228,7 @@ def average_expression(
         )
 
     if return_object:
-        obj = _to_truecell(seurat, avg_frames, labels, groups, group_cols)
+        obj = _to_truecell(seurat, avg_frames, labels, groups, group_cols, "Average")
         # Seurat leaves the averaged values in `counts` and writes log1p of them
         # to `data`, rather than running NormalizeData over a matrix that is
         # already a per-group average.
@@ -243,8 +243,15 @@ def average_expression(
     return avg_frames
 
 
-def _to_truecell(seurat, agg_frames, labels, groups, group_cols):
-    """Assemble aggregated frames into a Truecell object (one 'cell' per group)."""
+def _to_truecell(seurat, agg_frames, labels, groups, group_cols, project):
+    """Assemble aggregated frames into a Truecell object (one 'cell' per group).
+
+    Identities, ``orig.ident`` and the project are set as Seurat's
+    ``PseudobulkExpression`` sets them: the identities are the group labels,
+    ``orig.ident`` is the identity field when ``group_by`` includes the
+    identities and the group label otherwise, and the project is
+    ``"Aggregate"`` or ``"Average"``. Left to ``create_truecell_object`` they
+    would be read from the labels' first ``_`` field."""
     from .truecell import create_truecell_object
 
     # Decode one representative row of group_by values per group.
@@ -269,8 +276,13 @@ def _to_truecell(seurat, agg_frames, labels, groups, group_cols):
         feature_names=list(base.index),
         cell_names=groups,
         meta_data=group_meta,
-        project=seurat.project_name,
+        project=project,
     )
+    obj.idents = pd.Categorical(groups, categories=sorted(set(groups)))
+    ident_cols = [c for c in group_cols
+                  if c in _IDENT_KEYS and c not in seurat.meta_data.columns]
+    origin = group_meta[ident_cols[0]] if ident_cols else pd.Series(groups, index=groups)
+    obj.meta_data["orig.ident"] = origin.astype(str).to_numpy().astype(object)
     # Attach any additional aggregated assays as extra Assay5 layers-of-record.
     for name, frame in agg_frames.items():
         if name == primary:
