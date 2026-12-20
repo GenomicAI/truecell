@@ -43,13 +43,19 @@ markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_thre
 `create_truecell_object(counts, ...)` wants **features × cells**. `min_cells=3`
 drops genes seen in fewer than 3 cells; `min_features=200` drops cells with
 fewer than 200 detected genes. Both are applied at construction, before anything
-else, exactly as `CreateSeuratObject` does.
+else, in `CreateSeuratObject`'s order: cells first, then genes counted over
+the cells that are left.
 
 Sources: `truecell.io.read_10x(dir)` for a 10x matrix directory,
 `truecell.datasets.*` for the cached benchmark datasets,
 `truecell.compat.anndata.from_anndata(adata)` for an existing `.h5ad`.
 
 Construction writes `orig.ident`, `nCount_RNA`, `nFeature_RNA` into `meta_data`.
+`orig.ident` and the starting identities come from the cell names as in Seurat:
+the text before the first `_` (`names_field=1`, `names_delim="_"`), so
+`S1_AAAC` gives `S1`. They are the project name instead when the names give one
+value per cell (plain 10x barcodes), more than 100 values, or a name lacks the
+field (with a warning).
 
 ## Step 2 — QC
 
@@ -106,12 +112,24 @@ truecell.run_pca(obj, n_pcs=50)                # then continue with more PCs, e.
 SCTransform normally supports **more PCs** downstream (30 rather than 10) because
 the residuals carry more usable structure.
 
+Running `sctransform` again (say, to add a covariate) refits the raw counts of
+the assay the SCT model came from, even though SCT is now the active assay.
+Seurat gets the same result because its default is always `assay = "RNA"`.
+
 Regressing covariates out:
 
 ```python
 truecell.scale_data(obj, vars_to_regress=["percent.mt", "nCount_RNA"])   # LogNormalize arm
 truecell.sctransform(obj, vars_to_regress=["percent.mt"])                # SCT arm
 ```
+
+A covariate is fitted as Seurat's `lm` fits it: a number as a number, a text or
+categorical column (a batch label) as one indicator per level, a date as
+seconds. A batch coded 1, 2, 3 is a number unless you make it categorical. A
+missing or infinite value, or a text column with one value, raises, as it stops
+Seurat; fill it in or drop those cells first. `scale_data` skips a name the meta
+data lacks with a warning (and may name one of the genes it scales);
+`sctransform` raises on it before fitting, as `SCTransform` does.
 
 **Merging several SCTransformed samples? Run `prep_sct_find_markers` first.**
 SCTransform corrects each object's counts to *its own* median sequencing depth,
@@ -153,9 +171,9 @@ Three tools, in increasing cost:
 
 ```python
 fig = truecell.elbow_plot(obj, ndims=50)                    # eyeball the knee
-fig = truecell.dim_heatmap(obj, dims=list(range(9)), cells=500)
+fig = truecell.dim_heatmap(obj, dims=list(range(1, 10)), cells=500)   # PCs 1-9: the PC plots count from 1
 js = truecell.jack_straw(obj, dims=20, num_replicate=100)   # permutation test
-scores = truecell.score_jackstraw(obj)
+scores = truecell.score_jackstraw(obj, dims=20)               # default 5, Seurat's 1:5
 ```
 
 On PBMC 3k Seurat keeps **14 PCs** and truecell, at its default seed, 13. JackStraw's
@@ -205,6 +223,8 @@ pass truecell used up to 1.2.
 ```python
 truecell.run_umap(obj, dims=range(10), seed=42)          # from a reduction
 truecell.run_umap(obj, graph="RNA_snn", seed=42)         # from a precomputed graph
+# One of dims= and graph= is required, as in Seurat's RunUMAP; find_neighbors
+# uses dims=range(10) and run_tsne dims=range(5) by default, Seurat's 1:10 and 1:5.
 ```
 
 `n_neighbors=30` and `min_dist=0.3` are the Seurat defaults. UMAP is for looking

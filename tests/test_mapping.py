@@ -78,7 +78,7 @@ def _ref_query(seed=0):
     reference, ct_ref = _labelled_object("1", seed=seed)
     query, ct_query = _labelled_object("2", seed=seed + 1)
     run_pca(reference, n_pcs=20)
-    run_umap(reference, min_dist=0.3, seed=42)          # 30 neighbours, cosine
+    run_umap(reference, dims=range(20), min_dist=0.3, seed=42)          # 30 neighbours, cosine
     return reference, query, ct_ref, ct_query
 
 
@@ -510,7 +510,7 @@ def test_the_search_is_seurats_whatever_the_model_was_trained_with():
     in Seurat; annoy_metric= and k_param= change the search.
     """
     reference, query, _, _ = _ref_query()
-    run_umap(reference, metric="euclidean", seed=42)
+    run_umap(reference, dims=range(20), metric="euclidean", seed=42)
     pca = reference.reductions["pca"]
     projected = _by_hand(query, reference, pca.features())[:, :20]
     ref20 = pca.cell_embeddings[:, :20]
@@ -528,7 +528,7 @@ def test_the_search_is_seurats_whatever_the_model_was_trained_with():
 
 def test_k_param_other_than_the_models_warns_as_seurat_does():
     reference, query, _, _ = _ref_query()
-    run_umap(reference, n_neighbors=15, seed=42)
+    run_umap(reference, dims=range(20), n_neighbors=15, seed=42)
 
     with pytest.warns(UserWarning, match="trained with 15 neighbours") as rec:
         dr = project_umap(query, reference)
@@ -577,7 +577,7 @@ def test_bad_search_arguments_are_refused():
 def test_map_query_places_from_as_many_neighbours_as_the_model_was_trained_with():
     """MapQuery passes ProjectUMAP k.param = the model's n_neighbors: no warning."""
     reference, query, _, _ = _ref_query()
-    run_umap(reference, n_neighbors=15, seed=42)
+    run_umap(reference, dims=range(20), n_neighbors=15, seed=42)
     anchors = find_transfer_anchors(reference, query, dims=20)
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
