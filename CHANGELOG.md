@@ -160,6 +160,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
   after about 15 minutes with no step run. A new workflow re-runs only those legs,
   30 minutes later, up to three times. A leg that ran and failed is left red.
+- **`find_all_markers` no longer prints and hides errors (#182).** It caught
+  every exception, printed one line per cluster and returned an empty table, so
+  a mistyped `test_use` looked like "no markers". An unknown `test_use` now
+  raises before any cluster is tested. `find_markers` checks it first too (it
+  used to check only after the pre-filters, so a typo with every gene filtered
+  out returned an empty table), and so does `find_conserved_markers` (which
+  warned per level and then said no level yielded markers). A cluster whose
+  test fails with a `ValueError`
+  is left out with a `RuntimeWarning` naming it and the reason, as Seurat's
+  FindAllMarkers warns "When testing A versus all"; any other error is raised.
+  An empty table warns "No DE genes identified", as Seurat's does.
 
 ### Fixed
 
