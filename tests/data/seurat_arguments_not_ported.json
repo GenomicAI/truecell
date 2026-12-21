@@ -1,4 +1,7 @@
 {
+  "truecell.add_module_score": {
+    "k": "k = TRUE scores with the feature clusters DoKMeans leaves in the object; truecell has no DoKMeans, and Seurat's default FALSE is the path it ports."
+  },
   "truecell.aggregate_expression": {
     "add.ident": null,
     "margin": null
@@ -16,10 +19,6 @@
   "truecell.create_assay_object": {
     "check.matrix": null
   },
-  "truecell.create_truecell_object": {
-    "names.delim": null,
-    "names.field": null
-  },
   "truecell.diet_truecell": {
     "counts": null,
     "data": null,
@@ -32,7 +31,7 @@
     "disp.min": null,
     "fast": null,
     "legend.position": null,
-    "nfeatures": null,
+    "nfeatures": "Not ported: truecell always shows the 10 highest- and 10 lowest-loading genes, 20 in all; Seurat's default nfeatures = 30 shows 15 of each.",
     "projected": null,
     "raster": null,
     "slot": null
@@ -40,7 +39,6 @@
   "truecell.dim_plot": {
     "cells": null,
     "cells.highlight": null,
-    "cols": null,
     "cols.highlight": null,
     "combine": null,
     "dims": null,
@@ -59,12 +57,9 @@
   "truecell.do_heatmap": {
     "angle": null,
     "combine": null,
-    "disp.max": null,
-    "disp.min": null,
     "draw.lines": null,
     "group.bar": null,
     "group.bar.height": null,
-    "group.colors": null,
     "hjust": null,
     "lines.width": null,
     "raster": null,
@@ -88,7 +83,6 @@
     "blend.threshold": null,
     "by.col": null,
     "cells": null,
-    "cols": null,
     "combine": null,
     "coord.fixed": null,
     "dims": null,
@@ -105,7 +99,6 @@
   },
   "truecell.feature_scatter": {
     "cells": null,
-    "cols": null,
     "combine": null,
     "jitter": null,
     "log": null,
@@ -165,7 +158,6 @@
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "normalization.method": null,
-    "scale": null,
     "sct.clip.range": null,
     "svd.method": null
   },
@@ -188,7 +180,7 @@
     "weighted.nn.name": null
   },
   "truecell.find_neighbors": {
-    "annoy.metric": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "annoy.metric": "truecell always searches by Euclidean distance, Seurat's default metric; no other metric is ported to find_neighbors (project_umap takes annoy_metric).",
     "cache.index": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "distance.matrix": null,
     "do.plot": "Only prints or plots; changes nothing computed.",
@@ -262,7 +254,6 @@
     "border.size": null,
     "boundaries": null,
     "cells": null,
-    "cols": null,
     "combine": null,
     "coord.fixed": null,
     "crop": null,
@@ -290,7 +281,6 @@
   },
   "truecell.integrate_embeddings": {
     "preserve.order": null,
-    "reductions": null,
     "sample.tree": null,
     "weight.reduction": null
   },
@@ -314,7 +304,6 @@
   "truecell.load_visium": {
     "bin.size": null,
     "compact": null,
-    "filename": null,
     "segmentation.type": null,
     "to.upper": null
   },
@@ -363,11 +352,10 @@
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "neighbor.name": null,
     "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
-    "query.dims": null,
-    "reference.dims": null
+    "query.dims": "truecell's dims names one set of dimensions for both sides; Seurat's reference.dims = NULL falls back to query.dims, so its default takes the same ones.",
+    "reference.dims": "truecell's dims names one set of dimensions for both sides; Seurat's reference.dims = NULL falls back to query.dims, so its default takes the same ones."
   },
   "truecell.ridge_plot": {
-    "cols": null,
     "combine": null,
     "fill.by": null,
     "idents": null,
@@ -442,15 +430,12 @@
     "cell.attr": null,
     "conserve.memory": null,
     "defer.residual.matrix": null,
-    "do.center": null,
     "do.correct.umi": null,
     "do.scale": null,
     "latent.data": null,
-    "ncells": null,
     "reference.SCT.model": null,
     "residual.features": null,
     "return.only.var.genes": null,
-    "variable.features.n": null,
     "variable.features.rv.th": null
   },
   "truecell.sketch_data": {
@@ -462,7 +447,6 @@
     "cols.highlight": null,
     "combine": null,
     "facet.highlight": null,
-    "image.scale": null,
     "information": null,
     "interactive": null,
     "label": null,
@@ -477,9 +461,6 @@
   },
   "truecell.spatial_feature_plot": {
     "combine": null,
-    "features": null,
-    "image.scale": null,
-    "images": null,
     "information": null,
     "interactive": null,
     "keep.scale": null,
@@ -519,7 +500,6 @@
     "add.noise": null,
     "adjust": null,
     "alpha": null,
-    "cols": null,
     "combine": null,
     "fill.by": null,
     "flip": null,

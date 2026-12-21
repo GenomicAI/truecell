@@ -168,9 +168,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   skipped R's `NA`, so `find_transfer_anchors(k_filter)` and `feature_plot`'s
   cutoffs were never compared. It compared nothing for a Seurat argument that
   truecell names another way (`filter.matrix` is `filter_by_tissue`,
-  `nfeatures` is `n_features`, `anchorset` is `anchors`); 42 such names are now
-  mapped, and it compares 404 defaults, 32 more. That found four differences no
-  one had written down:
+  `nfeatures` is `n_features`, `cols` is `palette`); 56 such names are now
+  mapped. It compared nothing for `add_module_score` either, as its entry named
+  the `AddModuleScore` generic, which declares only `object` and `...`; it now
+  names the method. It compares 430 defaults, 51 more, and that found five
+  differences no one had written down:
   - `viz_dim_loadings` draws the 15 most positive and 15 most negative genes,
     where `VizDimLoadings` draws the 30 largest by magnitude (#281);
   - `find_spatially_variable_features` defaults to Moran's I, where
@@ -178,16 +180,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `calc_perturb_sig` reads the `gene` column, which the Mixscape vignette
     passes, where `CalcPerturbSig` reads `guide_ID`;
   - `project_data` projects the sketch's UMAP, where `ProjectData`'s
-    `umap.model = NULL` skips it, as `map_query` already did.
+    `umap.model = NULL` skips it, as `map_query` already did;
+  - `spatial_dim_plot` and `spatial_feature_plot` scale the spots to the image
+    `load_visium` read, where `image.scale = "lowres"` names the low-resolution
+    one; it is the same image unless `image_resolution="hires"` was passed.
 
-  The first two are listed as not yet fixed, the last two as kept. The written
-  reason for `variable_feature_plot(log)` was false and now says what truecell
-  does (#211). The five defaults it still cannot read are named, each with
-  what it resolves to. The 417 Seurat arguments truecell has no parameter for
-  are listed by function in `tests/data/seurat_arguments_not_ported.json`, 27
-  with a reason. `tests/test_default_parity.py` fails on a new one of either,
-  so a Seurat release that adds an argument shows up, and so does a truecell
-  change that renames one.
+  The first two are listed as not yet fixed, the last three as kept. The
+  written reason for `variable_feature_plot(log)` was false and now says what
+  truecell does (#211). The seven defaults it still cannot read are named, each
+  with what it resolves to; two of them, the colour scales of `feature_plot`
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 397
+  Seurat arguments truecell has no parameter for, under any name, are listed by
+  function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
+  `tests/test_default_parity.py` fails on a new one of either, so a Seurat
+  release that adds an argument shows up. It fails as well on a listed
+  argument truecell has since ported, until `--write-not-ported` removes its
+  line, so a later rename of that parameter shows up too, and on two Seurat
+  arguments mapped to one truecell parameter.
 
 - **The R references now run against Seurat 6.0.1.** They were taken on 5.5.1, and
   Seurat has since released 5.6.0 (threaded numerical backends), 6.0.0 (scSLIDE,

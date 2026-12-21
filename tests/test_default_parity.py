@@ -10,6 +10,7 @@ correctly in a diff and nobody re-derives it; this is the check that does.
 """
 import importlib.util
 import inspect
+import json
 import sys
 from pathlib import Path
 
@@ -81,7 +82,8 @@ def test_every_seurat_argument_without_a_counterpart_is_recorded(reference, comp
     """An argument with no truecell parameter has no default to compare, so it must be
     on record (#217): mapped in FUNCTION_RENAMES, or listed in
     tests/data/seurat_arguments_not_ported.json. One that truecell has since ported
-    is not a failure, as a change that ports it cannot know about the list."""
+    fails too until its line goes: left in place, it would hide a later rename of
+    the parameter, as the old name would still be on the list."""
     _, stats = comparison
     changes = cd.not_ported_changes(reference, stats, cd.load_not_ported())
     assert not changes["new"], (
@@ -89,6 +91,25 @@ def test_every_seurat_argument_without_a_counterpart_is_recorded(reference, comp
         "FUNCTION_RENAMES, or run python tools/compare_defaults.py --write-not-ported:\n"
         + "\n".join(f"  {f}({a})" for f, a in changes["new"]))
     assert not changes["unknown"], f"listed, but Seurat has no such argument: {changes['unknown']}"
+    assert not changes["ported"], (
+        "listed as not ported, but truecell has the parameter now; run python "
+        "tools/compare_defaults.py --write-not-ported to remove them:\n"
+        + "\n".join(f"  {f}({a})" for f, a in changes["ported"]))
+
+
+def test_no_two_seurat_arguments_land_on_one_parameter(comparison):
+    """A rename that lands on another formal's truecell name leaves one of the two
+    unread. Only a global alias beside its formal (`slot` beside `layer`) may."""
+    _, stats = comparison
+    assert stats["collisions"] == []
+
+
+def test_every_mapped_r_function_declares_its_arguments(reference):
+    """An S3 generic declares only (object, ...), so mapping one compares nothing:
+    add_module_score pointed at the AddModuleScore generic for that reason (#217)."""
+    generic_only = [spec for specs in cd.FUNCTIONS.values() for spec in specs
+                    if set(reference["functions"][spec]) <= {"object", "..."}]
+    assert generic_only == []
 
 
 def test_the_comparison_is_not_vacuous(comparison):
@@ -161,6 +182,8 @@ def _with_default(name, default):
     ("1:5", (1, 2, 3), True),
     ("NA", None, True),                # only EQUIVALENT can say None means NA
     ("NA_integer_", 200, True),
+    ("NA_real_", None, True),
+    ("NA_character_", None, True),
     ('c("lightgrey", "blue")', ("lightgrey", "blue"), False),
     ('c("lightgrey", "blue")', ("blue", "lightgrey"), True),
     ('c("moransi", "markvariogram")', "moransi", False),     # match.arg's first
@@ -208,11 +231,82 @@ def test_an_argument_without_a_counterpart_is_new_until_recorded(monkeypatch, tm
         "fake.f": {"min.cells.group": "not ported yet, and here is why it matters"}}
 
 
-def test_an_argument_ported_since_it_was_listed_does_not_fail(monkeypatch):
+def test_an_argument_ported_since_it_was_listed_fails_until_its_line_goes(
+        monkeypatch, tmp_path, capsys):
     reference, _, stats = _compare_one(
         monkeypatch, {"min.cells.group": "3"}, _with_default("min_cells_group", 3))
     changes = cd.not_ported_changes(reference, stats, {"fake.f": {"min.cells.group": None}})
     assert changes == {"new": [], "unknown": [], "ported": [("fake.f", "min.cells.group")]}
+
+    # The command line counts it as its one problem, and --write-not-ported clears it.
+    for table in ("EQUIVALENT", "KNOWN_DIVERGENCES", "UNEVALUATED"):
+        monkeypatch.setattr(cd, table, {})
+    listed, formals = tmp_path / "np.json", tmp_path / "formals.json"
+    listed.write_text('{"fake.f": {"min.cells.group": null}}')
+    formals.write_text(json.dumps({"seurat": "6.0.1", "seurat_object": "5.4.0", **reference}))
+    # The defaults are bound when the functions are defined, so patch them there.
+    monkeypatch.setattr(cd.load_reference, "__defaults__", (formals,))
+    monkeypatch.setattr(cd.load_not_ported, "__defaults__", (listed,))
+    monkeypatch.setattr(cd.write_not_ported, "__defaults__", (listed,))
+    assert cd.main([]) == 1
+    out = capsys.readouterr().out
+    assert "PORTED      f(min.cells.group)" in out and "1 problem(s)" in out
+    assert cd.main(["--write-not-ported"]) == 0
+    assert json.loads(listed.read_text()) == {}
+
+
+@pytest.mark.parametrize("renames, collides", [
+    ({"fake.f": {"cols": "palette"}}, True),     # lands on the real `palette` formal
+    ({}, False),
+])
+def test_a_rename_onto_another_formal_is_a_collision(monkeypatch, renames, collides):
+    monkeypatch.setattr(cd, "FUNCTION_RENAMES", renames)
+    fn = _with_default("palette", None)
+    fn.__signature__ = fn.__signature__.replace(parameters=[
+        *fn.__signature__.parameters.values(),
+        inspect.Parameter("cols", inspect.Parameter.KEYWORD_ONLY, default=None)])
+    _, _, stats = _compare_one(monkeypatch, {"palette": "NULL", "cols": "NULL"}, fn)
+    assert bool(stats["collisions"]) is collides
+    if collides:
+        assert stats["collisions"] == [("fake.f", "palette", ("palette", "cols"))]
+
+
+def test_a_global_alias_beside_its_formal_is_not_a_collision(monkeypatch):
+    """`slot` beside `layer` is the one overlap allowed, and only from RENAMES: the
+    same overlap written in FUNCTION_RENAMES is a collision."""
+    _, _, stats = _compare_one(
+        monkeypatch, {"layer": '"data"', "slot": "NULL"}, _with_default("layer", "data"))
+    assert stats["collisions"] == [] and stats["compared"] == 1
+    monkeypatch.setattr(cd, "FUNCTION_RENAMES", {"fake.f": {"slot": "layer"}})
+    monkeypatch.setattr(cd, "RENAMES", {})
+    _, _, stats = _compare_one(
+        monkeypatch, {"layer": '"data"', "slot": "NULL"}, _with_default("layer", "data"))
+    assert stats["collisions"] == [("fake.f", "layer", ("layer", "slot"))]
+
+
+def test_no_r_default_is_not_unevaluated(monkeypatch):
+    """An R formal with no default has nothing to compare, however truecell spells
+    its own; it is neither compared nor listed as unevaluated."""
+    _, mismatches, stats = _compare_one(monkeypatch, {"x": None}, _with_default("x", {"a": 1}))
+    assert mismatches == [] and stats["compared"] == 0 and stats["unevaluated"] == []
+
+
+def test_an_argument_in_a_later_spec_is_not_unknown(monkeypatch):
+    """FindMarkers' arguments are split between the Seurat method and the default
+    method; a listed argument from the second is still Seurat's, so once truecell
+    ports it the entry is reported as ported, not as an argument Seurat lacks."""
+    monkeypatch.setattr(cd, "FUNCTIONS", {"fake.f": ("Seurat::F", "Seurat::F.default")})
+    reference = {"functions": {"Seurat::F": {"x": "1"}, "Seurat::F.default": {"y": "2"}}}
+    monkeypatch.setattr(cd, "_python_function", lambda dotted: _with_default("x", 1))
+    _, stats = cd.compare(reference)
+    assert stats["not_ported"] == [("fake.f", "y")]
+
+    def both(obj, x=1, y=2):
+        pass
+    monkeypatch.setattr(cd, "_python_function", lambda dotted: both)
+    _, stats = cd.compare(reference)
+    changes = cd.not_ported_changes(reference, stats, {"fake.f": {"y": None}})
+    assert changes == {"new": [], "unknown": [], "ported": [("fake.f", "y")]}
 
 
 def test_a_renamed_argument_has_its_default_compared(reference):
@@ -224,3 +318,15 @@ def test_a_renamed_argument_has_its_default_compared(reference):
     assert ("truecell.calc_perturb_sig", "labels") in compared            # "gene" against "guide_ID"
     assert ("truecell.find_spatially_variable_features", "method") in compared
     assert ("truecell.load_visium", "filter.matrix") not in {k for k in stats["not_ported"]}
+    # Mapped after review: a default required by truecell, one that differs, and two
+    # colour scales Seurat writes as an `if (blend)` expression.
+    assert ("truecell.integrate_embeddings", "reduction") in compared
+    assert ("truecell.spatial_feature_plot", "resolution") in compared
+    unevaluated = {(u[0], u[1]) for u in stats["unevaluated"]}
+    assert {("truecell.feature_plot", "colormap"),
+            ("truecell.image_feature_plot", "cmap")} <= unevaluated
+    not_ported = set(stats["not_ported"])
+    for key in [("truecell.sctransform", "ncells"), ("truecell.dim_plot", "cols"),
+                ("truecell.spatial_feature_plot", "features"),
+                ("truecell.do_heatmap", "group.colors")]:
+        assert key not in not_ported
