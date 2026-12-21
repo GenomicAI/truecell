@@ -35,7 +35,7 @@ matplotlib.use("Agg")
 | `DimPlot` | `dim_plot` | Cells on an embedding, coloured by identity |
 | `FeaturePlot` | `feature_plot` | Expression of one or more features on an embedding |
 | `VlnPlot` | `vln_plot` | Violin per group |
-| `DotPlot` | `dot_plot` | Mean expression + fraction detecting, per group × feature |
+| `DotPlot` | `dot_plot` | Average expression (Seurat's `log1p(mean(expm1(x)))`, z-scored across groups) + fraction detecting, per group × feature |
 | `RidgePlot` | `ridge_plot` | Ridgeline per group |
 | `ElbowPlot` | `elbow_plot` | Standard deviation per PC |
 | `FeatureScatter` | `feature_scatter` | Two features against each other |
@@ -83,12 +83,17 @@ fig = truecell.feature_scatter(obj, "nCount_RNA", "percent.mt")
 fig = truecell.variable_feature_plot(obj, n_label=10, repel=True)
 fig = truecell.elbow_plot(obj, ndims=50)
 fig = truecell.viz_dim_loadings(obj, dims=[1, 2], n_features=15)
-fig = truecell.dim_heatmap(obj, dims=list(range(9)), cells=500, balanced=True)
+fig = truecell.dim_heatmap(obj, dims=list(range(1, 10)), cells=500, balanced=True)   # PCs 1-9
 
 # Markers
 top = markers.groupby("cluster").head(10)
 fig = truecell.do_heatmap(obj, list(top["gene"]), layer="scale.data")
 ```
+
+`do_heatmap` and `dim_heatmap` need `scale.data` and stop with a `ValueError`
+when it is missing (run `scale_data` with those features first), as Seurat's
+`DoHeatmap` does. Any plot given a `layer=` the assay lacks stops the same way;
+with no `layer=`, plots read `data`, or `counts` with a warning.
 
 `min_cutoff` / `max_cutoff` on `feature_plot` accept a number **or** a quantile
 string, `"q"` and one or two digits (`"q05"`, `"q95"`, `"q99"`) — the usual fix when one
@@ -96,11 +101,18 @@ outlier cell flattens the whole colour scale. As in Seurat, a quantile is taken 
 the cells that express the feature, the values above zero, so it suits a gene detected
 in a few percent of cells too. If two cutoffs leave no range, for instance when every
 expressing cell has the same value, `feature_plot` warns and draws the feature over
-its own range.
+its own range. Left out, the cutoffs are the feature's minimum and maximum, as in
+Seurat, so a module score, a residual or a PC is coloured over its whole range, not
+from 0, and the cells drawn grey are those at its minimum. Cells whose value is NaN
+are drawn dark grey and left out of the scale; a feature with one value in every cell
+gets Seurat's "All cells have the same value" warning.
 
 `do_heatmap` reads `scale.data` by default, so the genes you pass must have been
-scaled. If your heatmap is empty, that is usually why: `scale_data` defaults to
-the variable features, and your marker list may reach outside them.
+scaled. `scale_data` defaults to the variable features, and a marker list may
+reach outside them: those genes are left out with a warning naming them, as in
+Seurat, and if none is left it raises `ValueError`. It draws the assay's cells, as
+`DoHeatmap` does: after a merge, a protein assay only one object had covers only
+that object's cells, and `cells` must be among them. Scale the genes too:
 
 ```python
 truecell.scale_data(obj, features=list(set(truecell.generics.variable_features(obj)) | set(genes)))
@@ -172,9 +184,10 @@ for gene in genes:
 | Nothing displays | The function returns a figure; it does not call `plt.show()`. |
 | `ModuleNotFoundError: matplotlib` | Install `truecell[analysis]`. |
 | Hangs or errors in CI / headless | Set `matplotlib.use("Agg")` before importing pyplot. |
-| `do_heatmap` blank | Genes not in `scale.data` — see above. |
+| `do_heatmap` warns that features were omitted, or raises | Genes not in `scale.data` — see above. |
 | Colour scale washed out | One outlier cell; use `min_cutoff="q05"`, `max_cutoff="q95"`. They are taken over the cells expressing the gene, as in Seurat, so a sparse gene is fine. |
 | Plotting protein shows RNA | Pass `assay="ADT"`; there is no default-assay switch. |
+| `dim_plot` / `feature_plot` stop: the reduction "holds 80 of the object's 105 cells" | The reduction was run on an assay only some cells have, after a merge. Plot `obj.subset(cells=obj.reductions["apca"].cells())`. |
 | Spatial plot mirrored | Toggle `flip_y`. |
 | Memory grows across a loop | Figures never closed. |
 | Legend squeezed off, or a layout-engine warning | `fig.tight_layout()` on `viz_dim_loadings`, `image_dim_plot` or `spatial_dim_plot`. They come laid out by constrained layout, which keeps room for the legend at any size; `tight_layout` replaces it. Save with `bbox_inches="tight"` instead. |

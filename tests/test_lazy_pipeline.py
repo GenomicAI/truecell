@@ -152,10 +152,14 @@ def test_qc_metadata_matches_between_a_store_and_a_sparse_matrix(tmp_path):
                                       built[1].meta_data[column].to_numpy())
 
 
-def test_min_cells_filtering_agrees_between_a_store_and_a_sparse_matrix(tmp_path):
+@pytest.mark.parametrize("min_features", [0, 5])
+def test_min_cells_filtering_agrees_between_a_store_and_a_sparse_matrix(tmp_path, min_features):
     """Filtering cannot leave the result on disk, but it must still select the
     same features and cells — the counts it filters on come from a different
     code path for a lazy layer (`nnz_per_row` rather than a CSR indptr diff).
+    Cells are filtered first (#186), and that reads the kept cells into
+    memory, so the store's own `nnz_per_row` is reached only with
+    `min_features=0`: both cases are run.
 
     The matrix is built so the filter actually bites, and asymmetrically: with
     a dense-ish block plus deliberately near-empty genes and cells, using the
@@ -178,7 +182,7 @@ def test_min_cells_filtering_agrees_between_a_store_and_a_sparse_matrix(tmp_path
 
     built = [
         create_truecell_object(counts=m, assay="RNA", feature_names=genes,
-                             cell_names=cells, min_cells=3, min_features=5,
+                             cell_names=cells, min_cells=3, min_features=min_features,
                              project="p")
         for m in (counts, lazy)
     ]
@@ -188,7 +192,8 @@ def test_min_cells_filtering_agrees_between_a_store_and_a_sparse_matrix(tmp_path
         "the fixture must make min_cells actually drop features, or swapping "
         "row counts for column counts would keep everything either way"
     )
-    assert 0 < len(kept_cells) < counts.shape[1]
+    if min_features:
+        assert 0 < len(kept_cells) < counts.shape[1]
 
     assert kept_features == list(built[1].assays["RNA"].features())
     assert kept_cells == built[1].cell_names()
