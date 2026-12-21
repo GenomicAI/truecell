@@ -913,12 +913,22 @@ def create_truecell_object(
     min_cells    : min cells a feature must be detected in to be kept, counted
                    over the cells ``min_features`` keeps: cells are filtered
                    first, as in Seurat
-    min_features : min features a cell must have to be kept
+    min_features : min features a cell must have to be kept. Both thresholds,
+                   and ``nFeature``, count detected entries by Seurat 6.0.1's
+                   two rules: for counts in memory (dense or sparse), entries
+                   greater than zero, so a zero stored in a sparse matrix or
+                   a negative entry is not detected; for counts on disk (a
+                   ``LazyMatrix``, a BPCells matrix in R), stored entries, as
+                   BPCells counts them
     project      : project name
     feature_names: optional list of feature (gene) names
     cell_names   : optional list of cell barcodes
     meta_data    : optional per-cell metadata DataFrame
-    use_v5       : if True, create Assay5 (v5); else Assay (v3)
+    use_v5       : if True, create Assay5 (v5); else Assay (v3). Counts on
+                   disk (a ``LazyMatrix``) always give an Assay5, with a
+                   ``UserWarning`` when ``use_v5=False``, as Seurat builds a
+                   v5 assay for a BPCells matrix with assay version "v3"
+                   (and says so with a message)
     names_field, names_delim : Seurat's ``names.field`` and ``names.delim``.
                    ``orig.ident`` and the identities are field ``names_field``
                    (1-based; ``"1,2"`` or ``[1, 2]`` joins several) of each
@@ -945,6 +955,23 @@ def create_truecell_object(
     # single `assay_obj` reused across both branches has no type under which
     # both reads are valid.
     assay_obj: AnyAssay
+    from .lazy import is_lazy
+    on_disk = is_lazy(counts)
+    if on_disk and not use_v5:
+        # `CreateSeuratObject.default` builds a v5 assay for any counts that
+        # are neither a `matrix` nor a `dgCMatrix`, a BPCells matrix included,
+        # when the assay version is "v3", and says so with a message (whose
+        # "vreating" typo is not copied).
+        warnings.warn(
+            "Counts matrix provided is not sparse; creating v5 assay in "
+            "Truecell object (counts on disk, a LazyMatrix, always make an "
+            "Assay5, as a BPCells matrix does in Seurat)",
+            UserWarning, stacklevel=2)
+        use_v5 = True
+    # nFeature for counts on disk is BPCells' stored-entry count (#305), and
+    # stays so after a filter has read the kept cells into memory: Seurat's
+    # subset of an on-disk matrix is still on disk.
+    stored_entries: bool | None = True if on_disk else None
     if use_v5:
         v5 = create_assay5_object(
             counts=counts,
@@ -975,7 +1002,8 @@ def create_truecell_object(
     # the `assay` argument, and hardcoding `nCount_RNA` when the assay had no
     # default layer. The two agree for an ordinary RNA object, which is why
     # neither the tests nor the type checker had reason to look at it.
-    raw_meta = assay_obj.calc_n()
+    raw_meta = (v5.calc_n(stored_entries=stored_entries) if use_v5
+                else assay_obj.calc_n())
     base_meta = raw_meta.rename(columns={"nCount": f"nCount_{assay}", "nFeature": f"nFeature_{assay}"})
     # `orig.ident` is the first column of every Seurat object's metadata and the
     # default identity class; scripts group and split on it. Taken from the

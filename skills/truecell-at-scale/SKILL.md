@@ -142,6 +142,21 @@ Attributes: `shape`, `nrow`, `ncol`, `nnz`, `dtype`, `path`, `ndim`.
 Methods: `sum`, `mean`, `nnz_per_col`, `nnz_per_row`, `col_blocks`, `to_scipy`,
 `toarray`, `close`.
 
+**Detected genes: on disk counts stored entries, in memory counts `> 0`.**
+`nnz_per_col` and `nnz_per_row` count stored entries, a stored zero or a
+negative value included, read from the store's `indptr` / `indices`. For counts
+on disk, `create_truecell_object`'s `nFeature`, `min_features` and `min_cells`
+use exactly these, as Seurat 6.0.1 does for a BPCells matrix
+(`BPCells::matrix_stats(..., "nonzero")`), and keep that rule after a filter
+has read the kept cells into memory. Counts on disk always make a v5 assay:
+`use_v5=False` gives an `Assay5` with a `UserWarning`, as Seurat builds a v5
+assay for a BPCells matrix with assay version "v3". The same counts in memory (a `scipy.sparse`
+or dense matrix, a `dgCMatrix` in R) count entries `> 0` instead (#305). The two
+agree unless the matrix stores zeros or holds negative values, which
+`read_10x` output does not; on a store that does, the on-disk object
+can keep more genes and cells, and reports a larger or equal nFeature, than the
+in-memory one, in R as here.
+
 ## Why compressed-sparse-**column**
 
 truecell matrices are features × cells, and the operations that dominate at scale

@@ -8,8 +8,72 @@ import scipy.sparse as sp
 
 
 
-def calc_n(matrix, margin: int = 2) -> tuple[np.ndarray, np.ndarray]:
-    """Compute nCount (sums) and nFeature (non-zero counts) along one margin.
+def count_detected(matrix, margin: int = 2,
+                   stored_entries: bool | None = None) -> np.ndarray:
+    """Count the detected entries along one margin, as an int array.
+
+    ``margin=2`` gives one count per column (cell), ``margin=1`` one per row
+    (feature), in R's ``apply`` convention. This is the count behind
+    ``nFeature``, ``min_features`` and ``min_cells``, and Seurat 6.0.1 uses
+    one of two rules, by where the counts are held:
+
+    * **In memory** (a dense or ``scipy.sparse`` matrix, a ``dgCMatrix`` in
+      R): entries greater than zero. ``.CalcN`` takes
+      ``colSums(object > 0)``, the v5 constructor ``csum(counts > 0)`` and
+      ``fsum(counts > 0)``, and ``CreateAssayObject`` ``colSums(counts > 0)``
+      and ``rowSums(counts > 0)``. A zero stored in a sparse matrix (from
+      triplets that include zeros, or left by sparse arithmetic) and an entry
+      below zero do not count.
+    * **On disk** (a :class:`~truecell.lazy.LazyMatrix`, a BPCells
+      ``IterableMatrix`` in R): stored entries. Seurat's on-disk path uses
+      ``BPCells::matrix_stats(..., "nonzero")``, which counts every entry the
+      store holds, a stored zero or a negative value included. The count comes
+      from the store's ``indptr`` / ``indices``
+      (:meth:`~truecell.lazy.LazyMatrix.nnz_per_col`,
+      :meth:`~truecell.lazy.LazyMatrix.nnz_per_row`), with no test of the values.
+
+    ``stored_entries=None`` picks the rule from the type: stored entries for a
+    ``LazyMatrix``, ``> 0`` otherwise. Pass ``True`` for an in-memory sparse
+    block cut from a store (the result of filtering one), which Seurat would
+    still hold on disk; a ``LazyMatrix`` is always counted by stored entries.
+    """
+    from .lazy import is_lazy
+
+    if margin not in (1, 2):
+        raise ValueError(f"margin must be 1 (rows) or 2 (columns), got {margin!r}")
+
+    if is_lazy(matrix):
+        return matrix.nnz_per_col() if margin == 2 else matrix.nnz_per_row()
+
+    stored = bool(stored_entries)
+    if sp.issparse(matrix):
+        # Read the counts off the compressed structure, with no boolean copy
+        # of the matrix: along the compressed axis, a cumulative count of the
+        # kept entries taken at indptr; along the other, a bincount of their
+        # indices.
+        m = matrix if matrix.format in ("csc", "csr") else matrix.tocsc()
+        if not stored and not m.has_canonical_format:
+            # `matrix > 0` sums duplicate entries before testing them.
+            m = m.copy()
+            m.sum_duplicates()
+        compressed_axis_is_cols = m.format == "csc"
+        n_out = m.shape[1] if margin == 2 else m.shape[0]
+        indptr = np.asarray(m.indptr, dtype=np.int64)
+        if (margin == 2) == compressed_axis_is_cols:
+            if stored:
+                return np.diff(indptr)
+            cum = np.concatenate(([0], np.cumsum(m.data > 0, dtype=np.int64)))
+            return np.diff(cum[indptr])
+        idx = m.indices if stored else m.indices[m.data > 0]
+        return np.bincount(idx, minlength=n_out).astype(np.int64)
+    arr = np.asarray(matrix)
+    hit = (arr != 0) if stored else (arr > 0)
+    return hit.sum(axis=0 if margin == 2 else 1).astype(np.int64).ravel()
+
+
+def calc_n(matrix, margin: int = 2,
+           stored_entries: bool | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Compute nCount (sums) and nFeature (detected entries) along one margin.
 
     ``margin=2`` (the default) works down **columns** — one pair of numbers per
     cell, which is what Seurat's ``.CalcN`` does and what every caller here
@@ -18,6 +82,11 @@ def calc_n(matrix, margin: int = 2) -> tuple[np.ndarray, np.ndarray]:
 
     R's ``apply`` convention, not NumPy's: margin 1 is rows and 2 is columns, so
     ``margin`` names the axis being *indexed*, not the axis being reduced over.
+
+    nFeature follows :func:`count_detected`: entries greater than zero for an
+    in-memory matrix (``colSums(object > 0)``), stored entries for a
+    :class:`~truecell.lazy.LazyMatrix` (BPCells' ``"nonzero"`` statistic, as
+    Seurat's on-disk path counts). ``stored_entries`` is passed through.
 
     Returns (nCount, nFeature) as 1-D float arrays.
     """
@@ -44,16 +113,13 @@ def calc_n(matrix, margin: int = 2) -> tuple[np.ndarray, np.ndarray]:
             nz += np.diff(block.tocsr().indptr)
         return total.astype(float), nz.astype(float)
 
+    nfeature = count_detected(matrix, margin, stored_entries).astype(float)
     axis = 0 if margin == 2 else 1
     if sp.issparse(matrix):
         ncount = np.asarray(matrix.sum(axis=axis)).flatten()
-        indptr = (matrix.tocsc() if margin == 2 else matrix.tocsr()).indptr
-        nfeature = np.diff(indptr).astype(float)
     else:
-        arr = np.asarray(matrix)
-        ncount = arr.sum(axis=axis).flatten()
-        nfeature = (arr != 0).sum(axis=axis).flatten()
-    return ncount.astype(float), nfeature.astype(float)
+        ncount = np.asarray(matrix).sum(axis=axis).flatten()
+    return ncount.astype(float), nfeature
 
 
 def match_cells(
