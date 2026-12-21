@@ -8,6 +8,7 @@ injected batch effect, then checks that Harmony mixes the batches (lower
 per-batch silhouette) while preserving cell-type separation. Network-free.
 """
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -383,3 +384,51 @@ def test_integrate_layers_cca_rejects_several_group_by_columns():
     obj = _batched_object()
     with pytest.raises(ValueError, match="single group_by column"):
         integrate_layers(obj, method="cca", group_by=["batch", "celltype"])
+
+
+def _two_assay_object():
+    """`_batched_object` with a second assay, RNA2, that is not the active one.
+
+    RNA2 holds other counts for the same cells (a different seed), normalised,
+    with its own variable features and scale.data, so an integration that reads
+    RNA instead of RNA2 gives a different embedding.
+    """
+    obj = _batched_object(seed=0)
+    other = _batched_object(seed=1)
+    obj.assays["RNA2"] = other.assays["RNA"]
+    obj.assays["RNA2"].key = "rna2_"
+    assert obj.active_assay == "RNA"
+    return obj
+
+
+@pytest.mark.parametrize("method", ["rpca", "cca"])
+def test_integrate_layers_anchor_methods_integrate_the_assay_named(method):
+    # IntegrateLayers(assay = "RNA2") hands object[["RNA2"]] to RPCAIntegration
+    # and CCAIntegration, so the anchors come from RNA2 whichever assay is the
+    # default. Naming the assay must give what making it active gives, and not
+    # what the active assay gives (#303).
+    named = _two_assay_object()
+    active = _two_assay_object()
+    active.active_assay = "RNA2"
+    default = _two_assay_object()
+    kw = {"method": method, "group_by": "batch", "new_reduction": "int", "k_weight": 30}
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")      # no anchor feature is left out
+        integrate_layers(named, assay="RNA2", **kw)
+    integrate_layers(active, **kw)
+    integrate_layers(default, **kw)
+
+    got = named.reductions["int"].cell_embeddings
+    assert np.allclose(got, active.reductions["int"].cell_embeddings)
+    assert not np.allclose(got, default.reductions["int"].cell_embeddings)
+    assert named.active_assay == "RNA"      # the caller's object is unchanged
+
+
+@pytest.mark.parametrize("method", ["rpca", "cca"])
+def test_integrate_layers_anchor_methods_reject_an_unknown_assay(method):
+    # Before #303, CCA integrated the active assay without a word and RPCA
+    # raised a bare KeyError('nope') from its rescaling step.
+    obj = _batched_object()
+    with pytest.raises(KeyError, match="'nope' not found"):
+        integrate_layers(obj, method=method, group_by="batch", assay="nope")
