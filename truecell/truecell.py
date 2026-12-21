@@ -320,6 +320,14 @@ class Truecell:
         layer: Optional[str] = None,
     ) -> pd.DataFrame:
         cells = cells or self.cell_names()
+        if any(v in self.reductions or self._reduction_column(v) is not None
+               for v in vars if v not in self.meta_data.columns):
+            # A reduction lacking a cell gives it NaN; a cell the object lacks is
+            # a mistake, as it is for a metadata column.
+            known = set(self.meta_data.index)
+            unknown = [c for c in cells if c not in known]
+            if unknown:
+                raise KeyError(f"{len(unknown)} cell(s) not in the object: {unknown[:5]}")
         result = {}
 
         assay = self.get_assay()
@@ -344,14 +352,13 @@ class Truecell:
                 # names them — `PC_1`, not `pca_1`. That is what `Key()` is for,
                 # and it is how the same columns are addressed one branch down.
                 dr = self.reductions[v]
-                emb = dr.cell_embeddings
-                cell_idx = self._cell_indices(cells)
+                emb = _embedding_rows(dr, cells)
                 key = getattr(dr, "key", None) or f"{v}_"
                 for d in range(emb.shape[1]):
-                    result[f"{key}{d + 1}"] = emb[cell_idx, d]
+                    result[f"{key}{d + 1}"] = emb[:, d]
             elif (found := self._reduction_column(v)) is not None:
                 dr, dim = found
-                result[v] = dr.cell_embeddings[self._cell_indices(cells), dim]
+                result[v] = _embedding_rows(dr, cells)[:, dim]
             else:
                 raise KeyError(f"Variable '{v}' not found in metadata, features, or reductions.")
 
@@ -380,11 +387,6 @@ class Truecell:
             )
             return "counts"
         return "data"
-
-    def _cell_indices(self, cells: list[str]) -> list[int]:
-        """Positions of ``cells`` in the object's cell vector."""
-        position = {c: i for i, c in enumerate(self.cell_names())}
-        return [position[c] for c in cells]
 
     def _reduction_column(self, name: str):
         """Resolve a single embedding column such as ``PC_1`` to (reduction, dim).
@@ -614,7 +616,20 @@ class Truecell:
                 [f for f in features if f in own_features or f not in known],
             )
         new_ident = self._subset_idents(self._active_ident, positions)
-        new_reductions = {name: r.subset(cells=cells) for name, r in self.reductions.items()}
+        # A reduction, like an assay, may hold only some of the cells: one run on
+        # an assay that only some cells have does. Each keeps the requested cells
+        # it has, and one left with none is dropped, as Seurat drops it (an empty
+        # request keeps every reduction, empty, as before). One with none of the
+        # object's cells is misnamed and is asked for them all, to refuse.
+        new_reductions = {}
+        for name, r in self.reductions.items():
+            own = set(r.cells())
+            if own and own.isdisjoint(index):
+                new_reductions[name] = r.subset(cells=cells)
+                continue
+            kept = [c for c in cells if c in own]
+            if kept or not cells:
+                new_reductions[name] = r.subset(cells=kept)
         new_images = {name: img.subset(cells) for name, img in self.images.items()}
 
         # Subset each cell×cell graph to the retained cells. Mirrors Seurat,
@@ -809,6 +824,28 @@ class Truecell:
 # ------------------------------------------------------------------
 # Factory
 # ------------------------------------------------------------------
+
+def _embedding_rows(dr: DimReduc, cells: list[str]) -> np.ndarray:
+    """``dr``'s embedding rows for ``cells``, by name; NaN for a cell it lacks.
+
+    A reduction need not hold every cell, nor hold them in the object's order:
+    one run on an assay that only some cells have covers those cells. Reading
+    its rows by the object's positions read other cells' coordinates, or ran
+    off the end. Seurat's ``FetchData`` gives such a cell ``NA``.
+    """
+    emb = dr.cell_embeddings
+    position = {c: i for i, c in enumerate(dr.cells())}
+    found = [position.get(c) for c in cells]
+    if None not in found:
+        return emb[found]  # every cell found: the embedding's own dtype
+    # NaN needs a float; a float32 embedding (run_umap's) stays float32.
+    dtype = emb.dtype if np.issubdtype(emb.dtype, np.floating) else np.float64
+    rows = np.full((len(cells), emb.shape[1]), np.nan, dtype=dtype)
+    have = [i for i, row in enumerate(found) if row is not None]
+    if have:
+        rows[have] = emb[[found[i] for i in have]]
+    return rows
+
 
 def _image_renamed(img, mapping: dict[str, str]):
     """``img`` with its cells renamed by ``mapping`` (old name to new)."""

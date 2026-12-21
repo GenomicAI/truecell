@@ -115,14 +115,14 @@ def glm_pca(
         raise NotImplementedError(
             f"family={family!r} is not implemented; use one of {list(FAMILIES)}.")
 
-    from .markers import _get_expression_matrix
+    from .markers import _get_expression_layer
     from .reduction import _default_features
 
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
 
     features = _default_features(assay_obj, features)
-    Y = _counts_for(assay_obj, features, layer, _get_expression_matrix)
+    Y, cells = _counts_for(assay_obj, features, layer, _get_expression_layer)
 
     n_genes, n_cells = Y.shape
     n_components = min(n_components, min(n_genes, n_cells) - 1)
@@ -161,7 +161,7 @@ def glm_pca(
         assay_used=assay_name,
         stdev=np.sqrt(np.var(factors, axis=0, ddof=1)),
         key=reduction_key,
-        cell_names=seurat.cell_names(),
+        cell_names=cells,
         feature_names=list(features),
         misc={
             "glmpca_family": family,
@@ -173,9 +173,13 @@ def glm_pca(
     )
 
 
-def _counts_for(assay_obj, features, layer, getter) -> np.ndarray:
-    """The raw counts for ``features``, dense, genes × cells."""
-    mat, all_features = getter(assay_obj, layer)
+def _counts_for(assay_obj, features, layer, getter) -> tuple[np.ndarray, list[str]]:
+    """The raw counts for ``features``, dense, genes × cells, and those cells.
+
+    The cells are the layer's own, which after a merge may be only some of the
+    object's.
+    """
+    mat, all_features, cells = getter(assay_obj, layer)
     index = {f: i for i, f in enumerate(all_features)}
     missing = [f for f in features if f not in index]
     if missing:
@@ -195,7 +199,7 @@ def _counts_for(assay_obj, features, layer, getter) -> np.ndarray:
             f"GLM-PCA models counts with a Poisson likelihood, but layer "
             f"{layer!r} holds negative values (min {Y.min():.3g}) — this looks "
             f"like normalised or scaled data. Pass layer='counts'.")
-    return Y
+    return Y, list(cells)
 
 
 def _init_factors(Y, intercept, offsets, L, seed, target_spread: float = 0.5):

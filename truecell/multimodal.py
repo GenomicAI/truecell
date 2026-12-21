@@ -92,12 +92,15 @@ def find_multi_modal_neighbors(
     if len(reduction_list) < 2:
         raise ValueError("find_multi_modal_neighbors needs at least 2 reductions.")
 
+    from .neighbors import _require_object_order
+
     for r in reduction_list:
         if r not in seurat.reductions:
             raise KeyError(
                 f"Reduction '{r}' not found. Compute it before WNN "
                 "(e.g. run_pca for RNA, run_pca(reduction_name='apca') for ADT)."
             )
+        _require_object_order(seurat, r, "find_multi_modal_neighbors")
 
     cells = seurat.cell_names()
     n_cells = len(cells)

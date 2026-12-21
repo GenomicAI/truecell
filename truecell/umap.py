@@ -93,8 +93,10 @@ def run_umap(
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
 
+    from .neighbors import _dims_columns, _require_object_order
+
+    _require_object_order(seurat, reduction, "run_umap")
     embeddings = seurat.reductions[reduction].cell_embeddings  # (cells × n_dims)
-    from .neighbors import _dims_columns
 
     columns = _dims_columns(dims, embeddings.shape[1], "run_umap")
     if len(columns) < n_components:

@@ -1002,6 +1002,39 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   Seurat's signature. It also stops when the `split_by` column has no value for
   some cells, as Seurat does, where those cells got a signature of 0. Ordinary
   objects draw and compute as before.
+- **`run_pca`, `run_ica`, `run_spca` and `glm_pca` run on an assay only some cells
+  have (#295).** They named the reduction's rows with the object's cells, so on
+  such an assay, which `merge` keeps, they stopped with "cell_names length 105 !=
+  cell_embeddings rows 80". The rows are now the cells of the layer they ran on,
+  as Seurat's `RunPCA` names them. On a merge of 25 cells without a protein assay
+  and 80 with one, the PCA of the protein assay is Seurat 6.0.1's, over the same
+  80 cells, for v5 and v3 assays. `run_spca` reads the graph by cell name, where
+  Seurat multiplies by position and so pairs a graph stored in another order with
+  the wrong cells; a graph over other cells stops, as Seurat stops when the sizes
+  differ. Reductions over every cell, in the object's order, give the same results
+  as before. One over some of the cells is now read by cell name where it was read
+  by position:
+  - `subset` keeps a reduction over the requested cells it has, and drops one left
+    with none, as Seurat does (a request for no cells keeps them all, empty, as
+    before). It raised.
+  - `fetch_data` gives NaN to a cell the reduction lacks, as Seurat's `FetchData`
+    gives NA. Seurat then drops the rows that are NA throughout; `fetch_data` keeps
+    them. A reduction in another order gave other cells' coordinates.
+  - `as_anndata` gives each cell its own row of `obsm`, NaN where the reduction
+    lacks it. A reduction in another order gave other cells' rows, and one over
+    some of the cells stopped with anndata's shape error.
+  - `dim_heatmap` finds the cells it ranks in the layer by name, and stops for a
+    cell the layer lacks.
+  - `find_neighbors`, `run_umap`, `run_tsne`, `run_harmony`,
+    `find_multi_modal_neighbors`, `dim_plot` and `feature_plot` pair a reduction's
+    rows with the object's cells by position. They now stop when it holds only
+    some of the object's cells, or the object's in another order, and say to cut
+    the object down to the reduction's cells first; a reduction with cells the
+    object does not have stops them too. On a reduction in another order all seven
+    ran and gave cells other cells' neighbours, coordinates or colours, and
+    `find_neighbors` and `feature_plot` ran on one over some of the cells too.
+    Seurat's `FindNeighbors` and `RunUMAP` run on the reduction's cells (its
+    `RunTSNE` stops); running them here is left to #291.
 - **`prep_sct_find_markers` skipped when it should not, and `subset` left the SCT
   models stale.** The skip rule was Seurat 5.5.1's: it skipped whenever every stored
   depth was above the observed minimum, which is the state after a subset removes the
