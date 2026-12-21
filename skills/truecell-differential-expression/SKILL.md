@@ -70,6 +70,13 @@ so without this a fold change across the merge partly measures how deeply each
 batch was sequenced. It is a no-op on a single-model object, so it is safe to
 call unconditionally.
 
+## An assay only some cells have
+
+After a merge where only one object had, say, a protein assay, `find_markers` on
+it compares only the cells that have it, as Seurat does. A group with none of
+them raises `ValueError`, and `find_all_markers` leaves that cluster out with a
+warning.
+
 ## Output columns
 
 For `wilcox` / `t` / `bimod` / `LR` / `negbinom` / `poisson` / `mast` / `deseq2`,
@@ -91,6 +98,10 @@ that assumes `p_val` exists breaks on `roc`.
 `find_all_markers` adds `cluster` and `gene` columns and keeps rows with
 `p_val < return_thresh` (0.01). For `roc`, which has no p-value, it keeps `myAUC`
 above 0.7 or below 0.3: Seurat swaps the default threshold to 0.7 for that test.
+A mistyped `test_use` raises before any cluster runs. A cluster whose test fails
+with a `ValueError` is left out with a `RuntimeWarning` that names it and the
+reason (other errors raise), and an empty table warns "No DE genes identified",
+as in Seurat: read the warnings before taking an empty table as "no markers".
 
 ### `avg_log2FC` is computed Seurat's way
 

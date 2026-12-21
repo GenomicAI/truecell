@@ -54,7 +54,9 @@ Functions that compute a *result* rather than mutating return it: `find_markers`
 `leverage_score`, and every plotting function (→ `matplotlib.figure.Figure`).
 
 **2. `dims` is 0-based.** `range(10)` here is `1:10` in R. This is the one
-indexing difference in the API and it follows Python on purpose.
+indexing difference in the API and it follows Python on purpose. The two plots
+that title their panels by PC, `dim_heatmap` and `viz_dim_loadings`, take PC
+numbers as Seurat does (`dims=[1, 2]` is PCs 1 and 2) and refuse a 0.
 
 **3. Matrices are features × cells** — genes as rows, same as Seurat, transposed
 relative to AnnData/scanpy. `create_truecell_object(counts, ...)` expects
@@ -167,7 +169,7 @@ Not bugs; do not "fix" them, and do not report them as regressions.
   shared on PBMC 3k; the two that swap sit at ranks ~1916–2016 where
   standardized variances agree to three decimals.
 - **Anything with an RNG differs by its RNG and only by that.**
-  `add_module_score` draws control genes at random (95.9 % phase concordance,
+  `add_module_score` draws control genes at random (96.0 % phase concordance,
   Pearson ≥ 0.997 on the scores); `jack_straw` permutes.
 - **truecell's neighbour search is exact; Seurat's default `annoy` is approximate.**
   When comparing, pass `nn.method = "rann"` on the R side.

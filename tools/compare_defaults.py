@@ -268,9 +268,17 @@ _MISSING = object()
 
 @dataclass(frozen=True)
 class Unparsed:
-    """A default this comparison does not evaluate, such as ``1:10`` or ``ncol(x)``."""
+    """A default this comparison does not evaluate, such as ``ncol(x)``."""
 
     text: str
+
+
+@dataclass(frozen=True)
+class Seq:
+    """R's ``a:b``, 1-based and inclusive: Python's ``range(a - 1, b)``."""
+
+    first: int
+    last: int
 
 
 @dataclass(frozen=True)
@@ -325,6 +333,8 @@ def r_value(text: str | None):
         return re.sub(r'\\(.)', lambda e: _R_ESCAPES.get(e.group(1), e.group(1)), m.group(1))
     if re.fullmatch(r"-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?L?", text):
         return float(text.rstrip("L"))
+    if (m := re.fullmatch(r"(\d+)L?\s*:\s*(\d+)L?", text)):
+        return Seq(int(m.group(1)), int(m.group(2)))
     if (m := re.fullmatch(r"(-?[\d.]+)\s*/\s*([\d.]+)", text)):
         return float(m.group(1)) / float(m.group(2))
     if (m := re.fullmatch(r"c\((.*)\)", text)):
@@ -342,6 +352,8 @@ def py_value(default):
         return _MISSING
     if default is None or isinstance(default, (bool, str)):
         return default
+    if isinstance(default, range) and default.step == 1 and len(default):
+        return Seq(default.start + 1, default.stop)       # 0-based → R's a:b
     if isinstance(default, (int, float)):
         return float(default)
     if isinstance(default, (tuple, list)) and all(
@@ -353,6 +365,13 @@ def py_value(default):
 def _same(r, py) -> bool:
     if isinstance(r, Choice):
         r = r.first
+    if isinstance(r, Seq):
+        if isinstance(py, float):
+            # A count: truecell's `dims=30` means the first 30, Seurat's 1:30.
+            return r.first == 1 and py == r.last
+        if isinstance(py, tuple):
+            # 1-based indices, as the plotting functions take them.
+            return py == tuple(float(i) for i in range(r.first, r.last + 1))
     if isinstance(r, float) and isinstance(py, float):
         return r == py or math.isclose(r, py, rel_tol=1e-12, abs_tol=0.0)
     if isinstance(r, tuple) and isinstance(py, tuple):

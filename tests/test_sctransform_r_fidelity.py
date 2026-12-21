@@ -28,6 +28,7 @@ import pytest
 import scipy.sparse as sp
 
 from truecell.preprocessing import percentage_feature_set
+from truecell.reduction import run_pca
 from truecell.sctransform import (
     _bw_nrd,
     _bw_sj,
@@ -275,6 +276,31 @@ def _object(n_cells=300, n_genes=60, seed=5):
     )
 
 
+def _row_range(x):
+    return x.max(axis=1) - x.min(axis=1)
+
+
+def _recomputed_scale_data(obj, flavor, clip, centre=True):
+    """scale.data rebuilt from the stored model: Pearson residuals of the
+    counts under each gene's fitted NB, clipped at +/-clip, then centred.
+
+    Exact, so a wrong clip or order of steps shows however small the data."""
+    sct = obj.assays["SCT"]
+    counts = obj.assays["RNA"].layers["counts"].tocsr()
+    rows = list(sct._layer_features["scale.data"])
+    genes = list(obj.assays["RNA"]._all_feature_names)
+    y = counts[[genes.index(g) for g in rows]].toarray()
+    log_umi = sct.misc["SCTModel.list"]["model1"]["cell_attributes"]["log_umi"].to_numpy()
+    md = sct.meta_data.loc[rows]
+    mu = np.exp(np.clip(md["(Intercept)"].to_numpy()[:, None]
+                        + md["log_umi"].to_numpy()[:, None] * log_umi, -30, 30))
+    var = mu + mu ** 2 / md["theta"].to_numpy()[:, None]
+    if flavor == "v2":  # sctransform's v2 variance floor
+        var = np.maximum(var, (np.median(counts.data) / 5) ** 2)
+    r = np.clip((y - mu) / np.sqrt(var), -clip, clip)
+    return r - r.mean(axis=1, keepdims=True) if centre else r
+
+
 def _scale_data(obj):
     sd = obj.assays["SCT"].layers["scale.data"]
     return sd.toarray() if sp.issparse(sd) else np.asarray(sd)
@@ -308,9 +334,10 @@ def test_residual_variance_ignores_the_scale_data_clip(flavor):
         "sqrt(N) clip, not the scale.data clip"
     )
     # and the clip really was in force for scale.data, so the above is not
-    # vacuously true because clip_range was ignored altogether
-    assert np.abs(_scale_data(tight)).max() <= 1.0 + 1e-9
-    assert np.abs(_scale_data(wide)).max() > 1.0
+    # vacuously true because clip_range was ignored altogether.
+    for obj, clip in ((tight, 1.0), (wide, 40.0)):
+        assert np.abs(_scale_data(obj) - _recomputed_scale_data(obj, flavor, clip)).max() < 1e-10
+    assert _row_range(_scale_data(wide)).max() > 2.0
 
 
 @pytest.mark.parametrize("flavor", ["v1", "v2"])
@@ -319,7 +346,80 @@ def test_scale_data_defaults_to_the_tight_seurat_clip(flavor):
     obj = _object()
     n = len(obj.cell_names())
     sctransform(obj, n_features=20, min_cells=0, seed=0, vst_flavor=flavor)
-    assert np.abs(_scale_data(obj)).max() <= np.sqrt(n / 30.0) + 1e-9
+    expected = _recomputed_scale_data(obj, flavor, np.sqrt(n / 30.0))
+    assert np.abs(_scale_data(obj) - expected).max() < 1e-10
+    # and the default is not the sqrt(N) clip used to rank features
+    wider = _recomputed_scale_data(obj, flavor, np.sqrt(n))
+    assert np.abs(_scale_data(obj) - wider).max() > 1e-3
+
+
+@pytest.mark.parametrize("flavor", ["v1", "v2"])
+def test_scale_data_is_centred_after_the_clip(flavor):
+    """Seurat's SCTransform centres the clipped residuals (do.center = TRUE);
+    run_pca does not centre, so uncentred residuals gave PCA an extra
+    component. On PBMC 3k, Seurat 6.0.1's largest gene mean is 9e-15, and 5,315
+    stored values pass the sqrt(N/30) clip by their gene's mean."""
+    obj = _object()
+    n = len(obj.cell_names())
+    sctransform(obj, n_features=20, min_cells=0, seed=0, vst_flavor=flavor)
+    sd = _scale_data(obj)
+    assert np.abs(sd.mean(axis=1)).max() < 1e-12
+    # clipped first, then centred: values pass the clip by their gene's mean,
+    # and the stored matrix is exactly the clip-then-centre one
+    clip = np.sqrt(n / 30.0)
+    assert np.abs(sd).max() > clip
+    assert np.abs(sd - _recomputed_scale_data(obj, flavor, clip)).max() < 1e-10
+
+
+@pytest.mark.parametrize("flavor", ["v1", "v2"])
+def test_do_center_false_keeps_the_clipped_residuals_uncentred(flavor):
+    """Seurat's do.center = FALSE: the clipped residuals as they are."""
+    obj = _object()
+    n = len(obj.cell_names())
+    sctransform(obj, n_features=20, min_cells=0, seed=0, vst_flavor=flavor, do_center=False)
+    sd = _scale_data(obj)
+    clip = np.sqrt(n / 30.0)
+    assert np.abs(sd).max() <= clip + 1e-12
+    assert np.abs(sd.mean(axis=1)).max() > 1e-3
+    assert np.abs(sd - _recomputed_scale_data(obj, flavor, clip, centre=False)).max() < 1e-10
+
+
+def _planted_counts():
+    """300 genes x 450 cells, three planted cell types (30 markers each)."""
+    rng = np.random.default_rng(184)
+    n_genes, n_cells = 300, 450
+    kind = np.arange(n_cells) % 3
+    depth = rng.lognormal(0.0, 0.35, n_cells)
+    base = rng.gamma(0.7, 1.5, n_genes) + 0.05
+    boost = np.where(np.arange(n_genes)[:, None] // 30 == kind[None, :], 4.0, 1.0)
+    return rng.poisson(base[:, None] * boost * depth[None, :]).astype(float)
+
+
+def test_pca_on_default_sct_has_no_extra_component():
+    """Seurat 6.0.1 SCTransform (v2, no vars.to.regress) then RunPCA on
+    `_planted_counts()`: tests/data/make_sct_centre_reference.R. Two planted
+    components, then noise at about 1.6. Uncentred residuals put the gene means
+    in as a third component of 3.76. PCs 1 and 2 differ from Seurat's by 8 to
+    11% for a separate reason, a theta difference on some marker genes (#263),
+    so they are not asserted here."""
+    r_stdev = np.array([5.97813082263815, 5.55340013603475, 1.59678888861538,
+                        1.58836669496526, 1.57188492865947, 1.56678649930669])
+    counts = _planted_counts()
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(counts), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(counts.shape[0])],
+        cell_names=[f"c{i}" for i in range(counts.shape[1])])
+    sctransform(obj, vst_flavor="v2", min_cells=0)
+    run_pca(obj, n_pcs=10)
+    stdev = obj.reductions["pca"].stdev[:6]
+    np.testing.assert_allclose(stdev[2:], r_stdev[2:], rtol=0.02)
+
+
+def test_scale_data_is_centred_with_vars_to_regress_too():
+    obj = _object()
+    obj.meta_data["noise"] = np.random.default_rng(3).normal(size=len(obj.cell_names()))
+    sctransform(obj, n_features=20, min_cells=0, seed=0, vars_to_regress=["noise"])
+    assert np.abs(_scale_data(obj).mean(axis=1)).max() < 1e-12
 
 
 # ----------------------------------------------------------------------

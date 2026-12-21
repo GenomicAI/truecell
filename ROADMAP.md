@@ -292,6 +292,14 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   query onto the reference with a Gaussian-weighted sum of anchor correction
   vectors and returns a merged object carrying an active `"integrated"` assay.
   Verified (`tests/test_integration.py`) to cluster by cell type, not batch.
+- **Anchor features (#174):** `find_integration_anchors` used only the anchor
+  features every object had already scaled, with no warning; it now scales
+  each object on all of them (`scale=True`), as `FindIntegrationAnchors` does,
+  and `scale=False` runs each pair on the features both objects scaled. Both
+  match Seurat 6.0.1's anchors on three batches with different variable
+  features, for v5 and v3 assays (`tests/test_integration_anchors_vs_seurat.py`).
+  Reciprocal PCA still computes each object's PCA itself, where Seurat uses
+  each object's own `pca` (#230).
 - **RPCA (found in T6, `integration_vignette.md`):** the `reduction="rpca"` path had
   two real defects the synthetic tests missed, **both now fixed** — a crash on
   unequal batch sizes (fixed in #41) and a 4× under-integration (batch-mix 0.222 →
@@ -344,8 +352,7 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   Reworked in #172 to Seurat's own steps: the query is scaled with the
   reference's means and SDs, L2 normalisation comes after the projection, the
   anchor filter is off by default, and `cca` takes `dims` before normalising
-  (`tests/test_transfer_vs_seurat.py`). `ProjectUMAP` / `MapQuery` still
-  project the query's own `scale.data` (#173).
+  (`tests/test_transfer_vs_seurat.py`).
 - **R:** `FindTransferAnchors(reference, query, dims = 1:30)`
 - **Dep:** CCA/RPCA anchors from v0.2.0 (`truecell/anchors.py`)
 
@@ -364,20 +371,27 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
 
 ### `MapQuery` + `ProjectUMAP` — ✅ delivered
 - Implemented in `truecell/mapping.py` as `project_umap(query, reference)` and the
-  `map_query(anchors, refdata="celltype")` convenience. `project_umap` is a
-  two-step map: project the query through the reference's PCA loadings into the
-  reference's PC space, then run the reference's *fitted* UMAP model in
-  transform-only mode (`umap-learn`'s `UMAP.transform`), so the query lands in the
-  reference's existing embedding. It aligns the loadings to only the reference-PCA
-  features the query actually carries scaled, so a query missing a few variable
-  features still projects. Result stored as `query.reductions["ref.umap"]`.
+  `map_query(anchors, refdata="celltype")` convenience. `project_umap` follows
+  `ProjectUMAP`: it projects the query through the reference's PCA loadings,
+  finds each query cell's nearest reference cells there (exact, 30 by cosine
+  distance), and the reference's *fitted* UMAP model places it from them, so the
+  query lands in the reference's existing embedding. Result stored as
+  `query.reductions["ref.umap"]`. Reworked in #173 to Seurat's own steps: the
+  query's `data` is scaled with the reference's means and SDs (it projected the
+  query's own `scale.data`), a reference PCA gene the query lacks is left out
+  with a warning (it was left out silently), and the neighbours are searched as
+  `ProjectUMAP` searches them (umap-learn's `transform` searched with the
+  model's own metric).
 - `map_query` composes the whole workflow from a `TransferAnchors`: `transfer_data`
   the labels onto `query.meta_data` (`predicted.id` / `prediction.score.*`), then
-  `project_umap` the query into the reference UMAP — one call from anchors to an
-  annotated, atlas-placed query. Verified (`tests/test_mapping.py`) that projected
-  query cells land nearest the matching reference type's UMAP centroid (>85%)
-  despite an injected batch block, and that `map_query` annotates + places in one
-  call.
+  correct the query's projection across the anchors (`IntegrateEmbeddings`,
+  stored as `ref.pca`; added in #173), then place `ref.pca` in the reference
+  UMAP from its nearest reference cells over the anchors' dimensions, as many
+  as the UMAP model was trained with, as `MapQuery` does — one call from
+  anchors to an annotated, atlas-placed
+  query. `tests/test_transfer_vs_seurat.py` checks `ref.pca` (1e-7) and those
+  neighbours (exact) against Seurat's `MapQuery`, and `tests/test_mapping.py`
+  the scaling, the warnings and the correction itself.
 - **R:** `MapQuery(anchorset, query, reference, refdata = ...)` then `ProjectUMAP(...)`
 - **Note:** the fitted model lives in `reference.reductions["umap"].misc["umap_model"]`,
   stored by `run_umap` when embedding from a reduction (not a graph).
@@ -821,18 +835,22 @@ brute-force loop over every cell pair (`tests/test_markvariogram.py`).
 
 ### `ProjectData` — ✅ delivered
 - Implemented as `project_data(full, sketch, ...)` in `truecell/sketch.py`, the
-  inverse of `sketch_data`. Projects every full-dataset cell through the *sketch's*
-  PCA loadings (stored as `full.reductions["pca.full"]`) — the same transform-only
-  linear map `project_umap` uses — and, when the sketch carries a fitted UMAP,
-  through that model too (`full.reductions["ref.umap"]`, via `project_umap`).
+  inverse of `sketch_data`. Scales every full-dataset cell's `data` with the
+  *sketch's* means and SDs and projects it through the sketch's PCA loadings
+  (`full.reductions["pca.full"]`), as `ProjectCellEmbeddings` does (#205).
   Optional `refdata` (`{new_col: sketch_col}` or a column name) carries the
-  sketch's labels to the full data via `find_transfer_anchors` + `transfer_data`.
-  Verified that projected sketch cells reproduce their sketch-PCA coordinates and
-  that transferred labels recover the full data's cell types at >85%
-  (`tests/test_sketch.py`).
-- **R:** `ProjectData(obj, reference = sketch, reduction = "pca")`
-- **Reuse:** no new machinery — the PCA/UMAP projection is `mapping.py`'s and the
-  label transfer is `transfer.py`'s; `project_data` is the composition.
+  sketch's labels to the full data by a weighted k-nearest-neighbour vote in the
+  projected PCA, with the sketch's cells as the reference (Seurat's
+  `TransferSketchLabels`; the anchor route of the first version was replaced).
+  When the sketch carries a fitted UMAP, its model places each cell from those
+  same neighbours (`full.reductions["ref.umap"]`).
+  Compared with `ProjectData` on the transfer bundle
+  (`tests/test_project_data_vs_seurat.py`: the projection to 1e-9, every label,
+  every cell's UMAP neighbours) and on ifnb (every label, from Seurat's sketch
+  with exact neighbours).
+- **R:** `ProjectData(obj, sketched.assay = "sketch", sketched.reduction = "pca", full.reduction = "pca.full", dims = 1:50, refdata = list(celltype.full = "celltype"), umap.model = "umap")`
+- **Reuse:** the projection and the UMAP placement are `mapping.py`'s; the
+  neighbours and the label vote are `sketch.py`'s own.
 
 ---
 
@@ -1219,9 +1237,10 @@ regime. Don't "simplify" them.
     query's own means and SDs, where Seurat uses the reference's; see #172. With
     Seurat's defaults and exact neighbours the two tools now find the same
     anchors and agree on 2,393 of 2,394 labels, and 21 of the 31 misses are in
-    abundant types, not rare ones.)* **No defect found** — the transfer stack ports
-    faithfully on its first real-data benchmark, the initiative's other valid
-    outcome.
+    abundant types, not rare ones.)* The tutorial reported **no defect found**.
+    A later review found two: the query scaling (#172) and, in the UMAP
+    placement, the same scaling plus a missing `IntegrateEmbeddings` (#173).
+    Both are fixed and compared with stored Seurat results.
 - **Wave 2 — ✅ complete.** Five tutorials, **sixteen defects**, against Wave 1's
   four tutorials and two. The wave's lesson is that the quietest bugs are not in
   the algorithms: T-obj audited the *container* and found eleven, T-sp audited a
@@ -1269,6 +1288,10 @@ regime. Don't "simplify" them.
     0.905), which is why it survived, but it costs exactly what sketching exists
     to remove and is unusable at the scale the API targets. Fixing it moved the
     headline number **down** and per-cell agreement **up** to 98.1 %.
+    *(A later review found a third: the full data was scaled with its own means
+    and SDs, where Seurat uses the sketch's (#205). Fixed and compared with
+    stored Seurat results; from Seurat's sketch, with exact neighbours on both
+    sides, every ifnb cell now gets Seurat's label.)*
   - **T-obj object internals — ✅ delivered. Eleven more defects, the largest
     haul of the initiative.** `Cells`/`Features`, the layered assay, `Key`,
     `Embeddings`/`Loadings`/`Stdev`, `Graphs`, `FetchData`, `Idents`/`WhichCells`/

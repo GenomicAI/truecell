@@ -46,7 +46,7 @@ def test_negatives_are_not_expression_either():
 
 def test_a_number_is_itself_and_a_feature_nothing_expresses_is_zero():
     assert _set_quantile(2.5, X) == 2.5 and _set_quantile(0, X) == 0.0
-    assert _set_quantile("q05", np.zeros(5)) == 0.0                 # R gives NA; a scale needs a number
+    assert _set_quantile("q05", np.zeros(5)) is None                # R's NA: no quantile, nothing clipped
 
 
 @pytest.mark.parametrize("bad", ["q100", "q", "q1.5", "95", "Q05", "q05 ", "", "median", "q-5"])
@@ -108,7 +108,7 @@ def test_every_quantile_is_accepted_not_only_q05_and_q95(obj):
     assert clim == (round(np.percentile(expressed, 10), 9), round(np.percentile(expressed, 99), 9))
 
 
-def test_numbers_and_the_defaults_are_as_they_were(obj):
+def test_numbers_and_the_defaults_for_a_feature_whose_minimum_is_0(obj):
     assert _draw(obj, "dense", min_cutoff=2.0, max_cutoff=7.0)[0] == (2.0, 7.0)
     assert _draw(obj, "dense")[0] == (0.0, 10.0)
     assert _draw(obj, "dense", min_cutoff="q05")[0][1] == 10.0       # the max default is the feature's max
@@ -132,8 +132,15 @@ def test_quantiles_that_collapse_warn_too(obj):
 
 
 def test_a_feature_nothing_expresses_is_not_a_cutoff_problem(obj):
-    clim, warned = _draw(obj, "silent", min_cutoff="q05", max_cutoff="q95")
-    assert clim == (0.0, 1e-9) and not warned
+    """Seurat's warning that every cell has the same value, and not the cutoffs'."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        fig = tc.feature_plot(obj, "silent", reduction="pca", min_cutoff="q05", max_cutoff="q95")
+    clim = _clim(fig)
+    plt.close(fig)
+    assert clim == (0.0, 1e-9)
+    assert [str(w.message) for w in seen] == ["All cells have the same value (0) of \u201csilent\u201d"]
 
 
 def test_split_by_still_shares_one_scale_computed_over_every_cell(obj):

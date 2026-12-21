@@ -24,14 +24,19 @@ Regenerate with:
 """
 from __future__ import annotations
 
+import copy
 import json
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+import scipy.sparse as sp
+from scipy.spatial import cKDTree
 
 import truecell as tc
+import truecell.mapping as truecell_mapping
 from truecell.io import read_10x
 
 DATA = Path(__file__).parent / "data"
@@ -166,3 +171,185 @@ def test_a_cells_projection_does_not_depend_on_the_rest_of_the_query(bundle):
     rows = [full_query.cell_names().index(c) for c in run_single["cells"]]
     np.testing.assert_allclose(single_anchors.query_embedding,
                                full_anchors.query_embedding[rows], atol=1e-12)
+
+
+# ---- MapQuery ---------------------------------------------------------------
+
+MAP_RUNS = list(R["map_query"])
+
+
+@pytest.fixture(scope="module")
+def mapping_reference(bundle):
+    """The reference as the reference-mapping tutorial preps it.
+
+    Its own PCA on the variable features, and a UMAP model on 30 PCs, trained
+    with as many neighbours as the run asks.
+    """
+    made = {}
+
+    def make(n_neighbors):
+        if n_neighbors not in made:
+            reference, _make = bundle
+            reference = reference.subset(cells=reference.cell_names())
+            variable = R["runs"]["full"]["features"]
+            tc.scale_data(reference, features=variable)
+            tc.run_pca(reference, n_pcs=30, features=variable)
+            tc.run_umap(reference, reduction="pca", dims=range(30), seed=42,
+                        n_neighbors=n_neighbors)
+            made[n_neighbors] = reference
+        return made[n_neighbors]
+
+    return make
+
+
+@pytest.fixture(scope="module", params=MAP_RUNS)
+def mapped(request, bundle, mapping_reference):
+    run = R["map_query"][request.param]
+    reference = mapping_reference(run["params"]["umap_n_neighbors"])
+    query = bundle[1](run["cells"])
+    anchors = tc.find_transfer_anchors(reference, query, dims=run["params"]["dims"],
+                                       reduction=run["params"]["reduction"])
+    k_weight = run["params"]["k_weight"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)        # nothing to warn about
+        warnings.filterwarnings("ignore", message="n_jobs value")   # umap-learn's
+        predictions = tc.map_query(anchors, refdata="type", k_weight=k_weight)
+    return run, reference, query, anchors, predictions
+
+
+def test_map_query_runs_cover_the_cases():
+    """One run on all 30 PCs, one on 13 that skip some and with another k.weight,
+    one with a UMAP model trained on 15 neighbours, and one on cca anchors over
+    dimensions that skip the first two."""
+    assert MAP_RUNS == ["default", "dims_subset", "umap15", "cca"]
+    subset = R["map_query"]["dims_subset"]["params"]
+    assert subset["dims"] != list(range(len(subset["dims"])))
+    assert subset["k_weight"] != 50
+    assert [R["map_query"][r]["params"]["umap_n_neighbors"] for r in MAP_RUNS] == [30, 30, 15, 30]
+    assert len(R["map_query"]["umap15"]["query_ref_nn"][0]) == 15
+    cca = R["map_query"]["cca"]
+    assert cca["params"]["reduction"] == "cca" and cca["params"]["dims"][0] == 2
+    # Seurat stores the canonical vectors as "cca" whatever new.reduction.name says
+    # (the R run passes "mine"), and only the anchors' dimensions of them.
+    assert cca["reductions"] == ["cca", "ref.umap"]
+    assert len(cca["ref_pca"]) == len(cca["params"]["dims"])
+
+
+def test_map_query_stores_what_seurat_stores(mapped):
+    run, _reference, query, _anchors, _pred = mapped
+    assert sorted(query.reductions) == sorted(run["reductions"])
+
+
+def test_map_query_finds_seurats_anchors_and_labels(mapped):
+    run, _reference, _query, anchors, predictions = mapped
+    assert len(anchors.anchors) == run["anchors"]
+    assert list(predictions["predicted.id"]) == run["predicted_id"]
+
+
+def test_ref_pca_matches_seurats_integrate_embeddings(mapped):
+    """``ref.pca`` is Seurat's IntegrateEmbeddings output, up to each PC's sign;
+    with cca anchors, ``cca`` is the query's canonical vectors, as in Seurat."""
+    run, _reference, query, _anchors, _pred = mapped
+    r_ref_pca = np.asarray(run["ref_pca"]).T           # cells × dims
+    stored = "cca" if run["params"]["reduction"] == "cca" else "ref.pca"
+    ours = query.reductions[stored].cell_embeddings
+    assert ours.shape == r_ref_pca.shape
+    for j in range(r_ref_pca.shape[1]):
+        sign = np.sign(r_ref_pca[:, j] @ ours[:, j])
+        np.testing.assert_allclose(sign * ours[:, j], r_ref_pca[:, j], atol=1e-7)
+
+
+def test_the_correction_is_large_enough_to_be_tested(mapped):
+    """Without IntegrateEmbeddings ``ref.pca`` would be the bare projection.
+
+    The query carries a batch shift, so the correction moves cells by far more
+    than the tolerance above, and a map_query that skipped it would fail.
+    """
+    run, reference, query, anchors, _pred = mapped
+    if run["params"]["reduction"] == "cca":            # no correction, as in Seurat
+        np.testing.assert_array_equal(query.reductions["cca"].cell_embeddings,
+                                      anchors.query_embedding)
+        return
+    bare = truecell_mapping._project_with_reference_stats(
+        query, reference, "pca", dims=anchors.dim_indices)
+    moved = np.abs(query.reductions["ref.pca"].cell_embeddings - bare).max()
+    assert moved > 1.0
+
+
+def test_umap_neighbours_are_seurats_project_umap_neighbours(mapped):
+    """The reference cells the UMAP model places each query cell from.
+
+    Seurat's ProjectUMAP searches them in the reference's PCA over the anchors'
+    dimensions, from ``ref.pca``, as many as the UMAP model was trained with
+    (MapQuery's k.param); the 13-dimension run fails if they are searched over
+    the 30 the model was trained on, or from the bare projection, and the
+    15-neighbour run if 30 are taken.
+    """
+    run, _reference, query, _anchors, _pred = mapped
+    ours = query.reductions["ref.umap"].misc["neighbors"]
+    theirs = np.asarray(run["query_ref_nn"])
+    assert ours.shape == theirs.shape
+    assert all(set(a) == set(b) for a, b in zip(ours, theirs))
+
+
+def test_the_neighbours_are_at_seurats_distances(mapped):
+    """The distances the UMAP model is given, against Seurat's.
+
+    truecell keeps cosine distances, 1 - cos, as Seurat's default search
+    (annoy, cosine) returns them; the R run searched exactly (rann) on
+    L2-normalised vectors, whose Euclidean distance is sqrt(2 (1 - cos)).
+    """
+    run, _reference, query, _anchors, _pred = mapped
+    ours = np.sort(np.sqrt(2 * query.reductions["ref.umap"].misc["neighbor_distances"]),
+                   axis=1)
+    theirs = np.sort(np.asarray(run["query_ref_dist"]), axis=1)
+    np.testing.assert_allclose(ours, theirs, atol=1e-7)
+
+
+def test_ref_umap_is_placed_from_those_neighbours(mapped):
+    """The coordinates are the UMAP model's placement from the neighbours above.
+
+    Together with the test before, this ties ref.umap to Seurat's ProjectUMAP
+    input; placing the query with the model's own neighbour search, over the
+    dimensions it was trained on, fails it.
+    """
+    _run, reference, query, _anchors, _pred = mapped
+    placed = query.reductions["ref.umap"]
+    nbrs, dist = placed.misc["neighbors"], placed.misc["neighbor_distances"]
+    k = nbrs.shape[1]
+    graph = sp.csr_matrix((dist.ravel(), nbrs.ravel(), np.arange(0, nbrs.size + 1, k)),
+                          shape=(len(query), len(reference)))
+    placer = copy.copy(reference.reductions["umap"].misc["umap_model"])
+    placer.metric = "precomputed"
+    placer._disconnection_distance = np.inf       # uwot keeps every neighbour
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        expected = placer.transform(graph)
+    np.testing.assert_allclose(placed.cell_embeddings, expected, atol=1e-6)
+
+
+def test_ref_umap_places_each_cell_where_seurats_does(mapped):
+    """uwot and umap-learn lay out different UMAPs, so compare neighbourhoods.
+
+    For each query cell, the commonest type among its 15 nearest reference
+    cells in the reference UMAP; Seurat recorded the same for its ref.umap.
+
+    Not on the cca run: its dimensions skip the two that separate the cell
+    types, so every query cell's 30 neighbours span several types, and the cell
+    lands between the reference's islands, wherever each tool's layout puts
+    them. The two then agree on about half the cells (51 %; 56 % with R's
+    sqrt(2 (1 - cos)) distances), though the neighbours are the same.
+    """
+    run, reference, query, _anchors, _pred = mapped
+    if run["params"]["reduction"] == "cca":
+        types = reference.meta_data["type"].to_numpy()
+        spans = [len(set(types[r])) > 1 for r in query.reductions["ref.umap"].misc["neighbors"]]
+        assert all(spans)
+        return
+    ref_umap = reference.reductions["umap"].cell_embeddings
+    query_umap = query.reductions["ref.umap"].cell_embeddings
+    near = cKDTree(ref_umap).query(query_umap, k=15)[1]
+    types = reference.meta_data["type"].to_numpy()
+    order = list(dict.fromkeys(types))
+    around = [max(order, key=lambda t: (types[i] == t).sum()) for i in near]
+    assert around == run["umap_neighbourhood"]

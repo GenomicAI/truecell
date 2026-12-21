@@ -125,6 +125,10 @@ def calc_perturb_sig(
     is stored as a new assay, ready for :func:`run_mixscape`. On the THP-1 screen
     it equals Seurat's ``PRTB`` assay to 1e-15.
 
+    Every cell of the object must be in ``layer`` of ``assay`` and in
+    ``reduction``, as in Seurat, which stops otherwise. After a merge an assay may
+    hold only some cells: subset the object to the assay's cells first.
+
     Where the signature came from and each cell's NT neighbours are recorded in
     ``seurat.misc["calc_perturb_sig"][new_assay]``, the record Seurat keeps in
     its command log and ``Tool`` slot. :func:`run_mixscape` and
@@ -158,20 +162,28 @@ def calc_perturb_sig(
     """
     from .assay5 import create_assay5_object
 
+    src = seurat.assays[assay]
+    all_feats, layer_cells = _layer_names(src, layer)
+    # The object's cells, each found by name in the layer and the reduction: an
+    # assay or a reduction may hold other cells, or the same in another order.
+    cells = list(seurat.cell_names())
+    columns = _positions_of(cells, layer_cells, f"layer {layer!r} of assay {assay!r}")
+    if reduction not in seurat.reductions:
+        raise KeyError(f"Reduction '{reduction}' not found.")
+    rows = _positions_of(cells, seurat.reductions[reduction].cells(),
+                         f"reduction {reduction!r}")
     emb = seurat.embeddings(reduction)
     if ndims is not None:
         emb = emb[:, :ndims]
-    emb = np.asarray(emb, dtype=float)
+    emb = _taken(np.asarray(emb, dtype=float), rows, axis=0)
 
-    src = seurat.assays[assay]
-    all_feats, cells = _layer_names(src, layer)
     if features is None:
         features = list(getattr(src, "variable_features", []) or []) or all_feats
     present = set(all_feats)
     feats = [f for f in features if f in present]
     if not feats:
         raise ValueError("No features selected for the perturbation signature.")
-    data = _layer_rows(src, layer, feats)
+    data = _taken(_layer_rows(src, layer, feats), columns, axis=1)
 
     labels_vec = _aligned_meta(seurat, labels, cells)
     nt_mask = labels_vec == nt_class
@@ -722,12 +734,45 @@ def _aligned_meta(seurat, column: str, cells) -> np.ndarray:
     return seurat.meta_data[column].reindex(cells).to_numpy()
 
 
+def _positions_of(cells, names, where: str) -> np.ndarray:
+    """Where each of ``cells`` is in ``names``; stops if one is not there.
+
+    Seurat reads every cell of the object by name and stops with "subscript out
+    of bounds" when one is missing, which after a merge is an assay only some
+    objects had.
+    """
+    at = {c: i for i, c in enumerate(names)}
+    lacking = [c for c in cells if c not in at]
+    if lacking:
+        raise ValueError(
+            f"calc_perturb_sig needs every cell of the object in {where}, as Seurat's "
+            f"CalcPerturbSig does. It lacks {len(lacking)} of the {len(cells)}: "
+            f"{lacking[:3]}. Subset the object to the cells it has first."
+        )
+    return np.array([at[c] for c in cells], dtype=np.int64)
+
+
+def _taken(matrix: np.ndarray, positions: np.ndarray, axis: int) -> np.ndarray:
+    """``matrix`` at ``positions`` along ``axis``, not copied when that is all of it."""
+    if np.array_equal(positions, np.arange(matrix.shape[axis])):
+        return matrix
+    return np.take(matrix, positions, axis=axis)
+
+
 def _split_groups(seurat, split_by: Optional[str], cells) -> list[np.ndarray]:
     """Index groups of cells to process independently (one group if no split)."""
     n = len(cells)
     if split_by is None:
         return [np.arange(n)]
     vals = _aligned_meta(seurat, split_by, cells)
+    blank = pd.isna(vals)
+    if blank.any():
+        # Those cells would be in no group, and their signature left unset.
+        raise ValueError(
+            f"Metadata column {split_by!r} has no value for {int(blank.sum())} of the "
+            f"{n} cells, as Seurat finds too (\"Cannot find the following identities in "
+            "the object: NA\"). Fill it in, or subset to the cells that have one."
+        )
     groups = []
     for level in pd.unique(vals):
         groups.append(np.where(vals == level)[0])
