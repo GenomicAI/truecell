@@ -60,7 +60,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `Features(pbmc)` / `rownames(pbmc)` | `truecell.generics.features(pbmc)` |
 | `LayerData(obj, "data")` | `obj.get_assay().layer_data("data")` |
 | `Layers(obj)` | `obj.get_assay().layers_list()` |
-| `JoinLayers(obj)` | `obj.get_assay().join_layers()` |
+| `JoinLayers(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].join_layers()` (returns a new assay) |
 | `split(obj, f = obj$batch)` | `obj.get_assay().split_layers(f)` |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
 | `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
