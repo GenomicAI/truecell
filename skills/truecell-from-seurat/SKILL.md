@@ -60,11 +60,11 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `Features(pbmc)` / `rownames(pbmc)` | `truecell.generics.features(pbmc)` |
 | `LayerData(obj, "data")` | `obj.get_assay().layer_data("data")` |
 | `Layers(obj)` | `obj.get_assay().layers_list()` |
-| `JoinLayers(obj)` | `obj.get_assay().join_layers()` |
+| `JoinLayers(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].join_layers()` (returns a new assay) |
 | `split(obj, f = obj$batch)` | `obj.get_assay().split_layers(f)` |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
-| `Loadings(obj[["pca"]])` | `truecell.generics.loadings(obj.reductions["pca"])` |
-| `Stdev(obj, "pca")` | `truecell.generics.stdev(obj.reductions["pca"])` |
+| `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
+| `Stdev(obj, "pca")` | `truecell.generics.stdev(obj, "pca")` |
 | `VariableFeatures(obj)` | `truecell.generics.variable_features(obj)` |
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
@@ -173,7 +173,7 @@ gets blamed on the wrong function.
 |---|---|---|
 | Seurat's `FindClusters` partition | arm64 vs x86_64, where edge weights tie exactly | On one graph truecell gives Seurat's labels, but Seurat's arm64 build fuses a multiply-add that flips near-tied moves. truecell follows x86_64, as with `clara`. |
 | Variable features | ~2 of 2,000 | Boundary jitter — the swapped genes agree on standardized variance to three decimals. |
-| `add_module_score`, `jack_straw` | RNG-sized | Random control genes / permutations. 95.9 % phase concordance (two NumPy seeds agree 95.8 %), Pearson ≥ 0.997. Prove differences distribution-against-distribution over matched seeds, never from a single pair. |
+| `add_module_score`, `jack_straw` | RNG-sized | Random control genes / permutations. 96.0 % phase concordance (two NumPy seeds agree 95.8–96.1 %), Pearson ≥ 0.997. Prove differences distribution-against-distribution over matched seeds, never from a single pair. |
 | JackStraw PC cutoff | \|Δ\| ≤ 5 | R seeds each replicate from its loop index, so its answer is one fixed draw (14 on PBMC 3k). With R's seeds offset, R spans 10–16 with mode 15, and so does truecell over 60 seeds. |
 | Visium spot radius | truecell = half of Seurat's | `spot_diameter_fullres` is a diameter; Seurat stores it in a `radius` slot. Here Seurat is the one that is wrong. |
 | R's `clara` | arm64 vs x86_64 | R's own function is architecture-dependent. truecell targets IEEE/x86_64 semantics on purpose. |

@@ -177,6 +177,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   FindAllMarkers warns "When testing A versus all"; any other error is raised.
   An empty table warns "No DE genes identified", as Seurat's does.
 
+- **BREAKING: `add_module_score` names the genes it cannot find, and stops when
+  a programme has none (#201).** Genes not in the assay were left out silently,
+  and a programme with none of its genes in the assay scored 0 in every cell,
+  which looked like a real result. Each programme now warns with the names of
+  its missing genes, as Seurat's `AddModuleScore` does. If a programme is left
+  with none, every programme is matched again ignoring case, and one still
+  empty raises `ValueError`; Seurat stops there too. A gene listed twice now
+  counts once, as R's `intersect` makes it (so the control draws of the
+  programmes after it in the same call shift too). `cell_cycle_scoring` warns
+  the same way: PBMC 3k, filtered at three cells, lacks 7 of the 43 default S
+  genes and 10 of the 54 G2/M genes, which were already left out, so its
+  scores are unchanged. Data whose gene names differ only in case from the
+  lists, such as mouse symbols scored with the default human lists, now get
+  real scores and phases instead of 0 and "Undecided" for every cell. The
+  case match compares names as text, where R reads each one as a regular
+  expression.
+
+- **BREAKING: `CC_GENES` is Seurat's `cc.genes.updated.2019` (#202).** It said
+  it was, but mixed Seurat's two lists: its S list was `cc.genes` with MCM7 in
+  place of MCM2, so it lacked POLR1B and MRPL36 and had RPA2 and BRIP1 in
+  their place, and three of its symbols (MLF1IP, FAM64A, HN1) were names HGNC
+  has since changed, which data with current symbols does not have. Both of
+  Seurat's lists now ship, equal to the Seurat package's (checked in the tests):
+  `truecell.module_score.CC_GENES_UPDATED_2019`, the default and still
+  `CC_GENES`, and `CC_GENES_2016`, Seurat's `cc.genes`, for data annotated with
+  the older symbols. `cell_cycle_scoring`'s default calls change. On PBMC 3k
+  (whose annotation has CENPU but still FAM64A and HN1), after the usual QC, 1,186 / 985 / 467 cells in G1 / S / G2M became
+  1,106 / 1,025 / 507, and the default lists now lack 5 S and 11 G2/M genes
+  there (7 and 10 before). The cell-cycle tutorial's R side now scores Seurat's
+  own list and stops unless it is the one truecell scored; on THP-1 per-cell
+  phase agreement with R is 95.98 % (it was 95.86 %).
+
 ### Fixed
 
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
@@ -303,14 +335,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (`FutureWarning`).
   - `TransferAnchors` records the dimensions it used (`dim_indices`) and
     whether it scaled (`scale`).
-  - `project_data` projects the full data as before (its scaling is #205):
-    its PCA, labels and scores are unchanged. Its UMAP placement goes through
-    the new search, from as many neighbours as the sketch's model was trained
-    with, and the coordinates change for many cells, though the neighbours
-    they are placed from hardly do. umap-learn's placement is that sensitive
-    to the last digits of the distances: in our checks, moving the query by
-    1e-7 moved a tenth to a quarter of the cells by more than 1 % of the
-    UMAP's width.
+  - `project_data` changes too; see #205 below.
 
   `tests/test_transfer_vs_seurat.py` runs `MapQuery` four times on the
   bundle above: on all 30 PCs, on 13 that skip some with `k.weight = 30`,
@@ -326,6 +351,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same reference type surrounds 99.7 % of them;
   `panc8_reference_mapping_verify.R` and the tutorial's `--umap` run
   reproduce these.
+- **BREAKING: `project_data` follows Seurat's `ProjectData` (#205).** It
+  projected the full object's `scale.data` through the sketch's loadings: the
+  full data was scaled with its own means and SDs where Seurat uses the
+  sketch's, the full object needed a dense `scale.data` for every cell, and the
+  sketch's own cells did not land on their sketch-PCA coordinates.
+  - The full data's `data` is scaled with the sketch's means and SDs (from the
+    sketch's `data`, clipped at 10) and projected through the sketch's loadings
+    over `dims`, as `ProjectCellEmbeddings` does. The full object needs no
+    `scale.data`; `layer=` is deprecated and ignored (`FutureWarning`). The
+    projection holds the `dims` columns only, as Seurat's `pca.full` does.
+    Genes of the sketch's PCA that the full object lacks are left out with a
+    warning.
+  - The UMAP model places each cell from `TransferSketchLabels`' neighbours:
+    its `k_weight` nearest sketch cells in the projection (Euclidean, exact,
+    at exact distances: scikit-learn's search was off by up to 2e-7, put each
+    sketch cell 2e-7 from itself, and far from the sketch's mean could return
+    the wrong cells; it now only proposes candidates, which are measured
+    exactly, and a row it cannot be trusted on is searched in full), cut to
+    as many as the model was trained with. With fewer, it places from
+    `k_weight`, with a warning, as Seurat does. Before, the placement searched
+    again, by cosine distance. The neighbours are kept in `misc["neighbors"]`,
+    as positions in `sketch.cell_names()`. umap-learn's placement is chaotic:
+    in our checks, moving the cells by 1e-7 moved a tenth to a quarter of them
+    by more than 1 % of the UMAP's width, so the coordinates are compared
+    through the neighbours they are placed from.
+  - An SCTransform sketch or full object is refused: Seurat projects SCT
+    data with `normalization.method = "SCT"`, which truecell does not offer.
+    So is a sketch PCA run on another assay than the sketch's active one, and
+    a `k_weight` below 2 (Seurat's scores are then NaN) or above the sketch's
+    cell count. Everything is checked before `full` is changed: a sketch with
+    cells the full object lacks, a sketch subset after its UMAP was run,
+    `dims`, `k_weight` and `refdata`.
+  - A categorical label with integer or boolean categories came back all NaN;
+    each label now comes back as its own category. Labels are kept as they
+    are, where Seurat's `TransferLablesNN` turns `_` into `-`. The docstring
+    lists this and Seurat's other differences: Seurat reuses an earlier
+    projection, and earlier neighbours for another `k.weight`, where
+    `project_data` computes them again each time.
+
+  `tests/test_project_data_vs_seurat.py` runs `ProjectData` on the transfer
+  bundle's 510 cells with every third cell as the sketch: on 20 PCs with
+  `k.weight = 50`, and on 10 with `k.weight = 20`, fewer than the model's 30
+  neighbours; and on 20 PCs with another sketch, in which three rare genes
+  are each on in one sketch cell, so 50 of the full data's values scale past
+  10 and are clipped. `pca.full` matches Seurat's to 1e-9, every label and
+  score matches (scores to 1e-8), and every cell is placed from the same
+  sketch cells, at the same distances (to 1e-9). On ifnb's 13,999 cells, projected from Seurat's own sketch with exact
+  neighbours on both sides, every cell gets Seurat's label (accuracy 0.9067 in
+  each); `ifnb_sketch_verify.R` and the tutorial reproduce this.
 - **pbmc3k's clustering floors at 0.5 and 1.2 sat inside the seed spread.**
   Over 30 clustering seeds the lowest ARI against Seurat is 0.9175 at 0.5 and
   0.9017 at 1.2, under their floors of 0.93 and 0.91, so a change that only
@@ -410,6 +484,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must match runs whose signature has them all along, for both functions. The
   new rows must follow guide order and other layers must keep their span. A
   missing record must raise, and both defaults are checked.
+- **After `merge`, the default layer changed from one run to the next (#190).**
+  The layers every assay shared, and the assays every object shared, were
+  gathered in a set, so their order after `merge` followed Python's hash seed:
+  the same script ended with `counts`, `data` or `scale.data` as the merged
+  assay's default layer, and anything reading the default layer differed
+  between runs. Both now keep the first object's order, and the merged assay
+  keeps the first assay's default layer, as Seurat's `merge` keeps the first
+  object's layer order and default layer (checked in R).
 - **`scale_data(do_center=False)` divided by the wrong number.** It divided
   each gene by its standard deviation, which measures spread around a mean the
   data was never centred on. Every ScaleData path in Seurat 6.0.1 (sparse,
@@ -626,10 +708,157 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about
   twelve digits on a gene near 1e6 counts. It now agrees with R to 2.9e-16, and
   the dense and sparse paths both use the two-pass form.
+- **BREAKING: `dot_plot` colours each dot with Seurat's average (#208).** The
+  colour was the mean of the log-normalised values; Seurat's `DotPlot` averages
+  `expm1` of them and takes `log1p` of that mean, before z-scoring across the
+  groups. With `scale=False` truecell took a second logarithm (1.53 where
+  Seurat gives 3.99 in the issue's example). With `scale=True` the colour bar
+  was fixed at `col_min` / `col_max`, which only clip; it now spans every
+  finite value computed, the dots `dot_min` hides included, as ggplot's does.
+  A value that is not finite (R's too: `expm1` of a count total overflows) or a
+  feature equal in every group, whose z-score R gives as NaN, is drawn grey, as
+  ggplot draws it. With one group the values are left unscaled with Seurat's
+  warning, where they were NaN. Seurat's `DotPlot` reads only `data`; with
+  another `layer` the values are averaged as they are. Checked against Seurat
+  6.0.1's `DotPlot()$data` and colour limits
+  (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker dot plot is
+  redrawn.
+- **BREAKING: `feature_plot`'s colour scale starts at the feature's minimum
+  (#209).** It started at 0 whatever the values, so a module score, a residual
+  or a PC drew every cell at or below 0 in the same grey (53 % of the cells for
+  the issue's score), and `nFeature_RNA`'s scale spent its lower part on values
+  no cell had. Left out, `min_cutoff` is now the feature's minimum, as in
+  Seurat's `FeaturePlot`, and a cutoff beyond the data no longer stretches the
+  scale: Seurat clips to the cutoffs and spans what is left. Genes in `data`
+  that some cells do not express have a minimum of 0 and draw as before; a
+  gene every cell expresses (TMSB4X on PBMC 3k) now starts at its lowest
+  value, and so does a gene in `scale.data`. When the cutoffs leave the scale
+  no range, the fallback is the feature's own range, not 0 to its maximum.
+  Also as in Seurat: a NaN or infinite value is drawn dark grey and left out
+  of the scale, where one such cell would have blanked the panel; a feature
+  with one value in every cell gets Seurat's warning and is drawn in the
+  middle of the scale (grey if the value is 0); and a quantile cutoff of a
+  feature with no value above 0, which R gives as `NA`, clips nothing, where
+  0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
+  scale (`tests/data/make_feature_plot_reference.R`).
+- **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
+  by layer (#210).** A gene not in `scale.data`, such as one outside the
+  variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
+  a row of zeros, which reads as "not expressed". It is now left out with
+  Seurat's warning naming it, and if no gene is left `do_heatmap` raises
+  `ValueError`, as `DoHeatmap` stops. Every
+  layer was clipped at 2.5; now `scale.data` is clipped at 2.5 and any other
+  layer at 6, Seurat's defaults, with the new `disp_min` and `disp_max` to set
+  them. The colour scale spans the clipped values, as Seurat's does, where it
+  was fixed at -2.5 to 2.5: on the PBMC 3k marker heatmap it now runs from
+  about -0.7 to 2.5, so most cells are blue where they were near white, as
+  they are purple in Seurat's. With `disp_min` above `disp_max` every value
+  becomes `disp_min`, as Seurat's `MinMax` leaves it. The colour bar reads
+  "Expression" on every layer, as Seurat's does; it read "Scaled expression" on
+  `scale.data`. A gene listed twice is drawn once, and within a
+  group the cells keep their order in the object, as in Seurat. Checked against
+  Seurat 6.0.1's `DoHeatmap` (`tests/data/make_do_heatmap_reference.R`). The
+  three marker heatmaps of the PBMC 3k and 8k tutorials are redrawn.
+- **`generics.loadings` and `generics.stdev` work on the object (#196).** They
+  raised `NotImplementedError` on a `Truecell`, although `generics.embeddings`
+  took the object and a reduction name. All three now take the object as
+  Seurat's `Embeddings`, `Loadings` and `Stdev` do, with the reduction
+  defaulting to `"pca"`; `loadings` passes `projected=` through. A reduction the
+  object lacks raises a `KeyError` naming the ones it has, from all three.
 - **`dim_heatmap(cells=1, balanced=True)` showed no cells.** It switched balancing
   off only when the reduction had one cell, where Seurat's `Top` checks that one
   item was asked for, so `round(1 / 2) = 0` cells were taken from each end. It now
   shares `top_cells`'s selection.
+- **BREAKING: `find_integration_anchors` scales every object on the anchor
+  features, as Seurat's `FindIntegrationAnchors` does** (#174). It kept only the
+  anchor features every object already had in `scale.data`, and said nothing.
+  After the usual per-object steps each object has scaled only its own
+  variable features, so most were lost. On PBMC 3k's 2,638 cells in three
+  thirds (cells 1-880, 881-1,760 and 1,761-2,638), each scaled on its own
+  2,000 variable features, 293 of the 2,000 anchor features were used, and
+  404 of Seurat's 4,846 anchors (8.3 %) were found, with Seurat on exact
+  neighbours (`nn.method = "rann"`) and an exact SVD. Now all 4,846 are, with
+  scores within 1e-15. Now:
+  - `scale=True`, the new default, scales each object's `data` on the anchor
+    features as `scale_data` would (centred, divided by the SD, clipped above
+    at 10), whatever its `scale.data` holds. The objects are not changed.
+    This holds for v3 assays too, which kept their `scale.data` features
+    even when asked for `data`.
+  - `scale=False` builds the anchors from `layer` as it is, on v3 and v5
+    assays alike (#233, fixed with #197), for objects already
+    scaled on the anchor features. Each pair now runs on the anchor features
+    both of its objects hold there, as Seurat's `RunCCA` does, where it ran
+    on those every object holds; a warning names the features some pair
+    leaves out (Seurat warns only when fewer than 10 % of them, or fewer than
+    50, are left, without naming them). The anchor set keeps every anchor
+    feature, as Seurat's `anchor.features` does, so `integrate_data`
+    integrates all of them.
+  - An anchor feature that some object does not have at all is left out of
+    the anchors and of `anchor_features`, with a warning. Seurat leaves it
+    out of the anchors without one and keeps the name in `anchor.features`.
+    A name given twice counts once, as in Seurat's `CheckFeatures`.
+  - An SCTransform assay is refused with `scale=True`. Seurat integrates SCT
+    objects with `normalization.method = "SCT"` (`PrepSCTIntegration`, then
+    the anchors and their filter on the Pearson residuals), which truecell
+    does not offer. `scale=False` runs on one, but is not that route: its
+    anchor filter reads `data`.
+  - `integrate_layers` passes `scale=False`, as Seurat's `CCAIntegration` and
+    `RPCAIntegration` do. With `method="rpca"` it now scales each batch on the
+    anchor features, as `RPCAIntegration` does, where it scaled each on the
+    object's variable features and lost the other anchor features. Results
+    change only where the anchor features are not all variable features, or
+    batches hold different features in `scale.data`: on PBMC 3k in three
+    thirds the corrected embeddings are bit-identical to before, for cca and
+    rpca. The warning about features some batch has not scaled (cca only now)
+    says to scale the object on them, and every warning from inside points at
+    the caller's line (passing `scale=True` there is an error, as in R).
+  - Not changed: with `reduction="rpca"`, truecell computes each object's PCA
+    on the anchor features itself, where Seurat projects with each object's
+    own `pca` (#230).
+
+  `tests/test_integration_anchors_vs_seurat.py` compares the anchors on three
+  planted batches that each scaled only their own 100 variable features (58 of
+  the 150 integration features are in every batch's `scale.data`), with batch
+  a as the reference, against Seurat 6.0.1 with exact neighbours and an exact
+  SVD in `RunCCA`, and with rare genes that reach the clip at 10. Four runs,
+  each on v5 and on v3 assays: `scale = TRUE` with 20 dimensions and the
+  anchor filter (1,919 anchors) and with 10 dimensions and no filter (1,865),
+  and `scale = FALSE` likewise (1,863 and 1,807). Every run gives Seurat's
+  anchor features and anchors, with scores within 1e-7. Before, the scaled
+  runs used 58 features and found about 6 % of Seurat's anchors.
+- **BREAKING: a missing layer stops instead of another one being used (#197, #233).**
+  Each case below is now a `ValueError` that names the function, the layer,
+  what the assay has, and what makes the layer (a split layer such as
+  `counts.x` is named too, with how to join it):
+  - `find_variable_features(selection_method="vst")` with no `counts` on a v5
+    assay ran on `data`. On PBMC 3k only 700 of 2,000 genes matched the counts
+    run. Seurat warns and selects nothing there. On split counts Seurat selects
+    per layer, which truecell does not yet do (#191), so it asks for the layers
+    to be joined. On a v3 assay Seurat's vst warns ("count slot is empty; will
+    use data slot instead") and uses `data`, and truecell now does the same.
+    `dispersion` and `mean.var.plot` with no `data` ran on `counts`.
+  - `run_pca`, `run_ica`, `run_spca` and `jack_straw` with no `scale.data`
+    centred `data` and reduced that. Seurat's `RunPCA`, `RunICA` and `RunSPCA`
+    stop ("Please run ScaleData and retry"). On a v3 assay they also ignored
+    `layer=` and read `scale_data` whenever it existed, so
+    `run_pca(layer="data", features=...)` kept only the scaled ones and
+    `find_integration_anchors(scale=False, layer="data")` read `scale.data`
+    (#233). They now read the layer named, as on v5. Seurat's v3 `RunPCA` has no
+    `layer` argument and always reads `scale.data`, so on v3 this is truecell's
+    choice, the same as its v5 behaviour.
+  - `do_heatmap` and `dim_heatmap` with no `scale.data`, and any plot given a
+    `layer=` the assay lacks, drew another layer. That included
+    `vln_plot(layer="counts")` on split counts, which drew `data`.
+  - `leverage_score` and `sketch_data` with no `data`, or given a `layer=` the
+    assay lacks, scored the cells on another layer.
+
+  A plot with no `layer=` still reads `data`, or `counts` with a warning when
+  there is no `data`, as Seurat's FetchData does. `dot_plot`'s `layer` now
+  defaults to `None` for this reason: Seurat's `DotPlot` has no `layer`
+  argument. `layer="scale_data"`, the v3 slot's spelling, now also works on v5
+  assays. Scripts that relied on a fallback must call `scale_data`,
+  `normalize_data` or `join_layers` first, or pass `layer=` to name the layer
+  they mean.
 - **Duplicate feature names are now made unique the way R's `make.unique` does.**
   `read_10x` gave the second `DUP` in `["DUP", "DUP", "DUP.1"]` the name `DUP.1`, so
   two features shared a name; R gives `DUP.2`, skipping a name already taken. The

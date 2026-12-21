@@ -351,26 +351,35 @@ def find_variable_features(
     if layer is not None:
         data = _get_layer(assay_obj, layer)
     else:
-        from .assay5 import Assay5
+        from .assay5 import Assay5, missing_layer_message
         from ._sparse import is_matrix_empty
-        if selection_method == "vst":
-            # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
-            # whether NormalizeData() has run. Using normalized data here would
-            # change which features are selected.
-            if isinstance(assay_obj, Assay5):
-                data = assay_obj.layers.get("counts")
-                if data is None:
-                    data = assay_obj.layers.get("data")
-            else:
-                data = assay_obj.counts
+        # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
+        # whether NormalizeData() has run; dispersion and mean.var.plot read the
+        # log-normalized data. On a v5 assay a missing layer stops rather than
+        # falling back to the other one: vst on `data` picks different genes
+        # (700 of 2,000 in common on PBMC 3k), and Seurat warns and selects
+        # none there. On a v3 assay Seurat's vst warns and uses `data`, so
+        # that one fallback stays, with Seurat's warning.
+        wanted = "counts" if selection_method == "vst" else "data"
+        if isinstance(assay_obj, Assay5):
+            data = assay_obj.layers.get(wanted)
+            present = list(assay_obj.layers)
         else:
-            # dispersion / mean.var.plot methods operate on log-normalized data
-            if isinstance(assay_obj, Assay5):
-                data = assay_obj.layers.get("data")
-                if data is None:
-                    data = assay_obj.layers.get("counts")
-            else:
-                data = assay_obj.data if not is_matrix_empty(assay_obj.data) else assay_obj.counts
+            data = getattr(assay_obj, wanted)
+            data = None if is_matrix_empty(data) else data
+            present = [n for n in ("counts", "data") if not is_matrix_empty(getattr(assay_obj, n))]
+            if data is None and wanted == "counts" and "data" in present:
+                warnings.warn("selection.method set to 'vst' but count slot is empty; "
+                              "will use data slot instead", UserWarning, stacklevel=2)
+                data = assay_obj.data
+        if data is None:
+            msg = missing_layer_message(
+                wanted, present,
+                f"find_variable_features(selection_method={selection_method!r})")
+            if isinstance(assay_obj, Assay5) and not any(
+                    p.startswith(wanted + ".") for p in present):
+                msg += " Seurat selects no features here."
+            raise ValueError(msg)
 
     # `stats` becomes the per-feature columns written to meta_data below. The
     # keys are Seurat's, taken from `HVFInfo()` rather than from the raw slot:
@@ -996,10 +1005,43 @@ def scale_data(
         design = _latent_design(seurat.meta_data, vars_to_regress, cells, gene_rows)
         sub = _regress_out(sub, design)
 
+    sub = _scale_rows(sub, do_center=do_center, do_scale=do_scale, scale_max=scale_max)
+
+    # Store scaled data
+    scaled_sparse = sp.csc_matrix(sub)
+    if isinstance(assay_obj, Assay5):
+        # Add/replace scale.data layer; update internal cell/feature maps
+        assay_obj.set_layer_data("scale.data", scaled_sparse, feature_names=features_present)
+        # Store which features are scaled (needed for PCA)
+        assay_obj._scaled_features = features_present
+    else:
+        # Through `_set_layer` so the row labels are written with the matrix.
+        # Assigning `assay_obj.scale_data` directly leaves `_scaled_features`
+        # describing whatever was there before.
+        assay_obj._set_layer("scale_data", sub, features_present)
+    log_truecell_command(
+        seurat, "ScaleData", assay=assay or seurat.active_assay,
+        params={"do_center": do_center, "do_scale": do_scale,
+                "n_features": len(features_present)},
+    )
+
+
+def _scale_rows(
+    sub: np.ndarray,
+    do_center: bool = True,
+    do_scale: bool = True,
+    scale_max: float = 10.0,
+) -> np.ndarray:
+    """ScaleData's arithmetic on a dense features × cells matrix, row by row.
+
+    Shared by :func:`scale_data` and :func:`find_integration_anchors`, which
+    scales each object's copy as ``FindIntegrationAnchors(scale = TRUE)`` does,
+    without writing a layer.
+    """
+    sub = np.asarray(sub, dtype=float)
     # Center
     if do_center:
-        gene_means = sub.mean(axis=1, keepdims=True)
-        sub = sub - gene_means
+        sub = sub - sub.mean(axis=1, keepdims=True)
 
     # Scale. Centred, Seurat divides by the sample SD (ddof=1). Uncentred,
     # every ScaleData path in 6.0.1 divides by the root mean square with the
@@ -1020,25 +1062,7 @@ def scale_data(
     # FastRowScale, FastSparseRowScale(WithKnownStats), the block path,
     # do.scale = FALSE and vars.to.regress — sets `x > scale.max` to
     # scale.max and leaves the negative tail alone.
-    sub = np.minimum(sub, scale_max)
-
-    # Store scaled data
-    scaled_sparse = sp.csc_matrix(sub)
-    if isinstance(assay_obj, Assay5):
-        # Add/replace scale.data layer; update internal cell/feature maps
-        assay_obj.set_layer_data("scale.data", scaled_sparse, feature_names=features_present)
-        # Store which features are scaled (needed for PCA)
-        assay_obj._scaled_features = features_present
-    else:
-        # Through `_set_layer` so the row labels are written with the matrix.
-        # Assigning `assay_obj.scale_data` directly leaves `_scaled_features`
-        # describing whatever was there before.
-        assay_obj._set_layer("scale_data", sub, features_present)
-    log_truecell_command(
-        seurat, "ScaleData", assay=assay or seurat.active_assay,
-        params={"do_center": do_center, "do_scale": do_scale,
-                "n_features": len(features_present)},
-    )
+    return np.minimum(sub, scale_max)
 
 
 def _vars_list(vars_to_regress) -> list[str]:

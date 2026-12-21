@@ -227,7 +227,7 @@ integrate_layers(seurat, method="harmony", orig_reduction="pca", new_reduction=N
                  group_by=None, assay=None, **kwargs) -> None
 find_integration_anchors(objects, anchor_features=2000, reduction="cca", dims=30,
                          k_anchor=5, k_filter=200, k_score=30, reference=0,
-                         layer="scale.data", seed=42) -> IntegrationAnchors
+                         layer="scale.data", seed=42, scale=True) -> IntegrationAnchors
 select_integration_features(objects, nfeatures=2000, assay=None,
                             fvf_nfeatures=2000) -> list[str]
 integrate_data(anchors, new_assay="integrated", k_weight=100, sd_weight=1.0,
@@ -259,12 +259,15 @@ add_module_score(seurat, features, pool=None, nbin=24, ctrl=100, name="Cluster",
                  assay=None, layer="data", seed=1, search=False)
 cell_cycle_scoring(seurat, s_features=None, g2m_features=None, assay=None,
                    layer="data", set_ident=False, nbin=24, ctrl=None, seed=1)
-CC_GENES     # the Tirosh 2016 human S / G2M sets, used when the args are None
+CC_GENES     # Seurat's cc.genes.updated.2019 S / G2M sets, used when the args are None
+# truecell.module_score.CC_GENES_2016 is Seurat's cc.genes (the older symbols)
 ```
 
 `features` for `add_module_score` is a gene list, a list of gene lists, or a
 `{name: genes}` dict. Columns land as `{name}1`, `{name}2`, … or the dict keys.
-`cell_cycle_scoring` writes `S.Score`, `G2M.Score`, `Phase`.
+`cell_cycle_scoring` writes `S.Score`, `G2M.Score`, `Phase`. Genes not in the
+assay are left out with a `RuntimeWarning` naming them; a programme left with
+none, even ignoring case, raises `ValueError`, as Seurat stops.
 
 ## Demultiplexing and screens → `truecell-multimodal`
 
@@ -335,7 +338,7 @@ sketch_data(obj, ncells=5000, method="LeverageScore", features=None, assay=None,
 project_data(full, sketch, reduction="pca", full_reduction="pca.full",
              umap_reduction="umap", full_umap_reduction="ref.umap", refdata=None,
              project_umap=True, dims=None, k_weight=50, sd_weight=1.0,
-             layer="scale.data")
+             layer=None)                                # layer is deprecated
 write_lazy_matrix(matrix, path, *, overwrite=False) -> LazyMatrix
 open_lazy_matrix(path) -> LazyMatrix
 is_lazy(x) -> bool

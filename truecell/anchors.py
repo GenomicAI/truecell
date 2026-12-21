@@ -417,7 +417,7 @@ def _anchor_feature_matrix(obj, features: list[str], layer: str) -> np.ndarray:
     from .reduction import _prep_dr
 
     assay = obj.get_assay()
-    mat, used = _prep_dr(assay, features, layer)
+    mat, used = _prep_dr(assay, features, layer, "find_integration_anchors")
     if used != list(features):
         missing = [f for f in features if f not in set(used)]
         raise ValueError(
@@ -520,34 +520,109 @@ def select_integration_features(
     return above + tied[: nfeatures - len(above)]
 
 
+_SCALE_HINT = (
+    " Pass scale=True to scale each object on all of them, as Seurat's "
+    "FindIntegrationAnchors does by default."
+)
+
+
+def _named(features: list[str]) -> str:
+    return f"{', '.join(features[:10])}{', ...' if len(features) > 10 else ''}"
+
+
 def _integration_features(
-    objects, anchor_features: int | list[str] | None, layer: str = "scale.data"
+    objects,
+    anchor_features: int | list[str] | None,
+    stacklevel: int = 3,
 ) -> list[str]:
-    """The features anchors run on: the caller's list, or Seurat's pick of that many."""
+    """The features anchors run on: the caller's list, or Seurat's pick of that many.
+
+    Only the features every object's assay has are kept, with a warning that
+    names the others (Seurat leaves them out of the anchors without one, and
+    keeps their names in ``anchor.features``). A name given twice counts once,
+    as Seurat's ``CheckFeatures`` counts it.
+    """
     if anchor_features is None:
         anchor_features = 2000
     if isinstance(anchor_features, (int, np.integer)):
         # FindIntegrationAnchors: a number runs SelectIntegrationFeatures.
-        common = select_integration_features(objects, nfeatures=int(anchor_features))
+        chosen = select_integration_features(objects, nfeatures=int(anchor_features))
     else:
-        common = list(anchor_features)
-    # Keep only features every object carries *in the layer the anchors are
-    # built from*. Checking `features()` instead — the assay's full list, which
-    # is what stood here despite the comment — lets a feature through that one
-    # object never scaled. `_anchor_feature_matrix` then drops it from that
-    # object alone, and the reference and query matrices, which are multiplied
-    # together row-for-row, come back describing different genes.
-    from .reduction import _layer_feature_names
-
+        chosen = list(dict.fromkeys(anchor_features))
+    common = chosen
     for obj in objects:
-        present = set(_layer_feature_names(obj.get_assay(), layer))
+        present = set(obj.get_assay().features())
         common = [f for f in common if f in present]
     if not common:
         raise ValueError(
-            f"No shared anchor features across the objects in layer {layer!r}. "
-            f"Run scale_data() over a common feature set first."
+            f"None of the {len(chosen)} anchor features is a feature of every object."
+        )
+    if len(common) < len(chosen):
+        kept = set(common)
+        dropped = [f for f in chosen if f not in kept]
+        warnings.warn(
+            f"{len(dropped)} of the {len(chosen)} anchor features are not features "
+            f"of every object and are left out ({_named(dropped)}).",
+            UserWarning,
+            stacklevel=stacklevel,
         )
     return list(common)
+
+
+def _pair_features(
+    objects, features: list[str], reference: int, layer: str, stacklevel: int = 3
+) -> dict[int, list[str]]:
+    """With ``scale=False``, each pair's anchor features: those both objects hold in ``layer``.
+
+    ``FindIntegrationAnchors(scale = FALSE)`` runs each pair's ``RunCCA`` (or
+    reciprocal projection) on the anchor features both objects have scaled
+    (``CheckFeatures``), pair by pair. The features some pair lacks are named
+    in a warning. Seurat warns only when fewer than 10 % of them, or fewer than
+    50, are left, and does not name them.
+    """
+    from .reduction import _layer_feature_names
+
+    # Every object is read at `layer`, v3 and v5 alike, or stops (#197, #233).
+    present = [set(_layer_feature_names(obj.get_assay(), layer, "find_integration_anchors"))
+               for obj in objects]
+
+    def layers_of(indices) -> str:
+        return f"the {layer!r} layer"
+
+    pairs = {}
+    for d in range(len(objects)):
+        if d == reference:
+            continue
+        pairs[d] = [f for f in features if f in present[reference] and f in present[d]]
+        if not pairs[d]:
+            raise ValueError(
+                f"None of the {len(features)} anchor features is in "
+                f"{layers_of([reference, d])} of both objects {reference} and {d}."
+                + _SCALE_HINT
+            )
+    dropped = [f for f in features if any(f not in set(v) for v in pairs.values())]
+    if dropped:
+        warnings.warn(
+            f"{len(dropped)} of the {len(features)} anchor features are not in "
+            f"{layers_of(range(len(objects)))} of both objects of every pair and "
+            f"are left out of those pairs ({_named(dropped)}).{_SCALE_HINT}",
+            UserWarning,
+            stacklevel=stacklevel,
+        )
+    return pairs
+
+
+def _rescaled_feature_matrix(obj, features: list[str]) -> np.ndarray:
+    """The object's ``data`` on ``features``, scaled as ``ScaleData`` scales it.
+
+    ``FindIntegrationAnchors(scale = TRUE)`` runs ``ScaleData(object,
+    features = anchor.features)`` on each object first: every anchor feature
+    centred and divided by its SD in that object, clipped above at 10. The
+    object itself is left as it was; Seurat scales its own copies.
+    """
+    from .preprocessing import _scale_rows
+
+    return _scale_rows(_data_matrix(obj, features))
 
 
 # ----------------------------------------------------------------------
@@ -566,6 +641,7 @@ def find_integration_anchors(
     reference: int = 0,
     layer: str = "scale.data",
     seed: int = 42,
+    scale: bool = True,
 ) -> IntegrationAnchors:
     """Find anchors linking each dataset to the reference (Seurat's ``FindIntegrationAnchors``).
 
@@ -574,11 +650,28 @@ def find_integration_anchors(
     scored by neighbourhood consistency and filtered against the original
     expression space.
 
+    With ``scale=True`` (the default, as in Seurat) each object's ``data`` is
+    scaled on the anchor features first, as ``ScaleData`` would, whatever its
+    ``scale.data`` holds: after the usual per-object workflow each object has
+    scaled only its own variable features. The objects are not changed. An
+    SCTransform assay is refused here. Seurat integrates one with
+    ``normalization.method = "SCT"``: ``PrepSCTIntegration``, then the anchors
+    and their filter on the Pearson residuals. truecell does not offer that
+    route. ``scale=False`` runs on such an assay, but it is not Seurat's SCT
+    route: the anchor filter reads ``data``, where Seurat's reads the residuals.
+
+    With ``scale=False`` the anchors are built from ``layer`` as it is: each
+    pair on the anchor features both of its objects hold there, as in Seurat,
+    with a warning that names the features some pair leaves out.
+
+    ``reduction="rpca"`` computes each object's PCA on the anchor features
+    itself, where Seurat projects with each object's own ``pca`` (#230).
+
     Parameters
     ----------
-    objects         : list of Truecell objects (each normalized + with variable
-                      features / scaled data). ``objects[reference]`` is treated
-                      as the reference every other dataset is anchored to.
+    objects         : list of Truecell objects, each normalized.
+                      ``objects[reference]`` is treated as the reference every
+                      other dataset is anchored to.
     anchor_features : the features to integrate on, or how many to choose with
                       :func:`select_integration_features`. 2000 by default, as
                       Seurat's ``anchor.features``; ``None`` means the default.
@@ -589,8 +682,13 @@ def find_integration_anchors(
                       (set to 0 or None to skip filtering).
     k_score         : neighbourhood size for anchor scoring.
     reference       : index of the reference dataset in ``objects``.
-    layer           : layer to draw the shared-space expression from.
+    layer           : with ``scale=False``, the layer to draw the scaled
+                      expression from, on v3 and v5 assays alike; a layer an
+                      object lacks is an error.
     seed            : random seed for the PCA/neighbour steps.
+    scale           : scale each object on the anchor features first (Seurat's
+                      ``scale``). ``False`` uses ``layer`` as it is: only for
+                      objects already scaled on the anchor features.
 
     Returns
     -------
@@ -606,22 +704,52 @@ def find_integration_anchors(
     if not 0 <= reference < len(objects):
         raise IndexError(f"reference index {reference} out of range.")
 
-    features = _integration_features(objects, anchor_features, layer)
+    if scale:
+        sct = [i for i, obj in enumerate(objects)
+               if (getattr(obj.get_assay(), "misc", None) or {}).get("SCTModel.list")]
+        if sct:
+            raise ValueError(
+                f"Object {sct[0]}'s active assay ({objects[sct[0]].active_assay!r}) "
+                "is an SCTransform assay. scale=True scales its 'data' as "
+                "log-normalised expression; Seurat integrates SCT objects with "
+                "normalization.method = \"SCT\" (PrepSCTIntegration, then the "
+                "anchors and their filter on the Pearson residuals), which "
+                "truecell does not offer. Integrate an assay normalised with "
+                "normalize_data(), or pass scale=False to build the anchors from "
+                "scale.data as it is (not Seurat's SCT route)."
+            )
+    features = _integration_features(objects, anchor_features)
+    if scale:
+        pair_features = {d: features for d in range(len(objects)) if d != reference}
+    else:
+        pair_features = _pair_features(objects, features, reference, layer)
 
-    # Both reductions start from the per-object scale.data. CCA standardizes it
-    # per cell inside _cca; reciprocal PCA runs straight on it (Seurat's
+    cache: dict[tuple[int, tuple[str, ...]], np.ndarray] = {}
+
+    def scaled(index: int, feats: list[str]) -> np.ndarray:
+        key = (index, tuple(feats))
+        if key not in cache:
+            obj = objects[index]
+            cache[key] = (_rescaled_feature_matrix(obj, feats) if scale
+                          else _anchor_feature_matrix(obj, feats, layer))
+        return cache[key]
+
+    # Both reductions start from each object's scaled anchor features (rescaled
+    # here with scale=True, its scale.data with scale=False). CCA standardizes
+    # them per cell inside _cca; reciprocal PCA runs straight on them (Seurat's
     # per-object RunPCA never column-normalizes for pca-based reductions).
-    ref_raw = _anchor_feature_matrix(objects[reference], features, layer)
-
     rows = []
     weight_embeddings: dict[int, np.ndarray] = {}
-    used_dims = min(dims, ref_raw.shape[1] - 1, ref_raw.shape[0])
+    n_ref = len(objects[reference].cell_names())
+    used_dims = min(dims, n_ref - 1, min(len(f) for f in pair_features.values()))
 
     for d in range(len(objects)):
         if d == reference:
             continue
-        query_raw = _anchor_feature_matrix(objects[d], features, layer)
-        used = min(used_dims, query_raw.shape[1] - 1)
+        pair_feats = pair_features[d]
+        ref_raw = scaled(reference, pair_feats)
+        query_raw = scaled(d, pair_feats)
+        used = min(dims, n_ref - 1, len(pair_feats), query_raw.shape[1] - 1)
 
         if reduction == "cca":
             # CheckFeatures: RunCCA drops anchor features that are constant in
@@ -631,7 +759,7 @@ def find_integration_anchors(
             emb_ref, emb_query, loadings = _cca(ref_raw[keep], query_raw[keep], used)
             nbrs = _neighbor_sets(emb_ref, emb_query, max(k_anchor, k_score))
             pairs = _mutual_nn_from(nbrs, k_anchor)
-            filter_feats = [features[keep[t]] for t in _top_dim_features(loadings)]
+            filter_feats = [pair_feats[keep[t]] for t in _top_dim_features(loadings)]
             weight_emb = emb_query
         else:  # rpca — reciprocal PCA projections (Seurat's ReciprocalProject)
             # The reciprocal spaces below are only as good as these loadings,
@@ -699,7 +827,6 @@ def find_integration_anchors(
                 _data_matrix(objects[d], filter_feats),
                 k_filter,
             )
-        n_ref = ref_raw.shape[1]
         scores = _score_anchors(pairs, nbrs, n_ref, k_score)
 
         weight_embeddings[d] = weight_emb

@@ -134,8 +134,8 @@ containers. The registered pairs that matter:
 | `split_layers` / `join_layers` | `StdAssay` |
 | `variable_features` | `Assay`, `StdAssay`, `Truecell`(`assay=`) |
 | `default_assay` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Truecell` |
-| `embeddings` | `DimReduc`, `Truecell`(`reduction`, `dims=`) |
-| `loadings` / `stdev` | `DimReduc` |
+| `embeddings` | `DimReduc`, `Truecell`(`reduction="pca"`, `dims=`) |
+| `loadings` / `stdev` | `DimReduc`, `Truecell`(`reduction="pca"`; `loadings` also `projected=`) |
 | `idents` / `which_cells` / `rename_idents` / `fetch_data` / `add_meta_data` | `Truecell` |
 | `radius` | `Centroids`, `SpatialImage` |
 | `get_image` | `SpatialImage` |
