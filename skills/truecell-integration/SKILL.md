@@ -161,9 +161,10 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
   genes has no way round it yet: `find_transfer_anchors` has no
   `reference_reduction`, so its anchors come from a PCA on the shared genes.
   Anchors with more dimensions than the reference's PCA are an error.
-- An SCTransform reference is refused by `find_transfer_anchors`, and by
-  `project_umap` when it projects the query, as Seurat refuses it without
-  `normalization.method = "SCT"`; map from a `normalize_data` assay.
+- An SCTransform reference or query is refused by `find_transfer_anchors`,
+  and by `project_umap` and `map_query` when they project the query, as
+  Seurat refuses either without `normalization.method = "SCT"`; map from a
+  `normalize_data` assay (`query.active_assay = "RNA"` after `sctransform`).
 - The anchor filter is off by default (`k_filter=None`, Seurat's `k.filter =
   NA`). `layer=` is deprecated and ignored.
 - `refdata` is a metadata column name on the reference, or an array/Series

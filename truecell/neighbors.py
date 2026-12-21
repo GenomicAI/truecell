@@ -228,8 +228,11 @@ def _knn_to_sparse(nn_idx: np.ndarray, n_cells: int) -> sp.csc_matrix:
     sums vary with how often a cell is chosen as someone else's neighbour;
     ``nnz`` is exactly ``n * k``. Symmetrising here would both change those
     counts and destroy the in-degree signal (hub cells appear in many
-    neighbourhoods). Consumers that need symmetry — ``run_umap``, the graph
-    branch of ``run_spca`` — symmetrise at the point of use, as Seurat does.
+    neighbourhoods). Neither of Seurat's graph consumers symmetrises. Here
+    ``run_umap`` passes the graph as given as UMAP's data, as Seurat's
+    ``RunUMAP.Graph`` does (#307), but lays out its symmetrised form, where
+    Seurat lays out the graph as given (#274); ``run_spca`` uses the graph as
+    given, as Seurat's ``RunSPCA`` does (#311).
     """
     n, k = nn_idx.shape
     rows = np.repeat(np.arange(n), k)

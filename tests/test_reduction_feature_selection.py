@@ -281,15 +281,16 @@ def test_v3_relabels_scale_data_when_the_layer_is_replaced():
 # 4. Anchors: a per-object drop would misalign the matrices, so it cannot happen
 # ---------------------------------------------------------------------------
 
-def test_integration_features_intersects_against_the_layer_not_the_assay():
+def test_pair_features_intersects_against_the_layer_of_both_objects():
     """The reference and query matrices are multiplied row-for-row.
 
-    `_integration_features` filtered against `features()` — the assay's full
-    list — while `_anchor_feature_matrix` filtered against the scaled layer, so a
-    feature one object had never scaled survived the first filter and was dropped
-    by the second, in that object alone. The two matrices then had different
-    heights (a crash) or, with a compensating drop elsewhere, the same height and
-    different genes.
+    `_integration_features` keeps the anchor features every object's assay has
+    (`features()`, the assay's full list). With `scale=False`, `_pair_features`
+    then keeps, for each pair, those both objects hold in the scaled layer, the
+    layer `_anchor_feature_matrix` reads. Were a feature one object never scaled
+    kept for the pair, `_anchor_feature_matrix` would drop it in that object
+    alone, and the two matrices would have different heights (a crash) or, with
+    a compensating drop elsewhere, the same height and different genes.
     """
     from truecell.anchors import _anchor_feature_matrix, _pair_features
 

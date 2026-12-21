@@ -90,6 +90,39 @@ def _group_panel(ax, emb, labels, title, legend=False):
         s.set_visible(False)
 
 
+def protein_vs_rna(obj, pairs):
+    """Each (protein, gene) pair side by side on the RNA UMAP (figure 04).
+
+    Its own function so the smoke suite draws the figure this script saves.
+    """
+    import matplotlib.pyplot as plt
+
+    emb = _get_embedding(obj, "umap", "protein_vs_rna")
+    fig, axes = plt.subplots(len(pairs), 2, figsize=(9, 4 * len(pairs)), squeeze=False)
+    for i, (prot, gene) in enumerate(pairs):
+        _panel(axes[i, 0], obj, prot, "ADT", emb, f"Protein: {prot}", continuous=True)
+        _panel(axes[i, 1], obj, gene, "RNA", emb, f"RNA: {gene}", continuous=False)
+    fig.tight_layout()
+    return fig
+
+
+def wnn_vs_rna_umap(obj):
+    """The same cell types on the RNA-only and the WNN UMAP (figure 09).
+
+    Its own function so the smoke suite draws the figure this script saves.
+    """
+    import matplotlib.pyplot as plt
+
+    labels = obj.meta_data["protein_celltype"].to_numpy()
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6.5))
+    _group_panel(axes[0], _get_embedding(obj, "umap", "wnn_vs_rna_umap"), labels,
+                 "RNA-only UMAP")
+    _group_panel(axes[1], _get_embedding(obj, "wnn_umap", "wnn_vs_rna_umap"), labels,
+                 "WNN joint UMAP", legend=True)
+    fig.tight_layout()
+    return fig
+
+
 def adt_weight_violins(obj):
     """The learned ADT weight per cell type (figure 10), drawn to pair with R's.
 
@@ -123,7 +156,6 @@ def adt_weight_violins(obj):
 def main(data_dir=None):
     obj, all_markers, anno = run_full(data_dir=data_dir, verbose=False)
     print("\nGenerating multimodal figures...")
-    import matplotlib.pyplot as plt
 
     # 1-2. RNA UMAP — clusters and protein-based cell types
     _save(dim_plot(obj, reduction="umap", group_by="rna_clusters", label=True, repel=True,
@@ -141,13 +173,7 @@ def main(data_dir=None):
 
     # 4. Protein (ADT) vs RNA for the same marker, side by side
     pairs = [("CD19", "CD19"), ("CD3", "CD3E"), ("CD8", "CD8A"), ("CD14", "CD14")]
-    emb = _get_embedding(obj, "umap")
-    fig, axes = plt.subplots(len(pairs), 2, figsize=(9, 4 * len(pairs)))
-    for i, (prot, gene) in enumerate(pairs):
-        _panel(axes[i, 0], obj, prot, "ADT", emb, f"Protein: {prot}", continuous=True)
-        _panel(axes[i, 1], obj, gene, "RNA", emb, f"RNA: {gene}", continuous=False)
-    fig.tight_layout()
-    _save(fig, "04_protein_vs_rna.png")
+    _save(protein_vs_rna(obj, pairs), "04_protein_vs_rna.png")
 
     # 5. ADT ridge plots by cell type
     _save(ridge_plot(obj, ["CD3", "CD19", "CD14", "CD56"], group_by="protein_celltype",
@@ -165,13 +191,7 @@ def main(data_dir=None):
           "08_wnn_umap_clusters.png")
 
     # 9. The point of WNN: same cells, same labels, RNA-only vs joint embedding
-    labels = obj.meta_data["protein_celltype"].to_numpy()
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6.5))
-    _group_panel(axes[0], _get_embedding(obj, "umap"), labels, "RNA-only UMAP")
-    _group_panel(axes[1], _get_embedding(obj, "wnn_umap"), labels, "WNN joint UMAP",
-                 legend=True)
-    fig.tight_layout()
-    _save(fig, "09_wnn_vs_rna_umap.png")
+    _save(wnn_vs_rna_umap(obj), "09_wnn_vs_rna_umap.png")
 
     # 10. The learned per-cell modality weights, read as a metadata "feature".
     # Seurat's WNN vignette plots RNA.weight; ADT.weight is 1 - RNA.weight, and

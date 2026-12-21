@@ -375,7 +375,8 @@ def read_10x_h5(
     feature type. Several feature types give a ``dict`` keyed by type, in the
     order the types first appear in the file (not sorted, unlike
     :func:`read_10x`), with ``"Protein Expression"`` divided by the file's
-    ``protein_scaling_factor`` when it has one. Several genomes (Cell Ranger 2)
+    ``protein_scaling_factor`` when it has one. A file with one feature type is
+    not scaled, whatever the type, as in Seurat. Several genomes (Cell Ranger 2)
     give a ``dict`` keyed by genome, in name order.
     """
     try:
@@ -429,9 +430,11 @@ def _read_10x_h5_all_features(filename: PathLike) -> Triple:
     matrix folder: the same matrix, features and barcodes, the names made unique
     with R's ``make.unique``, and the ``"Protein Expression"`` rows divided by the
     file's ``protein_scaling_factor``, as :func:`read_10x_h5` and Seurat's
-    ``Read10X_h5`` divide them. Reads Cell Ranger 3's layout and Cell Ranger 2's
-    with one genome; a file with several genomes is an error, since there is no
-    one matrix to read (``Load10X_Spatial`` keeps one layer per genome).
+    ``Read10X_h5`` divide them: only when the file holds more than one feature
+    type, so a file of protein features alone keeps its counts. Reads Cell
+    Ranger 3's layout and Cell Ranger 2's with one genome; a file with several
+    genomes is an error, since there is no one matrix to read
+    (``Load10X_Spatial`` keeps one layer per genome).
     """
     import h5py
 
@@ -449,8 +452,11 @@ def _read_10x_h5_all_features(filename: PathLike) -> Triple:
         features = _make_unique(_decode(g[name_slot][()]))
         barcodes = _decode(g["barcodes"][()])
         if "features/feature_type" in g and "protein_scaling_factor" in f.attrs:
-            protein = np.array(_decode(g["features/feature_type"][()])) == "Protein Expression"
-            if protein.any():
+            types = np.array(_decode(g["features/feature_type"][()]))
+            protein = types == "Protein Expression"
+            # Read10X_h5 scales only when it splits the file by type, so a file
+            # whose features are all "Protein Expression" keeps its counts.
+            if protein.any() and not protein.all():
                 factor = float(np.asarray(f.attrs["protein_scaling_factor"]).ravel()[0])
                 scale = np.where(protein, 1.0 / factor, 1.0)
                 mat = sp.csc_matrix(sp.diags(scale) @ mat)

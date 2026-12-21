@@ -987,8 +987,8 @@ def feature_plot(
                   there is no quantile, and nothing is clipped. If the two cutoffs
                   leave the scale no range, a warning says so and the feature is
                   drawn over its own range instead. A feature with one value in
-                  every cell gets Seurat's warning, and is drawn grey if that
-                  value is 0, else in the middle colour of the scale. Cells whose
+                  every cell gets Seurat's warning, and is drawn in the middle
+                  colour of the scale, whatever the value, 0 included. Cells whose
                   value is NaN or infinite are drawn dark grey, as Seurat draws
                   them, and are left out of the scale.
     colormap    : matplotlib colormap name for expression
@@ -1049,12 +1049,14 @@ def feature_plot(
         # left, so a cutoff beyond the data does not stretch the scale.
         vmin, vmax = max(vmin, lo), min(vmax, hi)
         if hi == lo and values.size:
-            # Seurat's FeaturePlot warns, draws a 0 in its first colour (grey)
-            # and any other value in the middle of its gradient.
+            # Seurat's FeaturePlot warns and draws every cell in the middle of
+            # its gradient, a 0 too (#306): it first gives a 0 a one-colour
+            # scale, but keep.scale = "feature", the default, replaces that with
+            # the whole gradient over limits (0, 0), and ggplot draws a value on
+            # a scale with no range in its middle.
             warnings.warn(f"All cells have the same value ({lo:.15g}) of \u201c{feat}\u201d",
                           UserWarning, stacklevel=2)
-            if lo != 0:
-                vmin, vmax = lo - 1.0, lo + 1.0
+            vmin, vmax = lo - 1.0, lo + 1.0
         elif not vmax > vmin and hi > lo:
             # The feature varies, so it is the cutoffs that left the scale no range:
             # one colour for every cell, and nothing to tell the plot is wrong.

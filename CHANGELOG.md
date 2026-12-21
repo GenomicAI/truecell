@@ -110,7 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on a raw file with spots outside the tissue included. Cell Ranger 2's layout
   with one genome reads too; several genomes are an error, where Seurat keeps a
   layer per genome. Protein counts are divided by the file's
-  `protein_scaling_factor`, as Seurat and `read_10x_h5` divide them. Where the
+  `protein_scaling_factor` when the file holds more than one feature type, as
+  Seurat and `read_10x_h5` divide them. Where the
   file holds several feature types, Seurat keeps one layer per type and
   truecell one counts layer in file order, as from the folder. With
   `filter_by_tissue` truecell drops the spots outside the tissue from the
@@ -295,6 +296,98 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
+  (#302). `find_transfer_anchors` refused an SCTransform reference but took an
+  SCTransform query without a word: the query's SCT `data` (log1p of the corrected
+  counts) was scaled with the reference's log-normalised means and SDs, and anchors
+  and labels came back. Seurat 6.0.1 stops on the same cells with "An SCT assay
+  (SCT) was provided for query.assay but normalization.method was set as
+  LogNormalize". Now:
+  - `find_transfer_anchors` raises a `ValueError` when the query's active assay is
+    an SCTransform assay, as it does for the reference.
+  - `project_umap`, when it projects the query (no `query_reduction`), and
+    `map_query`, when it projects the anchors' query into `ref.pca`, refuse it too,
+    so a query whose SCT assay was made active after the anchors were found is not
+    projected. A `query_reduction` is still placed whatever the normalisation.
+  - A query SCTransformed after `normalize_data` maps from its log-normalised assay
+    once that is its active assay (`query.active_assay = "RNA"`), as Seurat maps it
+    with `query.assay = "RNA"`.
+- **`load_visium` no longer scales a `.h5` file whose features are all
+  "Protein Expression"** (#308). It divided those counts by the file's
+  `protein_scaling_factor`. Seurat 6.0.1's `Read10X_h5` divides only inside its
+  split by feature type, which it makes only when the file holds more than one
+  type, so `Load10X_Spatial` keeps such a file's counts as they are (checked on a
+  planted protein-only bundle with a factor of 2: sum 500 in R, 250 in truecell
+  before the fix). `read_10x_h5` already followed Seurat. Files with genes and
+  protein together are divided as before.
+
+- **Callers and a message left behind by #298 and #242 (#309).** No result changes.
+  - `tutorials/generate_multimodal_plots.py` called `truecell.plotting._get_embedding`
+    with two arguments; #298 made its third, `function`, required, so the script raised
+    `TypeError` at figure 04 and figures 04 to 10 could not be redrawn. Figures 04 and
+    09 are now drawn by `protein_vs_rna` and `wnn_vs_rna_umap`, which pass it, and the
+    test suite draws both on a small object. A test also checks that every
+    `_get_embedding` call in `tutorials/` passes each required argument.
+  - `_embedding_rows` (behind `fetch_data` and `as_anndata`) indexed the embedding with
+    a `list[int | None]`, two mypy errors. It now uses an integer array with -1 for a
+    missing cell; `mypy truecell` is back to 4 errors in 2 files.
+  - `project_data`'s refusal of a UMAP run on other cells than the sketch's advised
+    `run_umap(sketch)`, which raises since #242, as Seurat's `RunUMAP` does without
+    `dims`, `graph`, `features` or `nn.name`. It now advises
+    `run_umap(sketch, dims=...)`.
+- **`integrate_layers(method="cca" | "rpca", assay=...)` integrates the assay named**
+  (#303). The anchors were found in the active assay whatever `assay` said: the
+  anchor features and the anchor search read the active assay, while RPCA's
+  per-batch rescaling (#234) wrote the assay named, which was then never read. With
+  `RNA` active, `assay="RNA2"` integrated `RNA`, and RPCA warned that most anchor
+  features were not in `scale.data`. Seurat's `IntegrateLayers` hands
+  `object[[assay]]` to `CCAIntegration` and `RPCAIntegration`. Now each batch reads
+  the assay named, and the result is the one given by making that assay active
+  first, as it is in Seurat 6.0.1. An assay the object does not have now raises a
+  `KeyError` that names the assays it has, for both methods; before, CCA silently
+  integrated the active assay and RPCA raised a bare `KeyError`. Calls without
+  `assay`, and Harmony, are unchanged.
+- **SCTransform counts detections by value, not by stored entry (#310).** A sparse
+  counts layer may hold explicitly stored zeros. `sctransform` counted them as
+  detections in three places where sctransform 0.4.3's `vst` counts values:
+  - `min_cells` kept genes by stored entries; it now counts values of at least 0.01,
+    `vst`'s `rowSums(umi >= 0.01)`.
+  - With `n_cells` below the number of cells, the step-1 genes were chosen by stored
+    entries among the sampled cells; they are now chosen by values above 0, `vst`'s
+    `rowSums(umi[, cells_step1] > 0)`.
+  - `detection_rate` was stored entries over cells; it is now the `min_cells` count
+    over cells, `vst`'s `genes_cell_count[genes] / ncol(umi)`.
+  Results change only when the counts layer holds explicitly stored zeros (a sparse
+  layer) or nonzero values below 0.01 (small fractions, negatives). Counts whose
+  nonzero values are all at least 0.01 and that store no zeros, as 10x Cell Ranger
+  output, give the same results as before. R keeps such zeros stored through
+  `Matrix::sparseMatrix(x = c(0, ...))` and `CreateSeuratObject` and still counts by
+  value: on a 30 x 120 matrix with 48 stored zeros, Seurat 6.0.1 `SCTransform` keeps
+  29 genes, and truecell now keeps the same 29 (30 before) with `detection_rate`,
+  `gmean` and `variance` within 1.5e-14 of R's (`detection_rate` was off by up to
+  0.17).
+
+- **BREAKING: `run_spca` follows Seurat's `RunSPCA` and uses the graph as given
+  (#311).** It symmetrised the graph, `(G + Gᵀ) / 2`, and took eigenvectors of
+  `XᵀGX`. Seurat 6.0.1's `RunSPCA.default` forms `HSIC = XᵀGX` from the graph as
+  it is and runs `irlba(A = HSIC, nv = npcs)`. On a directed graph such as a KNN
+  `<assay>_nn` the two gave different components. Now:
+  - The loadings are the leading left singular vectors of `HSIC`, as irlba's `u`;
+    the embeddings are the scaled data times them, as before.
+  - `stdev` is Seurat's `d / sqrt(max(1, n_features - 1))` from the singular
+    values `d`. It was the standard deviation of each embedding, up to a few
+    hundred times smaller on the test data.
+  - `misc["eigenvalues"]` is now `misc["singular_values"]`, the `d` above.
+  - On a symmetric graph such as `wsnn` the loadings and embeddings are
+    unchanged beyond sign and precision. Components are ranked by singular value
+    (`|λ|`), as irlba ranks them; with non-negative weights the leading ones are
+    the same.
+  - Tested against Seurat 6.0.1 on a directed `RNA_nn`, a weighted directed graph
+    and a symmetric `RNA_snn` (`tests/test_spca_vs_seurat.py`): loadings,
+    embeddings and `stdev` agree to irlba's tolerance.
+  - `tutorials/integration_vignette.md` and the `find_neighbors` KNN-graph
+    docstring said truecell's graph consumers symmetrise as Seurat's do;
+    Seurat's `RunSPCA` does not, and both now say so.
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran
@@ -833,10 +926,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Also as in Seurat: a NaN or infinite value is drawn dark grey and left out
   of the scale, where one such cell would have blanked the panel; a feature
   with one value in every cell gets Seurat's warning and is drawn in the
-  middle of the scale (grey if the value is 0); and a quantile cutoff of a
-  feature with no value above 0, which R gives as `NA`, clips nothing, where
-  0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
+  middle of the scale (#306 extends this to 0, below); and a quantile cutoff
+  of a feature with no value above 0, which R gives as `NA`, clips nothing,
+  where 0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
   scale (`tests/data/make_feature_plot_reference.R`).
+- **BREAKING: `feature_plot` draws a feature that is 0 in every cell in the
+  middle colour of its scale, as Seurat does (#306).** It drew every cell light
+  grey, the bottom of the scale. Seurat's `FeaturePlot` first gives a constant
+  0 a one-colour grey scale, but its default `keep.scale = "feature"` replaces
+  that with the whole gradient over limits (0, 0), and ggplot draws a value on
+  a scale with no range in its middle, as it does for any other constant. A
+  gene no cell expresses is such a feature. With `split_by`, a panel whose
+  cells are all 0 is still grey when other panels have higher values, as in
+  Seurat. Checked against the colours of Seurat 6.0.1's plots
+  (`tests/data/make_feature_plot_reference.R`, which now records them).
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
@@ -1224,6 +1327,20 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   now matters in graph mode, as in Seurat: one umap-learn cannot compute on
   the component centroids, such as `"correlation"` with isolated cells or
   `"mahalanobis"`, raises where it used to be ignored.
+- **`run_umap(graph=...)` passes the graph as given as UMAP's data (#307).** The
+  data was the symmetrized graph, `max(G, Gᵀ)`. Seurat 6.0.1's `RunUMAP.Graph`
+  zeroes the diagonal and passes the graph with no symmetrization
+  (`diag(object) <- 0; data <- object`), and so does `run_umap` now. The data is
+  used only to place the components of a graph with more than twice
+  `n_components` of them, from their centroids. With the default `cosine` metric
+  nothing changes, because those centroids are all at distance 1 from each
+  other; on a symmetric graph, such as an SNN graph or `wsnn`, nothing changes
+  either. On an asymmetric graph, such as a kNN graph, with another metric the
+  layout moves: on nine asymmetric 40-cell blocks with `metric="euclidean"`,
+  Seurat's `RunUMAP.Graph` code through reticulate (with the two argument fixes
+  umap-learn 0.5.12 needs, 200 epochs, and the graph laid out symmetrized as
+  `run_umap` still does, #274) was up to 23.9 away from `run_umap` before and is
+  now within 4e-15 after centring.
 
 ## [2.2.0] - 2026-12-06
 

@@ -528,7 +528,7 @@ relied on the defaults are unaffected.
 - **The plan previously written here described the wrong algorithm** — a gene-graph
   Laplacian smoothing a gene × gene matrix. Seurat's `RunSPCA` takes a **cell × cell**
   graph (the documented call is `RunSPCA(reference, assay = "SCT", graph = "wsnn")`)
-  and eigendecomposes `XᵀGX`, which is features × features. Corrected here.
+  and takes the SVD of `XᵀGX`, which is features × features. Corrected here.
 - **What it does:** ordinary PCA maximises `vᵀXᵀXv` and knows nothing about which
   cells you consider neighbours. sPCA swaps the identity for a graph you already
   trust and maximises `vᵀXᵀGXv` — the gene axes that best reproduce that graph.
@@ -538,11 +538,10 @@ relied on the defaults are unaffected.
   query dataset can be pushed into a reference's graph-defined space with one
   matrix multiply. That is why Azimuth maps onto sPCA rather than PCA, and it is
   the reduction v0.3.0's reference mapping will want.
-- **One departure from R:** Seurat runs `irlba` (an SVD) on `XᵀGX`, ranking
-  components by `|λ|`; we take the largest eigenvalues themselves, since `vᵀXᵀGXv`
-  is the quantity being maximised and a graph can push eigenvalues negative. With
-  non-negative edge weights the leading eigenvalues are positive, so the two
-  orderings differ only in the tail.
+- **As in R** (#311): the graph is used as given, not symmetrised, and the
+  loadings are the leading left singular vectors of `XᵀGX`, what `irlba` returns;
+  `stdev` is the singular values over `sqrt(n_features - 1)`. Tested against
+  Seurat 6.0.1 on directed and symmetric graphs (`tests/test_spca_vs_seurat.py`).
 - **R:** `RunSPCA(obj, assay, graph)`
 
 ### `glm_pca` (GLM-PCA) — ✅ delivered (Poisson + negative binomial)

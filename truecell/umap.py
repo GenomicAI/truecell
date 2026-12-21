@@ -56,7 +56,9 @@ def run_umap(
     min_dist       : UMAP min_dist (Seurat default 0.3)
     metric         : distance for the neighbour search in reduction mode, and,
                      in graph mode, between the centroids of the graph's
-                     separate components when they are laid out, as
+                     separate components when they are laid out, with the
+                     centroids taken from the graph as given (diagonal
+                     zeroed, not symmetrized), as
                      ``RunUMAP.Graph`` uses it. ``"cosine"``, Seurat's default.
                      In graph mode it is used only when the graph has more
                      than twice ``n_components`` components (isolated cells
@@ -156,20 +158,23 @@ def _umap_from_graph(
     # self-edge is a zero-length attraction the layout cannot use.
     mat = (mat - sp.diags(mat.diagonal())).tocsr()
     mat.eliminate_zeros()
-    # UMAP expects a symmetric fuzzy-simplicial-set (affinity) graph.
-    mat = mat.maximum(mat.T)
+    # The graph is also the data, as in RunUMAP.Graph (`data <- object`): the
+    # diagonal-zeroed graph as given, not symmetrized (#307). With more
+    # components than twice n_components, umap-learn lays the components out
+    # from their centroids in `data`; given no data it guessed them with
+    # numpy's global random state, so `seed` did not fix the result (#200).
+    # The graph laid out is symmetrized; RunUMAP.Graph lays out the graph as
+    # given (#274). umap-learn zeroes weak edges of `graph` in place before it
+    # takes the centroids, which Seurat computes from the unpruned graph; `sym`
+    # is a new matrix, so that pruning cannot reach `mat`, and umap-learn only
+    # reads `data`. No copy is needed.
+    data = mat
+    sym = mat.maximum(mat.T)
 
     a, b = find_ab_params(1.0, min_dist)
-    # The graph is also the data, as in RunUMAP.Graph (`data <- object`). With
-    # more components than twice n_components, umap-learn lays the components
-    # out from their centroids in `data`; given no data it guessed them with
-    # numpy's global random state, so `seed` did not fix the result (#200).
-    # A copy: `tocoo()` shares its values with `mat`, and umap-learn zeroes
-    # weak edges of `graph` in place before it takes the centroids, which
-    # Seurat computes from the unpruned graph.
     coords, _ = simplicial_set_embedding(
-        data=mat.copy(),
-        graph=mat.tocoo(),
+        data=data,
+        graph=sym.tocoo(),
         n_components=n_components,
         initial_alpha=1.0,
         a=a,

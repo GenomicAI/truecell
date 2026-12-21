@@ -896,6 +896,33 @@ def test_a_umap_run_on_other_cells_than_the_sketchs_is_refused():
     assert set(obj.reductions) == {"pca.full"}
 
 
+def test_the_stale_umap_message_advises_a_call_that_runs():
+    """The refusal's advice, run_umap(sketch, dims=...), and not run_umap(sketch).
+
+    run_umap with neither dims nor graph raises, as Seurat's RunUMAP does (#242).
+    """
+    import umap
+
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    pca = np.asarray(sk.reductions["pca"].cell_embeddings)[:60]
+    model = umap.UMAP(n_neighbors=15, random_state=42, n_jobs=1).fit(pca)
+    sk.reductions["umap"] = DimReduc(cell_embeddings=model.embedding_,
+                                     cell_names=sk.cell_names()[:60],
+                                     key="UMAP_", misc={"umap_model": model})
+    with pytest.raises(ValueError) as refused:
+        project_data(obj, sk)
+    assert "Run run_umap(sketch, dims=...) again." in str(refused.value)
+    with pytest.raises(ValueError):
+        run_umap(sk)
+    # The advised call, with the dims filled in, clears the refusal.
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="n_jobs value")
+        run_umap(sk, dims=range(10), seed=42)
+    project_data(obj, sk, dims=range(10))
+    assert {"pca.full", "ref.umap"} <= set(obj.reductions)
+
+
 def test_sd_weight_sets_the_kernel():
     """FindWeightsNN's kernel, 1 - exp(-(1 - d/d_k) / (2/sd)^2), normalised."""
     obj, _ = _normalised_only()
