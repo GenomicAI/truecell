@@ -13,6 +13,7 @@ from ._sparse import (
 )
 from ._utils import (
     calc_n,
+    count_detected,
     sanitize_feature_names,
     validate_cell_names,
     validate_feature_names,
@@ -473,15 +474,17 @@ def create_assay_object(
         cell_names = [f"cell_{i}" for i in range(n_cells)]
 
     # Cells first, by min_features, then features by min_cells over the cells
-    # that are left, in Seurat's order.
+    # that are left, in Seurat's order. Both count entries > 0, as
+    # `CreateAssayObject`'s `colSums(counts > 0)` and `rowSums(counts > 0)` do:
+    # a stored zero is not a detected feature.
     if min_features > 0:
-        feat_counts_per_cell = np.diff(mat_csc.tocsc().indptr)
+        feat_counts_per_cell = count_detected(mat_csc, margin=2)
         keep_cell = np.where(feat_counts_per_cell >= min_features)[0]
         mat_csc = mat_csc[:, keep_cell]
         cell_names = [cell_names[i] for i in keep_cell]
 
     if min_cells > 0:
-        cell_counts_per_feature = np.diff(mat_csc.T.tocsc().indptr)
+        cell_counts_per_feature = count_detected(mat_csc, margin=1)
         keep_feat = np.where(cell_counts_per_feature >= min_cells)[0]
         mat_csc = mat_csc[keep_feat, :]
         feature_names = [feature_names[i] for i in keep_feat]

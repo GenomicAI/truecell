@@ -501,6 +501,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was unaffected. The kept genes and cells now equal Seurat
   6.0.1's on two test bundles, for v5 and v3 assays and for counts on disk.
   The same order applies to `create_assay5_object` and `create_assay_object`.
+- **BREAKING: `create_truecell_object` counts entries above zero for
+  `min_cells`, `min_features` and `nFeature` when the counts are in memory, as
+  Seurat does for a `dgCMatrix` (#305).** For a sparse matrix it counted stored
+  entries, so zeros stored in the matrix (from triplets that include zeros, or
+  left by sparse arithmetic) counted as detected; for a dense matrix it counted
+  `!= 0`, so negative entries did. Seurat counts `> 0` in memory:
+  `csum(counts > 0)` and `fsum(counts > 0)` in `SeuratObject`'s v5
+  constructor, `colSums(counts > 0)` and `rowSums(counts > 0)` in
+  `CreateAssayObject`, and `colSums(object > 0)` for `nFeature` in `.CalcN`.
+  On a 3 × 4 matrix with three stored zeros and one `-1`, truecell kept every
+  gene and cell at `min_cells=2, min_features=2`, where Seurat 6.0.1 keeps
+  genes `a, b` and cells `x, z`; unfiltered (`min_cells=0, min_features=0`),
+  it reported `nFeature_RNA` 3, 3, 2, 3, where Seurat reports 1, 2, 1, 3. The
+  kept genes and cells and `nCount_RNA` / `nFeature_RNA` now equal Seurat's
+  on that matrix for sparse and dense counts and for v5 and v3 assays.
+  Matrices that store no zeros and hold no negative entries, such as
+  `read_10x` output, give the same results as before. The stored zeros stay in
+  the `counts` layer, as they do in a `dgCMatrix`.
+  - Counts on disk (a `LazyMatrix`) keep counting stored entries, a stored
+    zero or a negative entry included, as before. This is Seurat's on-disk
+    rule: for a BPCells matrix the same constructor and `.CalcN.IterableMatrix`
+    take `BPCells::matrix_stats(..., "nonzero")`, which counts stored entries.
+    The rule holds after a filter has read the kept cells into memory, as
+    Seurat's subset of a BPCells matrix is still one. On the same matrix as a
+    store, the kept genes and cells and `nCount_RNA` / `nFeature_RNA` equal
+    Seurat 6.0.1's with a BPCells store at eight threshold pairs; the count is
+    still taken from the store's `indptr` / `indices` (`nnz_per_col`,
+    `nnz_per_row`), with no test of the values.
+  - Counts on disk with `use_v5=False` now make a v5 assay (`Assay5`), with a
+    `UserWarning`, so they too count stored entries. Seurat 6.0.1's
+    `CreateSeuratObject` builds a v5 assay for a BPCells matrix when the assay
+    version is "v3", with the message "Counts matrix provided is not sparse;
+    vreating v5 assay in Seurat object". truecell read the store into a v3
+    `Assay` instead, held in memory. On the same store with assay version
+    "v3", the kept genes and cells and `nCount_RNA` / `nFeature_RNA` equal
+    Seurat's at the eight threshold pairs.
+  - The count is the new `truecell._utils.count_detected`, which `calc_n` and
+    both assay constructors use; `calc_n` and `Assay5.calc_n` take
+    `stored_entries=True` to count an in-memory block cut from a store by the
+    on-disk rule. `tests/data/make_create_stored_zeros_reference.R` prints
+    Seurat's values for both paths.
 
 - **`run_mixscape`'s mixture is now `normalmixEM` as `RunMixscape` calls it;
   the THP-1 calls match Seurat for every cell.** truecell fit a free

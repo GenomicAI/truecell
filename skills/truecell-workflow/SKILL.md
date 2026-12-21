@@ -44,7 +44,10 @@ markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_thre
 drops genes seen in fewer than 3 cells; `min_features=200` drops cells with
 fewer than 200 detected genes. Both are applied at construction, before anything
 else, in `CreateSeuratObject`'s order: cells first, then genes counted over
-the cells that are left.
+the cells that are left. A gene is detected in a cell when its count is above
+zero, as in Seurat, for these two filters and for `nFeature_RNA`; a zero stored
+in a sparse matrix does not count. Counts on disk (a `LazyMatrix`) count stored
+entries instead, as Seurat does for a BPCells matrix (see `truecell-at-scale`).
 
 Sources: `truecell.io.read_10x(dir)` for a 10x matrix directory,
 `truecell.datasets.*` for the cached benchmark datasets,

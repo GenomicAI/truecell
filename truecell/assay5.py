@@ -11,7 +11,12 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._sparse import as_dense
-from ._utils import sanitize_feature_names, validate_cell_names, validate_feature_names
+from ._utils import (
+    count_detected,
+    sanitize_feature_names,
+    validate_cell_names,
+    validate_feature_names,
+)
 from .lazy import is_lazy
 from .logmap import LogMap
 from .mixins import KeyMixin
@@ -675,7 +680,14 @@ class StdAssay(KeyMixin, ABC):
     # Calc nCount / nFeature
     # ------------------------------------------------------------------
 
-    def calc_n(self) -> "pd.DataFrame":
+    def calc_n(self, stored_entries: bool | None = None) -> "pd.DataFrame":
+        """nCount and nFeature per cell from the default layer.
+
+        ``stored_entries`` is passed to :func:`truecell._utils.calc_n`: by
+        default nFeature counts entries > 0 for an in-memory layer and stored
+        entries for a :class:`~truecell.lazy.LazyMatrix`, as Seurat 6.0.1 does
+        for a dgCMatrix and a BPCells matrix.
+        """
         from ._utils import calc_n as _calc_n
         default = self.default_layer
         if default is None:
@@ -685,7 +697,7 @@ class StdAssay(KeyMixin, ABC):
                 index=self._all_cell_names,
             )
         mat = self.layers[default]
-        ncount, nfeature = _calc_n(mat)
+        ncount, nfeature = _calc_n(mat, stored_entries=stored_entries)
         return pd.DataFrame(
             {"nCount": ncount, "nFeature": nfeature},
             index=self._all_cell_names,
@@ -907,17 +919,24 @@ def create_assay5_object(
     # own indexer, which yields an in-memory sparse block of just the kept
     # entries -- a filtered assay cannot stay on disk without writing a second
     # store, but it need never be dense to get there.
+    #
+    # The detection count follows Seurat 6.0.1's two paths (`count_detected`):
+    # in memory it is entries > 0 (`csum(counts > 0)` / `fsum(counts > 0)` on
+    # a dgCMatrix), so a stored zero is not a detected feature; on disk it is
+    # stored entries (`BPCells::matrix_stats(..., "nonzero")` on an
+    # IterableMatrix), read from the store's indptr / indices. A block cut
+    # from a store keeps the on-disk rule for the second filter, as Seurat's
+    # subset of an IterableMatrix is still one.
+    on_disk = is_lazy(mat)
     if min_features > 0:
-        nnz_per_cell = (mat.nnz_per_col() if is_lazy(mat)
-                        else np.diff(mat.tocsc().indptr))
-        keep_cell = np.where(nnz_per_cell >= min_features)[0]
+        detected_per_cell = count_detected(mat, margin=2, stored_entries=on_disk)
+        keep_cell = np.where(detected_per_cell >= min_features)[0]
         mat = mat[:, keep_cell]
         cell_names = [cell_names[i] for i in keep_cell]
 
     if min_cells > 0:
-        nnz_per_feat = (mat.nnz_per_row() if is_lazy(mat)
-                        else np.diff(mat.T.tocsc().indptr))
-        keep_feat = np.where(nnz_per_feat >= min_cells)[0]
+        detected_per_feat = count_detected(mat, margin=1, stored_entries=on_disk)
+        keep_feat = np.where(detected_per_feat >= min_cells)[0]
         mat = mat[keep_feat, :]
         feature_names = [feature_names[i] for i in keep_feat]
 

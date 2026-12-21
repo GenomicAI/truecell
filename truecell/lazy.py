@@ -257,11 +257,22 @@ class LazyMatrix:
         return total / denom
 
     def nnz_per_col(self) -> np.ndarray:
-        """Non-zeros per column (cell) — the ``nFeature`` count, read from indptr."""
+        """Stored entries per column (cell) — the ``nFeature`` count, read from indptr.
+
+        A stored zero or a negative value counts: this is the on-disk rule,
+        BPCells' ``matrix_stats(..., "nonzero")``, which Seurat 6.0.1 uses for
+        ``nFeature`` and ``min.features`` when the counts are a BPCells matrix
+        (#305). Counts held in memory follow the ``dgCMatrix`` rule instead,
+        entries ``> 0`` (:func:`truecell._utils.count_detected`).
+        """
         return np.diff(np.asarray(self._indptr)).astype(np.int64)
 
     def nnz_per_row(self, block_size: int = 10_000) -> np.ndarray:
-        """Non-zeros per row (feature) — the ``min_cells`` count.
+        """Stored entries per row (feature) — the ``min_cells`` count.
+
+        Stored entries, a stored zero or a negative value included, as for
+        :meth:`nnz_per_col`: BPCells' rule, which Seurat 6.0.1 uses for
+        ``min.cells`` on counts on disk.
 
         The column counterpart is free from ``indptr``; this one has to look at
         every non-zero's row index, so it streams in cell-blocks rather than
