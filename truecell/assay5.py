@@ -551,9 +551,11 @@ class StdAssay(KeyMixin, ABC):
             shared &= set(a._all_feature_names)
         shared_features = [f for f in self._all_feature_names if f in shared]
 
-        shared_layers = set(self.layers)
-        for a in others:
-            shared_layers &= set(a.layers)
+        # The first assay's layers in its own order, those every assay has. A
+        # set here gave an order, and with it a default layer, that changed with
+        # Python's hash seed from one run to the next.
+        shared_layers = [name for name in self.layers
+                         if all(name in a.layers for a in others)]
 
         new_layers: dict = {}
         new_layer_features: dict = {}
@@ -595,6 +597,10 @@ class StdAssay(KeyMixin, ABC):
             key=self._key,
             layer_features=new_layer_features,
         )
+        # The default layer is the first assay's, as Seurat's merge keeps the
+        # first object's default layer.
+        if self.default_layer in merged.layers:
+            merged.default_layer = self.default_layer
         # Preserve the scaled-feature bookkeeping when every input agrees.
         scaled = new_layer_features.get("scale.data")
         if scaled is not None:

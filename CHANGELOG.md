@@ -484,6 +484,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must match runs whose signature has them all along, for both functions. The
   new rows must follow guide order and other layers must keep their span. A
   missing record must raise, and both defaults are checked.
+- **After `merge`, the default layer changed from one run to the next (#190).**
+  The layers every assay shared, and the assays every object shared, were
+  gathered in a set, so their order after `merge` followed Python's hash seed:
+  the same script ended with `counts`, `data` or `scale.data` as the merged
+  assay's default layer, and anything reading the default layer differed
+  between runs. Both now keep the first object's order, and the merged assay
+  keeps the first assay's default layer, as Seurat's `merge` keeps the first
+  object's layer order and default layer (checked in R).
 - **`scale_data(do_center=False)` divided by the wrong number.** It divided
   each gene by its standard deviation, which measures spread around a mean the
   data was never centred on. Every ScaleData path in Seurat 6.0.1 (sparse,
