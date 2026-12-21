@@ -16,6 +16,12 @@ its genes in the assay, every programme is matched again ignoring case, and a
 programme still empty stops with an error rather than a score of 0 in every
 cell.
 
+On an assay only some cells have, as `merge` keeps a protein assay one object
+had, `add_module_score` scores those cells and gives the others NaN, as Seurat
+gives them NA. `cell_cycle_scoring` stops there, as Seurat's does, before it
+changes the object; score the assay's cells with
+`obj.subset(cells=obj.assays["ADT"].cells())`.
+
 ::: truecell.module_score.add_module_score
 
 ::: truecell.module_score.cell_cycle_scoring

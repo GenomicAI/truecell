@@ -72,6 +72,13 @@ truecell.run_umap(obj, graph="wsnn", reduction_name="wnn_umap", seed=42)
 - After a merge where only some cells have the protein assay, `apca` covers only
   those cells, as in Seurat. WNN, `find_neighbors`, `run_umap` and `dim_plot`
   stop on it; run them on `obj.subset(cells=obj.reductions["apca"].cells())`.
+- On that merged object, `aggregate_expression`, `average_expression`,
+  `vln_plot`, `ridge_plot`, `dot_plot`, `feature_plot`, `feature_scatter`,
+  `add_module_score` and `fetch_data` read the protein assay's own cells by name.
+  A group with none of them is left out; a cell without the assay gets NaN
+  (`feature_scatter` by identity leaves it out). `cell_cycle_scoring` on it
+  stops, as Seurat's does, and so does `fetch_data` when none of the cells asked
+  for has the active assay.
 
 The weights are interpretable — group them to see which lineages the protein
 panel is actually deciding:

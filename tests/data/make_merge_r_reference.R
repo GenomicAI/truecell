@@ -12,7 +12,9 @@
 # Also recorded: repeated cell names, add.cell.ids, a feature-metadata column
 # two objects both have, images of two objects with the same project, an
 # SCTransform assay that one or both objects have, and FindMarkers, DoHeatmap,
-# CalcPerturbSig, RunPCA and RunICA on a protein assay only the second object has.
+# CalcPerturbSig, RunPCA and RunICA on a protein assay only the second object has,
+# and the functions of #304 that read that assay: AggregateExpression,
+# AverageExpression, the expression plots, AddModuleScore and FetchData.
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -200,6 +202,58 @@ out$reductions <- list(
   subset_pca_cells = I(Cells(cut[["pca"]])),
   subset_without_reductions = I(Reductions(none)),
   fetched_na = I(rownames(fetched)[is.na(fetched$PC_1)]))
+
+# AggregateExpression, AverageExpression, DotPlot, VlnPlot, RidgePlot,
+# AddModuleScore and FetchData on the protein assay take the cells it has, by
+# name (#304): a group with none of them is left out, and a cell without it gets
+# NA. VlnPlot, RidgePlot and AverageExpression(return.seurat = TRUE) stop on
+# RNA's split layers, so they read a copy with RNA joined and normalised.
+# CellCycleScoring stops on the NA scores, and FetchData stops when none of the
+# cells asked for has the active assay.
+joined <- both
+joined[["RNA"]] <- JoinLayers(joined[["RNA"]])
+joined <- NormalizeData(joined, verbose = FALSE)
+summed <- AggregateExpression(both, assays = "ADT", verbose = FALSE)$ADT
+two <- AggregateExpression(both, assays = c("RNA", "ADT"), verbose = FALSE)
+active <- both
+DefaultAssay(active) <- "ADT"
+pseudo <- AggregateExpression(active, assays = c("RNA", "ADT"), return.seurat = TRUE,
+                              verbose = FALSE)
+averaged <- AverageExpression(both, assays = "ADT", verbose = FALSE)$ADT
+averaged_counts <- AverageExpression(both, assays = "ADT", layer = "counts", verbose = FALSE)$ADT
+average_object <- AverageExpression(joined, assays = c("RNA", "ADT"), return.seurat = TRUE,
+                                    verbose = FALSE)
+dots <- suppressWarnings(DotPlot(both, features = proteins, assay = "ADT"))$data
+violin <- VlnPlot(joined, features = "P1", assay = "ADT")
+ridge <- suppressMessages(ggplot2::ggplot_build(RidgePlot(joined, features = "P1", assay = "ADT")))
+scored <- AddModuleScore(both, features = list(proteins[1:3]), assay = "ADT", nbin = 3,
+                         ctrl = 2, name = "M")
+fetched_one <- suppressWarnings(FetchData(active, vars = "P1"))
+fetched_two <- FetchData(active, vars = c("P1", "nCount_RNA"))
+out$readers <- list(
+  aggregate_groups = I(colnames(summed)), aggregate = unname(as.matrix(summed)),
+  aggregate_rna_groups = I(colnames(two$RNA)), aggregate_adt_groups = I(colnames(two$ADT)),
+  pseudobulk_cells = I(colnames(pseudo)), pseudobulk_adt_cells = I(colnames(pseudo[["ADT"]])),
+  pseudobulk_adt_data = unname(as.matrix(LayerData(pseudo, assay = "ADT", layer = "data"))),
+  average_groups = I(colnames(averaged)), average = unname(as.matrix(averaged)),
+  average_counts = unname(as.matrix(averaged_counts)),
+  average_object_adt_cells = I(colnames(average_object[["ADT"]])),
+  average_object_adt_data = unname(as.matrix(LayerData(average_object, assay = "ADT",
+                                                        layer = "data"))),
+  dot_groups = I(as.character(dots$id)), dot_features = I(as.character(dots$features.plot)),
+  dot_avg = dots$avg.exp, dot_pct = dots$pct.exp, dot_scaled = dots$avg.exp.scaled,
+  violin_cells = I(rownames(violin$data)), violin_groups = I(levels(droplevels(violin$data$ident))),
+  ridge_groups = I(ridge$layout$panel_params[[1]]$y$get_labels()),
+  module_na = I(colnames(scored)[is.na(scored$M1)]),
+  cell_cycle_stopped = tryCatch({
+    CellCycleScoring(both, s.features = proteins[1:3], g2m.features = proteins[4:6],
+                     assay = "ADT", nbin = 3, ctrl = 2)
+    "" }, error = conditionMessage),
+  fetched_one_cells = I(rownames(fetched_one)), fetched_one = fetched_one$P1,
+  fetched_two_na = I(rownames(fetched_two)[is.na(fetched_two$P1)]),
+  fetched_none_stopped = tryCatch({
+    suppressWarnings(FetchData(active, vars = "P1", cells = colnames(mk)[1:3]))
+    "" }, error = conditionMessage))
 
 write_json(out, file.path(here, "merge_r_reference.json"), digits = NA, auto_unbox = TRUE)
 cat("wrote merge_r_reference.json\n")

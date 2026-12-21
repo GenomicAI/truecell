@@ -46,6 +46,14 @@ reproduces the sizes the module used before the theme existed.
 
 ## Plots
 
+After a `merge`, an assay may hold only some of the cells. `vln_plot`,
+`ridge_plot` and `dot_plot` on it draw the cells it has, and leave out a group
+with none of them, as Seurat's plots do. `feature_plot` draws the other cells in
+its NaN grey, and `feature_scatter` coloured by identity leaves them out. A v5
+layer that holds only some of the assay's cells is read by name too, but
+`dot_plot` stops when the other cells have no value of any feature asked for, as
+Seurat's `DotPlot` stops.
+
 ::: truecell.plotting.dim_plot
 
 ::: truecell.plotting.feature_plot

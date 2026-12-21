@@ -1185,6 +1185,60 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
     `find_neighbors` and `feature_plot` ran on one over some of the cells too.
     Seurat's `FindNeighbors` and `RunUMAP` run on the reduction's cells (its
     `RunTSNE` stops); running them here is left to #291.
+- **`aggregate_expression`, `average_expression`, the expression plots,
+  `add_module_score` and `fetch_data` read an assay only some cells have (#304).**
+  They read the assay's columns as the object's cells, so on such an assay, which
+  `merge` keeps, they stopped: `aggregate_expression` and `average_expression`
+  with a matmul dimension mismatch, `vln_plot`, `ridge_plot`, `dot_plot` and
+  `feature_scatter` with an `IndexError`, `feature_plot` with a broadcast error,
+  `add_module_score` with a length mismatch, and `fetch_data` with a cell "not in
+  list" (v5) or "not in layer" (v3). Each now finds the cells in the layer
+  by name, as `find_markers` does. An assay whose layers hold every cell, named
+  and ordered as the object's, gives the same results as before, and stops where
+  it stopped before: a NaN in a metadata column is read as it was, so
+  `dot_plot` still gives its group a NaN average (Seurat's `DotPlot` stops
+  there), `feature_scatter` still keeps its group in the legend (Seurat's
+  `FeatureScatter` does when the other feature has a value, and leaves out a
+  cell that is NA in both), and `vln_plot` and
+  `ridge_plot` still stop on it, as Seurat's `VlnPlot` and `RidgePlot` stop
+  ("missing value where TRUE/FALSE needed"). One whose cells are not named as
+  the object's, such as one made without `cell_names`, now stops in each of
+  these functions ("No cell of assay ... is in the object"), as it does in
+  `find_markers`; one that held every cell was read by position before. On a
+  merge of 25 cells without a protein assay and 80 with one, the sums, the
+  averages, the dot-plot numbers, the groups drawn, the cells given NaN and the
+  values fetched are Seurat 6.0.1's, for v5 and v3 assays and both merge orders:
+  - `aggregate_expression` and `average_expression` sum or average the assay's
+    cells, and a group with none of them has no column, as in Seurat's
+    `AggregateExpression` and `AverageExpression`. With several assays each frame
+    has its own groups. With `return_object=True` an assay with fewer groups is
+    kept over its groups, the object is built from an assay with every group, and
+    the active assay stays active, as Seurat keeps it. A v5 layer that holds
+    only some of the assay's cells is summed over its cells, and
+    `average_expression` divides by the group's cells in the assay, as Seurat's
+    `AverageExpression` does.
+  - `vln_plot`, `ridge_plot` and `dot_plot` draw the assay's cells and leave out a
+    group with none of them, as Seurat's plots do; `dot_plot`'s averages, percents
+    and scaled colours are Seurat's. `feature_plot` draws the other cells in its NaN
+    grey, as Seurat draws NA. `feature_scatter` leaves out a cell with no value of
+    either feature when it colours by identity, as Seurat's `FetchData` does, and
+    keeps it (undrawn) in the legend when it colours by a metadata column or one
+    feature is one.
+  - On a v5 layer that holds only some of the assay's cells, `vln_plot` and
+    `ridge_plot` draw the layer's cells, and `dot_plot` stops when the other cells
+    have no value of any feature asked for, as Seurat's `DotPlot` stops
+    ("replacement has 10 rows, data has 6"); with a metadata column among the
+    features it draws, and a group with a cell the layer lacks gets a NaN
+    average, that cell counting as not expressing, as in Seurat.
+  - `add_module_score` scores the assay's cells and gives the others NaN, as
+    Seurat gives NA. `cell_cycle_scoring` stops before scoring, with the object
+    unchanged, where Seurat's `CellCycleScoring` stops on the NA scores ("missing
+    value where TRUE/FALSE needed").
+  - `fetch_data` gives a feature NaN in a cell the active assay lacks. Seurat then
+    drops the rows that are NA throughout; `fetch_data` keeps them, as it does for
+    a reduction. When none of the cells asked for has the active assay, it stops
+    with Seurat's "None of the cells requested found in this assay" rather than
+    give every cell NaN; metadata alone is still fetched for those cells.
 - **`prep_sct_find_markers` skipped when it should not, and `subset` left the SCT
   models stale.** The skip rule was Seurat 5.5.1's: it skipped whenever every stored
   depth was above the observed minimum, which is the state after a subset removes the

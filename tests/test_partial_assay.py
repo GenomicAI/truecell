@@ -13,6 +13,11 @@ find a
 reduction's rows by cell name, and the functions that pair its rows with the
 object's cells by position stop and say how to cut the object down to them.
 
+aggregate_expression, average_expression, vln_plot, ridge_plot, dot_plot,
+feature_plot, feature_scatter, add_module_score and fetch_data read such an
+assay's columns as the object's cells, and stopped (#304). They now find the
+cells by name, as Seurat does.
+
 Checked against Seurat 6.0.1: `tests/data/make_merge_r_reference.R` merged 25
 cells without a protein assay and 80 with one, in that order. The numbers for
 every test are then checked to be the assay's own, whatever the merge order.
@@ -776,3 +781,405 @@ def test_run_pca_names_a_v5_layers_own_cells(keep):
     column = {c: i for i, c in enumerate(old.cells())}
     by_name = scaled[:, [column[c] for c in pca.cells()]].T @ pca.feature_loadings
     np.testing.assert_allclose(pca.cell_embeddings, by_name, atol=1e-10)
+
+
+# The readers of #304: aggregate_expression, average_expression, the expression
+# plots, add_module_score and fetch_data ----------------------------------------
+#
+# Seurat 6.0.1 reads the protein assay's own cells by name in each: a group with
+# none of them is left out, and a cell without the assay gets NA. truecell read
+# the assay's columns as if they were the object's cells, and stopped on the
+# merged object.
+
+READERS = REFERENCE["readers"]
+
+
+def _frame(values, groups):
+    return pd.DataFrame(np.asarray(values, dtype=float), index=PROTEINS, columns=groups)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_aggregate_expression_sums_the_assays_cells(order, use_v5):
+    got = tc.aggregate_expression(_merged(order, use_v5), assays="ADT")
+    pd.testing.assert_frame_equal(
+        got, _frame(READERS["aggregate"], READERS["aggregate_groups"]), check_exact=True)
+    pd.testing.assert_frame_equal(got, tc.aggregate_expression(_merged("alone"), assays="ADT"))
+
+
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_aggregate_expression_gives_each_assay_its_own_groups(order):
+    both = tc.aggregate_expression(_merged(order), assays=["RNA", "ADT"])
+    assert list(both["RNA"].columns) == READERS["aggregate_rna_groups"] == ["p", "x", "y", "z"]
+    assert list(both["ADT"].columns) == READERS["aggregate_adt_groups"] == ["x", "y", "z"]
+    obj = _merged(order)
+    obj.active_assay = "ADT"
+    pseudo = tc.aggregate_expression(obj, assays=["RNA", "ADT"], return_object=True)
+    assert pseudo.cell_names() == READERS["pseudobulk_cells"]
+    assert pseudo.active_assay == "ADT"
+    assert pseudo.assays["ADT"].cells() == READERS["pseudobulk_adt_cells"]
+    np.testing.assert_allclose(
+        np.asarray(pseudo.assays["ADT"].layer_data("data").todense()),
+        np.asarray(READERS["pseudobulk_adt_data"]), rtol=1e-12)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+@pytest.mark.parametrize("layer, key", [("data", "average"), ("counts", "average_counts")])
+def test_average_expression_averages_the_assays_cells(layer, key, order, use_v5):
+    got = tc.average_expression(_merged(order, use_v5), assays="ADT", layer=layer)
+    pd.testing.assert_frame_equal(got, _frame(READERS[key], READERS["average_groups"]),
+                                  check_exact=False, rtol=1e-12, atol=0)
+
+
+def test_average_expressions_object_gives_the_assay_its_own_groups():
+    obj = tc.average_expression(_merged("second"), assays=["RNA", "ADT"], return_object=True)
+    assert obj.cell_names() == ["p", "x", "y", "z"]
+    assert obj.assays["ADT"].cells() == READERS["average_object_adt_cells"]
+    np.testing.assert_allclose(np.asarray(obj.assays["ADT"].layer_data("data")),
+                               np.asarray(READERS["average_object_adt_data"]), rtol=1e-12)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_dot_plot_draws_seurats_numbers(order, use_v5):
+    from truecell.plotting import _dot_plot_data
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        groups, avg, pct, scaled, _ = _dot_plot_data(
+            _merged(order, use_v5), PROTEINS, None, "ADT", None, True, -2.5, 2.5)
+    assert groups == ["x", "y", "z"]
+    # R's rows run over the proteins within each group.
+    shape = (len(groups), len(PROTEINS))
+    np.testing.assert_allclose(avg, np.reshape(READERS["dot_avg"], shape).T, rtol=1e-12)
+    np.testing.assert_allclose(pct * 100, np.reshape(READERS["dot_pct"], shape).T, rtol=1e-12)
+    np.testing.assert_allclose(scaled, np.reshape(READERS["dot_scaled"], shape).T, rtol=1e-10)
+    plt = pytest.importorskip("matplotlib.pyplot")
+    plt.close(tc.dot_plot(_merged(order, use_v5), PROTEINS, assay="ADT"))
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_vln_and_ridge_plot_draw_the_assays_cells(order, use_v5):
+    plt = pytest.importorskip("matplotlib.pyplot")
+    fig = tc.vln_plot(_merged(order, use_v5), ["P1", "P2"], assay="ADT")
+    try:
+        ax = fig.axes[0]
+        assert [t.get_text() for t in ax.get_xticklabels()] == READERS["violin_groups"]
+        from matplotlib.collections import PathCollection
+
+        points = [c for c in ax.collections if isinstance(c, PathCollection)]
+        assert sum(len(c.get_offsets()) for c in points) == len(READERS["violin_cells"]) == 80
+    finally:
+        plt.close(fig)
+    fig = tc.ridge_plot(_merged(order, use_v5), "P1", assay="ADT")
+    try:
+        labels = [t.get_text() for t in fig.axes[0].get_yticklabels()]
+        assert sorted(labels) == READERS["ridge_groups"] == ["x", "y", "z"]
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_feature_plot_and_feature_scatter_read_the_assay_by_name(order):
+    plt = pytest.importorskip("matplotlib.pyplot")
+    obj = _merged(order)
+    n = len(obj.cell_names())
+    obj.reductions["emb"] = tc.DimReduc(
+        cell_embeddings=np.column_stack([np.arange(n), np.arange(n) % 7]).astype(float),
+        cell_names=obj.cell_names(), key="emb_")
+    fig = tc.feature_plot(obj, "P1", reduction="emb", assay="ADT")
+    try:
+        # The cells without the assay are drawn in Seurat's NA grey, on top.
+        grey = fig.axes[0].collections[-1]
+        assert len(grey.get_offsets()) == len(R["cells_without"])
+    finally:
+        plt.close(fig)
+    fig = tc.feature_scatter(obj, "P1", "P2", assay="ADT")
+    try:
+        drawn = sum(len(c.get_offsets()) for c in fig.axes[0].collections)
+        assert drawn == len(R["cells_with"])
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_add_module_score_scores_the_assays_cells(order, use_v5):
+    kwargs = {"features": [PROTEINS[:3]], "assay": "ADT", "nbin": 3, "ctrl": 2, "name": "M"}
+    got = tc.add_module_score(_merged(order, use_v5), **kwargs).meta_data["M1"]
+    want = tc.add_module_score(_merged("alone", use_v5), **kwargs).meta_data["M1"]
+    assert sorted(got.index[got.isna()]) == READERS["module_na"] == R["cells_without"]
+    pd.testing.assert_series_equal(got.loc[want.index], want)
+
+
+def test_cell_cycle_scoring_stops_on_an_assay_some_cells_lack():
+    assert "missing value" in READERS["cell_cycle_stopped"]
+    obj = _merged("second")
+    before = obj.meta_data.copy()
+    with pytest.raises(ValueError, match=r"assay 'ADT' holds 80 of the object's 105 cells"):
+        tc.cell_cycle_scoring(obj, s_features=PROTEINS[:3], g2m_features=PROTEINS[3:],
+                              assay="ADT", nbin=3, ctrl=2)
+    pd.testing.assert_frame_equal(obj.meta_data, before)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_fetch_data_reads_the_active_assay_by_name(order, use_v5):
+    obj = _merged(order, use_v5)
+    obj.active_assay = "ADT"
+    got = obj.fetch_data(["P1", "nCount_RNA"])
+    assert list(got.index) == obj.cell_names()
+    assert sorted(got.index[got["P1"].isna()]) == READERS["fetched_two_na"]
+    # Seurat drops the rows that are NA throughout; fetch_data keeps them.
+    held = got.loc[READERS["fetched_one_cells"], "P1"]
+    np.testing.assert_allclose(held, READERS["fetched_one"], rtol=1e-12)
+    some = [R["cells_without"][2], R["cells_with"][5]]
+    assert obj.fetch_data(["P1"], cells=some)["P1"].isna().tolist() == [True, False]
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_fetch_data_stops_when_no_cell_asked_for_has_the_assay(order, use_v5):
+    # Seurat's FetchData stops rather than give every cell NA; metadata alone is
+    # still fetched for those cells.
+    stopped = READERS["fetched_none_stopped"]
+    assert stopped == "None of the cells requested found in this assay"
+    obj = _merged(order, use_v5)
+    obj.active_assay = "ADT"
+    lacking = R["cells_without"][:3]
+    with pytest.raises(ValueError, match=f"^{stopped}: assay 'ADT' holds 80 of the "
+                                         r"object's 105 cells, none of the 3 asked for"):
+        obj.fetch_data(["P1"], cells=lacking)
+    with pytest.raises(ValueError, match=stopped):
+        obj.fetch_data(["nCount_RNA", "P1"], cells=lacking)
+    assert list(obj.fetch_data(["nCount_RNA"], cells=lacking).index) == lacking
+
+
+def _unnamed(size, use_v5):
+    """The protein assay remade without ``cell_names``: its cells are ``cell_0``, ...
+
+    ``"merged"`` keeps it over 80 of the object's 105 cells; ``"whole"`` puts it
+    on an object of those 80 cells, where it was read by position before #304.
+    """
+    obj = _labelled(_merged("first", use_v5) if size == "merged" else _with_protein(use_v5))
+    make = tc.create_assay5_object if use_v5 else tc.create_assay_object
+    obj.assays["ADT"] = make(counts=sp.csc_matrix(np.asarray(R["counts"], dtype=float)),
+                             feature_names=PROTEINS)
+    assert obj.assays["ADT"].cells()[0] == "cell_0"
+    tc.normalize_data(obj, assay="ADT")
+    return obj
+
+
+def _feature_plot(obj):
+    n = len(obj.cell_names())
+    obj.reductions["emb"] = tc.DimReduc(
+        cell_embeddings=np.column_stack([np.arange(n), np.arange(n) % 7]).astype(float),
+        cell_names=obj.cell_names(), key="emb_")
+    return tc.feature_plot(obj, "P1", reduction="emb", assay="ADT")
+
+
+def _fetch(obj):
+    obj.active_assay = "ADT"
+    return obj.fetch_data(["P1"])
+
+
+SCORE = {"assay": "ADT", "nbin": 3, "ctrl": 2}
+READ_BY_NAME = {
+    "aggregate_expression": lambda o: tc.aggregate_expression(o, assays="ADT"),
+    "average_expression": lambda o: tc.average_expression(o, assays="ADT"),
+    "dot_plot": lambda o: tc.dot_plot(o, PROTEINS, assay="ADT"),
+    "vln_plot": lambda o: tc.vln_plot(o, "P1", assay="ADT"),
+    "ridge_plot": lambda o: tc.ridge_plot(o, "P1", assay="ADT"),
+    "feature_scatter": lambda o: tc.feature_scatter(o, "P1", "P2", assay="ADT"),
+    "feature_plot": _feature_plot,
+    "add_module_score": lambda o: tc.add_module_score(o, [PROTEINS[:3]], **SCORE),
+    "cell_cycle_scoring": lambda o: tc.cell_cycle_scoring(
+        o, s_features=PROTEINS[:3], g2m_features=PROTEINS[3:], **SCORE),
+    "fetch_data": _fetch,
+}
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("size", ["merged", "whole"])
+@pytest.mark.parametrize("reader", sorted(READ_BY_NAME))
+def test_readers_stop_on_an_assay_not_named_as_the_objects_cells(reader, size, use_v5):
+    # Read by name, such an assay would give every cell NaN, or no group at all.
+    pytest.importorskip("matplotlib")
+    obj = _unnamed(size, use_v5)
+    before = obj.meta_data.copy()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ValueError, match=r"^No cell of assay 'ADT' is in the object: "
+                                             r"the assay names its cells 'cell_0'"):
+            READ_BY_NAME[reader](obj)
+    pd.testing.assert_frame_equal(obj.meta_data, before)
+
+
+def test_dot_plot_keeps_a_metadata_nan_as_before():
+    # Only a cell the assay lacks is left out (#304). An NA of the object's own,
+    # here in a metadata column, is averaged as before #304: Seurat 6.0.1's
+    # DotPlot on pbmc_small with five NA in group 0 also gives that group an NA
+    # average and counts the NA cells as not expressing (31 of 36).
+    from truecell.plotting import _dot_plot_data
+
+    rng = np.random.default_rng(0)
+    obj = tc.create_truecell_object(
+        sp.csc_matrix(rng.poisson(1, (20, 30)).astype(float)),
+        feature_names=[f"g{i}" for i in range(20)], cell_names=[f"c{i}" for i in range(30)])
+    tc.normalize_data(obj)
+    obj.meta_data["grp"] = np.repeat(["a", "b", "c"], 10)
+    score = np.abs(rng.normal(size=30))
+    score[:5] = np.nan
+    obj.meta_data["score"] = score
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        groups, avg, pct, colour, _ = _dot_plot_data(
+            obj, ["score", "g1"], "grp", None, None, True, -2.5, 2.5)
+        _, gene_avg, gene_pct, gene_colour, _ = _dot_plot_data(
+            obj, ["g1"], "grp", None, None, True, -2.5, 2.5)
+    assert groups == ["a", "b", "c"]
+    want_avg = [np.expm1(score[i:i + 10]).mean() for i in (0, 10, 20)]
+    assert np.isnan(want_avg[0])
+    np.testing.assert_array_equal(avg[0], want_avg)
+    # The values truecell gave before #304.
+    np.testing.assert_allclose(avg[0, 1:], [1.59181077, 3.25653537], rtol=1e-8)
+    np.testing.assert_array_equal(pct[0], [0.5, 1.0, 1.0])
+    assert np.isnan(colour[0]).all()
+    np.testing.assert_array_equal(avg[1], gene_avg[0])
+    np.testing.assert_array_equal(pct[1], gene_pct[0])
+    np.testing.assert_array_equal(colour[1], gene_colour[0])
+
+
+def _with_partial_layer():
+    """Ten cells, a v5 ``data`` layer over the first six of them (#304).
+
+    The counts are Seurat 6.0.1's in the comparisons below: R put ``log1p`` of
+    the first six columns in ``LayerData(o, layer = "data")`` of a ten-cell
+    assay, with identities a (c1-c4), b (c5, c6) and c (c7-c10).
+    """
+    counts = np.array([[2, 5, 6, 1, 4, 3, 1, 2, 3, 4],
+                       [2, 2, 4, 2, 2, 4, 1, 1, 1, 1],
+                       [3, 5, 3, 1, 4, 8, 2, 2, 2, 2]], dtype=float)
+    cells = [f"c{i}" for i in range(1, 11)]
+    obj = tc.create_truecell_object(sp.csc_matrix(counts), feature_names=["P1", "P2", "P3"],
+                                    cell_names=cells)
+    obj.assays["RNA"].set_layer_data("data", sp.csc_matrix(np.log1p(counts[:, :6])),
+                                     cell_names=cells[:6])
+    obj.idents = ["a"] * 4 + ["b"] * 2 + ["c"] * 4
+    obj.meta_data["grp"] = ["a"] * 4 + ["b"] * 2 + ["c"] * 4
+    obj.meta_data["score"] = np.arange(1, 11) / 10
+    return obj
+
+
+def test_average_expression_divides_by_the_groups_cells_in_the_assay():
+    # Seurat 6.0.1's AverageExpression sums the layer's cells and divides by the
+    # group's cells in the assay: b has one of its five cells in the layer.
+    obj = _with_partial_layer()
+    obj.idents = ["a"] * 5 + ["b"] * 5
+    got = tc.average_expression(obj)
+    want = pd.DataFrame([[3.6, 0.6], [2.4, 0.8], [3.2, 1.6]],
+                        index=["P1", "P2", "P3"], columns=["a", "b"])
+    pd.testing.assert_frame_equal(got, want, check_exact=False, rtol=1e-12, atol=0)
+    # A group with none of its cells in the layer averages to 0 over them.
+    obj.idents = ["a"] * 6 + ["b"] * 4
+    assert (tc.average_expression(obj)["b"] == 0).all()
+
+
+def test_dot_plot_stops_on_cells_the_layer_lacks_as_seurat_does():
+    # Seurat 6.0.1: DotPlot(o, features = c("P1", "P2")) stops with
+    # "replacement has 10 rows, data has 6".
+    pytest.importorskip("matplotlib")
+    obj = _with_partial_layer()
+    with pytest.raises(ValueError, match=r"^dot_plot: layer 'data' of assay 'RNA' holds 6 of "
+                                         r"the assay's 10 cells"):
+        tc.dot_plot(obj, ["P1", "P2"])
+    # The subset it suggests draws.
+    import matplotlib.pyplot as plt
+    plt.close(tc.dot_plot(obj.subset(cells=obj.assays["RNA"].cells("data")), ["P1", "P2"]))
+
+
+def test_dot_plot_with_a_metadata_column_gives_seurats_na():
+    # With a metadata column among the features every cell has a value, and
+    # Seurat 6.0.1's DotPlot(o, features = c("score", "P1")) draws: P1 is NA in
+    # c, 0 % expressing, and every scaled P1 is NaN.
+    from truecell.plotting import _dot_plot_data
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        groups, avg, pct, scaled, _ = _dot_plot_data(
+            _with_partial_layer(), ["score", "P1"], None, None, None, True, -2.5, 2.5)
+    assert groups == ["a", "b", "c"]
+    np.testing.assert_allclose(avg[0], [0.2920643, 0.7354200, 1.3542946], rtol=1e-6)
+    np.testing.assert_allclose(scaled[0], [-0.99440780, -0.01109213, 1.00549993], rtol=1e-6)
+    np.testing.assert_allclose(avg[1, :2], [3.5, 3.5], rtol=1e-12)
+    assert np.isnan(avg[1, 2])
+    np.testing.assert_array_equal(pct * 100, [[100, 100, 100], [100, 100, 0]])
+    assert np.isnan(scaled[1]).all()
+
+
+def _legend(fig):
+    ax = fig.axes[0]
+    return ([t.get_text() for t in ax.get_legend().get_texts()],
+            [tuple(c.get_facecolor()[0][:3]) for c in ax.collections])
+
+
+@pytest.mark.parametrize("group_by, want", [(None, ["a", "b"]),
+                                            ("grp", ["a", "b", "c"])])
+@pytest.mark.parametrize("features", [("P1", "P2"), ("score", "P1")])
+def test_feature_scatter_keeps_seurats_legend_on_a_partial_layer(features, group_by, want):
+    # Seurat 6.0.1's FetchData leaves out a cell with no value of either feature
+    # and keeps one with a metadata value, the colour column included: its
+    # FeatureScatter legend is a, b for P1 by P2 by identity and a, b, c else.
+    plt = pytest.importorskip("matplotlib.pyplot")
+    if features == ("score", "P1"):
+        want = ["a", "b", "c"]
+    fig = tc.feature_scatter(_with_partial_layer(), *features, group_by=group_by)
+    try:
+        assert _legend(fig)[0] == want
+    finally:
+        plt.close(fig)
+
+
+def test_feature_scatter_keeps_a_metadata_nan_in_the_legend_as_before():
+    # Seurat 6.0.1's FeatureScatter with an NA score in every cell of group 0
+    # keeps 0 in its legend, in its own colour; so did truecell before #304.
+    plt = pytest.importorskip("matplotlib.pyplot")
+    rng = np.random.default_rng(0)
+    obj = tc.create_truecell_object(
+        sp.csc_matrix(rng.poisson(3, (4, 30)).astype(float)), feature_names=list("ABCD"),
+        cell_names=[f"c{i}" for i in range(30)])
+    tc.normalize_data(obj)
+    obj.idents = ["0"] * 10 + ["1"] * 10 + ["2"] * 10
+    score = rng.random(30)
+    obj.meta_data["score"] = score
+    fig = tc.feature_scatter(obj, "score", "A")
+    try:
+        whole = _legend(fig)
+    finally:
+        plt.close(fig)
+    score[:10] = np.nan
+    obj.meta_data["score"] = score
+    fig = tc.feature_scatter(obj, "score", "A")
+    try:
+        assert _legend(fig) == whole
+        assert whole[0] == ["0", "1", "2"]
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("plot", ["vln_plot", "ridge_plot"])
+def test_vln_and_ridge_plot_still_stop_on_a_metadata_nan(plot):
+    # A NaN of the object's own is read as before #304, and both stopped on it.
+    # Seurat 6.0.1's VlnPlot and RidgePlot stop too ("missing value where
+    # TRUE/FALSE needed"). Only a cell the layer lacks is left out.
+    pytest.importorskip("matplotlib")
+    obj = _with_partial_layer()
+    score = obj.meta_data["score"].to_numpy().copy()
+    score[:3] = np.nan
+    obj.meta_data["score"] = score
+    with pytest.raises(ValueError):
+        getattr(tc, plot)(obj, "score")
+    import matplotlib.pyplot as plt
+    plt.close(getattr(tc, plot)(obj, "P1"))
