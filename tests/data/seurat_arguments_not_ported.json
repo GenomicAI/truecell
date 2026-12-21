@@ -1,6 +1,6 @@
 {
   "truecell.add_module_score": {
-    "k": "k = TRUE reads object@kmeans.obj, a slot a Seurat 5 object does not have, so it stops in Seurat 6; the default FALSE is the only path that runs, and truecell ports it."
+    "k": "Seurat 6 stops on k = TRUE ('argument 'k' is not used (yet)'); the default FALSE is the only path that runs, and truecell ports it."
   },
   "truecell.aggregate_expression": {
     "add.ident": null,
@@ -352,7 +352,7 @@
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "neighbor.name": null,
     "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
-    "query.dims": "truecell's dims names one set for both sides. Seurat's query.dims = NULL takes every dimension of the query reduction; truecell's None takes those the UMAP model was trained on, the same set when it was fit on all of them.",
+    "query.dims": "truecell's dims names one set for both sides. Seurat's query.dims = NULL takes every dimension of the query reduction; truecell's None takes the dimensions a query_reduction records in misc['ref.dims'], else those the UMAP model was trained on, the same set when it was fit on all of them.",
     "reference.dims": "truecell's dims names one set for both sides, as Seurat's reference.dims = NULL does by falling back to query.dims."
   },
   "truecell.ridge_plot": {
