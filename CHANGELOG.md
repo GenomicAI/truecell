@@ -367,6 +367,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gmean` and `variance` within 1.5e-14 of R's (`detection_rate` was off by up to
   0.17).
 
+- **BREAKING: `run_spca` follows Seurat's `RunSPCA` and uses the graph as given
+  (#311).** It symmetrised the graph, `(G + Gᵀ) / 2`, and took eigenvectors of
+  `XᵀGX`. Seurat 6.0.1's `RunSPCA.default` forms `HSIC = XᵀGX` from the graph as
+  it is and runs `irlba(A = HSIC, nv = npcs)`. On a directed graph such as a KNN
+  `<assay>_nn` the two gave different components. Now:
+  - The loadings are the leading left singular vectors of `HSIC`, as irlba's `u`;
+    the embeddings are the scaled data times them, as before.
+  - `stdev` is Seurat's `d / sqrt(max(1, n_features - 1))` from the singular
+    values `d`. It was the standard deviation of each embedding, up to a few
+    hundred times smaller on the test data.
+  - `misc["eigenvalues"]` is now `misc["singular_values"]`, the `d` above.
+  - On a symmetric graph such as `wsnn` the loadings and embeddings are
+    unchanged beyond sign and precision. Components are ranked by singular value
+    (`|λ|`), as irlba ranks them; with non-negative weights the leading ones are
+    the same.
+  - Tested against Seurat 6.0.1 on a directed `RNA_nn`, a weighted directed graph
+    and a symmetric `RNA_snn` (`tests/test_spca_vs_seurat.py`): loadings,
+    embeddings and `stdev` agree to irlba's tolerance.
+  - `tutorials/integration_vignette.md` and the `find_neighbors` KNN-graph
+    docstring said truecell's graph consumers symmetrise as Seurat's do;
+    Seurat's `RunSPCA` does not, and both now say so.
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran
