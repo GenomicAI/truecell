@@ -110,7 +110,9 @@ gets Seurat's "All cells have the same value" warning.
 `do_heatmap` reads `scale.data` by default, so the genes you pass must have been
 scaled. `scale_data` defaults to the variable features, and a marker list may
 reach outside them: those genes are left out with a warning naming them, as in
-Seurat, and if none is left it raises `ValueError`. Scale them too:
+Seurat, and if none is left it raises `ValueError`. It draws the assay's cells, as
+`DoHeatmap` does: after a merge, a protein assay only one object had covers only
+that object's cells, and `cells` must be among them. Scale the genes too:
 
 ```python
 truecell.scale_data(obj, features=list(set(truecell.generics.variable_features(obj)) | set(genes)))

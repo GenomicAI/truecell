@@ -447,6 +447,22 @@ def _resolve_layer(assay_obj, layer: Optional[str] = None):
     return mat, list(assay_obj.features())
 
 
+def _layer_cell_names(assay_obj, mat) -> list:
+    """The cell of each column of ``mat``, a layer `_resolve_layer` returned.
+
+    Not the object's cells: after a merge an assay may hold only some of them,
+    and a v5 layer may hold its own.
+    """
+    from .assay5 import Assay5
+
+    if isinstance(assay_obj, Assay5):
+        for name, candidate in assay_obj.layers.items():
+            if candidate is mat:
+                return list(assay_obj._layer_cells.get(name, assay_obj._all_cell_names))
+        return list(assay_obj._all_cell_names)
+    return list(assay_obj.cells())
+
+
 def _get_expression(obj, feature: str, assay: Optional[str] = None,
                     layer: Optional[str] = None) -> np.ndarray:
     """Return a 1-D expression vector for *feature* (gene or metadata col).
@@ -1627,7 +1643,9 @@ def do_heatmap(
     cells    : restrict to these cells *and* show them in this exact order,
                rather than the default group-sorted order. Mirrors R's ``cells``
                argument; :func:`mixscape_heatmap` uses it to order cells by
-               knockout probability.
+               knockout probability. Every one must be in ``layer``. By default
+               the assay's cells are drawn, as in R: after a merge, an assay may
+               hold only some of the object's cells.
     disp_min, disp_max : the values are clipped to these, and the colour scale
                spans what is left, as in Seurat. ``disp_max`` defaults to 2.5 for
                ``scale.data`` and 6 for any other layer, Seurat's defaults. With
@@ -1640,6 +1658,9 @@ def do_heatmap(
 
     assay_obj = _get_assay_obj(obj, assay)
     mat, all_feats = _resolve_layer(assay_obj, layer)
+    # Columns are found by name: the layer need not hold the object's cells, or
+    # hold them in the object's order.
+    column = {c: i for i, c in enumerate(_layer_cell_names(assay_obj, mat))}
     scaled = layer in ("scale.data", "scale_data")
     if disp_max is None:
         disp_max = 2.5 if scaled else 6.0
@@ -1670,18 +1691,35 @@ def do_heatmap(
     groups = _get_groups(obj, group_by)
     unique = _group_levels(obj, group_by, groups)
     colors = palette or _palette(len(unique))
+    at = {c: i for i, c in enumerate(obj.cell_names())}
 
     if cells is None:
+        shown = list(assay_obj.cells())
+        strangers = [c for c in shown if c not in at]
+        if strangers:
+            raise ValueError(
+                f"Assay {assay_name!r} has cells the object does not: "
+                f"{strangers[:5]}. Create the assay with the object's cell_names."
+            )
         # Stable, as R's sort of the groups is: within a group, the cells keep
-        # their order in the object.
-        cell_order = np.argsort([unique.index(g) for g in groups], kind="stable")
+        # their order in the assay.
+        order = np.argsort([unique.index(groups[at[c]]) for c in shown], kind="stable")
+        shown = [shown[i] for i in order]
     else:
-        pos = {c: i for i, c in enumerate(obj.cell_names())}
-        missing = [c for c in cells if c not in pos]
+        shown = list(cells)
+        missing = [c for c in shown if c not in at]
         if missing:
             raise KeyError(f"Cells not in object: {missing[:5]}")
-        cell_order = np.array([pos[c] for c in cells], dtype=int)
-    sorted_groups = groups[cell_order]
+    absent = [c for c in shown if c not in column]
+    if absent:
+        # R stops here too, with "subscript out of bounds".
+        raise ValueError(
+            f"{len(absent)} of the cells to draw are not in layer {layer!r} of assay "
+            f"{assay_name!r}, which holds {len(column)} of the object's "
+            f"{len(at)} cells: {absent[:5]}. Draw only the assay's cells."
+        )
+    cell_order = np.array([column[c] for c in shown], dtype=int)
+    sorted_groups = groups[np.array([at[c] for c in shown], dtype=int)]
 
     def _extract(gene):
         row = mat[row_of[gene], :]

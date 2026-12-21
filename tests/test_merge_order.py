@@ -18,6 +18,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 SCRIPT = textwrap.dedent('''
@@ -77,8 +79,8 @@ def test_the_default_layer_is_the_first_objects():
 
 
 def test_the_default_is_named_not_counted():
-    """A layer only the first assay has, ahead of its default, is not merged;
-    the default must still be counts, not whatever now sits at its position."""
+    """A layer only the first assay has sits ahead of its default; the default
+    must still be counts, named, not whatever sits at its position."""
     import numpy as np
     import scipy.sparse as sp
 
@@ -94,6 +96,9 @@ def test_the_default_is_named_not_counted():
         assay.default_layer = "counts"
         return assay
 
-    merged = obj("a", True).merge(obj("b", False))
+    # A layer only the first assay has is dropped, with a warning (#189), and
+    # the default stays the named layer rather than the one at its position.
+    with pytest.warns(UserWarning, match="aaa"):
+        merged = obj("a", True).merge(obj("b", False))
     assert list(merged.layers) == ["counts", "data"]
     assert merged.default_layer == "counts"
