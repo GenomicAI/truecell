@@ -43,13 +43,19 @@ markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_thre
 `create_truecell_object(counts, ...)` wants **features × cells**. `min_cells=3`
 drops genes seen in fewer than 3 cells; `min_features=200` drops cells with
 fewer than 200 detected genes. Both are applied at construction, before anything
-else, exactly as `CreateSeuratObject` does.
+else, in `CreateSeuratObject`'s order: cells first, then genes counted over
+the cells that are left.
 
 Sources: `truecell.io.read_10x(dir)` for a 10x matrix directory,
 `truecell.datasets.*` for the cached benchmark datasets,
 `truecell.compat.anndata.from_anndata(adata)` for an existing `.h5ad`.
 
 Construction writes `orig.ident`, `nCount_RNA`, `nFeature_RNA` into `meta_data`.
+`orig.ident` and the starting identities come from the cell names as in Seurat:
+the text before the first `_` (`names_field=1`, `names_delim="_"`), so
+`S1_AAAC` gives `S1`. They are the project name instead when the names give one
+value per cell (plain 10x barcodes), more than 100 values, or a name lacks the
+field (with a warning).
 
 ## Step 2 — QC
 
@@ -106,12 +112,24 @@ truecell.run_pca(obj, n_pcs=50)                # then continue with more PCs, e.
 SCTransform normally supports **more PCs** downstream (30 rather than 10) because
 the residuals carry more usable structure.
 
+Running `sctransform` again (say, to add a covariate) refits the raw counts of
+the assay the SCT model came from, even though SCT is now the active assay.
+Seurat gets the same result because its default is always `assay = "RNA"`.
+
 Regressing covariates out:
 
 ```python
 truecell.scale_data(obj, vars_to_regress=["percent.mt", "nCount_RNA"])   # LogNormalize arm
 truecell.sctransform(obj, vars_to_regress=["percent.mt"])                # SCT arm
 ```
+
+A covariate is fitted as Seurat's `lm` fits it: a number as a number, a text or
+categorical column (a batch label) as one indicator per level, a date as
+seconds. A batch coded 1, 2, 3 is a number unless you make it categorical. A
+missing or infinite value, or a text column with one value, raises, as it stops
+Seurat; fill it in or drop those cells first. `scale_data` skips a name the meta
+data lacks with a warning (and may name one of the genes it scales);
+`sctransform` raises on it before fitting, as `SCTransform` does.
 
 **Merging several SCTransformed samples? Run `prep_sct_find_markers` first.**
 SCTransform corrects each object's counts to *its own* median sequencing depth,
@@ -219,6 +237,9 @@ markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_thre
 top = markers.groupby("cluster").head(10)
 
 fig = truecell.feature_plot(obj, ["MS4A1", "CD3D", "LYZ", "NKG7"], reduction="umap", ncol=2)
+# do_heatmap draws scale.data, which holds the variable features only; scale the
+# markers too, or those outside them are left out with a warning (as in Seurat).
+truecell.scale_data(obj, features=list(set(truecell.generics.variable_features(obj)) | set(top["gene"])))
 fig = truecell.do_heatmap(obj, list(top["gene"]))
 fig = truecell.dot_plot(obj, canonical_markers)
 
@@ -241,7 +262,9 @@ Full DE detail — all nine tests, pseudobulk, conserved markers — in
 | `AttributeError: 'NoneType' object has no attribute …` | Rebound an in-place function: `obj = truecell.run_pca(obj)`. |
 | QC filter drops every cell | Filtered on a `percent.mt` column of all zeros — wrong pattern case for the species. |
 | `KeyError: 'RNA_snn'` in `find_clusters` | `find_neighbors` not run, or run on a different assay; pass `graph_name=`. |
-| `run_pca` fails or gives noise | `scale.data` missing (no `scale_data` call), or scaled on too few features. |
+| `ValueError: … needs the 'scale.data' layer` from `run_pca` or `do_heatmap` | No `scale_data` call. Seurat's `RunPCA` and `DoHeatmap` stop the same way; nothing falls back to `data` any more. |
+| `ValueError: … needs the 'counts' layer` from `find_variable_features` | vst fits on raw counts; the layer was dropped or split (`counts.x`). Join split layers with `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`, or pass `layer=` on purpose. |
+| `run_pca` gives noise | Scaled on too few features. |
 | Off-by-one vs R | `dims=range(1, 11)` instead of `range(10)`. |
 | Clusters differ from R's | Different graphs, not a clustering difference: R's default `annoy` search is approximate. Pass `nn.method = "rann"` in R. |
 | Clusters change every run | `random_seed` / `seed` left at different values between runs. |

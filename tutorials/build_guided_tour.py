@@ -1049,7 +1049,7 @@ md(r"""
 **Taken at face value, that says over half this blood sample is actively replicating.** For
 resting PBMCs that is nonsense — and the second table shows why.
 
-Both scores have a median near zero (about −0.01 and −0.04) and a standard deviation around
+Both scores have a median near zero (about −0.01 and −0.03) and a standard deviation around
 0.05. Essentially every cell is sitting at zero, which is the correct answer. But `Phase` is
 assigned by taking whichever score is *larger*, and when both are noise centred on zero, that
 comparison is close to a coin flip. The label is confident; the underlying signal is absent.
@@ -1187,14 +1187,14 @@ type. Integration removes that while keeping the biology.
 ```python
 from truecell import run_harmony, integrate_layers
 
-run_harmony(obj, group_by_vars="batch")                    # fast, embedding-level
-integrate_layers(obj, method="cca")                        # Seurat's anchor-based CCA
-integrate_layers(obj, method="rpca")                       # faster, more conservative
+run_harmony(obj, group_by="batch")                         # fast, embedding-level
+integrate_layers(obj, method="cca", group_by="batch")      # Seurat's anchor-based CCA
+integrate_layers(obj, method="rpca", group_by="batch")     # faster, more conservative
 ```
 
 → [Integration tutorial](https://genomicai.github.io/truecell/tutorials/integration_vignette/) —
-Harmony, CCA and RPCA all reach batch mixing 0.991 on the ifnb IFN-β benchmark, above
-Seurat's own 0.917.
+on the ifnb IFN-β benchmark, batch mixing lands within 0.001 of Seurat's for all three
+(Harmony 0.991, CCA 0.992, RPCA 0.917).
 
 ### Reference mapping — annotate by borrowing labels
 
@@ -1251,13 +1251,13 @@ true knockouts from escapers.
 ```python
 from truecell import calc_perturb_sig, run_mixscape, mixscape_lda
 
-calc_perturb_sig(obj, assay="RNA", nt_cell_class="NT")
-run_mixscape(obj)                  # -> mixscape_class: "<gene> KO" / NP / NT
+calc_perturb_sig(obj, assay="RNA", labels="gene", nt_class="NT")
+run_mixscape(obj)                  # -> mixscape_class: "<gene> KO" / "<gene> NP" / "NP" / "NT"
 mixscape_lda(obj)
 ```
 
-→ [Mixscape tutorial](https://genomicai.github.io/truecell/tutorials/mixscape_vignette/) — 97.68%
-per-cell concordant on the THP-1 ECCITE-seq screen.
+→ [Mixscape tutorial](https://genomicai.github.io/truecell/tutorials/mixscape_vignette/) — the
+same call as R Seurat for all 20,729 cells of the THP-1 ECCITE-seq screen.
 
 ### Spatial transcriptomics
 
@@ -1265,11 +1265,13 @@ Xenium, Visium, CosMx and MERSCOPE, with the cells' physical positions kept — 
 which cell types sit next to which, and which genes vary across the tissue.
 
 ```python
-from truecell import (load_xenium, load_visium, build_niche_assay,
+from truecell import (load_xenium, load_visium, normalize_data, build_niche_assay,
                       find_spatially_variable_features, image_dim_plot)
 
 obj = load_xenium("path/to/xenium/")
-build_niche_assay(obj, fov="fov", group_by="celltype")
+normalize_data(obj)
+# ... cluster the cells and name them, in obj.meta_data["celltype"] ...
+build_niche_assay(obj, group_by="celltype", image="fov")
 find_spatially_variable_features(obj, layer="data", method="moransi")
 ```
 
@@ -1297,8 +1299,9 @@ Two strategies, and they compose.
 ```python
 from truecell import sketch_data, project_data, write_lazy_matrix, open_lazy_matrix
 
-sketch_data(obj, ncells=50_000)     # leverage-weighted subset — rare states kept, not lost
-project_data(obj)                   # extend the sketch's PCA/UMAP/labels back to every cell
+sketch = sketch_data(obj, ncells=50_000)        # leverage-weighted subset — rare states kept
+# ... PCA, clusters, UMAP and cell types on the sketch ...
+project_data(obj, sketch, refdata="celltype")   # the sketch's PCA, UMAP and labels, for every cell
 
 write_lazy_matrix(counts, "store/")             # memory-mapped, BPCells-style
 obj.assays["RNA"].layers["counts"] = open_lazy_matrix("store/")

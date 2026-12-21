@@ -110,7 +110,11 @@ tags become `Negative` / `Singlet` / `Doublet`.
 
 Writes: `HTO_maxID`, `HTO_secondID`, `HTO_margin`, `HTO_classification`,
 `HTO_classification.global`, and `hash.ID` (also set as the active identity).
-Cutoffs are stashed in `obj.misc["hto_demux"]`.
+Cutoffs are stashed in `obj.misc["hto_demux"]`. It stops, as `HTODemux` does,
+when a cluster averages 0 for some tag ("Cells with zero counts exist as a
+cluster"): drop the barcodes with no hashtag counts, and any hashtag no cell
+carries, first. When a tag has no reads across a whole cluster of real cells,
+use `multiseq_demux`.
 
 **`multiseq_demux`** (Seurat's `MULTIseqDemux`): a Gaussian-KDE threshold placed
 `quantile` of the way between each barcode's background and positive modes.
@@ -163,7 +167,10 @@ truecell.mixscape_lda(obj, labels="gene", nt_class="NT", assay="PRTB", npcs=10)
 ```
 
 `labels` is the metadata column holding each cell's target gene / guide;
-`nt_class` is the value marking the non-targeting controls.
+`nt_class` is the value marking the non-targeting controls. Every cell must be in
+the source assay and the reduction, as in Seurat; after a merge where only one
+object had the assay, subset to its cells first:
+`obj = obj.subset(cells=obj.assays["RNA"].cells())`.
 
 `run_mixscape` writes `mixscape_class` (`"<gene> KO"` / `"NP"` / `"NT"`, also the
 active identity), `mixscape_class.global`, and `mixscape_class_p_ko`; per-gene
@@ -201,7 +208,8 @@ A gene with fewer than `min_de_genes` DE genes against NT is untestable, and all
 its cells are called NP. That is a stated outcome, not a failure — check how many
 guides fall into it before reading the KO rates.
 
-97.68 % per-cell call-concordant with R Seurat on the THP-1 ECCITE-seq screen.
+On the THP-1 ECCITE-seq screen, all 20,729 cells get the same Mixscape call as in
+R Seurat.
 
 ---
 

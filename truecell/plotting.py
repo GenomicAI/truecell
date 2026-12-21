@@ -21,6 +21,7 @@ All functions return a matplotlib Figure so the caller can save or display it:
 """
 from __future__ import annotations
 
+import os
 import re
 import warnings
 from contextlib import contextmanager
@@ -384,28 +385,43 @@ def _get_assay_obj(obj, assay: Optional[str]):
 
 
 def _get_data_matrix(assay_obj, layer: Optional[str] = None):
-    """Return the gene-expression matrix (genes × cells) from an assay."""
-    from .assay5 import Assay5
+    """Return the gene-expression matrix (genes × cells) from an assay.
+
+    A layer that was asked for and is missing is an error: this used to draw
+    ``data`` (or ``counts``) in its place without a word, so a heatmap with no
+    ``scale.data`` showed unscaled values and ``vln_plot(layer="counts")`` on
+    split counts showed ``data``. With no ``layer``, ``data`` is used, or
+    ``counts`` with a warning when there is no ``data``, as Seurat's FetchData.
+    """
+    from ._sparse import is_matrix_empty
+    from .assay5 import Assay5, missing_layer_message
 
     if isinstance(assay_obj, Assay5):
-        if layer is not None and layer in assay_obj.layers:
-            return assay_obj.layers[layer]
-        for candidate in ("data", "counts"):
-            if candidate in assay_obj.layers:
-                return assay_obj.layers[candidate]
-        default = assay_obj.default_layer
-        if default is None:
-            raise ValueError("No layers available.")
-        return assay_obj.layers[default]
+        layers = assay_obj.layers
+        present = list(layers)
+        if layer == "scale_data" and layer not in layers:
+            layer = "scale.data"  # the v3 slot's spelling, accepted on v5 too
     else:
-        if layer in ("counts",):
-            return assay_obj.counts
-        elif layer in ("scale.data", "scale_data"):
-            return assay_obj.scale_data
-        else:
-            d = assay_obj.data
-            from ._sparse import is_matrix_empty
-            return d if not is_matrix_empty(d) else assay_obj.counts
+        layers = {name: getattr(assay_obj, slot) for name, slot in
+                  (("counts", "counts"), ("data", "data"), ("scale.data", "scale_data"))
+                  if not is_matrix_empty(getattr(assay_obj, slot))}
+        present = list(layers)
+        if layer == "scale_data":
+            layer = "scale.data"
+    if layer is not None:
+        if layer in layers:
+            return layers[layer]
+        raise ValueError(missing_layer_message(layer, present, "This plot"))
+    if "data" in layers:
+        return layers["data"]
+    if "counts" in layers:
+        warnings.warn("The assay has no 'data' layer; plotting 'counts' instead, "
+                      "as Seurat does. Run normalize_data() for log-normalised values.",
+                      RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
+        return layers["counts"]
+    if not present:
+        raise ValueError("No layers available.")
+    raise ValueError(missing_layer_message("data", present, "This plot"))
 
 
 def _resolve_layer(assay_obj, layer: Optional[str] = None):
@@ -429,6 +445,22 @@ def _resolve_layer(assay_obj, layer: Optional[str] = None):
     if layer in ("scale.data", "scale_data"):
         return mat, list(assay_obj.features(layer="scale_data"))
     return mat, list(assay_obj.features())
+
+
+def _layer_cell_names(assay_obj, mat) -> list:
+    """The cell of each column of ``mat``, a layer `_resolve_layer` returned.
+
+    Not the object's cells: after a merge an assay may hold only some of them,
+    and a v5 layer may hold its own.
+    """
+    from .assay5 import Assay5
+
+    if isinstance(assay_obj, Assay5):
+        for name, candidate in assay_obj.layers.items():
+            if candidate is mat:
+                return list(assay_obj._layer_cells.get(name, assay_obj._all_cell_names))
+        return list(assay_obj._all_cell_names)
+    return list(assay_obj.cells())
 
 
 def _get_expression(obj, feature: str, assay: Optional[str] = None,
@@ -797,7 +829,7 @@ def vln_plot(
 # 2. feature_plot — FeaturePlot
 # ---------------------------------------------------------------------------
 
-def _set_quantile(cutoff, values: np.ndarray) -> float:
+def _set_quantile(cutoff, values: np.ndarray) -> float | None:
     """Seurat's ``SetQuantile``: a number is itself, ``"q05"`` is a percentile.
 
     Any ``q`` and one or two digits is a percentile, and it is taken over the cells
@@ -805,8 +837,8 @@ def _set_quantile(cutoff, values: np.ndarray) -> float:
     cell, a gene detected in under 5% of them has a 5th and a 95th percentile of 0,
     which leaves the colour scale no range.
 
-    A feature nothing expresses has no percentile; R returns ``NA`` there, and 0 is
-    what a colour scale can use.
+    A feature with no value above zero has no percentile: R's is ``NA``, which
+    clips nothing, and so is this ``None``.
     """
     if isinstance(cutoff, str):
         if not re.fullmatch(r"q[0-9]{1,2}", cutoff):
@@ -815,7 +847,7 @@ def _set_quantile(cutoff, values: np.ndarray) -> float:
             )
         expressed = values[values > 0]
         if expressed.size == 0:
-            return 0.0
+            return None
         return float(np.percentile(expressed, int(cutoff[1:])))
     return float(cutoff)
 
@@ -845,15 +877,28 @@ def feature_plot(
     features    : gene name(s) or metadata column(s) to plot
     reduction   : which reduction to use ("umap", "pca", …)
     order       : plot cells with highest expression on top
-    min_cutoff  : expression at or below this is drawn as not expressed (grey). A
-                  number, or a quantile such as ``"q05"``; default 0.
+    min_cutoff  : values at or below this are drawn grey, at the bottom of the
+                  scale. A number, or a quantile such as ``"q05"``; default the
+                  feature's minimum, as in Seurat, so the scale of a module score,
+                  a residual or a PC starts at its lowest value and that of
+                  ``nFeature_RNA`` at its fewest genes. For a gene in ``data``
+                  that some cells do not express, that is 0 and the grey cells
+                  are those cells; for one every cell expresses, the grey cell is
+                  the one with the least.
     max_cutoff  : expression above this takes the top of the colour scale. A number,
                   or a quantile such as ``"q95"``; default the feature's maximum.
+                  The scale spans the values once clipped to the two cutoffs, as
+                  Seurat's does, so a cutoff beyond the data's range has no effect.
                   As in Seurat, a quantile is taken over the cells that express the
                   feature (values above zero), so ``"q05"``/``"q95"`` suit a gene
-                  detected in a few percent of cells. If the two cutoffs leave the
-                  scale no range, a warning says so and the feature is drawn over
-                  its own range instead.
+                  detected in a few percent of cells; with no value above zero
+                  there is no quantile, and nothing is clipped. If the two cutoffs
+                  leave the scale no range, a warning says so and the feature is
+                  drawn over its own range instead. A feature with one value in
+                  every cell gets Seurat's warning, and is drawn grey if that
+                  value is 0, else in the middle colour of the scale. Cells whose
+                  value is NaN or infinite are drawn dark grey, as Seurat draws
+                  them, and are left out of the scale.
     colormap    : matplotlib colormap name for expression
     pt_size     : scatter point size
     raster      : draw the cells as a raster layer instead of vector paths.
@@ -897,28 +942,48 @@ def feature_plot(
 
         # Cutoffs from every cell, not the panel's subset — that is what makes
         # the row comparable.
-        vmin = 0.0 if min_cutoff is None else _set_quantile(min_cutoff, expr)
-        vmax = float(expr.max()) if max_cutoff is None else _set_quantile(max_cutoff, expr)
-        if not vmax > vmin and expr.max() > 0:
+        # Seurat's FeaturePlot: a cutoff left as NA is the feature's minimum or
+        # maximum (#209), not 0.
+        # A NaN or an infinite value is left out of the scale, as ggplot leaves it,
+        # and drawn in its na.value colour.
+        finite = np.isfinite(expr)
+        values = expr[finite]
+        lo, hi = (float(values.min()), float(values.max())) if values.size else (0.0, 0.0)
+        q_lo = None if min_cutoff is None else _set_quantile(min_cutoff, values)
+        q_hi = None if max_cutoff is None else _set_quantile(max_cutoff, values)
+        vmin = lo if q_lo is None else q_lo
+        vmax = hi if q_hi is None else q_hi
+        # Seurat clips the values to the cutoffs and its scale spans what is
+        # left, so a cutoff beyond the data does not stretch the scale.
+        vmin, vmax = max(vmin, lo), min(vmax, hi)
+        if hi == lo and values.size:
+            # Seurat's FeaturePlot warns, draws a 0 in its first colour (grey)
+            # and any other value in the middle of its gradient.
+            warnings.warn(f"All cells have the same value ({lo:.15g}) of \u201c{feat}\u201d",
+                          UserWarning, stacklevel=2)
+            if lo != 0:
+                vmin, vmax = lo - 1.0, lo + 1.0
+        elif not vmax > vmin and hi > lo:
             # The feature varies, so it is the cutoffs that left the scale no range:
             # one colour for every cell, and nothing to tell the plot is wrong.
             warnings.warn(
                 f"feature_plot: for {feat!r}, min_cutoff={min_cutoff!r} and "
                 f"max_cutoff={max_cutoff!r} give {vmin:.3g} and {vmax:.3g}, which leaves "
                 f"the colour scale no range. Drawing it over the feature's own range, "
-                f"0 to {expr.max():.3g}, instead.",
+                f"{lo:.3g} to {hi:.3g}, instead.",
                 stacklevel=2,
             )
-            vmin, vmax = 0.0, float(expr.max())
+            vmin, vmax = lo, hi
         vmax = max(vmax, vmin + 1e-9)
 
         for ci, (level, in_panel) in enumerate(cells):
             ax = axes_flat[fi * len(cells) + ci]
 
-            # R Seurat default: non-expressing (zero) cells rendered in light gray,
-            # expressing cells drawn on top sorted by expression level.
-            zero_mask = (expr <= vmin) & in_panel
-            nonzero_mask = (expr > vmin) & in_panel
+            # Cells at or below the bottom of the scale (for a gene in data, the
+            # ones not expressing it) in light grey, as Seurat's gradient starts;
+            # the rest drawn on top, sorted by value.
+            zero_mask = (expr <= vmin) & finite & in_panel
+            nonzero_mask = (expr > vmin) & finite & in_panel
             ax.scatter(emb[zero_mask, 0], emb[zero_mask, 1],
                        c="#D3D3D3", s=pt_size, linewidths=0, rasterized=rast)
 
@@ -939,6 +1004,11 @@ def feature_plot(
             if xlim is not None:
                 ax.set_xlim(*xlim)
                 ax.set_ylim(*ylim)
+            missing = ~finite & in_panel
+            if missing.any():
+                # Last, on top, where R's order() puts NA.
+                ax.scatter(emb[missing, 0], emb[missing, 1], c="#7F7F7F", s=pt_size,
+                           linewidths=0, rasterized=rast)
             ax.set_xlabel(ax1_label, fontsize=_fs("small"))
             ax.set_ylabel(ax2_label, fontsize=_fs("small"))
             ax.set_title(feat if level is None else f"{feat} — {level}",
@@ -1552,6 +1622,8 @@ def do_heatmap(
     cells: Optional[list[str]] = None,
     figsize: Optional[tuple] = None,
     palette: Optional[list] = None,
+    disp_min: float = -2.5,
+    disp_max: float | None = None,
 ) -> "Figure":
     """Expression heatmap of selected genes across cells, sorted by cluster.
 
@@ -1559,7 +1631,11 @@ def do_heatmap(
 
     Parameters
     ----------
-    features : list of gene names to show as rows
+    features : list of gene names to show as rows, top to bottom. A gene listed
+               twice is drawn once. Genes the layer does not hold are left out with
+               a warning naming them, as in Seurat: ``scale.data`` holds only the
+               genes that were scaled, the variable ones by default. If none is
+               left, it raises ``ValueError``.
     group_by : column used to sort and colour cells (default: active idents). A
                categorical column is ordered by its categories, as R orders a factor's levels.
     layer    : which data layer to use (default: "scale.data")
@@ -1567,38 +1643,95 @@ def do_heatmap(
     cells    : restrict to these cells *and* show them in this exact order,
                rather than the default group-sorted order. Mirrors R's ``cells``
                argument; :func:`mixscape_heatmap` uses it to order cells by
-               knockout probability.
+               knockout probability. Every one must be in ``layer``. By default
+               the assay's cells are drawn, as in R: after a merge, an assay may
+               hold only some of the object's cells.
+    disp_min, disp_max : the values are clipped to these, and the colour scale
+               spans what is left, as in Seurat. ``disp_max`` defaults to 2.5 for
+               ``scale.data`` and 6 for any other layer, Seurat's defaults. With
+               ``disp_min`` above ``disp_max`` every value becomes ``disp_min``,
+               as Seurat's ``MinMax`` leaves it. The colour bar reads
+               "Expression" whatever the layer, as Seurat's does.
     """
     import scipy.sparse as sp
     plt = _mpl()
 
     assay_obj = _get_assay_obj(obj, assay)
     mat, all_feats = _resolve_layer(assay_obj, layer)
+    # Columns are found by name: the layer need not hold the object's cells, or
+    # hold them in the object's order.
+    column = {c: i for i, c in enumerate(_layer_cell_names(assay_obj, mat))}
+    scaled = layer in ("scale.data", "scale_data")
+    if disp_max is None:
+        disp_max = 2.5 if scaled else 6.0
+
+    # Seurat's DoHeatmap: each gene once, and the ones the layer lacks left out
+    # with a warning (#210). They were drawn as rows of zeros, which reads as
+    # "not expressed".
+    row_of = {g: i for i, g in enumerate(all_feats)}
+    features = list(dict.fromkeys(features))
+    missing = [g for g in features if g not in row_of]
+    features = [g for g in features if g in row_of]
+    assay_name = assay or obj.active_assay
+    if not features:
+        raise ValueError(
+            f"No requested features found in the {layer} layer for the {assay_name} assay."
+        )
+    if missing:
+        # Named last to first, as Seurat names them (it reverses the features
+        # before looking them up).
+        warnings.warn(
+            f"The following features were omitted as they were not found in the "
+            f"{layer} layer for the {assay_name} assay: "
+            f"{', '.join(map(str, reversed(missing)))}",
+            UserWarning,
+            stacklevel=2,
+        )
 
     groups = _get_groups(obj, group_by)
     unique = _group_levels(obj, group_by, groups)
     colors = palette or _palette(len(unique))
+    at = {c: i for i, c in enumerate(obj.cell_names())}
 
     if cells is None:
-        cell_order = np.argsort([unique.index(g) for g in groups])
+        shown = list(assay_obj.cells())
+        strangers = [c for c in shown if c not in at]
+        if strangers:
+            raise ValueError(
+                f"Assay {assay_name!r} has cells the object does not: "
+                f"{strangers[:5]}. Create the assay with the object's cell_names."
+            )
+        # Stable, as R's sort of the groups is: within a group, the cells keep
+        # their order in the assay.
+        order = np.argsort([unique.index(groups[at[c]]) for c in shown], kind="stable")
+        shown = [shown[i] for i in order]
     else:
-        pos = {c: i for i, c in enumerate(obj.cell_names())}
-        missing = [c for c in cells if c not in pos]
+        shown = list(cells)
+        missing = [c for c in shown if c not in at]
         if missing:
             raise KeyError(f"Cells not in object: {missing[:5]}")
-        cell_order = np.array([pos[c] for c in cells], dtype=int)
-    sorted_groups = groups[cell_order]
+    absent = [c for c in shown if c not in column]
+    if absent:
+        # R stops here too, with "subscript out of bounds".
+        raise ValueError(
+            f"{len(absent)} of the cells to draw are not in layer {layer!r} of assay "
+            f"{assay_name!r}, which holds {len(column)} of the object's "
+            f"{len(at)} cells: {absent[:5]}. Draw only the assay's cells."
+        )
+    cell_order = np.array([column[c] for c in shown], dtype=int)
+    sorted_groups = groups[np.array([at[c] for c in shown], dtype=int)]
 
     def _extract(gene):
-        if gene not in all_feats:
-            return np.zeros(len(groups))
-        idx = all_feats.index(gene)
-        row = mat[idx, :]
-        arr = np.asarray(row.todense()).flatten() if sp.issparse(row) else np.asarray(row).flatten()
-        return arr
+        row = mat[row_of[gene], :]
+        return np.asarray(row.todense()).flatten() if sp.issparse(row) else np.asarray(row).flatten()
 
     rows = [_extract(g)[cell_order] for g in features]
-    matrix = np.clip(np.array(rows), -2.5, 2.5)
+    # Clipped by layer, and the colour scale spans what is left, as Seurat's
+    # SingleRasterMap does; the data layer was clipped at 2.5 as well.
+    # Upper bound first, then lower, as MinMax does: with disp_min above disp_max
+    # every value ends at disp_min, where np.clip would give disp_max.
+    matrix = np.maximum(np.minimum(np.array(rows, dtype=float), disp_max), disp_min)
+    vmin, vmax = float(np.nanmin(matrix)), float(np.nanmax(matrix))
 
     if figsize is None:
         figsize = (max(10, len(groups) / 200), min(14, max(4, len(features) * 0.28)))
@@ -1620,7 +1753,7 @@ def do_heatmap(
 
     # Main heatmap
     im = axes[1].imshow(matrix, aspect="auto", cmap="RdBu_r",
-                        vmin=-2.5, vmax=2.5, interpolation="none")
+                        vmin=vmin, vmax=vmax, interpolation="none")
     axes[1].set_yticks(range(len(features)))
     axes[1].set_yticklabels(
         features,
@@ -1650,7 +1783,7 @@ def do_heatmap(
                              ha="center", va="center",
                              fontsize=_fs("tiny"), color="white", fontweight="bold")
 
-    plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01, label="Scaled expression")
+    plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01, label="Expression")
     axes[1].set_xlabel("Cells (sorted by cluster)")
     fig.suptitle("Expression Heatmap", fontsize=_fs("suptitle"), fontweight="bold", y=1.0)
     return fig
@@ -1796,12 +1929,64 @@ def _warn_if_panels_collide(fig, func: str, default_figsize: tuple) -> None:
 # dot_plot — DotPlot
 # ---------------------------------------------------------------------------
 
+def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_max):
+    """The numbers ``DotPlot`` draws (#208), per feature (rows) and group (columns).
+
+    As Seurat 6.0.1's ``DotPlot`` computes them from the ``data`` layer: the
+    average is ``mean(expm1(x))`` over the group's cells, the values being
+    log-normalised, and the colour is ``log1p`` of that average, z-scored
+    across the groups (``scale``, R's ``scale``: the SD with ``n - 1``) and
+    clipped to ``col_min`` / ``col_max``. A feature whose average is the same
+    in every group has no z-score: R's is NaN, and so is this. The fraction
+    expressing is the share of cells above 0. With one group there is nothing
+    to scale across, and Seurat leaves the values unscaled with a warning; so
+    does this. Seurat's ``DotPlot`` reads only ``data``; any other layer
+    (``counts``, ``scale.data``) is not log-normalised, so its values are
+    averaged as they are and the colour is that average.
+
+    Returns the group levels, the averages, the fractions, the colour values
+    and whether they were scaled. A colour value can be infinite or NaN, as in
+    R: ``expm1`` of a metadata column such as ``nFeature_RNA`` overflows.
+    """
+    groups = _get_groups(obj, group_by)
+    unique = _group_levels(obj, group_by, groups)
+
+    logged = layer in (None, "data")
+    avg = np.zeros((len(features), len(unique)))
+    pct = np.zeros((len(features), len(unique)))
+    with np.errstate(over="ignore", invalid="ignore"):
+        for fi, feat in enumerate(features):
+            expr = _get_expression(obj, feat, assay, layer)
+            for gi, g in enumerate(unique):
+                cell_vals = expr[groups == g]
+                if cell_vals.size == 0:
+                    continue
+                avg[fi, gi] = (np.expm1(cell_vals) if logged else cell_vals).mean()
+                pct[fi, gi] = float((cell_vals > 0).mean())
+
+    if len(unique) == 1:
+        warnings.warn("Only one identity present, the expression values will be not scaled",
+                      UserWarning, stacklevel=3)
+        scale = False
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        color_vals = np.log1p(avg) if logged else avg.copy()
+        if scale:
+            mu = color_vals.mean(axis=1, keepdims=True)
+            sd = color_vals.std(axis=1, ddof=1, keepdims=True)
+            z = (color_vals - mu) / sd
+            # Every group the same: R's scale divides by an SD of 0 and gives NaN.
+            # Compared exactly, as the mean of equal numbers need not be exact.
+            z[np.ptp(color_vals, axis=1) == 0] = np.nan
+            color_vals = np.clip(z, col_min, col_max)
+    return unique, avg, pct, color_vals, scale
+
+
 def dot_plot(
     obj,
     features: Union[str, list[str]],
     group_by: Optional[str] = None,
     assay: Optional[str] = None,
-    layer: str = "data",
+    layer: str | None = None,
     cols: tuple = ("lightgrey", "blue"),
     col_min: float = -2.5,
     col_max: float = 2.5,
@@ -1814,16 +1999,24 @@ def dot_plot(
 
     Mirrors R's ``DotPlot(pbmc, features = c("LYZ", "CD3D"))``. For each
     (feature, group) the **dot size** encodes the fraction of cells in the group
-    expressing the feature (counts > 0) and the **colour** encodes the average
-    expression (z-scored across groups when ``scale=True``, matching Seurat).
+    expressing the feature (value > 0) and the **colour** encodes the average
+    expression, computed as Seurat computes it: the mean of ``expm1`` of the
+    log-normalised values, then ``log1p`` of that mean, z-scored across the
+    groups when ``scale=True``. The colour bar spans every value computed (the
+    dots ``dot_min`` hides included), as ggplot's does in Seurat's plot, and a
+    value that is not finite, such as ``expm1`` of ``nFeature_RNA``, or a
+    feature equal in every group when scaled, is drawn grey, as there. Seurat
+    reads only the ``data`` layer; with another layer the values are averaged as
+    they are, since they are not log-normalised.
 
     Parameters
     ----------
     features : gene name(s) to plot (x-axis).
     group_by : metadata column for grouping (default: active idents, y-axis). A
                categorical column is drawn in its category order, as R draws a factor's levels.
-    scale    : z-score each feature's average expression across groups.
-    col_min/col_max : colour scale limits for the scaled average expression.
+    scale    : z-score each feature's average expression across groups. With one
+               group nothing is scaled, and Seurat's warning says so either way.
+    col_min/col_max : limits the scaled values are clipped to.
     dot_min  : minimum fraction-expressing to draw a dot.
     dot_scale: scaling factor for dot area.
     """
@@ -1833,33 +2026,19 @@ def dot_plot(
     if isinstance(features, str):
         features = [features]
 
-    groups = _get_groups(obj, group_by)
-    unique = _group_levels(obj, group_by, groups)
-
-    # Per (feature, group): average expression and fraction expressing.
-    avg = np.zeros((len(features), len(unique)))
-    pct = np.zeros((len(features), len(unique)))
-    for fi, feat in enumerate(features):
-        expr = _get_expression(obj, feat, assay, layer)
-        for gi, g in enumerate(unique):
-            cell_vals = expr[groups == g]
-            if cell_vals.size == 0:
-                continue
-            avg[fi, gi] = cell_vals.mean()
-            pct[fi, gi] = float((cell_vals > 0).mean())
-
-    # Scale average expression across groups (z-score per feature), like Seurat.
-    color_vals = avg.copy()
-    if scale:
-        mu = avg.mean(axis=1, keepdims=True)
-        sd = avg.std(axis=1, ddof=1, keepdims=True)
-        sd[sd == 0] = 1.0
-        color_vals = np.clip((avg - mu) / sd, col_min, col_max)
-        vmin, vmax = col_min, col_max
+    unique, _avg, pct, color_vals, scale = _dot_plot_data(
+        obj, features, group_by, assay, layer, scale, col_min, col_max)
+    # ggplot's colour scale spans every finite value computed, the dots that
+    # dot_min hides and the 0 % ones included; a value that is not finite is
+    # drawn grey50, its na.value. With no range at all, ggplot puts the value
+    # at the middle of the ramp.
+    finite = np.isfinite(color_vals)
+    if finite.any():
+        vmin, vmax = float(color_vals[finite].min()), float(color_vals[finite].max())
     else:
-        # log1p of average expression, as Seurat does for the unscaled case.
-        color_vals = np.log1p(avg)
-        vmin, vmax = float(color_vals.min()), float(color_vals.max())
+        vmin = vmax = 0.0
+    if vmax == vmin:
+        vmin, vmax = vmin - 1.0, vmax + 1.0
 
     cmap = mpl.colors.LinearSegmentedColormap.from_list("dotplot", list(cols))
     norm = mpl.colors.Normalize(vmin=vmin, vmax=vmax)
@@ -1873,9 +2052,10 @@ def dot_plot(
             frac = pct[fi, gi]
             if frac < dot_min or frac == 0:
                 continue
+            value = color_vals[fi, gi]
             ax.scatter(
                 fi, gi, s=(frac * dot_scale) ** 2 * np.pi,
-                c=[cmap(norm(color_vals[fi, gi]))],
+                c=[cmap(norm(value)) if np.isfinite(value) else "#7F7F7F"],
                 edgecolors="black", linewidths=0.3, zorder=3,
             )
 

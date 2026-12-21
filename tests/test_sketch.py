@@ -11,6 +11,7 @@ draws a leverage-weighted subset that over-represents the rare states, and that
 and transfers the sketch's labels to the full data. Network-free.
 """
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +30,8 @@ from truecell.preprocessing import (  # noqa: E402
 from truecell.reduction import run_pca, _default_features  # noqa: E402
 from truecell.umap import run_umap  # noqa: E402
 from truecell.sketch import leverage_score, sketch_data, project_data  # noqa: E402
+from truecell.dimreduc import DimReduc
+from sklearn.neighbors import NearestNeighbors
 
 
 def _clustered_object(sizes=(60, 60, 60), seed=0, G=150, nfeatures=100):
@@ -378,6 +381,28 @@ def test_project_data_keeps_the_levels_of_a_categorical_label(ordered):
     assert out.isna().sum() == 0
 
 
+def test_project_data_maps_integer_and_boolean_categories_back():
+    """The vote runs on the labels as strings; each must come back as its own
+    category, not NaN, when the categories are integers or booleans."""
+    obj, _ = _clustered_object(sizes=(60, 60, 60))
+    sk = sketch_data(obj, ncells=90, seed=0)
+    run_pca(sk, n_pcs=10)
+    codes = sk.meta_data["celltype"].astype(str).map(
+        {c: i for i, c in enumerate(sorted(set(sk.meta_data["celltype"].astype(str))))})
+    sk.meta_data["number"] = pd.Categorical(codes.to_numpy())
+    sk.meta_data["flag"] = pd.Categorical(codes.to_numpy() == 0)
+
+    project_data(obj, sk, refdata={"n": "number", "f": "flag", "c": "celltype"},
+                 project_umap=False)
+
+    numbers, flags = obj.meta_data["n"], obj.meta_data["f"]
+    assert numbers.isna().sum() == 0 and flags.isna().sum() == 0
+    assert list(numbers.cat.categories) == list(sk.meta_data["number"].cat.categories)
+    names = sorted(set(sk.meta_data["celltype"].astype(str)))
+    assert (numbers.map(lambda i: names[i]).astype(str) == obj.meta_data["c"].astype(str)).all()
+    assert (flags.astype(bool) == (numbers.astype(int) == 0)).all()
+
+
 def test_project_data_leaves_a_plain_label_a_plain_label():
     """The factor rule is conditional: a character source stays character, as in R."""
     obj, _ = _clustered_object(sizes=(60, 60))
@@ -433,5 +458,489 @@ def test_project_data_places_from_as_many_neighbours_as_the_model_was_trained_wi
 def test_project_data_missing_sketch_pca_raises():
     obj, _ = _clustered_object(sizes=(40, 40))
     sk = sketch_data(obj, ncells=40, seed=0)  # no run_pca on the sketch
-    with pytest.raises(KeyError):
+    with pytest.raises(KeyError, match=r"run run_pca\(sketch\) first"):
         project_data(obj, sk)
+
+
+# ----------------------------------------------------------------------
+# project_data follows ProjectData (#205)
+# ----------------------------------------------------------------------
+
+
+def _normalised_only(sizes=(60, 60, 60), seed=0):
+    """A full object as the at-scale skill has it: normalised, never scaled."""
+    obj, ct = _clustered_object(sizes=sizes, seed=seed)
+    obj.get_assay().layers.pop("scale.data", None)
+    return obj, ct
+
+
+def _analysed_sketch(obj, ncells=90, n_pcs=10, umap=False, n_neighbors=30):
+    sk = sketch_data(obj, ncells=ncells, seed=0)
+    scale_data(sk)
+    run_pca(sk, n_pcs=n_pcs)
+    if umap:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="n_jobs value")
+            run_umap(sk, dims=range(n_pcs), n_neighbors=n_neighbors, seed=42)
+    return sk
+
+
+def _by_hand(full, sketch, dims):
+    """The full data scaled with the sketch's means and SDs (n - 1), clipped at 10."""
+    pca = sketch.reductions["pca"]
+    feats = list(pca.features())
+    ref = sketch.get_assay().layer_data("data", features=feats)
+    ref = np.asarray(ref.todense() if sp.issparse(ref) else ref, dtype=float)
+    x = full.get_assay().layer_data("data", features=feats)
+    x = np.asarray(x.todense() if sp.issparse(x) else x, dtype=float)
+    mean, sd = ref.mean(axis=1), ref.std(axis=1, ddof=1)
+    sd[sd == 0] = 1.0
+    z = np.minimum((x - mean[:, None]) / sd[:, None], 10.0)
+    return z.T @ np.asarray(pca.feature_loadings)[:, dims]
+
+
+def test_project_data_needs_no_scale_data_on_the_full_object():
+    """The at-scale skill's example: the full object is normalised, not scaled."""
+    obj, ct = _normalised_only()
+    assert "scale.data" not in obj.get_assay().layers
+    sk = _analysed_sketch(obj)
+    project_data(obj, sk, refdata={"predicted": "celltype"}, project_umap=False)
+    np.testing.assert_allclose(obj.reductions["pca.full"].cell_embeddings,
+                               _by_hand(obj, sk, list(range(10))), atol=1e-10)
+    assert np.mean(obj.meta_data["predicted"].to_numpy() == ct) > 0.85
+
+
+def test_the_sketchs_cells_land_on_their_own_pca_coordinates():
+    """Scaled with the full data's statistics they landed several % away (#205)."""
+    obj, _ = _clustered_object(sizes=(80, 80, 80))     # scaled on the full data
+    sk = _analysed_sketch(obj)
+    project_data(obj, sk, project_umap=False)
+    rows = [obj.cell_names().index(c) for c in sk.cell_names()]
+    np.testing.assert_allclose(obj.reductions["pca.full"].cell_embeddings[rows],
+                               sk.reductions["pca"].cell_embeddings, atol=1e-10)
+
+
+def test_a_cells_projection_does_not_depend_on_the_rest_of_the_full_object():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    keep = obj.cell_names()[::2] + [c for c in sk.cell_names() if c not in obj.cell_names()[::2]]
+    part = obj.subset(cells=keep)
+    project_data(obj, sk, project_umap=False)
+    project_data(part, sk, project_umap=False)
+    rows = [obj.cell_names().index(c) for c in part.cell_names()]
+    np.testing.assert_allclose(part.reductions["pca.full"].cell_embeddings,
+                               obj.reductions["pca.full"].cell_embeddings[rows], atol=1e-12)
+
+
+def test_dims_choose_the_projected_dimensions():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    dims = [0, 2, 5]
+    project_data(obj, sk, dims=dims, refdata="celltype", project_umap=False)
+    dr = obj.reductions["pca.full"]
+    np.testing.assert_allclose(dr.cell_embeddings, _by_hand(obj, sk, dims), atol=1e-10)
+    np.testing.assert_allclose(dr.feature_loadings,
+                               np.asarray(sk.reductions["pca"].feature_loadings)[:, dims])
+    with pytest.raises(ValueError, match="0-based dimensions"):
+        project_data(obj, sk, dims=[0, 10], project_umap=False)
+
+
+def test_layer_is_deprecated():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    with pytest.warns(FutureWarning, match=r"project_data\(layer=\.\.\.\) is ignored"):
+        project_data(obj, sk, layer="scale.data", project_umap=False)
+
+
+def test_an_sctransform_sketch_is_refused():
+    from truecell.sctransform import sctransform
+
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    sctransform(sk, verbose=False)
+    run_pca(sk, n_pcs=10)
+    with pytest.raises(ValueError, match="The sketch's active assay .* is an SCTransform"):
+        project_data(obj, sk, project_umap=False)
+
+
+def test_an_sctransform_full_object_is_refused():
+    """Seurat's ProjectData projects from assay = "RNA"; an SCT full object's
+    'data' is not log-normalised expression."""
+    from truecell.sctransform import sctransform
+
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    sctransform(obj, verbose=False)
+    reductions = set(obj.reductions)
+    with pytest.raises(ValueError, match="The full object's active assay .* is an SCTransform"):
+        project_data(obj, sk, project_umap=False)
+    assert set(obj.reductions) == reductions
+
+
+def test_a_sketch_pca_from_another_assay_is_refused():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    sk.reductions["pca"].assay_used = "ADT"
+    with pytest.raises(ValueError, match="was run on assay 'ADT', but its active assay is 'sketch'"):
+        project_data(obj, sk, project_umap=False)
+
+
+def test_k_weight_is_at_least_2_and_at_most_the_sketchs_cells():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj, ncells=90)
+    with pytest.raises(ValueError, match="at least 2"):
+        project_data(obj, sk, k_weight=1, refdata="celltype", project_umap=False)
+    with pytest.raises(ValueError, match=r"k_weight \(91\) is more than the sketch's 90 cells"):
+        project_data(obj, sk, k_weight=91, project_umap=False)
+    project_data(obj, sk, k_weight=90, refdata="celltype", project_umap=False)
+    assert obj.meta_data["celltype.score"].between(0, 1).all()
+    # A whole number given as a float is taken, as R takes any number.
+    scores = obj.meta_data["celltype.score"].copy()
+    project_data(obj, sk, k_weight=90.0, refdata="celltype", project_umap=False)
+    np.testing.assert_array_equal(obj.meta_data["celltype.score"], scores)
+    with pytest.raises(ValueError, match="whole number"):
+        project_data(obj, sk, k_weight=20.5, project_umap=False)
+
+
+def test_sketch_pca_genes_missing_from_the_full_object_warn():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    gone = list(sk.reductions["pca"].features())[:3]
+    part = obj.subset(features=[f for f in obj.get_assay().features() if f not in gone])
+    with pytest.warns(UserWarning, match="3 of the") as rec:
+        project_data(part, sk, project_umap=False)
+    assert {r.filename for r in rec if "3 of the" in str(r.message)} == {__file__}
+
+
+def _umap_from(obj, sk, idx, dist, model):
+    import copy
+
+    k = idx.shape[1]
+    graph = sp.csr_matrix((dist.ravel(), idx.ravel(), np.arange(0, idx.size + 1, k)),
+                          shape=(len(obj), len(sk)))
+    placer = copy.copy(model)
+    placer.metric = "precomputed"
+    placer.n_neighbors = placer._n_neighbors = k
+    placer._disconnection_distance = np.inf
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return placer.transform(graph)
+
+
+def test_the_umap_is_placed_from_the_label_votes_neighbours():
+    """TransferSketchLabels: the k_weight nearest sketch cells (Euclidean, in the
+    projection), cut to as many as the model was trained with, no warning."""
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj, umap=True, n_neighbors=15)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        warnings.filterwarnings("ignore", message="n_jobs value")
+        project_data(obj, sk, k_weight=50)
+    emb = obj.reductions["pca.full"].cell_embeddings
+    rows = [obj.cell_names().index(c) for c in sk.cell_names()]
+    dist, idx = NearestNeighbors(n_neighbors=15).fit(emb[rows]).kneighbors(emb)
+    dr = obj.reductions["ref.umap"]
+    assert dr.misc["neighbors"].shape == (len(obj), 15)
+    assert all(set(a) == set(b) for a, b in zip(dr.misc["neighbors"].tolist(), idx.tolist()))
+    np.testing.assert_allclose(dr.misc["neighbor_distances"], dist, atol=1e-6)
+    # umap-learn's placement is chaotic (a 1e-7 change in a distance can move a
+    # cell by whole units), so it is checked on the very neighbours it was given.
+    model = sk.reductions["umap"].misc["umap_model"]
+    np.testing.assert_allclose(
+        dr.cell_embeddings,
+        _umap_from(obj, sk, dr.misc["neighbors"], dr.misc["neighbor_distances"], model),
+        atol=1e-6)
+
+
+def test_fewer_neighbours_than_the_model_warns_as_seurat_does():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj, umap=True, n_neighbors=30)
+    with pytest.warns(UserWarning, match="trained with 30 neighbours") as rec:
+        project_data(obj, sk, k_weight=20)
+    assert {r.filename for r in rec if "neighbours" in str(r.message)} == {__file__}
+    assert obj.reductions["ref.umap"].misc["neighbors"].shape == (len(obj), 20)
+
+
+def test_umap_neighbours_are_positions_in_the_sketch_whatever_the_umaps_order():
+    import umap
+
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    cells = sk.cell_names()
+    order = np.random.default_rng(5).permutation(len(sk))
+    pca = np.asarray(sk.reductions["pca"].cell_embeddings)
+    model = umap.UMAP(n_neighbors=30, random_state=42, n_jobs=1).fit(pca[order])
+    sk.reductions["umap"] = DimReduc(cell_embeddings=model.embedding_,
+                                     cell_names=[cells[i] for i in order], key="UMAP_",
+                                     misc={"umap_model": model})
+    project_data(obj, sk)
+    emb = obj.reductions["pca.full"].cell_embeddings
+    rows = [obj.cell_names().index(c) for c in cells]
+    dist, idx = NearestNeighbors(n_neighbors=30).fit(emb[rows]).kneighbors(emb)
+    dr = obj.reductions["ref.umap"]
+    assert all(set(a) == set(b) for a, b in zip(dr.misc["neighbors"].tolist(), idx.tolist()))
+    np.testing.assert_allclose(dr.misc["neighbor_distances"], dist, atol=1e-6)
+    to_model = np.argsort(order)          # sketch position -> model row
+    placed = _umap_from(obj, sk, to_model[dr.misc["neighbors"]],
+                        dr.misc["neighbor_distances"], model)
+    np.testing.assert_allclose(dr.cell_embeddings, placed, atol=1e-6)
+    # Placed from the sketch positions as if they were model rows, it is not.
+    wrong = _umap_from(obj, sk, dr.misc["neighbors"], dr.misc["neighbor_distances"], model)
+    assert np.abs(dr.cell_embeddings - wrong).max() > 1.0
+
+
+def test_sketch_neighbours_are_exact_far_from_the_origin():
+    """Far from the origin scikit-learn's brute search loses the order and the
+    distances (at 1e4 it puts most rows out of order); centred first and with
+    the distances computed again, they are the exact ones."""
+    from truecell.sketch import _sketch_neighbours
+
+    rng = np.random.default_rng(0)
+    ref = 1e4 + rng.standard_normal((40, 5)) * 1e-3
+    query = 1e4 + rng.standard_normal((30, 5)) * 1e-3
+    exact = np.linalg.norm(query[:, None] - ref[None], axis=2)
+    dist, idx = _sketch_neighbours(query, ref, 10)
+    np.testing.assert_array_equal(idx, np.argsort(exact, axis=1, kind="stable")[:, :10])
+    np.testing.assert_allclose(dist, np.sort(exact, axis=1)[:, :10], rtol=1e-12, atol=0)
+    _, at_self = _sketch_neighbours(ref, ref, 1)
+    np.testing.assert_array_equal(at_self[:, 0], np.arange(40))
+    assert (_sketch_neighbours(ref, ref, 3)[0][:, 0] == 0).all()
+
+
+@pytest.mark.parametrize("centre, spread", [(1e4, 1e-3), (1e4, 1e-4), (1e3, 1e-5)])
+def test_sketch_neighbours_are_exact_in_clusters_far_from_the_mean(centre, spread):
+    """Two tight clusters far apart: centring cannot bring both near the origin,
+    so scikit-learn alone returns the wrong neighbours for some or all rows. The
+    rows it cannot be trusted on are searched again over the whole sketch."""
+    from sklearn.neighbors import NearestNeighbors
+
+    from truecell.sketch import _sketch_neighbours
+
+    rng = np.random.default_rng(0)
+    ref = np.vstack([centre + rng.standard_normal((20, 5)) * spread,
+                     -centre + rng.standard_normal((20, 5)) * spread])
+    query = np.vstack([centre + rng.standard_normal((15, 5)) * spread,
+                       -centre + rng.standard_normal((15, 5)) * spread])
+    exact = np.linalg.norm(query[:, None] - ref[None], axis=2)
+    expected = np.argsort(exact, axis=1, kind="stable")[:, :10]
+    centred = ref - ref.mean(axis=0)
+    _, alone = NearestNeighbors(n_neighbors=10, algorithm="brute").fit(centred).kneighbors(
+        query - ref.mean(axis=0))
+    assert any(set(a) != set(b) for a, b in zip(alone.tolist(), expected.tolist()))
+    dist, idx = _sketch_neighbours(query, ref, 10)
+    np.testing.assert_array_equal(idx, expected)
+    np.testing.assert_allclose(dist, np.sort(exact, axis=1)[:, :10], rtol=1e-12, atol=0)
+
+
+def test_sketch_neighbours_resolve_ties_to_the_earlier_sketch_cell():
+    """More identical sketch cells than candidates: the row is searched in full and
+    the earliest of the tied cells come back."""
+    from truecell.sketch import _sketch_neighbours
+
+    rng = np.random.default_rng(1)
+    ref = np.vstack([rng.standard_normal((30, 4)), np.zeros((25, 4))])
+    dist, idx = _sketch_neighbours(np.zeros((2, 4)), ref, 5)
+    np.testing.assert_array_equal(idx, [[30, 31, 32, 33, 34]] * 2)
+    assert (dist == 0).all()
+
+
+def test_sketch_neighbours_do_not_trust_a_search_within_its_rounding_error(monkeypatch):
+    """scikit-learn's distances are good only to its rounding error. A search that
+    misses each row's nearest cell, and puts its last candidate no further than
+    that error beyond the k-th cell kept, proves nothing: those rows are searched
+    again over the whole sketch."""
+    import sklearn.neighbors
+
+    from truecell.sketch import _sketch_neighbours
+
+    rng = np.random.default_rng(2)
+    ref = rng.standard_normal((40, 4))
+    query = rng.standard_normal((3, 4))
+    exact = np.linalg.norm(query[:, None] - ref[None], axis=2)
+    truth = np.argsort(exact, axis=1, kind="stable")
+
+    class MissesTheNearest:
+        def __init__(self, n_neighbors, **_):
+            self.n = n_neighbors
+
+        def fit(self, _ref):
+            return self
+
+        def kneighbors(self, _query):
+            idx = truth[:, 1:self.n + 1]
+            dist = np.take_along_axis(exact, idx, axis=1)
+            kth_kept = exact[np.arange(len(exact)), truth[:, 5]]
+            dist[:, -1] = kth_kept * (1 + 1e-14)
+            return dist, idx
+
+    monkeypatch.setattr(sklearn.neighbors, "NearestNeighbors", MissesTheNearest)
+    _, idx = _sketch_neighbours(query, ref, 5)
+    np.testing.assert_array_equal(idx, truth[:, :5])
+
+
+def test_sketch_neighbours_come_back_nearest_first(monkeypatch):
+    """Whatever order the search hands back, each row is sorted by exact distance."""
+    import sklearn.neighbors
+
+    from truecell.sketch import _sketch_neighbours
+
+    real = sklearn.neighbors.NearestNeighbors
+
+    class Reversed(real):
+        def kneighbors(self, X):
+            d, i = super().kneighbors(X)
+            return d[:, ::-1], i[:, ::-1]
+
+    monkeypatch.setattr(sklearn.neighbors, "NearestNeighbors", Reversed)
+    rng = np.random.default_rng(1)
+    ref, query = rng.standard_normal((25, 4)), rng.standard_normal((12, 4))
+    dist, idx = _sketch_neighbours(query, ref, 6)
+    exact = np.linalg.norm(query[:, None] - ref[None], axis=2)
+    np.testing.assert_array_equal(idx, np.argsort(exact, axis=1)[:, :6])
+    assert (np.diff(dist, axis=1) >= 0).all()
+
+
+def test_the_projection_clips_above_only():
+    """ProjectCellEmbeddings clips the scaled data at 10 from above and leaves the
+    lower tail: a gene steady in the sketch and off in other cells scales far
+    below -10."""
+    obj, _ = _normalised_only()
+    sk = sketch_data(obj, ncells=90, seed=0)
+    gene = next(iter(sk.get_assay().variable_features))
+    rng = np.random.default_rng(3)
+    steady = 3.0 + 0.01 * rng.standard_normal(90)
+    for o, values in ((sk, steady), (obj, np.zeros(len(obj)))):
+        data = o.get_assay().layers["data"]
+        dense = data.toarray() if hasattr(data, "toarray") else np.array(data)
+        row = list(o.get_assay().features()).index(gene)
+        dense[row] = values
+        if o is obj:
+            cols = [obj.cell_names().index(c) for c in sk.cell_names()]
+            dense[row, cols] = steady
+        o.get_assay().layers["data"] = type(data)(dense) if hasattr(data, "toarray") else dense
+    scale_data(sk)
+    run_pca(sk, n_pcs=10)
+    project_data(obj, sk, project_umap=False)
+    feats = list(sk.reductions["pca"].features())
+    ref = sk.get_assay().layer_data("data", features=feats)
+    ref = ref.toarray() if hasattr(ref, "toarray") else np.asarray(ref)
+    full = obj.get_assay().layer_data("data", features=feats)
+    full = full.toarray() if hasattr(full, "toarray") else np.asarray(full)
+    z = (full - ref.mean(axis=1, keepdims=True)) / ref.std(axis=1, ddof=1, keepdims=True)
+    assert z.min() < -100
+    loadings = np.asarray(sk.reductions["pca"].feature_loadings)
+    np.testing.assert_allclose(obj.reductions["pca.full"].cell_embeddings,
+                               np.minimum(z, 10).T @ loadings, atol=1e-9)
+
+
+def test_a_failing_project_data_leaves_the_full_object_as_it_was():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj, umap=True)
+    calls = [
+        (lambda: project_data(obj, sk, refdata="no_such_column"), KeyError),
+        (lambda: project_data(obj, sk, dims=[0, 99]), ValueError),
+        (lambda: project_data(obj, sk, k_weight=0), ValueError),
+        (lambda: project_data(obj, sk, k_weight=2.5), ValueError),
+        (lambda: project_data(obj, sk, k_weight=1), ValueError),
+        (lambda: project_data(obj, sk, k_weight=10_000), ValueError),
+        # The sketch subset after its UMAP was run.
+        (lambda: project_data(obj, sk.subset(cells=sk.cell_names()[:50])), ValueError),
+    ]
+    with pytest.raises(ValueError, match="k_weight must be a positive whole number"):
+        project_data(obj, sk, k_weight=0)
+    for call, error in calls:
+        columns = list(obj.meta_data.columns)
+        reductions = set(obj.reductions)
+        with pytest.raises(error):
+            call()
+        assert list(obj.meta_data.columns) == columns
+        assert set(obj.reductions) == reductions
+    stranger = obj.subset(cells=[c for c in obj.cell_names() if c != sk.cell_names()[0]])
+    with pytest.raises(ValueError, match="not in the full object"):
+        project_data(stranger, sk)
+    assert set(stranger.reductions) == set()
+
+
+def test_a_failing_umap_placement_leaves_the_full_object_as_it_was(monkeypatch):
+    """The projection and the labels are written only once the placement has run."""
+    import truecell.mapping
+
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj, umap=True)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("placement failed")
+
+    monkeypatch.setattr(truecell.mapping, "_place_from_neighbours", broken)
+    columns = list(obj.meta_data.columns)
+    with pytest.raises(RuntimeError, match="placement failed"):
+        project_data(obj, sk, refdata={"predicted": "celltype"})
+    assert list(obj.meta_data.columns) == columns
+    assert set(obj.reductions) == set()
+
+
+def test_a_umap_run_on_other_cells_than_the_sketchs_is_refused():
+    import umap
+
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    cells = sk.cell_names()[:60]
+    pca = np.asarray(sk.reductions["pca"].cell_embeddings)[:60]
+    model = umap.UMAP(n_neighbors=15, random_state=42, n_jobs=1).fit(pca)
+    sk.reductions["umap"] = DimReduc(cell_embeddings=model.embedding_, cell_names=cells,
+                                     key="UMAP_", misc={"umap_model": model})
+    with pytest.raises(ValueError, match="lacks some of the sketch's cells"):
+        project_data(obj, sk)
+    assert set(obj.reductions) == set()
+    project_data(obj, sk, project_umap=False)
+    assert set(obj.reductions) == {"pca.full"}
+
+
+def test_sd_weight_sets_the_kernel():
+    """FindWeightsNN's kernel, 1 - exp(-(1 - d/d_k) / (2/sd)^2), normalised."""
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    # Labels that do not follow the clusters, so that the scores spread.
+    sk.meta_data["mixed"] = np.random.default_rng(3).choice(list("abc"), len(sk))
+    scores = {}
+    for sd in (1.0, 3.0):
+        project_data(obj, sk, refdata={"p": "mixed"}, k_weight=10, sd_weight=sd,
+                     project_umap=False)
+        scores[sd] = obj.meta_data["p.score"].to_numpy().copy()
+    emb = obj.reductions["pca.full"].cell_embeddings
+    rows = [obj.cell_names().index(c) for c in sk.cell_names()]
+    dist, idx = NearestNeighbors(n_neighbors=10).fit(emb[rows]).kneighbors(emb)
+    labels = sk.meta_data.loc[sk.cell_names(), "mixed"].astype(str).to_numpy()[idx]
+    for sd, got in scores.items():
+        w = 1 - np.exp(-(1 - dist / dist[:, -1:]) / (2 / sd) ** 2)
+        w /= w.sum(axis=1, keepdims=True)
+        best = np.array([max(np.bincount(np.unique(r, return_inverse=True)[1], weights=x))
+                         for r, x in zip(labels, w)])
+        np.testing.assert_allclose(got, best, atol=1e-10)
+    assert np.abs(scores[1.0] - scores[3.0]).max() > 0.01
+
+
+def test_a_cell_on_all_its_neighbours_weighs_them_equally():
+    from truecell.sketch import _sketch_weights
+
+    w = _sketch_weights(np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 2.0]]), 1.0)
+    np.testing.assert_allclose(w[0], [1 / 3] * 3)
+    assert np.isfinite(w).all() and w[1, -1] == 0
+
+
+def test_a_umap_holding_cells_the_sketch_lacks_is_refused():
+    """A UMAP run on the sketch's cells and one more."""
+    import umap
+
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    outsider = next(c for c in obj.cell_names() if c not in set(sk.cell_names()))
+    pca = np.asarray(sk.reductions["pca"].cell_embeddings)
+    rows = np.vstack([pca, pca[:1] + 0.01])
+    model = umap.UMAP(n_neighbors=15, random_state=42, n_jobs=1).fit(rows)
+    sk.reductions["umap"] = DimReduc(cell_embeddings=model.embedding_,
+                                     cell_names=sk.cell_names() + [outsider],
+                                     key="UMAP_", misc={"umap_model": model})
+    with pytest.raises(ValueError, match="holds cells the sketch does not"):
+        project_data(obj, sk)
+    assert set(obj.reductions) == set()

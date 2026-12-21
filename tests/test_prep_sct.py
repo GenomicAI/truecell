@@ -135,13 +135,15 @@ def test_merge_keeps_both_models():
     """
     merged = _two_batch_object()
     models = merged.assays["SCT"].misc["SCTModel.list"]
-    assert list(models) == ["model1", "model2"]
+    # Both objects called their model model1; merge.SCTAssay renames the
+    # repeat with make.unique, as Seurat 6.0.1 does (#189).
+    assert list(models) == ["model1", "model1.1"]
     # Each model's cells must address the merged assay, or the correction has
     # nothing to write into.
     cells = set(merged.assays["SCT"].cells())
     for m in models.values():
         assert set(m["cell_attributes"].index) <= cells
-    assert models["model1"]["median_umi"] != models["model2"]["median_umi"]
+    assert models["model1"]["median_umi"] != models["model1.1"]["median_umi"]
 
 
 def test_single_model_is_left_alone():
@@ -241,14 +243,14 @@ def test_subset_trims_each_models_cell_table_and_drops_an_emptied_model():
     assert out["model1"]["median_umi"] == stored["model1"]
     # the parent is not edited in place
     assert len(models["model1"]["cell_attributes"]) > len(only_a)
-    assert list(models) == ["model1", "model2"]
+    assert list(models) == ["model1", "model1.1"]
 
 
 def test_subset_by_features_leaves_the_models_alone():
     merged = _two_batch_object()
     sub = merged.subset(features=merged.feature_names()[:50])
     assert sub.assays["SCT"].misc["SCTModel.list"] is not None
-    assert list(sub.assays["SCT"].misc["SCTModel.list"]) == ["model1", "model2"]
+    assert list(sub.assays["SCT"].misc["SCTModel.list"]) == ["model1", "model1.1"]
 
 
 def test_is_idempotent():
@@ -292,7 +294,7 @@ def test_rejects_models_fitted_from_different_umi_assays():
     """R stops rather than pick one: a single corrected matrix cannot come from two."""
     merged = _two_batch_object()
     models = merged.assays["SCT"].misc["SCTModel.list"]
-    models["model2"]["umi_assay"] = "OTHER"
+    models["model1.1"]["umi_assay"] = "OTHER"
     with pytest.raises(ValueError, match="Multiple UMI assays"):
         prep_sct_find_markers(merged, verbose=False)
 
@@ -331,3 +333,20 @@ def test_models_follow_their_cells_through_an_add_cell_ids_merge():
         f"{int((col_sums == 0).sum())} cells were corrected to all zeros — "
         f"their model matched no cells"
     )
+
+
+def test_correcting_a_diet_copy_leaves_the_inputs_models():
+    """prep_sct_find_markers rewrote each model's median_umi in place; a copy
+    from diet_truecell shares the model dicts, so correcting the copy changed
+    the input's, and correcting the input afterwards was skipped."""
+    from truecell import diet_truecell
+
+    merged = _two_batch_object()
+    before = {n: m["median_umi"] for n, m in merged.assays["SCT"].misc["SCTModel.list"].items()}
+    assert len(set(before.values())) == 2
+    slim = diet_truecell(merged)
+    prep_sct_find_markers(slim, verbose=False)
+    after = {n: m["median_umi"] for n, m in merged.assays["SCT"].misc["SCTModel.list"].items()}
+    assert after == before
+    corrected = {n: m["median_umi"] for n, m in slim.assays["SCT"].misc["SCTModel.list"].items()}
+    assert len(set(corrected.values())) == 1

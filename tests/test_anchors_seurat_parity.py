@@ -11,9 +11,11 @@ Reference run: 2,400-cell ifnb subsample (CTRL 1,200 / STIM 1,200), 2,000
 anchor features, ``reduction = "cca"``, ``dims = 1:30``, ``nn.method = "rann"``.
 """
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.sparse as sp
 
@@ -608,6 +610,183 @@ def test_v5_path_disables_the_anchor_filter(method):
     assert captured["k_filter"] is None, (
         f"v5 must pass k_filter=None, got {captured['k_filter']!r}"
     )
+    # and scale = FALSE: each batch's scale.data is set before the anchors.
+    assert captured["scale"] is False
+
+
+# ---------------------------------------------------------------------------
+# scale = TRUE: every object scaled on the anchor features (#174)
+# ---------------------------------------------------------------------------
+
+
+def _own_features(objs, n_own=40):
+    """Each object scaled on its own feature set only, as after the usual steps."""
+    for k, obj in enumerate(objs):
+        own = [f"g{i}" for i in range(k * 30, k * 30 + n_own)]
+        scale_data(obj, features=own)
+    return objs
+
+
+@pytest.mark.parametrize("reduction", ["cca", "rpca"])
+def test_scale_true_is_scaling_every_object_on_the_anchor_features(reduction):
+    """``scale=True`` builds the anchors from each object's ``data`` scaled on
+    every anchor feature, whatever its scale.data holds: the same anchors as
+    scaling each object on them by hand and passing ``scale=False``."""
+    features = [f"g{i}" for i in range(120)]
+    by_default = find_integration_anchors(
+        _own_features(_pair()), anchor_features=features, reduction=reduction, dims=10)
+    by_hand = _pair()
+    for obj in by_hand:
+        scale_data(obj, features=features)
+    scaled = find_integration_anchors(
+        by_hand, anchor_features=features, reduction=reduction, dims=10, scale=False)
+    assert list(by_default.anchor_features) == features
+    pd.testing.assert_frame_equal(by_default.anchors, scaled.anchors)
+    for d in by_default.weight_embeddings:
+        np.testing.assert_allclose(by_default.weight_embeddings[d],
+                                   scaled.weight_embeddings[d], atol=1e-12)
+
+
+def test_scale_true_leaves_the_objects_as_they_were():
+    objs = _own_features(_pair())
+    before = [(o.get_assay().layer_data("scale.data").toarray().copy(),
+               list(o.get_assay()._scaled_features)) for o in objs]
+    find_integration_anchors(objs, anchor_features=[f"g{i}" for i in range(120)], dims=10)
+    for o, (mat, feats) in zip(objs, before):
+        np.testing.assert_array_equal(o.get_assay().layer_data("scale.data").toarray(), mat)
+        assert list(o.get_assay()._scaled_features) == feats
+
+
+def test_scale_false_says_which_features_it_leaves_out():
+    objs = _own_features(_pair())
+    features = [f"g{i}" for i in range(120)]
+    # Object 1 scaled g0-g39 and object 2 g30-g69: ten in common.
+    from truecell.anchors import _pair_features
+
+    with pytest.warns(UserWarning, match=r"^110 of the 120 anchor features are not in "
+                      r"the 'scale.data' layer of both objects of every pair .*"
+                      r"\(g0, g1, .*, \.\.\.\)\. Pass scale=True") as w:
+        anchors = find_integration_anchors(objs, anchor_features=features, dims=10,
+                                           scale=False)
+    assert w[0].filename == __file__
+    # The anchor set keeps every feature, as Seurat's anchor.features does; the
+    # pair ran on the ten both objects scaled.
+    assert list(anchors.anchor_features) == features
+    assert _pair_features(objs, features, 0, "scale.data") == {
+        1: [f"g{i}" for i in range(30, 40)]}
+
+
+def test_a_feature_missing_from_an_object_is_left_out_with_a_warning():
+    """Seurat runs on the features every object has (with ``scale = TRUE`` too);
+    truecell does the same and names the others."""
+    objs = _pair()
+    features = [f"g{i}" for i in range(60)] + ["not_a_gene"]
+    with pytest.warns(UserWarning, match=r"^1 of the 61 anchor features are not features "
+                      r"of every object and are left out \(not_a_gene\)\.$") as w:
+        anchors = find_integration_anchors(objs, anchor_features=features, dims=10)
+    assert w[0].filename == __file__
+    assert list(anchors.anchor_features) == features[:-1]
+
+
+def test_no_shared_anchor_feature_is_an_error():
+    objs = _own_features(_pair(), n_own=20)
+    with pytest.raises(ValueError, match="None of the 60 anchor features.*scale=True"):
+        find_integration_anchors(objs, anchor_features=[f"g{i}" for i in range(60)],
+                                 dims=10, scale=False)
+
+
+def test_scale_true_refuses_an_sctransform_assay():
+    """Seurat integrates SCT objects with normalization.method = "SCT", on the
+    residuals unscaled; scale=True would rescale their 'data' instead."""
+    from truecell.sctransform import sctransform
+
+    objs = _pair()
+    for o in objs:
+        sctransform(o, verbose=False)
+    with pytest.raises(ValueError, match=r"SCTransform assay.*does not offer.*pass scale=False"):
+        find_integration_anchors(objs, anchor_features=[f"g{i}" for i in range(30)], dims=5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        find_integration_anchors(objs, anchor_features=[f"g{i}" for i in range(30)],
+                                 dims=5, scale=False)
+
+
+def test_integrate_layers_says_what_it_left_out_at_the_callers_line():
+    """integrate_layers passes scale=False, so the advice to pass scale=True would
+    fail there; it gives its own, at the caller's line."""
+    merged, _, _ = _batched()
+    scale_data(merged, features=[f"g{i}" for i in range(75)])
+    with pytest.warns(UserWarning, match=r"Scale the object on all of them first") as w:
+        integrate_layers(merged, method="cca", group_by="batch", new_reduction="out",
+                         k_weight=15, dims=10)
+    left_out = [x for x in w if "anchor features" in str(x.message)]
+    assert len(left_out) == 1
+    assert "Pass scale=True" not in str(left_out[0].message)
+    assert left_out[0].filename == __file__
+    # With none of them scaled, the error gives the same advice.
+    with pytest.raises(ValueError, match=r"None of .*Scale the object on all of them first"):
+        integrate_layers(merged, method="cca", group_by="batch", new_reduction="out",
+                         k_weight=15, dims=10,
+                         anchor_features=[f"g{i}" for i in range(100, 140)])
+
+
+def test_rpca_scales_each_batch_on_the_anchor_features():
+    """RPCAIntegration sets each batch's variable features to the anchor features
+    and scales it on them, so features the object never scaled are not lost and
+    the anchors are those of scale=True on the same batches."""
+    import truecell as tc
+    import truecell.anchors as A
+
+    merged, _a, _b = _batched()
+    tc.find_variable_features(merged, nfeatures=60)
+    scale_data(merged)
+    feats = [f"g{i}" for i in range(40, 140)]
+    assert not set(feats) <= set(merged.get_assay().variable_features)
+    seen = {}
+    original = A.find_integration_anchors
+
+    def spy(objects, **kw):
+        seen["held"] = [set(o.get_assay().features("scale.data")) for o in objects]
+        seen["kw"] = kw
+        seen["anchors"] = original(objects, **kw)
+        return seen["anchors"]
+
+    A.find_integration_anchors = spy
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            integrate_layers(merged, method="rpca", group_by="batch", new_reduction="out",
+                             k_weight=15, dims=10, anchor_features=feats)
+    finally:
+        A.find_integration_anchors = original
+    assert all(set(feats) <= held for held in seen["held"])
+    labels = merged.meta_data["batch"]
+    batches = [merged.subset(cells=[c for c in merged.cell_names() if labels.loc[c] == g])
+               for g in pd.unique(labels)]
+    expected = find_integration_anchors(batches, **{**seen["kw"], "scale": True})
+    assert seen["anchors"].anchor_features == expected.anchor_features == feats
+    pd.testing.assert_frame_equal(seen["anchors"].anchors.reset_index(drop=True),
+                                  expected.anchors.reset_index(drop=True))
+
+
+def test_integrate_layers_gives_truecells_warnings_at_the_callers_line():
+    merged, _, _ = _batched()
+    scale_data(merged, features=[f"g{i}" for i in range(75)])
+    with pytest.warns(UserWarning, match=r"1 of the 76 anchor features .*NOT_A_GENE") as w:
+        integrate_layers(merged, method="cca", group_by="batch", new_reduction="out",
+                         k_weight=15, dims=10,
+                         anchor_features=[f"g{i}" for i in range(75)] + ["NOT_A_GENE"])
+    assert [x.filename for x in w if "NOT_A_GENE" in str(x.message)] == [__file__]
+
+
+def test_a_repeated_anchor_feature_counts_once():
+    """Seurat's CheckFeatures removes repeats; kept, they would weigh twice."""
+    objs = _pair(n=90)
+    feats = [f"g{i}" for i in range(60)]
+    once = find_integration_anchors(objs, anchor_features=feats, dims=5)
+    twice = find_integration_anchors(objs, anchor_features=feats + feats[:20], dims=5)
+    assert twice.anchor_features == feats
+    pd.testing.assert_frame_equal(once.anchors, twice.anchors)
 
 
 def test_rpca_rescales_each_batch_but_cca_does_not():

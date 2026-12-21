@@ -337,6 +337,18 @@ def _order_like_seurat(results: pd.DataFrame) -> pd.DataFrame:
     return results.iloc[np.lexsort((-gap, results["p_val"].to_numpy(float)))]
 
 
+_TESTS = ("wilcox", "t", "bimod", "LR", "negbinom", "poisson", "mast", "deseq2", "roc")
+
+
+def _check_test_use(test_use: str) -> None:
+    """Stop on a test truecell does not have, before any work is done (#182)."""
+    if test_use not in _TESTS:
+        raise ValueError(
+            f"Unsupported test_use: {test_use!r}. Use 'wilcox', 't', 'bimod', "
+            "'LR', 'negbinom', 'poisson', 'mast', 'deseq2', or 'roc'."
+        )
+
+
 def find_markers(
     seurat,
     ident_1: Union[str, list[str]],
@@ -361,6 +373,10 @@ def find_markers(
     ----------
     ident_1         : cluster label(s) for group 1
     ident_2         : cluster label(s) for group 2 (None = all others)
+    assay           : the assay to test (default: the active one). If it holds
+                      only some of the object's cells, as after a merge where
+                      only one object had it, only those are compared, as in
+                      Seurat; a group with none of them raises ``ValueError``.
     test_use        : statistical test — 'wilcox' (default), 't', 'bimod'
                       (McDavid 2013 bimodal LRT), 'LR' (logistic-regression LRT),
                       'negbinom' (negative-binomial GLM Wald test on counts),
@@ -413,6 +429,7 @@ def find_markers(
     keeps ``p_val`` a p-value. The ``min_pct`` pre-filter already removes most
     such genes before either rule could fire.
     """
+    _check_test_use(test_use)
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
@@ -439,6 +456,21 @@ def find_markers(
             else f"No cells left outside ident {ident_1} to compare against."
         )
 
+    # An assay may hold only some of the object's cells: merge keeps one that
+    # only one object has. As in Seurat, only the assay's cells are compared,
+    # and a group with none of them is an error.
+    held = _cells_held(seurat, assay_name)
+    cells_1 = [c for c in cells_1 if c in held]
+    cells_2 = [c for c in cells_2 if c in held]
+    if not cells_1 or not cells_2:
+        absent = (f"with ident {ident_1}" if not cells_1
+                  else f"with ident {ident_2}" if ident_2 is not None
+                  else f"outside ident {ident_1}")
+        raise ValueError(
+            f"No cells {absent} are in assay {assay_name!r}, which holds "
+            f"{len(held)} of the object's {len(cells)} cells."
+        )
+
     # Optional downsampling
     if max_cells_per_ident is not None:
         rng = np.random.default_rng(random_seed)
@@ -448,11 +480,9 @@ def find_markers(
             cells_2 = list(rng.choice(cells_2, max_cells_per_ident, replace=False))
 
     # Get expression matrix for all genes (features × cells)
-    data, feature_names = _get_expression_matrix(assay_obj, layer)
-
-    cell_idx_map = {c: i for i, c in enumerate(cells)}
-    idx_1 = [cell_idx_map[c] for c in cells_1]
-    idx_2 = [cell_idx_map[c] for c in cells_2]
+    data, feature_names, data_cells = _get_expression_layer(assay_obj, layer)
+    idx_1 = _columns_of(cells_1, data_cells, "layer tested")
+    idx_2 = _columns_of(cells_2, data_cells, "layer tested")
 
     # Column-slice each group and leave it sparse. A lazy layer indexes like a
     # sparse one and hands back a scipy CSC, so it takes the same branch -- the
@@ -613,14 +643,16 @@ def find_markers(
     elif test_use in ("negbinom", "poisson"):
         # Seurat's two GLMDETest families. Both read counts, not the data layer
         # — and restricted to the tested genes for the same reason as above.
-        counts_mat, _ = _get_expression_matrix(assay_obj, "counts")
+        counts_mat, _, counts_cells = _get_expression_layer(assay_obj, "counts")
+        at_1 = _columns_of(cells_1, counts_cells, "counts layer")
+        at_2 = _columns_of(cells_2, counts_cells, "counts layer")
         if sp.issparse(counts_mat) or is_lazy(counts_mat):
-            c1 = _dense_rows(counts_mat[:, idx_1], test_indices)
-            c2 = _dense_rows(counts_mat[:, idx_2], test_indices)
+            c1 = _dense_rows(counts_mat[:, at_1], test_indices)
+            c2 = _dense_rows(counts_mat[:, at_2], test_indices)
         else:
             dense_counts = np.asarray(counts_mat)
-            c1 = dense_counts[np.ix_(test_indices, np.asarray(idx_1))]
-            c2 = dense_counts[np.ix_(test_indices, np.asarray(idx_2))]
+            c1 = dense_counts[np.ix_(test_indices, np.asarray(at_1))]
+            c2 = dense_counts[np.ix_(test_indices, np.asarray(at_2))]
         group = np.concatenate([np.ones(n1), np.zeros(n2)])
         glm_test = _negbinom_pvalue if test_use == "negbinom" else _poisson_pvalue
         for i in range(len(test_indices)):
@@ -628,7 +660,7 @@ def find_markers(
             p_vals[i] = glm_test(cnts, group, latent)
     elif test_use == "deseq2":
         p_vals = _deseq2_pvalues(
-            seurat, assay_obj, cells_1, cells_2, idx_1, idx_2, sample_col,
+            seurat, assay_obj, cells_1, cells_2, sample_col,
             feature_names, test_indices,
         )
     else:
@@ -687,6 +719,12 @@ def find_all_markers(
     the two clusters whose membership matched Seurat exactly the filtered table
     reproduces Seurat's gene set exactly (151 and 242 genes).
 
+    A ``test_use`` truecell does not have stops before any cluster is tested.
+    A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
+    left out with a ``RuntimeWarning`` naming it and the reason, as Seurat
+    warns "When testing A versus all"; other errors are raised. An empty table
+    warns "No DE genes identified", as Seurat's does.
+
     Within each cluster, rows follow Seurat 5.5.1's
     ``order(p_val, -abs(pct.1 - pct.2))``, which is how :func:`find_markers`
     returns them. The tie-break matters: Wilcoxon p-values tie at 0 for the
@@ -700,6 +738,9 @@ def find_all_markers(
     it was passed, so an explicit 0.01 is swapped too; truecell does the same.
     """
     clusters = sorted(set(str(i) for i in seurat.idents), key=ident_sort_key)
+    _check_test_use(test_use)
+    _cells_held(seurat, assay or seurat.active_assay)
+    not_tested: list[tuple[str, str]] = []
     all_results = []
 
     for cluster in clusters:
@@ -723,10 +764,13 @@ def find_all_markers(
                 df["cluster"] = cluster
                 df["gene"] = df.index
                 all_results.append(df)
-        except Exception as e:
-            print(f"Warning: cluster {cluster} marker finding failed: {e}")
+        except ValueError as e:
+            # Seurat's FindAllMarkers catches each cluster's error and reports
+            # it once the loop is done; a print could not be caught or tested.
+            not_tested.append((cluster, str(e)))
 
     if not all_results:
+        _warn_not_tested(not_tested, empty=True)
         return pd.DataFrame(
             columns=["p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj", "cluster", "gene"]
         )
@@ -744,11 +788,24 @@ def find_all_markers(
             combined = combined[(auc > thresh) | (auc < 1 - thresh)]
         else:
             combined = combined[combined["p_val"] < return_thresh]
+    _warn_not_tested(not_tested, empty=combined.empty)
     if test_use == "roc":
         cols = ["cluster", "gene", "myAUC", "avg_diff", "power", "avg_log2FC",
                 "pct.1", "pct.2"]
         return combined[[c for c in cols if c in combined.columns]]
     return combined[["cluster", "gene", "p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj"]]
+
+
+def _warn_not_tested(not_tested: list[tuple[str, str]], empty: bool) -> None:
+    """Seurat's ``.FindAllMarkersBuildTable`` warnings, in its order: "No DE
+    genes identified" for an empty table, then one per cluster not tested.
+    (Seurat skips both when ``only.pos = TRUE`` leaves rows; truecell does not.)"""
+    if empty:
+        warnings.warn("No DE genes identified", RuntimeWarning, stacklevel=3)
+    for cluster, message in not_tested:
+        warnings.warn(
+            f"The test was not performed when testing {cluster} versus all: "
+            f"{message}", RuntimeWarning, stacklevel=3)
 
 
 def find_conserved_markers(
@@ -790,6 +847,7 @@ def find_conserved_markers(
     across levels), sorted by ``combined_p_val``. Only genes that are markers in
     all levels are returned.
     """
+    _check_test_use(test_use)
     from scipy.stats import combine_pvalues
 
     if grouping_var not in seurat.meta_data.columns:
@@ -798,6 +856,7 @@ def find_conserved_markers(
             f"(columns: {list(seurat.meta_data.columns)})."
         )
 
+    _cells_held(seurat, assay or seurat.active_assay)
     cells = seurat.cell_names()
     group_of = seurat.meta_data.loc[cells, grouping_var].astype(str)
     levels = sorted(group_of.unique())
@@ -867,8 +926,6 @@ def _deseq2_pvalues(
     assay_obj,
     cells_1: list[str],
     cells_2: list[str],
-    idx_1: list[int],
-    idx_2: list[int],
     sample_col: Optional[str],
     feature_names: list[str],
     test_indices: np.ndarray,
@@ -892,15 +949,15 @@ def _deseq2_pvalues(
         ) from e
     from . import _deseq2
 
-    counts_mat, _ = _get_expression_matrix(assay_obj, "counts")
-    columns = list(idx_1) + list(idx_2)
+    counts_mat, _, counts_cells = _get_expression_layer(assay_obj, "counts")
+    cells = list(cells_1) + list(cells_2)
+    columns = _columns_of(cells, counts_cells, "counts layer")
     if sp.issparse(counts_mat) or is_lazy(counts_mat):
         sub = _dense_rows(counts_mat[:, columns], test_indices)
     else:
         sub = np.asarray(counts_mat)[np.ix_(test_indices, np.asarray(columns))]
     sub = np.rint(sub).astype(np.int64)                  # tested genes × cells
     genes = [feature_names[i] for i in test_indices]
-    cells = list(cells_1) + list(cells_2)
     in_group1 = np.arange(len(cells)) < len(cells_1)
 
     if sample_col is None:
@@ -949,6 +1006,47 @@ def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
     if layer in ("scale_data", "scale.data"):
         return ("scale.data", "scale_data")
     return (layer,)
+
+
+def _cells_held(seurat, assay_name: str) -> set[str]:
+    """The object's cells that an assay holds; none at all is an error.
+
+    An assay made without ``cell_names`` names its cells ``cell_0``, ..., and a
+    metadata table put back without its index names the object's 0, 1, .... The
+    two cannot be told apart from an assay of other cells, so neither is read by
+    position.
+    """
+    names, object_names = seurat.assays[assay_name].cells(), seurat.cell_names()
+    held = set(names) & set(object_names)
+    if not held and names and object_names:
+        # .item(): a name from a NumPy array would print as np.str_('cell_0').
+        first, other = (n.item() if isinstance(n, np.generic) else n
+                        for n in (names[0], object_names[0]))
+        raise ValueError(
+            f"No cell of assay {assay_name!r} is in the object: the assay names its "
+            f"cells {first!r}, ... and the object {other!r}, .... Create "
+            "the assay with the object's cell names (cell_names=), and keep them as "
+            "the metadata's index."
+        )
+    return held
+
+
+def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int]:
+    """Where ``cells`` are among a layer's columns, which ``layer_cells`` name.
+
+    A layer may hold fewer cells than its assay. Testing the ones it has would
+    give a result for other groups than those asked for, so this raises, as
+    Seurat stops with "subscript out of bounds".
+    """
+    at = {c: i for i, c in enumerate(layer_cells)}
+    absent = [c for c in cells if c not in at]
+    if absent:
+        raise ValueError(
+            f"{len(absent)} of the {len(cells)} cells compared are not in the {what} "
+            f"({', '.join(map(str, absent[:3]))}{', ...' if len(absent) > 3 else ''}), "
+            f"which covers {len(at)} cells of the assay."
+        )
+    return [at[c] for c in cells]
 
 
 def _get_expression_matrix(assay_obj, layer: Optional[str]):

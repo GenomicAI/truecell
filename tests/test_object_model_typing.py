@@ -85,34 +85,20 @@ def test_merging_matching_assay_classes_still_works():
 # 2. run_pca's fallback when scale.data is absent
 # ---------------------------------------------------------------------------
 
-def test_run_pca_falls_back_to_data_on_an_unscaled_assay5():
-    """`X or Y` calls `bool(X)`, and scipy refuses to answer for a matrix.
+def test_run_pca_on_an_unscaled_object_stops_on_v5_and_v3_alike():
+    """With no scale.data, run_pca used to centre `data` and reduce that (#197).
 
-    `_get_scaled_data` picked its fallback layer with
-    `layers.get("data") or layers.get("counts")`. Any sparse matrix with more
-    than one entry raises `ValueError: The truth value of an array with more
-    than one element is ambiguous` from `__bool__`, so the fallback raised on
-    every call that reached it — which is every `run_pca` on an Assay5 that had
-    not been through `scale_data()`.
-
-    The v3 path never had the bug (it reads `assay_obj.data` directly), so the
-    two architectures disagreed about whether an unscaled object could be
-    reduced at all. They are checked against each other rather than against a
-    recorded number: identical embeddings is the property, and it makes the
-    v3 path the reference for what the v5 fallback was always meant to do.
+    Seurat's RunPCA stops ("Please run ScaleData and retry"). The v5 path
+    once raised a scipy truth-value error here and the v3 one ran on `data`;
+    both now stop with the same sentence, naming the layer and what makes it.
     """
-    v5, v3 = _obj(use_v5=True), _obj(use_v5=False)
-    for obj in (v5, v3):
+    for use_v5 in (True, False):
+        obj = _obj(use_v5=use_v5)
         normalize_data(obj)
         find_variable_features(obj, nfeatures=30)
-        assert "scale.data" not in getattr(obj.assays["RNA"], "layers", {})
-        run_pca(obj, n_pcs=5)
-
-    np.testing.assert_array_equal(
-        v5.reductions["pca"].cell_embeddings,
-        v3.reductions["pca"].cell_embeddings,
-        err_msg="the v5 fallback no longer agrees with the v3 one it mirrors",
-    )
+        with pytest.raises(ValueError, match=r"needs the 'scale\.data' layer.*run scale_data\(\) first"):
+            run_pca(obj, n_pcs=5)
+        assert "pca" not in obj.reductions
 
 
 # ---------------------------------------------------------------------------
