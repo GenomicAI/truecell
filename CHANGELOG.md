@@ -1108,6 +1108,22 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   `max_cells_per_ident` still subsamples before the fold change and the
   percentages, where Seurat subsamples only for the test (#177).
 
+- **BREAKING: `run_umap(graph=...)` is fixed by `seed` (#200).** On a graph with
+  more components than twice `n_components` (five or more for a 2-D layout),
+  umap-learn places the components from their centroids in the data it is
+  given; truecell gave it none, so it guessed them with numpy's global random
+  state, and two runs with the same `seed` differed. The graph is now passed as
+  the data, with `run_umap`'s `metric`, as Seurat's `RunUMAP.Graph` does, and
+  numpy's global state is left alone. Seurat 6.0.1's `RunUMAP.Graph` does not
+  run on umap-learn 0.5.12 as shipped; with its two stale arguments fixed and
+  Seurat's epochs, it lays out a nine-component graph exactly as these inputs
+  do (with no data the components landed 5 to 11 away). A 2-D layout of a
+  graph with four components or fewer, as umap-learn counts them (isolated
+  cells included), is unchanged; the CBMC tutorial's `wsnn` has two. `metric`
+  now matters in graph mode, as in Seurat: one umap-learn cannot compute on
+  the component centroids, such as `"correlation"` with isolated cells or
+  `"mahalanobis"`, raises where it used to be ignored.
+
 ## [2.2.0] - 2026-12-06
 
 Python 3.14 support, a corrected licence line, and two small fixes. Nothing here
