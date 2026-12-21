@@ -777,6 +777,40 @@ def test_an_sctransform_reference_is_refused():
     assert dr.cell_embeddings.shape == (len(query), 2)
 
 
+def test_an_sctransform_query_is_refused():
+    """Seurat 6.0.1's FindTransferAnchors stops on an SCT query.assay with the
+    default normalization.method = "LogNormalize" ("An SCT assay (SCT) was
+    provided for query.assay but normalization.method was set as
+    LogNormalize"): its 'data' is log1p of the corrected counts, not
+    log-normalised expression to scale with the reference's means and SDs (#302)."""
+    from truecell.sctransform import sctransform
+
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query, dims=20)
+    sctransform(query, verbose=False)
+    assert query.active_assay == "SCT"
+    with pytest.raises(ValueError, match="query's active assay .'SCT'. is an SCTransform"):
+        find_transfer_anchors(reference, query, dims=20)
+    with pytest.raises(ValueError, match="query's active assay .'SCT'. is an SCTransform"):
+        project_umap(query, reference)
+    # Anchors found on the query's RNA assay, before SCT became its active
+    # assay, do not let map_query project the SCT 'data'.
+    with pytest.raises(ValueError, match="query's active assay .'SCT'. is an SCTransform"):
+        map_query(anchors, "celltype", reduction_model=None, k_weight=20)
+    assert "ref.pca" not in query.reductions
+    assert "predicted.id" not in query.meta_data
+    # Its log-normalised assay is mapped, as Seurat maps query.assay = "RNA".
+    query.active_assay = "RNA"
+    assert len(find_transfer_anchors(reference, query, dims=20).anchors) > 0
+    # A reduction the query already holds is placed, as ProjectUMAP places one.
+    query.active_assay = "SCT"
+    query.reductions["mine"] = DimReduc(
+        cell_embeddings=np.asarray(reference.reductions["pca"].cell_embeddings)[:len(query)],
+        cell_names=query.cell_names(), key="M_")
+    dr = project_umap(query, reference, query_reduction="mine")
+    assert dr.cell_embeddings.shape == (len(query), 2)
+
+
 def test_row_statistics_sum_duplicate_entries():
     """A sparse matrix that stores some (row, column) entries twice, CSR or CSC."""
     from truecell.mapping import _row_mean_sd

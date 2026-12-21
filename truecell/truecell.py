@@ -835,15 +835,15 @@ def _embedding_rows(dr: DimReduc, cells: list[str]) -> np.ndarray:
     """
     emb = dr.cell_embeddings
     position = {c: i for i, c in enumerate(dr.cells())}
-    found = [position.get(c) for c in cells]
-    if None not in found:
+    # -1 marks a cell the reduction lacks.
+    found = np.array([position.get(c, -1) for c in cells], dtype=np.intp)
+    have = found >= 0
+    if have.all():
         return emb[found]  # every cell found: the embedding's own dtype
     # NaN needs a float; a float32 embedding (run_umap's) stays float32.
     dtype = emb.dtype if np.issubdtype(emb.dtype, np.floating) else np.float64
     rows = np.full((len(cells), emb.shape[1]), np.nan, dtype=dtype)
-    have = [i for i, row in enumerate(found) if row is not None]
-    if have:
-        rows[have] = emb[[found[i] for i in have]]
+    rows[have] = emb[found[have]]
     return rows
 
 
