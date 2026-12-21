@@ -28,6 +28,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each, Part B beyond Seurat (B0 to B4), project engineering, and which work can run
   at the same time. A table of lanes says which issues touch the same files. The
   count of planned exports reads 88, as in the parity table, not 99.
+- **The guided tour's closing examples run (#294; part of #216).** The tour ends with a
+  short example per topic, in Markdown cells that building the tour does not run.
+  Four of the eight raised as written. Each now runs on a small synthetic object,
+  given the steps its `# ...` line leaves to the reader.
+  - Mixscape: `calc_perturb_sig(obj, assay="RNA", nt_cell_class="NT")`. The argument
+    is `nt_class`, Seurat's `nt.cell.class`; the example now passes
+    `labels="gene", nt_class="NT"`. Its comment adds the `"<gene> NP"` label
+    `run_mixscape` writes.
+  - Integration: `run_harmony(obj, group_by_vars="batch")` is now `group_by="batch"`,
+    and both `integrate_layers` calls pass the `group_by` that CCA and RPCA need.
+  - Spatial: `build_niche_assay(obj, fov="fov", ...)` is now `image="fov"`. The
+    example normalises before `find_spatially_variable_features(layer="data")`, and
+    says the cells are labelled before `build_niche_assay` groups by them.
+  - Sketching: `sketch_data` returns the sketch, which the example dropped, and
+    `project_data(obj)` lacked it. Now `sketch = sketch_data(...)`, then
+    `project_data(obj, sketch, refdata="celltype")`.
+- **Agreement figures from before later fixes (part of #216).** The tour, the README
+  and the multimodal skill quoted 97.68 % agreement on Mixscape calls, a figure from
+  before `GetMissingPerturb` was ported. All 20,729 THP-1 cells now get Seurat's call,
+  as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
+  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.917, and all three are within
+  0.001 of Seurat's, as the README says.
 
 ### Added
 
