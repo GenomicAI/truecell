@@ -150,8 +150,9 @@ _RNA_FALLBACK = {
 # plain string order, which puts "pDC" last. The ADT-weight violins are an R |
 # Truecell pair, so cbmc_citeseq_verify.R draws its groups in this order too and
 # takes one colour per label from Seurat's hue_pal over all twelve. A type one
-# side lacks then keeps its colour slot: R's clustering finds a DC / Mono cluster
-# that Truecell's folds into CD14+ Mono, and no other colour moves because of it.
+# side lacks then keeps its colour slot, and no other colour moves because of it.
+# (Truecell's RNA graph used to fold R's DC / Mono cluster into CD14+ Mono; since
+# #165 both sides find the same 69 DC / Mono cells, on Seurat 5.5.1 and 6.0.1.)
 # tests/test_multimodal_tutorial.py holds the R copy of this list to this one.
 CELL_TYPES = (
     "B", "CD14+ Mono", "CD4 T", "CD8 T", "Cycling", "DC / Mono", "Erythroid",
@@ -383,7 +384,7 @@ def report():
         return
 
     print("=" * 74)
-    print("truecell vs Seurat 6.0.1 — CITE-seq: CLR, WNN weights, annotation")
+    print("truecell vs Seurat — CITE-seq: CLR, WNN weights, annotation")
     print("=" * 74)
 
     # ---- 1. the CLR transform, which depends on nothing stochastic ----------

@@ -1,6 +1,6 @@
 """What the Visium side-by-side established, pinned so it cannot quietly rot.
 
-Constants marked "R:" were read off a live Seurat 5.5.1 session on the 10x
+Constants marked "R:" were read off a live Seurat session (5.5.1, re-run on 6.0.1) on the 10x
 V1_Mouse_Brain_Sagittal_Anterior bundle, not derived from truecell's own output.
 The tests need neither R nor the dataset — CI has no R — so the R side is
 transcribed rather than invoked, as `test_lazy_bpcells_parity.py` does.
@@ -32,8 +32,9 @@ SEURAT_RADIUS_ON_VISIUMV2_IS_NULL = False  # NULL on 5.5.1; Radius.VisiumV2 exis
 SEURAT_HVG_OVERLAP = 2000                 # out of 2000; 1995 before vst's loess
 #                                           was ported (`_loess_interpolate`)
 # R: PCA stdev, max relative difference against Seurat's. With the features now
-# identical the two ways of measuring it coincide; before the port they were
-# 0.00194 on truecell's own features and 2.49e-05 on Seurat's.
+# identical the two ways of measuring it coincide; just before the port (e2e2f8d)
+# they were 0.00194 on truecell's own features and 4.0e-15 on Seurat's (2.49e-05
+# on Seurat's when first measured, fec3832, 20 Jul 2026).
 SEURAT_PCA_REL_OWN_FEATURES = 7.8e-15
 SEURAT_PCA_REL_SHARED_FEATURES = 7.8e-15
 

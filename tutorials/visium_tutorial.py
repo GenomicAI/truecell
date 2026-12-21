@@ -1,7 +1,7 @@
 """Visium — the spatial container Seurat's own accessor cannot read.
 
-truecell's ``load_visium`` / ``VisiumV2`` against Seurat 5.5.1's ``Read10X_Image`` /
-``Load10X_Spatial``, on the 10x V1_Mouse_Brain_Sagittal_Anterior Space Ranger
+truecell's ``load_visium`` / ``VisiumV2`` against Seurat's (5.5.1 and 6.0.1)
+``Read10X_Image`` / ``Load10X_Spatial``, on the 10x V1_Mouse_Brain_Sagittal_Anterior Space Ranger
 1.1.0 bundle — 2,695 in-tissue spots x 32,285 genes, the anterior half of
 ``stxBrain``.
 
@@ -98,8 +98,8 @@ FLOAT_TOLERANCES = {
     "vst.variance_head": 1e-13,
     # vst's loess is R's interpolated surface (`_loess_interpolate`); before
     # that port these two were reported only, 1995/2000 features were shared
-    # and the PCA differed by 1.9e-3. Measured now: 3.8e-14 and 7.8e-15, with
-    # all 2000 features shared.
+    # and the PCA differed by 1.9e-3. Measured now: 3.8e-14 and 7.8e-15 on
+    # Seurat 6.0.1 (1.0e-14 and 3.2e-15 on 5.5.1), with all 2000 features shared.
     "vst.var_std_head": 1e-12,
     "pca.stdev_head": 1e-12,
 }
@@ -300,7 +300,7 @@ def report_concordance(py_anchors=None, r_anchors=None):
 
     matched, differed, reported = compare(py_anchors, r_anchors)
     total = len(matched) + len(differed)
-    print(f"\n{'=' * 74}\ntruecell vs Seurat 6.0.1 — Visium\n{'=' * 74}")
+    print(f"\n{'=' * 74}\ntruecell vs Seurat — Visium\n{'=' * 74}")
     print(f"  {len(matched)} of {total} compared anchors match "
           f"({len([m for m, t in matched if t == 0.0])} exactly)\n")
     for name, py, r, tol in differed:

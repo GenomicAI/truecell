@@ -29,7 +29,7 @@ from truecell.lazy import write_lazy_matrix
 
 TUTORIALS = Path(__file__).resolve().parent.parent / "tutorials"
 
-# R: Seurat 5.5.1 with BPCells 0.3.1, in-memory run vs out-of-core run,
+# R: Seurat 5.5.1 with BPCells 0.3.1 (6.0.1 identical), in-memory run vs out-of-core run,
 # identical input matrix. `Rscript tutorials/lazy_bpcells_verify.R` reproduces.
 SEURAT_SELF_NORMALIZE_MAX_DIFF = 1.0153110547861e-06
 SEURAT_SELF_SCALE_MAX_DIFF = 1.7167773513904e-06
@@ -38,7 +38,7 @@ SEURAT_SELF_HVG_OVERLAP = 1999           # out of 2000
 # R: FindMarkers on an IterableMatrix, all eight tests attempted.
 SEURAT_OUT_OF_CORE_TESTS = ("wilcox",)
 # R: store sizes on the same matrix, bytes.
-BPCELLS_UINT32_BYTES = 4_501_708
+BPCELLS_UINT32_BYTES = 4_504_805
 DGC_ARRAY_BYTES = 26_875_340
 
 
@@ -223,4 +223,4 @@ def test_recorded_run_matches_every_compared_anchor():
             remapped.setdefault("mem." + key[len("lazy."):], value)
     matched, differed, reported = t.compare(remapped, r)
     assert not differed, f"anchors drifted: {[d[0] for d in differed]}"
-    assert len(matched) >= 14
+    assert len(matched) >= 15   # 15 of 15 on Seurat 5.5.1 and 6.0.1, 21 Dec

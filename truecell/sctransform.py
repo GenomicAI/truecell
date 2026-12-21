@@ -26,10 +26,11 @@ Fidelity
 This is a pure-Python/NumPy reimplementation, verified against R's sctransform
 0.4.3 on PBMC 3k. It is not bit-identical — R samples its step-1 genes at random
 (so R does not reproduce itself across seeds either) — but the fitted model
-tracks R closely. Measured against Seurat 5.5.1 over all 12,572 modelled genes:
+tracks R closely. Measured against Seurat 5.5.1 and 6.0.1 (the same numbers under
+both) over all 12,572 modelled genes:
 
 ===================  ==========================================
-``detection_rate``   Spearman 1.0000, max abs diff 5.6e-16
+``detection_rate``   Spearman 1.0000, max abs diff 5.0e-16
 ``gmean``            Spearman 1.0000, max abs diff 1.2e-12
 ``(Intercept)``      Spearman 1.0000
 ``log_umi``          constant at log(10) on both, to 1.6e-14

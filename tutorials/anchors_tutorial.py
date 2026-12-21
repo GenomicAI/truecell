@@ -206,13 +206,24 @@ def compare(reduction):
     return out
 
 
+def _seurat_version():
+    """The Seurat version the R script recorded, after a space; "" if none."""
+    for reduction in ("cca", "rpca"):
+        path = FIG / f"r_summary_{reduction}.json"
+        if path.exists():
+            version = json.loads(path.read_text()).get("seurat_version")
+            if version:
+                return f" {version}"
+    return ""
+
+
 def report():
     rows = [c for c in (compare("cca"), compare("rpca")) if c]
     if not rows:
         print("No Seurat anchors found. Run `Rscript tutorials/anchors_verify.R` first.")
         return 1
     print("=" * 78)
-    print("Anchor agreement — truecell vs Seurat 6.0.1")
+    print(f"Anchor agreement — truecell vs Seurat{_seurat_version()}")
     print("=" * 78)
     print(f"{'reduction':<10}{'Seurat':>9}{'truecell':>9}{'shared':>9}"
           f"{'recall':>9}{'prec':>8}{'score r':>10}{'same':>8}")
