@@ -167,7 +167,10 @@ truecell.mixscape_lda(obj, labels="gene", nt_class="NT", assay="PRTB", npcs=10)
 ```
 
 `labels` is the metadata column holding each cell's target gene / guide;
-`nt_class` is the value marking the non-targeting controls.
+`nt_class` is the value marking the non-targeting controls. Every cell must be in
+the source assay and the reduction, as in Seurat; after a merge where only one
+object had the assay, subset to its cells first:
+`obj = obj.subset(cells=obj.assays["RNA"].cells())`.
 
 `run_mixscape` writes `mixscape_class` (`"<gene> KO"` / `"NP"` / `"NT"`, also the
 active identity), `mixscape_class.global`, and `mixscape_class_p_ko`; per-gene

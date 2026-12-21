@@ -178,6 +178,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The Visium parity test asserted that `Radius()` returns `NULL`, which Seurat fixed
   in 5.6.0; it asserts the 6.0.1 behaviour now.
 
+- **BREAKING: `merge` keeps what Seurat's `merge` keeps (#189).** It kept only
+  the genes and assays every object shared, and dropped the images: 400 and 300
+  genes in gave 300 out, a protein assay one object had disappeared, and
+  nothing said so. Repeated cell names raised "Cell names must be unique".
+  Checked against Seurat 6.0.1 on three objects, for v5 and v3 assays. Every
+  gene is kept, in order of first appearance, and is 0 in the cells of an
+  object that lacks it, as in Seurat's layers after `JoinLayers` (truecell
+  still joins them: one `counts`, not `counts.1` and `counts.2`). Every assay
+  is kept, over the cells of the objects that have it; an assay only one object
+  has is kept whole. A layer that not every object has is dropped, with a
+  warning: Seurat keeps it per object (`data.1`), but `normalize_data` or
+  `scale_data` on the merge makes it again over every cell. On v5 assays the
+  variable features, and each feature-metadata column, are the last object's
+  that has them, as Seurat's are; a v3 merge has none, as Seurat's
+  `merge.Assay`. Two or more SCTransform assays follow `merge.SCTAssay`:
+  `scale.data` keeps the genes every object scaled, the merge has no variable
+  features, and a repeated model name becomes `model1.1` (it was `model2`).
+  Seurat also recomputes the residuals of a gene only some objects scaled and
+  keeps it; truecell drops it until residuals can be recomputed. Images are
+  kept; a name already taken gets the object's project added (`"fov.B"`), as
+  Seurat names it. Cell names that repeat are renamed `"<cell>_<i>"` in every
+  object, with Seurat's warning, after any `add_cell_ids` prefix. The
+  identities keep each object's levels in order (they were sorted, so `"10"`
+  came before `"2"`). Reductions and graphs are still dropped, as by Seurat's
+  default `merge.dr = FALSE`. `integrate_data`'s weight step now prefixes the
+  reference and query cells, so a barcode both use no longer breaks it.
+
 - **The macOS canary retries legs that never got a runner.** Every red canary run
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
   after about 15 minutes with no step run. A new workflow re-runs only those legs,
@@ -949,6 +976,32 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   SCTransform tutorial's included, do not move. The benchmark's `pca_on_sct`
   anchor, which runs with no covariates, moves from 14.34 to 14.20 (Seurat
   14.22).
+- **`find_markers` tests the cells it was asked for on an assay only some cells
+  have (#189).** It took column positions from the object's cell list, so on an
+  assay that covers only part of the object it compared other cells, or stopped
+  with an `IndexError`. `merge` now keeps such assays, a protein assay only one
+  object has for example, so a p-value could depend on the merge order, and a
+  group with no cells in the assay could get a full table. Cells are now found by
+  name in the layer read, whichever test is used; `wilcox` and `t` on such a merge
+  are checked against Seurat 6.0.1. A group with no cells in the assay raises
+  `ValueError`, where Seurat stops too, and `find_all_markers` leaves that cluster
+  out with a warning. A layer that lacks some of the cells compared raises, and so
+  does an assay whose cell names are not the object's, such as one made without
+  `cell_names`, which used to be read by position. On such a merge with v3
+  assays, `subset` keeps the cells and features each assay has, as it does for
+  v5, and an object split or subset until an assay has no cells merges again.
+- **`do_heatmap` and `calc_perturb_sig` read the cells they name on such an assay
+  (#189).** `do_heatmap` took positions from the object's cell list, so it drew
+  other cells' values, or stopped with an `IndexError`. It now draws the assay's
+  cells by default, as Seurat's `DoHeatmap` does, finds `cells` by name, and
+  raises for a cell the layer lacks, where Seurat stops too. `calc_perturb_sig`
+  read the reduction at the positions of the assay's cells, so it found
+  neighbours at other cells' places. It now finds each cell by name in the layer
+  and the reduction, and, as `CalcPerturbSig` does, stops when either lacks one
+  of the object's cells; on the object cut down to the assay's cells it gives
+  Seurat's signature. It also stops when the `split_by` column has no value for
+  some cells, as Seurat does, where those cells got a signature of 0. Ordinary
+  objects draw and compute as before.
 - **`prep_sct_find_markers` skipped when it should not, and `subset` left the SCT
   models stale.** The skip rule was Seurat 5.5.1's: it skipped whenever every stored
   depth was above the observed minimum, which is the state after a subset removes the
