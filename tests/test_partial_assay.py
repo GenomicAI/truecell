@@ -230,10 +230,12 @@ def test_subset_takes_the_features_each_assay_has(use_v5):
 
 def test_a_v3_subset_still_refuses_names_nothing_has():
     merged = _merged("second", use_v5=False)
-    with pytest.raises(ValueError, match="'nope' is not in list"):
+    # list.index's ValueError: "'nope' is not in list" up to Python 3.13,
+    # "list.index(x): x not in list" from 3.14. Match what both say.
+    with pytest.raises(ValueError, match="not in list"):
         merged.subset(features=["g2", "nope"])
     merged.meta_data.index = [f"s_{c}" for c in merged.cell_names()]
-    with pytest.raises(ValueError, match="is not in list"):
+    with pytest.raises(ValueError, match="not in list"):
         merged.subset(cells=merged.cell_names()[:30])
 
 
