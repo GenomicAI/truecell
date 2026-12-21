@@ -219,9 +219,14 @@ def find_transfer_anchors(
     then L2-normalised, and :func:`transfer_data` weights on the raw canonical
     vectors, as Seurat does with ``weight.reduction = "cca"``.
 
-    A reference whose active assay is an SCTransform assay is refused, as
-    Seurat refuses it without ``normalization.method = "SCT"``: its ``data`` is
-    not log-normalised expression. truecell has no SCT mode for mapping.
+    A reference or a query whose active assay is an SCTransform assay is
+    refused, as Seurat refuses either without ``normalization.method = "SCT"``
+    (for a query: "An SCT assay (SCT) was provided for query.assay but
+    normalization.method was set as LogNormalize"): its ``data`` is not
+    log-normalised expression. truecell has no SCT mode for mapping. A query
+    SCTransformed after ``normalize_data`` is mapped from its log-normalised
+    assay once that is its active assay (``query.active_assay = "RNA"``), as
+    Seurat maps it with ``query.assay = "RNA"``.
 
     Parameters
     ----------
@@ -293,6 +298,7 @@ def find_transfer_anchors(
         )
 
     _refuse_sct(reference, "reference", "find_transfer_anchors")
+    _refuse_sct(query, "query", "find_transfer_anchors")
     features = _transfer_features(reference, query, anchor_features)
     ref_data = _dense_rows(reference, features)
 
@@ -465,10 +471,12 @@ def _transfer(
 def _refuse_sct(obj, role: str, what: str) -> None:
     """Stop on an SCTransform assay, as Seurat's ``FindTransferAnchors`` does.
 
-    Its ``data`` is not log-normalised expression, and the reference's PCA was
-    run on Pearson residuals. Seurat maps such a reference only with
+    Its ``data`` is not log-normalised expression (it is log1p of the
+    corrected counts), and a reference's PCA was run on Pearson residuals.
+    Seurat 6.0.1 stops on an SCT reference or an SCT query unless
     ``normalization.method = "SCT"`` (the query's residuals under the
-    reference's model), which truecell does not offer.
+    reference's model), which truecell does not offer. ``role`` is
+    ``"reference"`` or ``"query"``.
     """
     assay = obj.get_assay()
     if (getattr(assay, "misc", None) or {}).get("SCTModel.list"):
@@ -477,7 +485,8 @@ def _refuse_sct(obj, role: str, what: str) -> None:
             f"assay. {what} scales its 'data' as log-normalised expression, which "
             "it is not; Seurat's FindTransferAnchors stops here too unless "
             "normalization.method = \"SCT\", which truecell does not offer. Map "
-            "from an assay normalised with normalize_data()."
+            "from an assay normalised with normalize_data() (set the "
+            f"{role}'s active_assay to it)."
         )
 
 

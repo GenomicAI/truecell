@@ -75,7 +75,8 @@ call unconditionally.
 After a merge where only one object had, say, a protein assay, `find_markers` on
 it compares only the cells that have it, as Seurat does. A group with none of
 them raises `ValueError`, and `find_all_markers` leaves that cluster out with a
-warning.
+warning. `aggregate_expression` and `average_expression` sum or average the cells
+that have it, and a group with none of them has no column.
 
 ## Output columns
 

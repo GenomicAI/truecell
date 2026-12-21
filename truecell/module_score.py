@@ -20,7 +20,11 @@ from .lazy import is_lazy
 # ---------------------------------------------------------------------------
 
 def _assay_data(seurat, assay: Optional[str], layer: str = "data"):
-    """Return (matrix features×cells, feature_names) from an assay layer."""
+    """Return (matrix features×cells, feature_names, cell_names) from an assay layer.
+
+    The cells are the layer's own, which after ``merge`` may be only some of the
+    object's (#304).
+    """
     from .assay5 import Assay5
     from ._sparse import is_matrix_empty
 
@@ -31,13 +35,39 @@ def _assay_data(seurat, assay: Optional[str], layer: str = "data"):
         # The layer's own features: scale.data holds only the ones that were
         # scaled, so the assay's list names the wrong rows of it.
         feats = assay_obj._layer_features.get(key, assay_obj._all_feature_names)
-        return assay_obj.layers[key], feats
+        cells = assay_obj._layer_cells.get(key, assay_obj._all_cell_names)
+        return assay_obj.layers[key], feats, list(cells)
     else:
         feats = assay_obj._feature_names
+        cells = list(assay_obj.cells())
         if layer == "counts":
-            return assay_obj.counts, feats
+            return assay_obj.counts, feats, cells
         data = assay_obj.data
-        return (data if not is_matrix_empty(data) else assay_obj.counts), feats
+        return (data if not is_matrix_empty(data) else assay_obj.counts), feats, cells
+
+
+def _scores_by_cell(seurat, assay: str | None, layer_cells: list[str]):
+    """How to put scores over ``layer_cells`` into the object's metadata.
+
+    ``None`` when the layer's cells are the object's, in its order. Otherwise the
+    position in the layer of each of the object's cells, ``-1`` for one the layer
+    lacks, which gets NaN, as Seurat's ``AddModuleScore`` gives it ``NA`` (#304).
+    """
+    from .markers import _cells_held
+
+    cells = seurat.cell_names()
+    if layer_cells == cells:
+        return None
+    _cells_held(seurat, assay or seurat.active_assay)
+    known = set(cells)
+    foreign = [c for c in layer_cells if c not in known]
+    if foreign:
+        raise ValueError(
+            f"The layer scored holds {len(foreign)} cells the object does not have, "
+            f"e.g. {foreign[:3]}."
+        )
+    column = {c: i for i, c in enumerate(layer_cells)}
+    return np.array([column.get(c, -1) for c in cells])
 
 
 def _mean_over_rows(mat, rows: list[int]) -> np.ndarray:
@@ -207,6 +237,10 @@ def add_module_score(
     Seurat stops there too, where truecell used to give every cell a score of
     0.
 
+    On an assay only some of the object's cells have, as ``merge`` keeps one,
+    the controls are drawn and the scores computed over those cells, and every
+    other cell gets NaN, as Seurat gives it ``NA`` (#304).
+
     Parameters
     ----------
     features : a single gene list, a list of gene lists, or a name->list dict.
@@ -236,7 +270,8 @@ def add_module_score(
         programs = [list(features)]
         labels = [f"{name}1"]
 
-    mat, feat_names = _assay_data(seurat, assay, layer)
+    mat, feat_names, layer_cells = _assay_data(seurat, assay, layer)
+    by_cell = _scores_by_cell(seurat, assay, layer_cells)
     matched = _match_programs(programs, labels, feat_names, search)
     feat_idx = {f: i for i, f in enumerate(feat_names)}
     pool = list(pool) if pool is not None else list(feat_names)
@@ -282,7 +317,10 @@ def add_module_score(
             ctrl_scores = _mean_over_rows(mat, [feat_idx[g] for g in ctrl_genes])
         else:
             ctrl_scores = np.zeros(n_cells)
-        seurat.meta_data[label] = feat_scores - ctrl_scores
+        scores = feat_scores - ctrl_scores
+        if by_cell is not None:
+            scores = np.where(by_cell >= 0, scores[np.maximum(by_cell, 0)], np.nan)
+        seurat.meta_data[label] = scores
 
     return seurat
 
@@ -371,7 +409,23 @@ def cell_cycle_scoring(
     AddModuleScore's own 100.
 
     If ``set_ident`` is True, the active identity is set to ``Phase``.
+
+    An assay that only some of the object's cells have, as ``merge`` keeps one,
+    gives the other cells no score, and Seurat's phase rule then stops ("missing
+    value where TRUE/FALSE needed"). This stops before scoring, with the object
+    unchanged; cut the object down to the assay's cells first (#304).
     """
+    _, _, layer_cells = _assay_data(seurat, assay, layer)
+    if _scores_by_cell(seurat, assay, layer_cells) is not None:
+        name = assay or seurat.active_assay
+        lacking = len(set(seurat.cell_names()) - set(layer_cells))
+        if lacking:
+            raise ValueError(
+                f"cell_cycle_scoring: assay {name!r} holds {len(layer_cells)} of the "
+                f"object's {len(seurat.cell_names())} cells, and a cell without it has "
+                f"no score to give a phase (Seurat's CellCycleScoring stops there too). "
+                f"Score the assay's cells: obj.subset(cells=obj.assays[{name!r}].cells())."
+            )
     s_features = s_features if s_features is not None else CC_GENES["s_genes"]
     g2m_features = g2m_features if g2m_features is not None else CC_GENES["g2m_genes"]
     if ctrl is None:

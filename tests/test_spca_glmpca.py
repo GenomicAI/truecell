@@ -154,7 +154,7 @@ def test_spca_embeddings_feed_downstream_steps(clustered):
     assert dr.feature_loadings.shape[1] == 10
     assert np.isfinite(dr.cell_embeddings).all()
     assert dr.misc["spca_graph"] == "identity"
-    assert (np.diff(dr.misc["eigenvalues"]) <= 1e-8).all()   # descending
+    assert (np.diff(dr.misc["singular_values"]) <= 1e-8).all()  # descending
 
     find_neighbors(obj, reduction="spca", graph_name="spca")
     assert "spca_snn" in obj.graphs

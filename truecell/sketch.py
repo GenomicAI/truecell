@@ -408,7 +408,7 @@ def project_data(
                 + ("it holds cells the sketch does not" if stray
                    else "it lacks some of the sketch's cells")
                 + f" ({', '.join(which[:3])}{', ...' if len(which) > 3 else ''}). "
-                "Run run_umap(sketch) again."
+                "Run run_umap(sketch, dims=...) again."
             )
 
     full_pca = _project_with_reference_stats(full, sketch, reduction, dims=dims,

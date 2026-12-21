@@ -42,6 +42,13 @@ expression wants. `AverageExpression` **means the back-transformed values** and
 is what a per-group expression summary wants. They are different functions, not
 two scalings of one — see each docstring.
 
+On an assay only some cells have, as `merge` keeps a protein assay one object
+had, both read the assay's own cells by name, and a group with none of them has
+no column, as in Seurat. With several assays, each frame has its own groups. A
+v5 layer that holds only some of the assay's cells is summed over its cells, and
+`average_expression` divides by the group's cells in the assay, as Seurat's
+`AverageExpression` does.
+
 ::: truecell.aggregate.aggregate_expression
 
 ::: truecell.aggregate.average_expression

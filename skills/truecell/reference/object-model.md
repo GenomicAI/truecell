@@ -66,7 +66,11 @@ df = obj.fetch_data(["umap_1", "umap_2", "seurat_clusters", "MS4A1"])
 
 A reduction may cover only some cells, as one run on an assay only some cells have
 does. `fetch_data` gives the other cells NaN; Seurat gives NA and then drops rows
-that are NA throughout, which `fetch_data` does not.
+that are NA throughout, which `fetch_data` does not. A feature of an assay only
+some cells have, as `merge` keeps one, is read by cell name the same way, NaN
+for a cell the assay lacks. When none of the cells asked for has the active
+assay, `fetch_data` raises `ValueError` ("None of the cells requested found in
+this assay"), as Seurat 6.0.1's `FetchData` stops.
 
 ## Assay5 (the v5 layered assay)
 
