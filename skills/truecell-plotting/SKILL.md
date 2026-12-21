@@ -105,7 +105,8 @@ its own range. Left out, the cutoffs are the feature's minimum and maximum, as i
 Seurat, so a module score, a residual or a PC is coloured over its whole range, not
 from 0, and the cells drawn grey are those at its minimum. Cells whose value is NaN
 are drawn dark grey and left out of the scale; a feature with one value in every cell
-gets Seurat's "All cells have the same value" warning.
+gets Seurat's "All cells have the same value" warning and is drawn in the middle colour
+of the scale, a gene no cell expresses (all 0) too.
 
 `do_heatmap` reads `scale.data` by default, so the genes you pass must have been
 scaled. `scale_data` defaults to the variable features, and a marker list may

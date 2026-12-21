@@ -326,8 +326,15 @@ are stored objects users read directly.
 Symmetrising the KNN graph was the costliest: Seurat's `nn` is the raw ranked
 table, so every row sums to `k` while column sums vary from 21 to 68 — that
 spread *is* the in-degree, the signal that says which cells are hubs, and
-`mat + mat.T` erased it. Both in-tree consumers already symmetrise at the point
-of use, exactly as Seurat's own do.
+`mat + mat.T` erased it. Neither of Seurat's graph consumers symmetrises:
+`RunUMAP.Graph` passes the graph as given, both as the data and as the graph it
+lays out, and `RunSPCA` uses it as given in `X G Xᵀ`. truecell's two consumers
+still symmetrise at the point of use, in part. `run_umap` passes the graph as
+given as the data ([#307](https://github.com/GenomicAI/truecell/issues/307))
+but lays out its symmetrised form
+([#274](https://github.com/GenomicAI/truecell/issues/274)), and `run_spca`
+symmetrises it as `(G + Gᵀ)/2`
+([#311](https://github.com/GenomicAI/truecell/issues/311)).
 
 Restoring the SNN diagonal also required following Seurat to the consumer:
 `RunUMAP.Graph` opens with `diag(x = object) <- 0`, so `run_umap` now strips it

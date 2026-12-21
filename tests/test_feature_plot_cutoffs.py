@@ -139,7 +139,7 @@ def test_a_feature_nothing_expresses_is_not_a_cutoff_problem(obj):
         fig = tc.feature_plot(obj, "silent", reduction="pca", min_cutoff="q05", max_cutoff="q95")
     clim = _clim(fig)
     plt.close(fig)
-    assert clim == (0.0, 1e-9)
+    assert clim == (-1.0, 1.0)              # 0 in the middle of the scale, as in Seurat (#306)
     assert [str(w.message) for w in seen] == ["All cells have the same value (0) of \u201csilent\u201d"]
 
 
