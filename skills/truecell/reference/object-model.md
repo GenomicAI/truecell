@@ -94,7 +94,8 @@ integration functions expect a split object. A split/join round trip preserves
 column order — that was a real defect once, and is now a pinned anchor.
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
-rather than a layer. Prefer `Assay5`.
+rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
+and by gene name over the scaled genes only. Prefer `Assay5`.
 
 ## DimReduc
 

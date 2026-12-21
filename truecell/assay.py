@@ -177,13 +177,16 @@ class Assay(KeyMixin):
     ):
         mat = self._get_layer(layer)
         if features is not None or cells is not None:
+            # Rows are looked up in the layer's own names: scale_data holds only
+            # the scaled features, so the assay's full list named another gene's
+            # row, or none, for most of them.
             row_idx = (
-                [self._feature_names.index(f) for f in features]
+                _positions(features, self.features(layer), "feature", layer)
                 if features is not None
                 else slice(None)
             )
             col_idx = (
-                [self._cell_names.index(c) for c in cells]
+                _positions(cells, self._cell_names, "cell", layer)
                 if cells is not None
                 else slice(None)
             )
@@ -192,8 +195,13 @@ class Assay(KeyMixin):
 
     def _get_layer(self, layer: str):
         layers = {"counts": self.counts, "data": self.data, "scale_data": self.scale_data}
+        # The v3 layer is `scale_data`; `scale.data` is the v5 name, and Seurat's.
+        layer = "scale_data" if layer == "scale.data" else layer
         if layer not in layers:
-            raise KeyError(f"Layer '{layer}' not found. Choose from {list(layers)}.")
+            raise KeyError(
+                f"Layer '{layer}' not found. Choose from {list(layers)} "
+                f"('scale.data' is read as 'scale_data')."
+            )
         return layers[layer]
 
     def _set_layer(self, layer: str, value, features: Optional[list[str]] = None) -> None:
@@ -418,6 +426,19 @@ class Assay(KeyMixin):
 # ------------------------------------------------------------------
 # Factory
 # ------------------------------------------------------------------
+
+def _positions(names: list[str], within: list[str], kind: str, layer: str) -> list[int]:
+    """Positions of ``names`` in ``within``; a name not there is an error.
+    Repeated names give repeated positions, in the order asked."""
+    names = list(names)  # walked twice: a generator would be empty the second time
+    where = {n: i for i, n in enumerate(within)}
+    missing = [n for n in names if n not in where]
+    if missing:
+        raise KeyError(
+            f"{len(missing)} {kind}(s) not in layer {layer!r}, e.g. {missing[:3]}."
+        )
+    return [where[n] for n in names]
+
 
 def create_assay_object(
     counts=None,

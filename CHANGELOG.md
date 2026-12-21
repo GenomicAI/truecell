@@ -494,6 +494,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RunMixscape`'s loop on a fixed matrix, including the `min_cells` labelling
   and the case where the KO count equals `min_cells`. One mutant (an exact tie
   called NP) is equivalent: it needs the two densities to be equal to the bit.
+- **A v3 assay's `scale_data` read by gene name gave another gene's row (#192).**
+  `layer_data("scale_data", features=...)` on an object made with
+  `use_v5=False` looked rows up in the assay's full gene list. `scale_data`
+  holds only the scaled genes, so most names gave another gene's row or an
+  `IndexError`: 301 of 2,000 genes on PBMC 3k came back silently wrong. This
+  reached `fetch_data(layer="scale_data")` and `project_data` on a v3 object,
+  which also refused its default `layer="scale.data"`. Rows are now looked up
+  in the layer's own genes, and the v3 layer also answers to `"scale.data"`,
+  the v5 and Seurat name. A gene or cell the layer does not hold raises a
+  `KeyError` naming it (a missing name in `counts` or `data` raised
+  `ValueError` before). PCA, markers and plots read the whole layer and were
+  not affected.
 - **BREAKING: `run_mixscape` and `mixscape_lda` now use every DE gene, and
   `calc_perturb_sig` is Seurat's `PerturbDiff`.** `RunMixscape` and `PrepLDA`
   call `GetMissingPerturb` to compute the signature of any DE gene the `PRTB`
