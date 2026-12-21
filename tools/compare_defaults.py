@@ -18,6 +18,22 @@ equal Seurat's or appear in one of two tables below, with the reason:
 call time, :data:`KNOWN_DIVERGENCES` for a real difference kept on purpose or not
 yet fixed. An entry that stops describing a live difference is an error too, so
 neither table can quietly outlive what it excuses.
+
+Two more lists keep the comparison from going quiet where it cannot look:
+
+- :data:`UNEVALUATED` names every default written as an expression this does not
+  evaluate (``DefaultAssay(object)``, ``!return.neighbor``), with what it resolves
+  to. A new one fails the test until it is listed or the parser learns it.
+- ``tests/data/seurat_arguments_not_ported.json`` names every Seurat argument
+  with no truecell parameter, by function, with a reason where one is written.
+  A new one fails the test: map it to its truecell name in
+  :data:`FUNCTION_RENAMES`, or record it with ``--write-not-ported``. So does an
+  entry for an argument truecell has since ported: the change that ports it
+  removes the line, so its default is compared from then on, and a later rename
+  of it shows up as a new argument rather than going unread.
+
+    python tools/compare_defaults.py --not-ported         # list them
+    python tools/compare_defaults.py --write-not-ported   # rewrite the list
 """
 from __future__ import annotations
 
@@ -35,6 +51,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "tests" / "data" / "seurat_formals.json"
+NOT_PORTED = ROOT / "tests" / "data" / "seurat_arguments_not_ported.json"
 
 S, O = "Seurat", "SeuratObject"
 
@@ -72,7 +89,8 @@ FUNCTIONS: dict[str, tuple[str, ...]] = {
     "truecell.transfer_data": (f"{S}::TransferData",),
     "truecell.map_query": (f"{S}::MapQuery",),
     "truecell.project_umap": (f"{S}:::ProjectUMAP.Seurat", f"{S}:::ProjectUMAP.default"),
-    "truecell.add_module_score": (f"{S}::AddModuleScore",),
+    # The method: Seurat 6's AddModuleScore generic declares only (object, ...).
+    "truecell.add_module_score": (f"{S}:::AddModuleScore.Seurat",),
     "truecell.cell_cycle_scoring": (f"{S}::CellCycleScoring",),
     "truecell.hto_demux": (f"{S}::HTODemux",),
     "truecell.multiseq_demux": (f"{S}::MULTIseqDemux",),
@@ -131,12 +149,60 @@ FUNCTIONS: dict[str, tuple[str, ...]] = {
 #: ``a.b`` -> ``a_b``. Applied to every function.
 RENAMES: dict[str, str] = {"slot": "layer", "seed.use": "seed", "npcs": "n_pcs"}
 
+#: The deprecated aliases among :data:`RENAMES`: the only Seurat arguments that
+#: may land on the truecell name of another formal of the same function, as
+#: ``slot`` sits beside ``layer``. Any other overlap is a collision.
+DEPRECATED_ALIASES: frozenset[str] = frozenset({"slot"})
+
 #: Renames that hold for one function only, where the same R name means
 #: something else elsewhere.
 FUNCTION_RENAMES: dict[str, dict[str, str]] = {
     # MixscapeLDA's `assay` is the DE assay and `pc.assay` the signature assay;
     # truecell spells them `de_assay` and `assay`.
-    "truecell.mixscape_lda": {"assay": "de_assay", "pc.assay": "assay"},
+    "truecell.mixscape_lda": {"assay": "de_assay", "pc.assay": "assay", "npcs": "npcs",
+                              "nt.label": "nt_class"},
+    "truecell.sctransform": {"ncells": "n_cells", "variable.features.n": "n_features"},
+    "truecell.run_spca": {"npcs": "npcs"},
+    "truecell.run_tsne": {"dim.embed": "n_components"},
+    "truecell.find_multi_modal_neighbors": {"cross.contant.list": "cross_constant"},
+    "truecell.find_integration_anchors": {"object.list": "objects"},
+    "truecell.select_integration_features": {"object.list": "objects"},
+    "truecell.integrate_data": {"anchorset": "anchors", "new.assay.name": "new_assay"},
+    "truecell.integrate_embeddings": {"anchorset": "anchors", "reductions": "reduction",
+                                      "new.reduction.name": "new_reduction"},
+    "truecell.find_transfer_anchors": {"features": "anchor_features"},
+    "truecell.transfer_data": {"anchorset": "anchors"},
+    "truecell.map_query": {"anchorset": "anchors"},
+    "truecell.project_umap": {"reference.reduction": "reduction",
+                              "reduction.model": "umap_reduction"},
+    "truecell.project_data": {"sketched.reduction": "reduction", "umap.model": "umap_reduction"},
+    "truecell.calc_perturb_sig": {"gd.class": "labels", "nt.cell.class": "nt_class",
+                                  "new.assay.name": "new_assay"},
+    "truecell.run_mixscape": {"nt.class.name": "nt_class", "new.class.name": "new_class"},
+    "truecell.aggregate_expression": {"return.seurat": "return_object"},
+    "truecell.average_expression": {"return.seurat": "return_object"},
+    "truecell.load_xenium": {"data.dir": "path"},
+    "truecell.load_visium": {"data.dir": "path", "filter.matrix": "filter_by_tissue",
+                             "slice": "slice_name", "image.name": "image_resolution"},
+    "truecell.load_cosmx": {"data.dir": "path"},
+    "truecell.load_merscope": {"data.dir": "path"},
+    "truecell.build_niche_assay": {"fov": "image", "neighbors.k": "k", "niches.k": "niches",
+                                   "assay": "assay_name"},
+    "truecell.find_spatially_variable_features": {"selection.method": "method"},
+    "truecell.viz_dim_loadings": {"nfeatures": "n_features"},
+    # The colours given per group: Seurat's `cols` and `group.colors`.
+    "truecell.dim_plot": {"cols": "palette"},
+    "truecell.vln_plot": {"cols": "palette"},
+    "truecell.ridge_plot": {"cols": "palette"},
+    "truecell.feature_scatter": {"cols": "palette"},
+    "truecell.do_heatmap": {"group.colors": "palette"},
+    # The colour scale of a feature.
+    "truecell.feature_plot": {"cols": "colormap"},
+    "truecell.image_dim_plot": {"fov": "image"},
+    "truecell.image_feature_plot": {"features": "feature", "fov": "image", "cols": "cmap"},
+    "truecell.spatial_dim_plot": {"images": "image", "image.scale": "resolution"},
+    "truecell.spatial_feature_plot": {"features": "feature", "images": "image",
+                                      "image.scale": "resolution"},
 }
 
 #: Arguments that change what is printed, never what is computed.
@@ -167,6 +233,16 @@ EQUIVALENT: dict[tuple[str, str], str] = {
         "None groups by the active identities, which is what Seurat's 'ident' names.",
     ("truecell.load_visium", "image"):
         "Seurat's NULL reads the bundle's tissue image; truecell's True does the same.",
+    ("truecell.load_visium", "image_resolution"):
+        "'lowres' reads spatial/tissue_lowres_image.png, the file Seurat's image.name names.",
+    ("truecell.feature_plot", "min_cutoff"):
+        "None sets no lower cutoff, so the scale starts at the feature's minimum, as "
+        "Seurat's NA does (#209).",
+    ("truecell.feature_plot", "max_cutoff"):
+        "None sets no upper cutoff, which is what Seurat's NA means.",
+    ("truecell.find_transfer_anchors", "k_filter"):
+        "None skips the anchor filter, as Seurat's NA does (FindAnchors tests "
+        "!is.na(k.filter)).",
 }
 
 #: (function, argument) -> why truecell's default differs from Seurat's.
@@ -206,6 +282,20 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     ("truecell.map_query", "reduction_model"):
         "Seurat's NULL skips the UMAP projection; truecell projects onto 'umap' "
         "unless told otherwise.",
+    ("truecell.project_data", "umap_reduction"):
+        "Seurat's NULL skips the UMAP projection; truecell projects the sketch's "
+        "'umap' when it holds a fitted model, unless project_umap=False.",
+    ("truecell.calc_perturb_sig", "labels"):
+        "Seurat names 'guide_ID'; truecell names 'gene', the column the Mixscape "
+        "vignette passes as gd.class.",
+    ("truecell.spatial_dim_plot", "resolution"):
+        "Seurat's 'lowres' scales the spots to the low-resolution image; truecell's "
+        "None scales them to the image load_visium read, which is that one unless "
+        "image_resolution='hires' was passed or the bundle has no low-resolution image.",
+    ("truecell.spatial_feature_plot", "resolution"):
+        "Seurat's 'lowres' scales the spots to the low-resolution image; truecell's "
+        "None scales them to the image load_visium read, which is that one unless "
+        "image_resolution='hires' was passed or the bundle has no low-resolution image.",
 
     # -- Arguments Seurat gives a default and truecell requires.
     ("truecell.find_markers", "ident_1"):
@@ -223,6 +313,12 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     ("truecell.do_heatmap", "features"):
         "Seurat's NULL falls back to VariableFeatures(object); truecell requires "
         "the features.",
+    ("truecell.find_integration_anchors", "objects"):
+        "Seurat's NULL fails (FindIntegrationAnchors() stops on its first index); "
+        "required in both.",
+    ("truecell.integrate_embeddings", "reduction"):
+        "Seurat's reductions = NULL stops ('number of cells in the reduction "
+        "provided (0)'); required in both.",
 
     # -- Plotting choices, kept by decision (2026-09-12). ggplot2 sizes points in
     #    millimetres and matplotlib in points squared, so no size compares.
@@ -253,9 +349,43 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
     ("truecell.spatial_feature_plot", "alpha"):
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
+
+    # -- Not yet fixed.
     ("truecell.variable_feature_plot", "log"):
-        "Seurat's NULL uses a log axis only for vst or SCT variance columns; truecell "
-        "always does.",
+        "Not yet fixed (#211): Seurat's NULL draws a log10 x-axis for vst and SCT "
+        "statistics; truecell's True is overruled to a linear axis for vst and mvp, "
+        "and holds only when neither statistic is stored.",
+    ("truecell.viz_dim_loadings", "n_features"):
+        "Not yet fixed (#281): truecell's 15 counts per direction, 15 most positive and 15 "
+        "most negative, which is Seurat's balanced = TRUE; Seurat's default "
+        "(balanced = FALSE) shows the 30 largest by magnitude.",
+    ("truecell.find_spatially_variable_features", "method"):
+        "Not yet fixed (#282): match.arg makes Seurat's default 'markvariogram', the first "
+        "choice; truecell defaults to 'moransi'.",
+}
+
+#: (function, argument) -> what a Seurat default written as an expression this
+#: comparison does not evaluate resolves to, and how truecell's compares. A new
+#: one fails the test, so no default goes unread without a line here.
+UNEVALUATED: dict[tuple[str, str], str] = {
+    ("truecell.sctransform", "clip_range"):
+        "c(-sqrt(ncol/30), sqrt(ncol/30)): truecell's None clips at the same "
+        "+-sqrt(N/30) for N cells.",
+    ("truecell.run_umap", "assay"):
+        "DefaultAssay(object): truecell's None is the active assay.",
+    ("truecell.find_neighbors", "compute_snn"):
+        "!return.neighbor: truecell's None becomes not return_neighbor.",
+    ("truecell.map_query", "projectumap_args"):
+        "list(): truecell's None passes no arguments either.",
+    ("truecell.multiseq_demux", "qrange"):
+        "seq(0.1, 0.9, by = 0.05): truecell's None sweeps the same 17 quantiles.",
+    # Plotting choices, as the ones in KNOWN_DIVERGENCES: these differ.
+    ("truecell.feature_plot", "colormap"):
+        "if (blend) ... else c('lightgrey', 'blue'): lightgrey to blue for one feature; "
+        "truecell's 'YlOrRd' is another colour scale, a plotting choice.",
+    ("truecell.image_feature_plot", "cmap"):
+        "if (isTRUE(blend)) ... else c('lightgrey', 'firebrick1'): lightgrey to red for "
+        "one feature; truecell's 'viridis' is another colour scale, a plotting choice.",
 }
 
 
@@ -283,9 +413,26 @@ class Seq:
 
 @dataclass(frozen=True)
 class Choice:
-    """``c("a", "b")``: an argument resolved by ``match.arg``, whose default is ``"a"``."""
+    """``c("a", "b")``: an argument resolved by ``match.arg``, whose default is ``"a"``,
+    or a vector of strings, which a Python default can give whole as a tuple."""
 
-    first: str
+    items: tuple[str, ...]
+
+    @property
+    def first(self) -> str:
+        return self.items[0]
+
+
+class _NotAvailable:
+    """R's ``NA``. It equals no Python default: ``None`` meaning "no value" is the
+    usual reading, but whether it means what Seurat's ``NA`` does is for
+    :data:`EQUIVALENT` to say."""
+
+    def __repr__(self) -> str:
+        return "NA"
+
+
+NA = _NotAvailable()
 
 
 def _split_top_level(text: str) -> list[str]:
@@ -325,7 +472,8 @@ def r_value(text: str | None):
         return _MISSING
     text = text.strip()
     literals = {"TRUE": True, "T": True, "FALSE": False, "F": False, "NULL": None,
-                "Inf": math.inf, "-Inf": -math.inf}
+                "Inf": math.inf, "-Inf": -math.inf, "NA": NA, "NA_integer_": NA,
+                "NA_real_": NA, "NA_character_": NA}
     if text in literals:
         return literals[text]
     if (m := re.fullmatch(r'"(.*)"', text)):
@@ -340,7 +488,7 @@ def r_value(text: str | None):
     if (m := re.fullmatch(r"c\((.*)\)", text)):
         items = [r_value(x) for x in _split_top_level(m.group(1))]
         if items and all(isinstance(x, str) for x in items):
-            return Choice(items[0])
+            return Choice(tuple(items))
         if items and all(isinstance(x, (bool, float)) for x in items):
             return tuple(items)
     return Unparsed(text)
@@ -359,12 +507,14 @@ def py_value(default):
     if isinstance(default, (tuple, list)) and all(
             isinstance(x, (int, float)) and not isinstance(x, bool) for x in default):
         return tuple(float(x) for x in default)
+    if isinstance(default, (tuple, list)) and default and all(isinstance(x, str) for x in default):
+        return tuple(default)
     return Unparsed(repr(default))
 
 
 def _same(r, py) -> bool:
     if isinstance(r, Choice):
-        r = r.first
+        r = r.items if isinstance(py, tuple) else r.first
     if isinstance(r, Seq):
         if isinstance(py, float):
             # A count: truecell's `dims=30` means the first 30, Seurat's 1:30.
@@ -409,16 +559,21 @@ def load_reference(path: Path = REFERENCE) -> dict:
     return json.loads(Path(path).read_text())
 
 
-def compare(reference: dict) -> tuple[list[Mismatch], dict[str, int]]:
-    """Every shared argument whose defaults differ, plus counts of what was skipped.
+def compare(reference: dict) -> tuple[list[Mismatch], dict]:
+    """Every shared argument whose defaults differ, plus what was not compared.
 
     Not a mismatch: an argument only one side has, a default truecell supplies
     where R has none (a call that runs in R already passes it), and a default
-    either side spells in a form this does not evaluate.
+    either side spells in a form this does not evaluate. The last two kinds are
+    returned by name in ``stats``: ``"unevaluated"`` holds ``(function,
+    argument, R default, truecell default)`` for each default not evaluated, and
+    ``"not_ported"`` ``(function, R argument)`` for each Seurat argument with no
+    truecell parameter.
     """
     formals = reference["functions"]
     mismatches: list[Mismatch] = []
-    stats = {"functions": 0, "compared": 0, "unparsed": 0}
+    stats: dict = {"functions": 0, "compared": 0, "unparsed": 0,
+                   "unevaluated": [], "not_ported": [], "collisions": []}
     for dotted, specs in FUNCTIONS.items():
         params = inspect.signature(_python_function(dotted)).parameters
         merged: dict[str, str | None] = {}
@@ -430,22 +585,25 @@ def compare(reference: dict) -> tuple[list[Mismatch], dict[str, int]]:
         stats["functions"] += 1
         renames = {**RENAMES, **FUNCTION_RENAMES.get(dotted, {})}
         target = {name: renames.get(name, name.replace(".", "_").lower()) for name in merged}
+        stats["collisions"] += _collisions(dotted, merged, target, renames, params)
         for r_name, text in merged.items():
             if r_name in ("...", "object") or r_name in IGNORED:
                 continue
             py_name = target[r_name]
             if py_name not in params:
+                stats["not_ported"].append((dotted, r_name))
                 continue
-            if r_name in renames and any(
-                    other not in renames and target[other] == py_name for other in merged):
+            if _is_alias(r_name, merged, target, renames):
                 # A renamed alias beside the formal it renames, as the deprecated
                 # `slot` sits beside `layer`: the real formal holds the default.
                 continue
             r, py = r_value(text), py_value(params[py_name].default)
+            if r is _MISSING:
+                continue
             if isinstance(r, Unparsed) or isinstance(py, Unparsed):
                 stats["unparsed"] += 1
-                continue
-            if r is _MISSING:
+                stats["unevaluated"].append(
+                    (dotted, py_name, text, repr(params[py_name].default)))
                 continue
             stats["compared"] += 1
             py_text = repr(params[py_name].default)
@@ -454,6 +612,26 @@ def compare(reference: dict) -> tuple[list[Mismatch], dict[str, int]]:
             elif not _same(r, py):
                 mismatches.append(Mismatch(dotted, py_name, text, py_text, "different"))
     return mismatches, stats
+
+
+def _is_alias(r_name: str, merged: dict, target: dict, renames: dict) -> bool:
+    """``r_name`` is a :data:`DEPRECATED_ALIASES` alias beside the formal it renames."""
+    return r_name in DEPRECATED_ALIASES and renames[r_name] == RENAMES.get(r_name) and any(
+        other not in renames and target[other] == target[r_name] for other in merged)
+
+
+def _collisions(dotted: str, merged: dict, target: dict, renames: dict,
+                params) -> list[tuple[str, str, tuple[str, ...]]]:
+    """truecell parameters that two Seurat arguments map to, other than an alias
+    beside its formal. A rename that lands on another formal's name would
+    otherwise leave one of the two unread."""
+    by_target: dict[str, list[str]] = {}
+    for r_name in merged:
+        if r_name in ("...", "object") or r_name in IGNORED or target[r_name] not in params:
+            continue
+        by_target.setdefault(target[r_name], []).append(r_name)
+    return [(dotted, py_name, tuple(names)) for py_name, names in sorted(by_target.items())
+            if len([n for n in names if not _is_alias(n, merged, target, renames)]) > 1]
 
 
 def missing_functions(reference: dict) -> list[str]:
@@ -477,6 +655,52 @@ def stale(mismatches: list[Mismatch]) -> list[tuple[str, str]]:
     return sorted(k for k in (*EQUIVALENT, *KNOWN_DIVERGENCES) if k not in live)
 
 
+def unlisted_unevaluated(stats: dict) -> list[tuple[str, str, str, str]]:
+    """Defaults this does not evaluate that :data:`UNEVALUATED` does not name."""
+    return [u for u in stats["unevaluated"] if (u[0], u[1]) not in UNEVALUATED]
+
+
+def stale_unevaluated(stats: dict) -> list[tuple[str, str]]:
+    """:data:`UNEVALUATED` entries for a default that is now evaluated, or gone."""
+    live = {(u[0], u[1]) for u in stats["unevaluated"]}
+    return sorted(k for k in UNEVALUATED if k not in live)
+
+
+def load_not_ported(path: Path = NOT_PORTED) -> dict[str, dict[str, str | None]]:
+    """The recorded Seurat arguments with no truecell parameter, with any reason."""
+    return json.loads(Path(path).read_text()) if Path(path).exists() else {}
+
+
+def not_ported_changes(reference: dict, stats: dict, recorded: dict) -> dict[str, list]:
+    """How the live arguments without a counterpart differ from the recorded list.
+
+    ``"new"``: not recorded. ``"unknown"``: recorded for an argument the
+    function's Seurat formals do not have. ``"ported"``: recorded, but truecell
+    now has the parameter. Each fails the test. A ported entry left in place
+    would let a later rename of the parameter pass unread, as the old name would
+    still be on the list.
+    """
+    live = set(stats["not_ported"])
+    listed = {(f, a) for f, args in recorded.items() for a in args}
+    formals = reference["functions"]
+    declared = {f: {a for spec in FUNCTIONS.get(f, ()) if isinstance(formals.get(spec), dict)
+                    for a in formals[spec]} for f in recorded}
+    gone = listed - live
+    return {"new": sorted(live - listed),
+            "unknown": sorted(k for k in gone if k[1] not in declared[k[0]]),
+            "ported": sorted(k for k in gone if k[1] in declared[k[0]])}
+
+
+def write_not_ported(stats: dict, path: Path = NOT_PORTED) -> None:
+    """Rewrite the list from the live comparison, keeping every recorded reason."""
+    recorded = load_not_ported(path)
+    out: dict[str, dict[str, str | None]] = {}
+    for function, argument in stats["not_ported"]:
+        out.setdefault(function, {})[argument] = recorded.get(function, {}).get(argument)
+    out = {f: dict(sorted(args.items())) for f, args in sorted(out.items())}
+    Path(path).write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n")
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -496,14 +720,33 @@ def main(argv: list[str] | None = None) -> int:
                         help="re-dump Seurat's formals into tests/data (needs R)")
     parser.add_argument("--all", action="store_true",
                         help="also list the explained differences")
+    parser.add_argument("--not-ported", action="store_true",
+                        help="list the Seurat arguments truecell has no parameter for")
+    parser.add_argument("--write-not-ported", action="store_true",
+                        help="rewrite tests/data/seurat_arguments_not_ported.json")
     args = parser.parse_args(argv)
     if args.refresh:
         refresh()
     reference = load_reference()
     mismatches, stats = compare(reference)
+    if args.write_not_ported:
+        write_not_ported(stats)
+    recorded = load_not_ported()
+    changes = not_ported_changes(reference, stats, recorded)
     print(f"Seurat {reference['seurat']} / SeuratObject {reference['seurat_object']}: "
           f"{stats['functions']} functions, {stats['compared']} defaults compared, "
-          f"{stats['unparsed']} not evaluated")
+          f"{stats['unparsed']} not evaluated, {len(stats['not_ported'])} Seurat "
+          f"arguments with no truecell parameter")
+    if args.all:
+        for function, argument, r_text, py_text in stats["unevaluated"]:
+            why = UNEVALUATED.get((function, argument), "(not listed)")
+            print(f"  unevaluated {function.split('.')[-1]}({argument}): Seurat {r_text}, "
+                  f"truecell {py_text}\n              {why}")
+    if args.not_ported:
+        for function, argument in stats["not_ported"]:
+            reason = recorded.get(function, {}).get(argument)
+            print(f"  not ported  {function.split('.')[-1]}({argument})"
+                  + (f": {reason}" if reason else ""))
     problems = missing_functions(reference)
     for problem in problems:
         print(f"  NOT FOUND   {problem}")
@@ -516,7 +759,28 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  UNEXPLAINED {m}")
     for key in stale(mismatches):
         print(f"  STALE       {key[0].split('.')[-1]}({key[1]}) no longer differs; remove its entry")
-    bad = len(unexplained(mismatches)) + len(stale(mismatches)) + len(problems)
+    for function, argument, r_text, py_text in unlisted_unevaluated(stats):
+        print(f"  UNREAD      {function.split('.')[-1]}({argument}): Seurat {r_text}, truecell "
+              f"{py_text}; teach r_value() to read it, or say what it is in UNEVALUATED")
+    for key in stale_unevaluated(stats):
+        print(f"  STALE       {key[0].split('.')[-1]}({key[1]}) is evaluated now; "
+              f"remove it from UNEVALUATED")
+    for key in changes["new"]:
+        print(f"  NEW ARG     {key[0].split('.')[-1]}({key[1]}) has no truecell parameter; map it "
+              f"in FUNCTION_RENAMES or record it with --write-not-ported")
+    for key in changes["unknown"]:
+        print(f"  NO SUCH ARG {key[0].split('.')[-1]}({key[1]}) is listed as not ported but "
+              f"Seurat has no such argument; run --write-not-ported")
+    for key in changes["ported"]:
+        print(f"  PORTED      {key[0].split('.')[-1]}({key[1]}) has a truecell parameter now; "
+              f"run --write-not-ported to remove it from the list")
+    for function, py_name, r_names in stats["collisions"]:
+        print(f"  COLLISION   {function.split('.')[-1]}: {', '.join(r_names)} all map to "
+              f"{py_name}; fix FUNCTION_RENAMES")
+    bad = (len(unexplained(mismatches)) + len(stale(mismatches)) + len(problems)
+           + len(unlisted_unevaluated(stats)) + len(stale_unevaluated(stats))
+           + len(changes["new"]) + len(changes["unknown"]) + len(changes["ported"])
+           + len(stats["collisions"]))
     print(f"{len(mismatches)} differences, {len(mismatches) - len(unexplained(mismatches))} explained, "
           f"{bad} problem(s)")
     return 1 if bad else 0

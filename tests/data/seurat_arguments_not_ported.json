@@ -1,0 +1,515 @@
+{
+  "truecell.add_module_score": {
+    "k": "Seurat 6 stops on k = TRUE ('argument 'k' is not used (yet)'); the default FALSE is the only path that runs, and truecell ports it."
+  },
+  "truecell.aggregate_expression": {
+    "add.ident": null,
+    "margin": null
+  },
+  "truecell.average_expression": {
+    "add.ident": null
+  },
+  "truecell.build_niche_assay": {
+    "cluster.name": null
+  },
+  "truecell.create_assay5_object": {
+    "csum": null,
+    "fsum": null
+  },
+  "truecell.create_assay_object": {
+    "check.matrix": null
+  },
+  "truecell.diet_truecell": {
+    "counts": null,
+    "data": null,
+    "scale.data": null
+  },
+  "truecell.dim_heatmap": {
+    "assays": null,
+    "combine": null,
+    "disp.max": null,
+    "disp.min": null,
+    "fast": null,
+    "legend.position": null,
+    "nfeatures": "Not ported: truecell always shows the 10 highest- and 10 lowest-loading genes, 20 in all; Seurat's default nfeatures = 30 shows 15 of each.",
+    "projected": null,
+    "raster": null,
+    "slot": null
+  },
+  "truecell.dim_plot": {
+    "cells": null,
+    "cells.highlight": null,
+    "cols.highlight": null,
+    "combine": null,
+    "dims": null,
+    "label.box": null,
+    "label.color": null,
+    "label.size.cutoff": null,
+    "na.value": null,
+    "order": null,
+    "raster.dpi": null,
+    "seed": null,
+    "shape.by": null,
+    "shuffle": null,
+    "sizes.highlight": null,
+    "stroke.size": null
+  },
+  "truecell.do_heatmap": {
+    "angle": null,
+    "combine": null,
+    "draw.lines": null,
+    "group.bar": null,
+    "group.bar.height": null,
+    "hjust": null,
+    "lines.width": null,
+    "raster": null,
+    "size": null,
+    "vjust": null
+  },
+  "truecell.dot_plot": {
+    "cluster.idents": null,
+    "idents": null,
+    "scale.by": null,
+    "scale.max": null,
+    "scale.min": null,
+    "split.by": null
+  },
+  "truecell.elbow_plot": {
+    "plot_type": null
+  },
+  "truecell.feature_plot": {
+    "alpha": null,
+    "blend": null,
+    "blend.threshold": null,
+    "by.col": null,
+    "cells": null,
+    "combine": null,
+    "coord.fixed": null,
+    "dims": null,
+    "interactive": null,
+    "keep.scale": null,
+    "label": null,
+    "label.color": null,
+    "label.size": null,
+    "raster.dpi": null,
+    "repel": null,
+    "shape.by": null,
+    "sort.cell": null,
+    "stroke.size": null
+  },
+  "truecell.feature_scatter": {
+    "cells": null,
+    "combine": null,
+    "jitter": null,
+    "log": null,
+    "ncol": null,
+    "plot.cor": null,
+    "raster.dpi": null,
+    "seed": null,
+    "shape.by": null,
+    "shuffle": null,
+    "smooth": null,
+    "span": null,
+    "split.by": null
+  },
+  "truecell.find_all_markers": {
+    "base": null,
+    "densify": null,
+    "fc.name": null,
+    "features": null,
+    "group.by": null,
+    "latent.vars": null,
+    "mean.fxn": null,
+    "min.cells.feature": null,
+    "min.cells.group": null,
+    "min.diff.pct": null,
+    "node": null
+  },
+  "truecell.find_clusters": {
+    "edge.file.name": null,
+    "initial.membership": null,
+    "leiden_method": null,
+    "leiden_objective_function": null,
+    "method": null,
+    "node.sizes": null,
+    "temp.file.location": null
+  },
+  "truecell.find_conserved_markers": {
+    "cells.1": null,
+    "cells.2": null,
+    "densify": null,
+    "fc.results": null,
+    "group.by": null,
+    "latent.vars": null,
+    "max.cells.per.ident": null,
+    "meta.method": null,
+    "min.cells.feature": null,
+    "min.cells.group": null,
+    "min.diff.pct": null,
+    "random.seed": null,
+    "reduction": null,
+    "subset.ident": null
+  },
+  "truecell.find_integration_anchors": {
+    "assay": null,
+    "eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "l2.norm": null,
+    "max.features": null,
+    "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "normalization.method": null,
+    "sct.clip.range": null,
+    "svd.method": null
+  },
+  "truecell.find_markers": {
+    "cells.1": null,
+    "cells.2": null,
+    "densify": null,
+    "fc.results": null,
+    "group.by": null,
+    "min.cells.feature": null,
+    "min.cells.group": null,
+    "min.diff.pct": null,
+    "reduction": null,
+    "subset.ident": null
+  },
+  "truecell.find_multi_modal_neighbors": {
+    "modality.weight": null,
+    "modality.weight.name": null,
+    "return.intermediate": null,
+    "weighted.nn.name": null
+  },
+  "truecell.find_neighbors": {
+    "annoy.metric": "truecell always searches by Euclidean distance, Seurat's default metric; no other metric is ported to find_neighbors (project_umap takes annoy_metric).",
+    "cache.index": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "distance.matrix": null,
+    "do.plot": "Only prints or plots; changes nothing computed.",
+    "features": null,
+    "index": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "l2.norm": null,
+    "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "nn.eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "query": null
+  },
+  "truecell.find_spatially_variable_features": {
+    "nfeatures": null,
+    "spatial.location": null,
+    "x.cuts": null,
+    "y.cuts": null
+  },
+  "truecell.find_transfer_anchors": {
+    "approx.pca": null,
+    "eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "mapping.score.k": null,
+    "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "normalization.method": null,
+    "npcs": null,
+    "project.query": null,
+    "query.assay": null,
+    "recompute.residuals": null,
+    "reference.assay": null,
+    "reference.neighbors": null,
+    "reference.reduction": null
+  },
+  "truecell.find_variable_features": {
+    "clip.max": null,
+    "dispersion.function": null,
+    "loess.span": null,
+    "mean.function": null,
+    "method": null
+  },
+  "truecell.hvf_info": {
+    "selection.method": null
+  },
+  "truecell.image_dim_plot": {
+    "alpha": null,
+    "axes": null,
+    "border.color": null,
+    "border.size": null,
+    "boundaries": null,
+    "cells": null,
+    "combine": null,
+    "coord.fixed": null,
+    "crop": null,
+    "dark.background": null,
+    "flip_xy": null,
+    "molecules": null,
+    "mols.alpha": null,
+    "mols.cols": null,
+    "mols.size": null,
+    "na.value": null,
+    "nmols": null,
+    "overlap": null,
+    "shuffle.cols": null,
+    "split.by": null
+  },
+  "truecell.image_feature_plot": {
+    "alpha": null,
+    "axes": null,
+    "blend": null,
+    "blend.threshold": null,
+    "border.color": null,
+    "border.size": null,
+    "boundaries": null,
+    "cells": null,
+    "combine": null,
+    "coord.fixed": null,
+    "crop": null,
+    "dark.background": null,
+    "flip_xy": null,
+    "max.cutoff": null,
+    "min.cutoff": null,
+    "molecules": null,
+    "mols.cols": null,
+    "mols.size": null,
+    "nmols": null,
+    "overlap": null,
+    "scale": null,
+    "split.by": null
+  },
+  "truecell.integrate_data": {
+    "dims": null,
+    "eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "features": null,
+    "features.to.integrate": null,
+    "normalization.method": null,
+    "preserve.order": null,
+    "sample.tree": null,
+    "weight.reduction": null
+  },
+  "truecell.integrate_embeddings": {
+    "preserve.order": null,
+    "sample.tree": null,
+    "weight.reduction": null
+  },
+  "truecell.integrate_layers": {
+    "features": null,
+    "layers": null,
+    "scale.layer": null
+  },
+  "truecell.jack_straw": {
+    "assay": null,
+    "maxit": null
+  },
+  "truecell.leverage_score": {
+    "method": null,
+    "over.write": null,
+    "vf.method": null
+  },
+  "truecell.load_merscope": {
+    "z": null
+  },
+  "truecell.load_visium": {
+    "bin.size": null,
+    "compact": null,
+    "segmentation.type": null,
+    "to.upper": null
+  },
+  "truecell.load_xenium": {
+    "cell.centroids": null,
+    "flip.xy": null,
+    "genes": null,
+    "molecule.coordinates": null,
+    "mols.qv.threshold": null,
+    "region": null,
+    "segmentations": null
+  },
+  "truecell.map_query": {
+    "integrateembeddings.args": null,
+    "query": null,
+    "query.dims": null,
+    "reference": null,
+    "reference.dims": null,
+    "store.weights": null,
+    "transferdata.args": null
+  },
+  "truecell.mixscape_heatmap": {
+    "group.by": null
+  },
+  "truecell.mixscape_lda": {
+    "ndims.print": "Only prints or plots; changes nothing computed.",
+    "nfeatures.print": "Only prints or plots; changes nothing computed."
+  },
+  "truecell.normalize_data": {
+    "cmargin": null
+  },
+  "truecell.percentage_feature_set": {
+    "features": null
+  },
+  "truecell.project_data": {
+    "assay": null,
+    "normalization.method": null,
+    "recompute.neighbors": null,
+    "recompute.weights": null,
+    "sketched.assay": null
+  },
+  "truecell.project_umap": {
+    "cache.index": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "index": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "l2.norm": null,
+    "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "neighbor.name": null,
+    "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "query.dims": "truecell's dims names one set for both sides. Seurat's query.dims = NULL takes every dimension of the query reduction; truecell's None takes the dimensions a query_reduction records in misc['ref.dims'], else those the UMAP model was trained on, the same set when it was fit on all of them.",
+    "reference.dims": "truecell's dims names one set for both sides, as Seurat's reference.dims = NULL does by falling back to query.dims."
+  },
+  "truecell.ridge_plot": {
+    "combine": null,
+    "fill.by": null,
+    "idents": null,
+    "log": null,
+    "same.y.lims": null,
+    "sort": null,
+    "stack": null,
+    "y.max": null
+  },
+  "truecell.run_ica": {
+    "ica.function": null,
+    "ndims.print": "Only prints or plots; changes nothing computed.",
+    "nfeatures.print": "Only prints or plots; changes nothing computed.",
+    "rev.ica": null
+  },
+  "truecell.run_mixscape": {
+    "fine.mode": null,
+    "fine.mode.labels": null,
+    "split.by": null
+  },
+  "truecell.run_pca": {
+    "approx": null,
+    "ndims.print": "Only prints or plots; changes nothing computed.",
+    "nfeatures.print": "Only prints or plots; changes nothing computed.",
+    "rev.pca": null,
+    "weight.by.var": null
+  },
+  "truecell.run_tsne": {
+    "cells": null,
+    "distance.matrix": null,
+    "features": null,
+    "tsne.method": null
+  },
+  "truecell.run_umap": {
+    "a": null,
+    "angular.rp.forest": null,
+    "b": null,
+    "dens.frac": null,
+    "dens.lambda": null,
+    "dens.var.shift": null,
+    "densmap": null,
+    "features": null,
+    "learning.rate": null,
+    "local.connectivity": null,
+    "metric.kwds": null,
+    "n.epochs": null,
+    "negative.sample.rate": null,
+    "nn.name": null,
+    "reduction.model": null,
+    "repulsion.strength": null,
+    "return.model": null,
+    "set.op.mix.ratio": null,
+    "slot": null,
+    "spread": null,
+    "umap.method": null,
+    "uwot.approx_pow": null,
+    "uwot.init": null,
+    "uwot.sgd": null
+  },
+  "truecell.scale_data": {
+    "block.size": null,
+    "latent.data": null,
+    "min.cells.to.block": null,
+    "model.use": null,
+    "split.by": null,
+    "use.umi": null
+  },
+  "truecell.score_jackstraw": {
+    "do.plot": "Only prints or plots; changes nothing computed."
+  },
+  "truecell.sctransform": {
+    "cell.attr": null,
+    "conserve.memory": null,
+    "defer.residual.matrix": null,
+    "do.correct.umi": null,
+    "do.scale": null,
+    "latent.data": null,
+    "reference.SCT.model": null,
+    "residual.features": null,
+    "return.only.var.genes": null,
+    "variable.features.rv.th": null
+  },
+  "truecell.sketch_data": {
+    "cast": null,
+    "over.write": null
+  },
+  "truecell.spatial_dim_plot": {
+    "cells.highlight": null,
+    "cols.highlight": null,
+    "combine": null,
+    "facet.highlight": null,
+    "information": null,
+    "interactive": null,
+    "label": null,
+    "label.box": null,
+    "label.color": null,
+    "label.size": null,
+    "plot_segmentations": null,
+    "repel": null,
+    "shape": null,
+    "stroke": null,
+    "stroke.alpha": null
+  },
+  "truecell.spatial_feature_plot": {
+    "combine": null,
+    "information": null,
+    "interactive": null,
+    "keep.scale": null,
+    "max.cutoff": null,
+    "min.cutoff": null,
+    "plot_segmentations": null,
+    "shape": null,
+    "stroke": null,
+    "stroke.alpha": null
+  },
+  "truecell.transfer_data": {
+    "dims": null,
+    "eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
+    "only.weights": null,
+    "prediction.assay": null,
+    "query": null,
+    "query.assay": null,
+    "reference": null,
+    "slot": null,
+    "store.weights": null,
+    "weight.reduction": null
+  },
+  "truecell.variable_feature_plot": {
+    "cols": null,
+    "pt.size": null,
+    "raster.dpi": null,
+    "selection.method": null
+  },
+  "truecell.viz_dim_loadings": {
+    "balanced": null,
+    "col": null,
+    "combine": null,
+    "projected": null
+  },
+  "truecell.vln_plot": {
+    "add.noise": null,
+    "adjust": null,
+    "alpha": null,
+    "combine": null,
+    "fill.by": null,
+    "flip": null,
+    "idents": null,
+    "log": null,
+    "raster.dpi": null,
+    "same.y.lims": null,
+    "sort": null,
+    "split.plot": null,
+    "stack": null,
+    "y.max": null
+  }
+}

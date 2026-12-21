@@ -3,6 +3,20 @@
   "seurat_object": "5.4.0",
   "r": "4.6.1",
   "functions": {
+    "Seurat:::AddModuleScore.Seurat": {
+      "object": null,
+      "features": null,
+      "pool": "NULL",
+      "nbin": "24",
+      "ctrl": "100",
+      "k": "FALSE",
+      "assay": "NULL",
+      "name": "\"Cluster\"",
+      "seed": "1",
+      "search": "FALSE",
+      "slot": "\"data\"",
+      "...": null
+    },
     "Seurat:::FindClusters.Seurat": {
       "object": null,
       "graph.name": "NULL",
@@ -519,10 +533,6 @@
       "dims": "1:5",
       "score.thresh": "1e-05",
       "do.plot": "FALSE",
-      "...": null
-    },
-    "Seurat::AddModuleScore": {
-      "object": null,
       "...": null
     },
     "Seurat::AggregateExpression": {
