@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import warnings
 from typing import Any, Optional, Union, cast
 
@@ -19,6 +20,13 @@ from .spatial.fov import FOV
 _VERSION = Version("5.4.0")
 
 AnyAssay = Union[Assay, Assay5]
+
+
+def _ident_text(value: Any) -> str:
+    """An identity as R's ``as.character`` writes it: ``0.0`` is ``"0"``."""
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return str(int(value))
+    return str(value)
 
 
 class Truecell:
@@ -253,6 +261,23 @@ class Truecell:
         metadata: Union[pd.DataFrame, pd.Series, dict],
         col_name: Optional[str] = None,
     ) -> "Truecell":
+        """Add per-cell metadata, as Seurat's ``AddMetaData``.
+
+        A Series, dict or DataFrame is matched to the cells by name; a cell it
+        does not name gets a missing value, as in Seurat. One that names no
+        cell at all raises, as Seurat stops ("No cell overlap between new meta
+        data and Seurat object"): it added a column of missing values. A list
+        or array is added by position, one entry per cell.
+        """
+        if isinstance(metadata, (pd.Series, pd.DataFrame, dict)):
+            names = list(metadata.keys() if isinstance(metadata, dict) else metadata.index)
+            if set(self.meta_data.index).isdisjoint(names):
+                raise ValueError(
+                    "No cell overlap between new meta data and the object: none of "
+                    f"its {len(names)} names is a cell name (e.g. "
+                    f"{list(names)[:3]}). Pass a list or array to add values by "
+                    f"position."
+                )
         if isinstance(metadata, pd.Series):
             if col_name is None:
                 col_name = metadata.name or "metadata"
@@ -295,6 +320,14 @@ class Truecell:
         layer: Optional[str] = None,
     ) -> pd.DataFrame:
         cells = cells or self.cell_names()
+        if any(v in self.reductions or self._reduction_column(v) is not None
+               for v in vars if v not in self.meta_data.columns):
+            # A reduction lacking a cell gives it NaN; a cell the object lacks is
+            # a mistake, as it is for a metadata column.
+            known = set(self.meta_data.index)
+            unknown = [c for c in cells if c not in known]
+            if unknown:
+                raise KeyError(f"{len(unknown)} cell(s) not in the object: {unknown[:5]}")
         result = {}
 
         assay = self.get_assay()
@@ -319,14 +352,13 @@ class Truecell:
                 # names them — `PC_1`, not `pca_1`. That is what `Key()` is for,
                 # and it is how the same columns are addressed one branch down.
                 dr = self.reductions[v]
-                emb = dr.cell_embeddings
-                cell_idx = self._cell_indices(cells)
+                emb = _embedding_rows(dr, cells)
                 key = getattr(dr, "key", None) or f"{v}_"
                 for d in range(emb.shape[1]):
-                    result[f"{key}{d + 1}"] = emb[cell_idx, d]
+                    result[f"{key}{d + 1}"] = emb[:, d]
             elif (found := self._reduction_column(v)) is not None:
                 dr, dim = found
-                result[v] = dr.cell_embeddings[self._cell_indices(cells), dim]
+                result[v] = _embedding_rows(dr, cells)[:, dim]
             else:
                 raise KeyError(f"Variable '{v}' not found in metadata, features, or reductions.")
 
@@ -356,11 +388,6 @@ class Truecell:
             return "counts"
         return "data"
 
-    def _cell_indices(self, cells: list[str]) -> list[int]:
-        """Positions of ``cells`` in the object's cell vector."""
-        position = {c: i for i, c in enumerate(self.cell_names())}
-        return [position[c] for c in cells]
-
     def _reduction_column(self, name: str):
         """Resolve a single embedding column such as ``PC_1`` to (reduction, dim).
 
@@ -386,16 +413,41 @@ class Truecell:
 
     def which_cells(
         self,
-        ident: Optional[Union[str, list[str]]] = None,
+        ident: Optional[Union[str, int, float, list[Any]]] = None,
         cells: Optional[list[str]] = None,
     ) -> list[str]:
+        """The cells whose identity is one of ``ident``, as Seurat's
+        ``WhichCells(idents = )``, in the order of ``cells`` (all cells if
+        ``None``).
+
+        An identity no cell carries raises ``KeyError``, as Seurat stops
+        ("Cannot find the following identities in the object"), rather than
+        matching nothing. That includes a level no cell has any more, such as a
+        cluster a subset removed: Seurat's ``Idents<-`` drops unused levels.
+        Identities are compared as R's ``as.character`` writes them, so ``0``
+        and ``0.0`` find cluster ``"0"``. A name in ``cells`` the object does
+        not have is dropped, as in Seurat.
+        """
         all_cells = self.cell_names()
-        result = cells or all_cells
+        result = list(cells) if cells is not None else all_cells
 
         if ident is not None:
-            ident_set = {ident} if isinstance(ident, str) else set(ident)
-            ident_series = pd.Series(list(self._active_ident), index=all_cells)
-            result = [c for c in result if str(ident_series.get(c, "")) in ident_set]
+            wanted = ([ident] if isinstance(ident, (str, int, float, np.number))
+                      else list(ident))
+            current = pd.Categorical(self._active_ident)
+            codes = np.asarray(current.codes)
+            level_text = [_ident_text(level) for level in current.categories]
+            carried = {level_text[k] for k in np.unique(codes[codes >= 0])}
+            unknown = [i for i in wanted if _ident_text(i) not in carried]
+            if unknown:
+                raise KeyError(
+                    "Cannot find the following identities in the object: "
+                    + ", ".join(_ident_text(i) for i in unknown)
+                )
+            wanted_text = {_ident_text(i) for i in wanted}
+            hit = [k for k, text in enumerate(level_text) if text in wanted_text]
+            chosen = set(np.asarray(all_cells, dtype=object)[np.isin(codes, hit)])
+            result = [c for c in result if c in chosen]
 
         return result
 
@@ -404,29 +456,66 @@ class Truecell:
     # ------------------------------------------------------------------
 
     def rename_cells(self, new_names: list[str]) -> "Truecell":
+        """A copy with the cells renamed, ``new_names[i]`` for the i-th cell.
+
+        Mirrors ``RenameCells(object, new.names = ...)``: every assay layer,
+        SCT model, graph, neighbour index, reduction and image takes the new
+        names, whichever of the cells it holds, and the identity levels keep
+        their order. Names must be unique and given, as Seurat requires;
+        numbers are taken as text, as R's ``as.character`` takes them.
+        """
         old_names = self.cell_names()
+        new_names = list(new_names)
         if len(new_names) != len(old_names):
             raise ValueError("new_names must match number of cells.")
+        missing = [i for i, n in enumerate(new_names) if n is None or (
+            isinstance(n, float) and np.isnan(n))]
+        if missing:
+            raise ValueError(
+                f"new_names has {len(missing)} missing name(s), the first at "
+                f"position {missing[0]}; every cell needs a name."
+            )
+        new_names = [str(n) for n in new_names]
+        repeated = pd.Index(new_names)[pd.Index(new_names).duplicated()].unique()
+        if len(repeated):
+            shown = ", ".join(map(str, repeated[:5])) + (", ..." if len(repeated) > 5 else "")
+            raise ValueError(
+                f"new_names repeats {len(repeated)} name(s) ({shown}); cell names "
+                "must be unique."
+            )
+        # Each part is renamed over its own cells, which need not be all of
+        # them, nor in this order: a sketch assay, its reductions and graphs
+        # hold only the sketched cells.
+        mapping = dict(zip(old_names, new_names))
+
+        def renamed(names):
+            return [mapping.get(c, c) for c in names]
 
         new_meta = self.meta_data.copy()
         new_meta.index = new_names
 
         new_assays = {
-            name: a.rename_cells(new_names) for name, a in self.assays.items()
+            name: a.rename_cells(renamed(a.cells())) for name, a in self.assays.items()
         }
         new_graphs = {
-            name: Graph(g._matrix, new_names, g.assay_used)
+            name: Graph(g._matrix, renamed(g._cell_names), g.assay_used)
             for name, g in self.graphs.items()
         }
         new_neighbors = {
-            name: n.rename_cells(new_names=new_names)
+            name: n.rename_cells(new_names=renamed(n.cell_names))
             for name, n in self.neighbors.items()
         }
         new_reductions = {
-            name: r.rename_cells(new_names)
+            name: r.rename_cells(renamed(r.cells()))
             for name, r in self.reductions.items()
         }
-        new_ident = pd.Categorical(list(self._active_ident))
+        new_images = {
+            name: img.rename_cells(renamed(img.all_cells()))
+            for name, img in self.images.items()
+        }
+        # The identities are positional, so they carry over as they are: same
+        # values, same levels in the same order.
+        new_ident = self._active_ident.copy()
 
         return Truecell(
             assays=new_assays,
@@ -436,7 +525,7 @@ class Truecell:
             graphs=new_graphs,
             neighbors=new_neighbors,
             reductions=new_reductions,
-            images=self.images,
+            images=new_images,
             project_name=self.project_name,
             misc=dict(self.misc),
             version=self.version,
@@ -469,7 +558,7 @@ class Truecell:
         self,
         cells: Optional[list[str]] = None,
         features: Optional[list[str]] = None,
-        idents: Optional[Union[str, list[str]]] = None,
+        idents: Optional[Union[str, int, float, list[Any]]] = None,
     ) -> "Truecell":
         """Restrict the object to ``cells`` and/or ``features``.
 
@@ -489,27 +578,58 @@ class Truecell:
         levels no retained cell carries (``Idents(x, drop = TRUE)``).
 
         A name in ``cells`` that the object does not have raises ``KeyError``.
-        Seurat drops it silently; a misspelt barcode is better reported.
+        Seurat drops it silently; a misspelt barcode is better reported. An
+        identity in ``idents`` the object does not have raises ``KeyError`` too,
+        as Seurat stops; it used to match no cells.
         """
-        if idents is not None:
-            cells = self.which_cells(ident=idents, cells=cells)
         index = self.meta_data.index
-        if cells is None:
-            positions = np.arange(len(index))
-        else:
+        if cells is not None:
+            # Checked before the identities narrow the list, which drops names
+            # the object does not have.
+            cells = list(cells)
             wanted = set(cells)
-            keep = index.isin(wanted)
-            if int(keep.sum()) < len(wanted):
+            if int(index.isin(wanted).sum()) < len(wanted):
                 known = set(index)
                 missing = [c for c in dict.fromkeys(cells) if c not in known]
                 raise KeyError(f"{len(missing)} cell(s) not in the object: {missing[:5]}")
-            positions = np.flatnonzero(keep)
+        if idents is not None:
+            cells = self.which_cells(ident=idents, cells=cells)
+        if cells is None:
+            positions = np.arange(len(index))
+        else:
+            positions = np.flatnonzero(index.isin(set(cells)))
         cells = index[positions].tolist()
 
         new_meta = self.meta_data.iloc[positions].copy()
-        new_assays = {name: a.subset(cells=cells, features=features) for name, a in self.assays.items()}
+        # An assay may hold only some of the object's cells, as after a merge,
+        # and each has its own features: ask each for what it has. An assay that
+        # has none of the object's cells is misnamed, and a feature no assay has
+        # is a mistake; both are passed on, for the assay to refuse if it does.
+        known = {f for a in self.assays.values() for f in a.features()}
+        new_assays = {}
+        for name, a in self.assays.items():
+            own_cells, own_features = set(a.cells()), set(a.features())
+            misnamed = bool(own_cells) and own_cells.isdisjoint(index)
+            new_assays[name] = a.subset(
+                cells=cells if misnamed else [c for c in cells if c in own_cells],
+                features=None if features is None else
+                [f for f in features if f in own_features or f not in known],
+            )
         new_ident = self._subset_idents(self._active_ident, positions)
-        new_reductions = {name: r.subset(cells=cells) for name, r in self.reductions.items()}
+        # A reduction, like an assay, may hold only some of the cells: one run on
+        # an assay that only some cells have does. Each keeps the requested cells
+        # it has, and one left with none is dropped, as Seurat drops it (an empty
+        # request keeps every reduction, empty, as before). One with none of the
+        # object's cells is misnamed and is asked for them all, to refuse.
+        new_reductions = {}
+        for name, r in self.reductions.items():
+            own = set(r.cells())
+            if own and own.isdisjoint(index):
+                new_reductions[name] = r.subset(cells=cells)
+                continue
+            kept = [c for c in cells if c in own]
+            if kept or not cells:
+                new_reductions[name] = r.subset(cells=kept)
         new_images = {name: img.subset(cells) for name, img in self.images.items()}
 
         # Subset each cell×cell graph to the retained cells. Mirrors Seurat,
@@ -546,37 +666,55 @@ class Truecell:
         add_cell_ids: Optional[list[str]] = None,
         project: Optional[str] = None,
     ) -> "Truecell":
+        """The objects side by side, as Seurat's ``merge``.
+
+        Every assay any object has is kept, over the cells of the objects that
+        have it, and each assay keeps the union of its features (0 where an
+        object lacks one); see :meth:`Assay5.merge`, which also says which
+        layers, variable features and feature metadata are kept. Images are
+        kept; one whose name is taken gets the object's project name added
+        (``"fov.B"``), as Seurat names it. Reductions and graphs are dropped,
+        as Seurat's ``merge.dr = FALSE`` default drops them. The identities
+        keep each object's levels in order, as Seurat's do.
+
+        ``add_cell_ids`` prefixes each object's cells (``"{id}_{cell}"``).
+        Cell names that still repeat across the objects, prefixed or not, are
+        renamed ``"{cell}_{i}"`` in every object (``i`` counting objects from
+        1), with a warning, as Seurat renames them.
+        """
         others = [y] if isinstance(y, Truecell) else y
         all_objects = [self] + others
 
         if add_cell_ids is not None and len(add_cell_ids) != len(all_objects):
             raise ValueError("add_cell_ids must have one entry per Truecell object.")
 
-        # Merge cell names
-        new_cell_names = []
-        for idx, obj in enumerate(all_objects):
-            prefix = add_cell_ids[idx] if add_cell_ids else None
-            for c in obj.cell_names():
-                new_cell_names.append(f"{prefix}_{c}" if prefix else c)
+        names = [obj.cell_names() for obj in all_objects]
+        if add_cell_ids is not None:
+            names = [[f"{add_cell_ids[i]}_{c}" for c in cells] for i, cells in enumerate(names)]
+        every = [c for cells in names for c in cells]
+        if len(set(every)) != len(every):
+            warnings.warn(
+                "Some cell names are duplicated across objects provided. "
+                "Renaming to enforce unique cell names.",
+                skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+            names = [[f"{c}_{i + 1}" for c in cells] for i, cells in enumerate(names)]
+        cell_maps = [dict(zip(obj.cell_names(), new)) for obj, new in zip(all_objects, names)]
 
-        # Merge metadata
         meta_frames = []
-        for idx, obj in enumerate(all_objects):
+        for obj, new in zip(all_objects, names):
             meta = obj.meta_data.copy()
-            if add_cell_ids:
-                meta.index = [f"{add_cell_ids[idx]}_{c}" for c in meta.index]
+            meta.index = new
             meta_frames.append(meta)
         new_meta = pd.concat(meta_frames, axis=0, join="outer")
 
-        # Merge assays (only shared assay names)
-        shared_assay_names = set(all_objects[0].assays)
-        for obj in all_objects[1:]:
-            shared_assay_names &= set(obj.assays)
-
+        # Every assay any object has, in order of first appearance. A set gave
+        # an order that changed with Python's hash seed.
+        assay_names = list(dict.fromkeys(a for obj in all_objects for a in obj.assays))
         new_assays: dict[str, AnyAssay] = {}
-        for aname in shared_assay_names:
-            base = all_objects[0].assays[aname]
-            rest = [obj.assays[aname] for obj in all_objects[1:]]
+        for aname in assay_names:
+            holders = [i for i, obj in enumerate(all_objects) if aname in obj.assays]
+            base = all_objects[holders[0]].assays[aname]
+            rest = [all_objects[i].assays[aname] for i in holders[1:]]
             # A v3 Assay and a v5 Assay5 keep their cells in different slots
             # (`_cell_names` vs `_all_cell_names`), so merging across the two
             # reaches for a slot the other does not have and dies partway
@@ -596,20 +734,37 @@ class Truecell:
             # true. mypy cannot carry that fact through a list, and filtering
             # the list to prove it would read as a silent drop.
             new_assays[aname] = base.merge(
-                cast(Any, rest), add_cell_ids=add_cell_ids
+                cast(Any, rest), cell_maps=[cell_maps[i] for i in holders]
             )
 
-        # Merged ident
-        ident_vals = []
+        # Images keep their names; a name already taken gets the object's
+        # project added, and projects that repeat are numbered, as in Seurat.
+        projects = [obj.project_name for obj in all_objects]
+        if len(set(projects)) != len(projects):
+            projects = [str(i + 1) for i in range(len(all_objects))]
+        new_images: dict = {}
+        for i, obj in enumerate(all_objects):
+            for name, img in obj.images.items():
+                dest = f"{name}.{projects[i]}" if name in new_images else name
+                new_images[dest] = _image_renamed(img, cell_maps[i])
+
+        # The identities' levels are each object's in turn, as Seurat's merge
+        # unions them; sorting them put "10" before "2".
+        ident_vals: list[str] = []
+        levels: dict[str, None] = {}
         for obj in all_objects:
-            ident_vals.extend([str(i) for i in obj._active_ident])
-        new_ident = pd.Categorical(ident_vals)
+            ident = obj._active_ident
+            known = ident.categories if isinstance(ident, pd.Categorical) else pd.unique(ident)
+            levels.update(dict.fromkeys(str(level) for level in known))
+            ident_vals.extend(str(i) for i in ident)
+        new_ident = pd.Categorical(ident_vals, categories=list(levels))
 
         return Truecell(
             assays=new_assays,
             meta_data=new_meta,
             active_assay=self.active_assay,
             active_ident=new_ident,
+            images=new_images,
             project_name=project or self.project_name,
             version=self.version,
         )
@@ -670,6 +825,36 @@ class Truecell:
 # Factory
 # ------------------------------------------------------------------
 
+def _embedding_rows(dr: DimReduc, cells: list[str]) -> np.ndarray:
+    """``dr``'s embedding rows for ``cells``, by name; NaN for a cell it lacks.
+
+    A reduction need not hold every cell, nor hold them in the object's order:
+    one run on an assay that only some cells have covers those cells. Reading
+    its rows by the object's positions read other cells' coordinates, or ran
+    off the end. Seurat's ``FetchData`` gives such a cell ``NA``.
+    """
+    emb = dr.cell_embeddings
+    position = {c: i for i, c in enumerate(dr.cells())}
+    found = [position.get(c) for c in cells]
+    if None not in found:
+        return emb[found]  # every cell found: the embedding's own dtype
+    # NaN needs a float; a float32 embedding (run_umap's) stays float32.
+    dtype = emb.dtype if np.issubdtype(emb.dtype, np.floating) else np.float64
+    rows = np.full((len(cells), emb.shape[1]), np.nan, dtype=dtype)
+    have = [i for i, row in enumerate(found) if row is not None]
+    if have:
+        rows[have] = emb[[found[i] for i in have]]
+    return rows
+
+
+def _image_renamed(img, mapping: dict[str, str]):
+    """``img`` with its cells renamed by ``mapping`` (old name to new)."""
+    if all(old == new for old, new in mapping.items()):
+        return img
+    # An image's rename_cells takes one new name per cell in all_cells().
+    return img.rename_cells([mapping.get(c, c) for c in img.all_cells()])
+
+
 def create_truecell_object(
     counts,
     assay: str = "RNA",
@@ -680,6 +865,8 @@ def create_truecell_object(
     cell_names: Optional[list[str]] = None,
     meta_data: Optional[pd.DataFrame] = None,
     use_v5: bool = True,
+    names_field: int | str | list[int] = 1,
+    names_delim: str = "_",
 ) -> Truecell:
     """Create a Truecell object from a counts matrix.
 
@@ -689,13 +876,33 @@ def create_truecell_object(
     ----------
     counts       : sparse or dense matrix (features × cells)
     assay        : assay name (default "RNA")
-    min_cells    : min cells a feature must be detected in to be kept
+    min_cells    : min cells a feature must be detected in to be kept, counted
+                   over the cells ``min_features`` keeps: cells are filtered
+                   first, as in Seurat
     min_features : min features a cell must have to be kept
     project      : project name
     feature_names: optional list of feature (gene) names
     cell_names   : optional list of cell barcodes
     meta_data    : optional per-cell metadata DataFrame
     use_v5       : if True, create Assay5 (v5); else Assay (v3)
+    names_field, names_delim : Seurat's ``names.field`` and ``names.delim``.
+                   ``orig.ident`` and the identities are field ``names_field``
+                   (1-based; ``"1,2"`` or ``[1, 2]`` joins several) of each
+                   cell name split on ``names_delim``, as SeuratObject's
+                   ``CreateSeuratObject`` does: ``S1_AAAC`` gives ``S1``. They
+                   are the project name instead when a name has no such field
+                   (with a warning), or when the fields give more than 100
+                   values, none, or one per cell, as for 10x barcodes.
+                   Generated names (no ``cell_names``) always give the project.
+                   ``names_delim`` is a Python ``re`` pattern; R reads it as
+                   its own regular expression, and the two agree on plain
+                   delimiters and simple patterns (``"-"``, ``"\\."``,
+                   ``"[._]"``) but not on POSIX classes such as
+                   ``[[:punct:]]``. ``names_field`` below 1 is an error where
+                   R would quietly fall back. Levels are sorted by code point,
+                   as R sorts them in the C locale (``Rscript`` with no
+                   ``LANG``); an R session in a UTF-8 locale puts ``a`` before
+                   ``A`` instead.
     """
     key = f"{assay.lower()}_"
 
@@ -737,10 +944,13 @@ def create_truecell_object(
     raw_meta = assay_obj.calc_n()
     base_meta = raw_meta.rename(columns={"nCount": f"nCount_{assay}", "nFeature": f"nFeature_{assay}"})
     # `orig.ident` is the first column of every Seurat object's metadata and the
-    # default identity class; scripts group and split on it. Seeded with the
-    # project name, as `CreateSeuratObject` does.
-    base_meta.insert(0, "orig.ident",
-                     pd.Categorical([project] * len(cells), categories=[project]))
+    # default identity class; scripts group and split on it. Taken from the
+    # cell names as `CreateSeuratObject` does; it used to be the project name
+    # whatever the names said.
+    idents = (_idents_from_names(cells, names_field, names_delim, project)
+              if cell_names is not None
+              else pd.Categorical([project] * len(cells), categories=[project]))
+    base_meta.insert(0, "orig.ident", idents.copy())
 
     if meta_data is not None:
         # Align user-supplied metadata to filtered cells
@@ -748,7 +958,9 @@ def create_truecell_object(
         for col in supplied.columns:
             base_meta[col] = supplied[col].values
 
-    active_ident = pd.Categorical([project] * len(cells), categories=[project])
+    # The identities stay those from the names even when meta_data brings its
+    # own orig.ident column, as in Seurat (AddMetaData runs after Idents<-).
+    active_ident = idents.copy()
 
     obj = Truecell(
         assays={assay: assay_obj},
@@ -759,3 +971,63 @@ def create_truecell_object(
     )
     return obj
 
+
+def _r_strsplit(string: str, pattern: str) -> list[str]:
+    """R's ``strsplit(string, pattern)[[1]]`` for a regular expression: a
+    trailing empty piece is dropped, and an empty string gives none."""
+    import re
+
+    if string == "":
+        return []
+    if pattern == "":
+        return list(string)
+    if re.escape(pattern) == pattern:
+        # A plain delimiter: str.split, dropping the one trailing empty piece.
+        pieces = string.split(pattern)
+        return pieces[:-1] if pieces[-1] == "" else pieces
+    rx = re.compile(pattern)
+    out: list[str] = []
+    rest = string
+    while rest:
+        m = rx.search(rest)
+        if m is None:
+            out.append(rest)
+            break
+        if m.end() == 0:  # a zero-length match takes one character, as in R
+            out.append(rest[0])
+            rest = rest[1:]
+            continue
+        out.append(rest[:m.start()])
+        rest = rest[m.end():]
+    return out
+
+
+def _idents_from_names(cells, names_field, names_delim: str, project: str) -> pd.Categorical:
+    """Seurat's initial identities: ``ExtractField`` on each cell name, with
+    ``CreateSeuratObject.Assay``'s fallback to the project name."""
+    raw = names_field if isinstance(names_field, (list, tuple)) else [names_field]
+    fields = [int(float(part)) for item in raw for part in str(item).split(",")]
+    if any(f < 1 for f in fields):
+        raise ValueError(f"names_field counts from 1; got {names_field!r}.")
+    values: list[str | None] = []
+    for name in cells:
+        pieces = _r_strsplit(str(name), names_delim)
+        if len(fields) == 1:
+            f = fields[0]
+            values.append(pieces[f - 1] if f <= len(pieces) else None)
+        else:
+            # R's paste() writes a missing piece as "NA" and joins with the
+            # delimiter as written.
+            values.append(names_delim.join(pieces[f - 1] if f <= len(pieces) else "NA"
+                                           for f in fields))
+    whole_project = pd.Categorical([project] * len(cells), categories=[project])
+    if any(v is None for v in values):
+        warnings.warn(
+            "Input parameters result in NA values for initial cell identities. "
+            "Setting all initial idents to the project name",
+            UserWarning, stacklevel=3)
+        return whole_project
+    levels = sorted(set(cast(list[str], values)))
+    if len(levels) > 100 or len(levels) == 0 or len(levels) == len(values):
+        return whole_project
+    return pd.Categorical(values, categories=levels)

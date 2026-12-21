@@ -351,26 +351,35 @@ def find_variable_features(
     if layer is not None:
         data = _get_layer(assay_obj, layer)
     else:
-        from .assay5 import Assay5
+        from .assay5 import Assay5, missing_layer_message
         from ._sparse import is_matrix_empty
-        if selection_method == "vst":
-            # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
-            # whether NormalizeData() has run. Using normalized data here would
-            # change which features are selected.
-            if isinstance(assay_obj, Assay5):
-                data = assay_obj.layers.get("counts")
-                if data is None:
-                    data = assay_obj.layers.get("data")
-            else:
-                data = assay_obj.counts
+        # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
+        # whether NormalizeData() has run; dispersion and mean.var.plot read the
+        # log-normalized data. On a v5 assay a missing layer stops rather than
+        # falling back to the other one: vst on `data` picks different genes
+        # (700 of 2,000 in common on PBMC 3k), and Seurat warns and selects
+        # none there. On a v3 assay Seurat's vst warns and uses `data`, so
+        # that one fallback stays, with Seurat's warning.
+        wanted = "counts" if selection_method == "vst" else "data"
+        if isinstance(assay_obj, Assay5):
+            data = assay_obj.layers.get(wanted)
+            present = list(assay_obj.layers)
         else:
-            # dispersion / mean.var.plot methods operate on log-normalized data
-            if isinstance(assay_obj, Assay5):
-                data = assay_obj.layers.get("data")
-                if data is None:
-                    data = assay_obj.layers.get("counts")
-            else:
-                data = assay_obj.data if not is_matrix_empty(assay_obj.data) else assay_obj.counts
+            data = getattr(assay_obj, wanted)
+            data = None if is_matrix_empty(data) else data
+            present = [n for n in ("counts", "data") if not is_matrix_empty(getattr(assay_obj, n))]
+            if data is None and wanted == "counts" and "data" in present:
+                warnings.warn("selection.method set to 'vst' but count slot is empty; "
+                              "will use data slot instead", UserWarning, stacklevel=2)
+                data = assay_obj.data
+        if data is None:
+            msg = missing_layer_message(
+                wanted, present,
+                f"find_variable_features(selection_method={selection_method!r})")
+            if isinstance(assay_obj, Assay5) and not any(
+                    p.startswith(wanted + ".") for p in present):
+                msg += " Seurat selects no features here."
+            raise ValueError(msg)
 
     # `stats` becomes the per-feature columns written to meta_data below. The
     # keys are Seurat's, taken from `HVFInfo()` rather than from the raw slot:
@@ -939,7 +948,14 @@ def scale_data(
     Parameters
     ----------
     features      : genes to scale (defaults to variable features)
-    vars_to_regress : metadata columns to regress out before scaling
+    vars_to_regress : metadata columns to regress out before scaling, by least
+                    squares as Seurat's ``lm(GENE ~ vars)``: numbers as numbers,
+                    text and categorical columns as one indicator per level,
+                    dates as seconds; one of the genes being scaled may be
+                    named too. A missing or infinite value, or a text column
+                    with one value, raises, as it stops Seurat; a name that is
+                    neither a meta data column nor a gene being scaled is
+                    skipped with a warning (all of them: raises)
     do_scale      : divide each gene by its sample SD (ddof=1) or, with
                     ``do_center=False``, by its root mean square
                     ``sqrt(sum(x^2) / (n - 1))``, as ScaleData and R's
@@ -983,33 +999,13 @@ def scale_data(
 
     # Regress out covariates
     if vars_to_regress:
-        sub = _regress_out(sub, seurat.meta_data, vars_to_regress, features_present)
+        wanted = set(_vars_list(vars_to_regress)) - set(seurat.meta_data.columns)
+        gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in wanted}
+        cells = assay_obj.cells(layer) if isinstance(assay_obj, Assay5) else assay_obj.cells()
+        design = _latent_design(seurat.meta_data, vars_to_regress, cells, gene_rows)
+        sub = _regress_out(sub, design)
 
-    # Center
-    if do_center:
-        gene_means = sub.mean(axis=1, keepdims=True)
-        sub = sub - gene_means
-
-    # Scale. Centred, Seurat divides by the sample SD (ddof=1). Uncentred,
-    # every ScaleData path in 6.0.1 divides by the root mean square with the
-    # same n - 1 denominator, sqrt(sum(x^2) / (n - 1)) -- R's scale() rule --
-    # not by the SD of data that was never centred. A constant non-zero gene
-    # therefore scales to a constant near 1, not back to its raw value.
-    if do_scale:
-        if do_center:
-            gene_stds = sub.std(axis=1, ddof=1, keepdims=True)
-        else:
-            gene_stds = np.sqrt(
-                np.einsum("ij,ij->i", sub, sub)[:, None] / max(sub.shape[1] - 1, 1)
-            )
-        gene_stds[gene_stds == 0] = 1.0
-        sub = sub / gene_stds
-
-    # Clip the upper tail only. Every ScaleData path in Seurat 6.0.1 —
-    # FastRowScale, FastSparseRowScale(WithKnownStats), the block path,
-    # do.scale = FALSE and vars.to.regress — sets `x > scale.max` to
-    # scale.max and leaves the negative tail alone.
-    sub = np.minimum(sub, scale_max)
+    sub = _scale_rows(sub, do_center=do_center, do_scale=do_scale, scale_max=scale_max)
 
     # Store scaled data
     scaled_sparse = sp.csc_matrix(sub)
@@ -1030,24 +1026,201 @@ def scale_data(
     )
 
 
-def _regress_out(
-    data: np.ndarray,
-    meta_data: pd.DataFrame,
-    vars_to_regress: list[str],
-    feature_names: list[str],
+def _scale_rows(
+    sub: np.ndarray,
+    do_center: bool = True,
+    do_scale: bool = True,
+    scale_max: float = 10.0,
 ) -> np.ndarray:
-    """Regress covariates out of each gene's expression using OLS."""
+    """ScaleData's arithmetic on a dense features × cells matrix, row by row.
 
-    covariates = meta_data[vars_to_regress].values.astype(float)
-    # Add intercept
-    X = np.column_stack([covariates, np.ones(covariates.shape[0])])
+    Shared by :func:`scale_data` and :func:`find_integration_anchors`, which
+    scales each object's copy as ``FindIntegrationAnchors(scale = TRUE)`` does,
+    without writing a layer.
+    """
+    sub = np.asarray(sub, dtype=float)
+    # Center
+    if do_center:
+        sub = sub - sub.mean(axis=1, keepdims=True)
 
-    residuals = np.zeros_like(data)
-    for i in range(data.shape[0]):
-        y = data[i, :]
-        try:
-            coef, _, _, _ = np.linalg.lstsq(X, y, rcond=None)
-            residuals[i, :] = y - X @ coef
-        except Exception:
-            residuals[i, :] = y
-    return residuals
+    # Scale. Centred, Seurat divides by the sample SD (ddof=1). Uncentred,
+    # every ScaleData path in 6.0.1 divides by the root mean square with the
+    # same n - 1 denominator, sqrt(sum(x^2) / (n - 1)) -- R's scale() rule --
+    # not by the SD of data that was never centred. A constant non-zero gene
+    # therefore scales to a constant near 1, not back to its raw value.
+    if do_scale:
+        if do_center:
+            gene_stds = sub.std(axis=1, ddof=1, keepdims=True)
+        else:
+            gene_stds = np.sqrt(
+                np.einsum("ij,ij->i", sub, sub)[:, None] / max(sub.shape[1] - 1, 1)
+            )
+        gene_stds[gene_stds == 0] = 1.0
+        sub = sub / gene_stds
+
+    # Clip the upper tail only. Every ScaleData path in Seurat 6.0.1 —
+    # FastRowScale, FastSparseRowScale(WithKnownStats), the block path,
+    # do.scale = FALSE and vars.to.regress — sets `x > scale.max` to
+    # scale.max and leaves the negative tail alone.
+    return np.minimum(sub, scale_max)
+
+
+def _vars_list(vars_to_regress) -> list[str]:
+    """``vars_to_regress`` as a list: one name may be given as a string."""
+    if isinstance(vars_to_regress, str):
+        return [vars_to_regress]
+    return list(vars_to_regress)
+
+
+def _as_numbers(col: pd.Series) -> np.ndarray:
+    """A date or a duration as seconds, the number R's lm fits a POSIXct as."""
+    if pd.api.types.is_datetime64_any_dtype(col):
+        epoch = pd.Timestamp("1970-01-01", tz=getattr(col.dt, "tz", None))
+        return np.asarray((col - epoch).dt.total_seconds(), dtype=float)
+    if pd.api.types.is_timedelta64_dtype(col):
+        return np.asarray(col.dt.total_seconds(), dtype=float)
+    return np.asarray(col, dtype=float)
+
+
+def _latent_design(
+    meta_data: pd.DataFrame,
+    vars_to_regress,
+    cells: list[str],
+    gene_rows: Optional[dict[str, np.ndarray]] = None,
+    function: str = "scale_data",
+) -> np.ndarray:
+    """The design matrix of ``lm(GENE ~ vars)``, as ScaleData's RegressOutMatrix fits it.
+
+    Rows follow ``cells``, matched to the meta data by name, as Seurat's
+    ``latent.data[colnames(object), ]`` does. Numbers, logicals (0/1) and
+    dates (seconds, as a POSIXct) are fitted as numbers. Text and categorical
+    columns become one indicator per level in use after the first, R's
+    treatment contrasts; the residuals do not depend on which level is left
+    out. A number code (batch 1, 2, 3) is fitted as a number, as in R: make the
+    column categorical, or text, to fit one level per batch.
+
+    ``gene_rows`` are the genes ScaleData is scaling: a name that is not a meta
+    data column but is one of them is fitted on that gene's values, as
+    ScaleData does. SCTransform has no such rule.
+
+    It raises where R stops: a missing or infinite value (``lm`` drops the
+    cell, or stops on "NA/NaN/Inf in 'x'"), a text or factor column with a
+    single value ("contrasts can be applied only to factors with 2 or more
+    levels"), and a name that is nowhere, for ``sctransform``. For
+    ``scale_data`` an absent name is skipped with a warning unless all are, as
+    ScaleData does.
+    """
+    vars_to_regress = _vars_list(vars_to_regress)
+    gene_rows = gene_rows or {}
+    absent = [v for v in vars_to_regress
+              if v not in meta_data.columns and v not in gene_rows]
+    present = [v for v in vars_to_regress if v not in absent]
+    if absent and function == "sctransform":
+        raise ValueError(
+            f"vars_to_regress names {', '.join(map(str, absent))}, not in the meta "
+            "data. Seurat's SCTransform stops here too (\"not all variables found "
+            "in seurat object meta data\")."
+        )
+    if not present:
+        raise ValueError(
+            "None of the requested variables to regress are present in the "
+            f"meta data: {', '.join(map(str, vars_to_regress))}."
+        )
+    if absent:
+        warnings.warn(
+            f"Requested variables to regress not in the meta data: {', '.join(map(str, absent))}.",
+            UserWarning, stacklevel=3,
+        )
+    if any(v in meta_data.columns for v in present):
+        unknown = pd.Index(cells).difference(meta_data.index)
+        if len(unknown):
+            raise ValueError(
+                f"{len(unknown)} of the {len(cells)} cells are not in the meta data "
+                f"(first: {unknown[0]!r}), so their covariates are unknown."
+            )
+        md = meta_data.loc[list(cells)]
+
+    columns = [np.ones(len(cells))]                 # the intercept
+    for name in present:
+        if name not in meta_data.columns:           # a gene, ScaleData's rule
+            columns.append(np.asarray(gene_rows[name], dtype=float))
+            continue
+        col = md[name]
+        n_missing = int(col.isna().sum())
+        if n_missing:
+            raise ValueError(
+                f"vars_to_regress column {name!r} has {n_missing} missing "
+                f"value{'s' if n_missing > 1 else ''} among {len(col)} cells. Seurat "
+                "stops here too; fill them in, or drop those cells first."
+            )
+        kind = pd.api.types.infer_dtype(col, skipna=True)
+        numeric = kind in ("integer", "floating", "mixed-integer-float", "decimal", "boolean",
+                           "datetime64", "datetime", "timedelta64", "timedelta")
+        if isinstance(col.dtype, pd.CategoricalDtype) or not numeric:
+            cat = col if isinstance(col.dtype, pd.CategoricalDtype) else col.astype("category")
+            cat = cat.cat.remove_unused_categories()    # as R's model.frame drops them
+            levels = list(cat.cat.categories)
+            if len(levels) < 2:
+                raise ValueError(
+                    f"vars_to_regress column {name!r} has one value, {levels[0]!r}, in "
+                    "every cell, so it cannot be fitted as a factor. Seurat stops "
+                    "here too (\"contrasts can be applied only to factors with 2 or "
+                    "more levels\")."
+                )
+            codes = np.asarray(cat.cat.codes)
+            for level in range(1, len(levels)):
+                columns.append((codes == level).astype(float))
+            continue
+        values = _as_numbers(col)
+        n_inf = int((~np.isfinite(values)).sum())
+        if n_inf:
+            raise ValueError(
+                f"vars_to_regress column {name!r} has {n_inf} infinite "
+                f"value{'s' if n_inf > 1 else ''} among {len(col)} cells. Seurat "
+                "stops here too (\"NA/NaN/Inf in 'x'\")."
+            )
+        columns.append(values)
+    return np.column_stack(columns)
+
+
+def _column_space(X: np.ndarray, tol: float = 1e-7) -> np.ndarray:
+    """An orthonormal basis of the columns R's ``lm`` keeps.
+
+    R's QR (LINPACK ``dqrdc2``, ``tol = 1e-7``) takes the columns in order and
+    drops one whose part outside the columns before it has a norm below
+    ``tol`` times its own norm. The same test, column by column, here: it does
+    not depend on a column's scale, so a covariate in seconds since 1970 or one
+    of size 1e-18 is kept as R keeps it, and a near copy of an earlier column
+    is dropped as R drops it.
+    """
+    basis = np.empty((X.shape[0], 0))
+    for j in range(X.shape[1]):
+        v = np.asarray(X[:, j], dtype=float).copy()
+        norm0 = float(np.linalg.norm(v))
+        for _ in range(2):                          # twice, for orthogonality
+            v -= basis @ (basis.T @ v)
+        norm = float(np.linalg.norm(v))
+        if norm0 == 0.0 or norm < tol * norm0:
+            continue
+        basis = np.column_stack([basis, v / norm])
+    return basis
+
+
+def _regress_out(data: np.ndarray, X: np.ndarray, block: int = 1024) -> np.ndarray:
+    """Each gene's residuals from the least-squares fit on the design ``X``.
+
+    The residuals are the gene's projection off the design's column space, the
+    same whatever basis spans it, so they are R's ``qr.resid`` of ScaleData's
+    ``lm(GENE ~ vars)`` fit, with R's choice of which columns to keep
+    (:func:`_column_space`). ``data`` (genes x cells, float) is overwritten in
+    blocks of genes, which keeps the extra memory to one block.
+    """
+    if X.shape[0] != data.shape[1]:
+        raise ValueError(
+            f"The design has {X.shape[0]} cells and the data {data.shape[1]}."
+        )
+    basis = _column_space(X)
+    for start in range(0, data.shape[0], block):
+        rows = data[start:start + block]
+        rows -= (rows @ basis) @ basis.T
+    return data

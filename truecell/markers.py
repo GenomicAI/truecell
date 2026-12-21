@@ -55,6 +55,117 @@ def _row_expm1_sum(m) -> np.ndarray:
     return transformed.sum(axis=1)
 
 
+def _row_sum(m) -> np.ndarray:
+    """Row sums, without densifying a sparse ``m``."""
+    if sp.issparse(m):
+        return np.asarray(m.sum(axis=1)).ravel()
+    return np.asarray(m).sum(axis=1)
+
+
+# Seurat's DEmethods_counts(): these tests run on the counts layer, whatever
+# layer is asked for.
+_COUNT_TESTS = ("negbinom", "poisson", "deseq2")
+
+
+def _is_scale_layer(layer: str | None) -> bool:
+    return layer in ("scale.data", "scale_data")
+
+
+def _normalization_method(seurat, assay_name: str) -> str | None:
+    """The normalisation recorded for ``assay_name``: FindMarkers' ``norm.method``.
+
+    Seurat reads it from the ``NormalizeData.<assay>`` command, the latest run
+    of it. (It also falls back to a ``FindIntegrationAnchors`` or
+    ``FindTransferAnchors`` command's method, which truecell does not record.)
+    """
+    key = f"NormalizeData.{assay_name}"
+    for command in reversed(getattr(seurat, "commands", None) or []):
+        if getattr(command, "key", None) == key:
+            return (getattr(command, "params", None) or {}).get("normalization_method")
+    return None
+
+
+def _fold_change_mean(fc_layer: str, norm_method: str | None) -> str:
+    """Which mean ``FoldChange.Assay`` takes of each group, as its rule picks it.
+
+    ``"log1p"``: ``log2((sum(expm1(x)) + 1) / n)``, for log-normalised data;
+    ``"plain"``: ``log2((sum(x) + 1) / n)``, for counts and any data not
+    log-normalised (CLR, RC); ``"mean"``: the plain mean, for ``scale.data``.
+    """
+    if norm_method is not None and norm_method != "LogNormalize":
+        return "plain"
+    if fc_layer == "data":
+        return "log1p"
+    if _is_scale_layer(fc_layer):
+        return "mean"
+    if norm_method is None and fc_layer != "counts":
+        return "log1p"                       # Seurat's switch() default
+    return "plain"
+
+
+def _group_means(m, how: str) -> np.ndarray:
+    """One group's per-gene value under :func:`_fold_change_mean`'s rule.
+
+    The pseudocount goes on the **sum**, not on the mean: it is one count added
+    to the whole group, worth 1/n on the mean scale, not 1. Adding it to the mean
+    instead (Seurat 4's ``rowMeans(expm1(x)) + pseudocount``) floors every fold
+    change near zero: a gene seen in 0 % of one group and 24 % of the other
+    reads -1.26 that way against Seurat 5's -9.92. On pbmc3k that moved 98.9 %
+    of genes, and because ``logfc_threshold`` filters on this value it also
+    changed *which* genes came back -- 2,298 against Seurat's 11,931 at 0.25.
+    The mean is taken after ``expm1``, not before: ``expm1(mean(x))`` is a
+    geometric-style mean and compresses fold changes.
+    """
+    n = m.shape[1]
+    if how == "log1p":
+        return np.log2((_row_expm1_sum(m) + PSEUDOCOUNT) / n)
+    total = _row_sum(m)
+    if how == "plain":
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.log2((total + PSEUDOCOUNT) / n)
+    return total / n
+
+
+def _has_layer(assay_obj, layer: str) -> bool:
+    from ._sparse import is_matrix_empty
+    from .assay5 import Assay5
+
+    if isinstance(assay_obj, Assay5):
+        return any(name in assay_obj.layers for name in _layer_aliases(layer))
+    if layer == "counts":
+        return not is_matrix_empty(assay_obj.counts)
+    if _is_scale_layer(layer):
+        return not is_matrix_empty(assay_obj.scale_data)
+    if layer == "data":
+        return not is_matrix_empty(assay_obj.data)
+    return False
+
+
+def _check_fc_layer(seurat, assay: str | None, fc_layer: str, test_use: str) -> None:
+    """Refuse an ``fc_layer`` the assay lacks, and ``roc`` with ``avg_diff``.
+
+    Called up front by :func:`find_all_markers` and
+    :func:`find_conserved_markers` too, so a bad argument raises once rather
+    than failing, and being skipped, cluster by cluster.
+    """
+    assay_name = assay or seurat.active_assay
+    if fc_layer != "data" and not _has_layer(seurat.assays[assay_name], fc_layer):
+        raise ValueError(f"fc_layer={fc_layer!r} is not a layer of assay {assay_name!r}.")
+    if test_use == "roc" and _is_scale_layer(fc_layer):
+        # Seurat returns the frame with two `avg_diff` columns.
+        raise ValueError(
+            "test_use='roc' with fc_layer='scale.data' would give two 'avg_diff' "
+            "columns (the ROC test's own and the fold change)."
+        )
+
+
+def _columns(m, idx: list[int]):
+    """The given columns of ``m``: sparse (and lazy) stays sparse, dense is float."""
+    if sp.issparse(m) or is_lazy(m):
+        return m[:, idx]
+    return np.asarray(m)[:, idx].astype(float)
+
+
 def _dense_rows(m, rows: np.ndarray) -> np.ndarray:
     """The given rows of ``m`` as a dense float array.
 
@@ -337,6 +448,18 @@ def _order_like_seurat(results: pd.DataFrame) -> pd.DataFrame:
     return results.iloc[np.lexsort((-gap, results["p_val"].to_numpy(float)))]
 
 
+_TESTS = ("wilcox", "t", "bimod", "LR", "negbinom", "poisson", "mast", "deseq2", "roc")
+
+
+def _check_test_use(test_use: str) -> None:
+    """Stop on a test truecell does not have, before any work is done (#182)."""
+    if test_use not in _TESTS:
+        raise ValueError(
+            f"Unsupported test_use: {test_use!r}. Use 'wilcox', 't', 'bimod', "
+            "'LR', 'negbinom', 'poisson', 'mast', 'deseq2', or 'roc'."
+        )
+
+
 def find_markers(
     seurat,
     ident_1: Union[str, list[str]],
@@ -352,6 +475,7 @@ def find_markers(
     sample_col: Optional[str] = None,
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
+    fc_layer: str = "data",
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -361,6 +485,28 @@ def find_markers(
     ----------
     ident_1         : cluster label(s) for group 1
     ident_2         : cluster label(s) for group 2 (None = all others)
+    assay           : the assay to test (default: the active one). If it holds
+                      only some of the object's cells, as after a merge where
+                      only one object had it, only those are compared, as in
+                      Seurat; a group with none of them raises ``ValueError``.
+    layer           : the layer the test runs on (default: ``data``). The
+                      'negbinom', 'poisson' and 'deseq2' tests run on
+                      ``counts`` whatever it says, as in Seurat.
+    fc_layer        : the layer ``avg_log2FC``, ``pct.1`` and ``pct.2`` come
+                      from, whichever layer is tested (Seurat's ``fc.slot``,
+                      ``data`` by default). How each group is averaged follows
+                      the normalisation recorded by :func:`normalize_data`, as
+                      Seurat's ``FoldChange`` does: log-normalised ``data`` is
+                      un-logged first, ``log2((sum(expm1(x)) + 1) / n)``; CLR
+                      or RC ``data``, and ``counts``, are not,
+                      ``log2((sum(x) + 1) / n)``; and from ``scale.data`` the
+                      column is ``avg_diff``, the difference of the two groups'
+                      means (for log-normalised data; with CLR or RC recorded,
+                      Seurat applies the ``log2((sum(x) + 1) / n)`` rule to
+                      ``scale.data`` too, and so does truecell). An object with
+                      no recorded normalisation, such as one read from AnnData,
+                      is treated as log-normalised, as Seurat treats an object
+                      without the command.
     test_use        : statistical test — 'wilcox' (default), 't', 'bimod'
                       (McDavid 2013 bimodal LRT), 'LR' (logistic-regression LRT),
                       'negbinom' (negative-binomial GLM Wald test on counts),
@@ -376,8 +522,11 @@ def find_markers(
     min_pct         : minimum fraction of cells expressing the gene in either
                       group, compared after rounding to three decimals as
                       Seurat does. Seurat 5's default, 0.01.
-    logfc_threshold : minimum absolute log2 fold change. Seurat 5's default, 0.1.
-    features        : restrict to these genes (default: all)
+    logfc_threshold : minimum absolute fold change (``avg_log2FC``, or
+                      ``avg_diff`` from ``scale.data``); with ``only_pos``, the
+                      minimum fold change. Seurat 5's default, 0.1.
+    features        : restrict to these genes (default: all). Genes that
+                      ``fc_layer`` does not hold are left out; Seurat stops.
     latent_vars     : metadata columns to regress out as covariates in the
                       'LR', 'negbinom', 'poisson' and 'mast' models — the same
                       four Seurat's ``DEmethods_latent()`` names for its
@@ -397,7 +546,8 @@ def find_markers(
     Returns
     -------
     For 'wilcox' / 't' / 'bimod' / 'LR' / 'negbinom' / 'poisson' / 'mast' / 'deseq2':
-    DataFrame with columns p_val, avg_log2FC, pct.1, pct.2, p_val_adj, in
+    DataFrame with columns p_val, avg_log2FC (avg_diff with
+    ``fc_layer="scale.data"``), pct.1, pct.2, p_val_adj, in
     Seurat's order: by p_val, ties to the larger |pct.1 - pct.2|.
     For 'roc': columns myAUC, avg_diff, power, avg_log2FC, pct.1, pct.2, by
     power and then myAUC, both descending, with no p-value — matching Seurat.
@@ -412,7 +562,14 @@ def find_markers(
     which keeps the frame's gene set identical across every ``test_use`` and
     keeps ``p_val`` a p-value. The ``min_pct`` pre-filter already removes most
     such genes before either rule could fire.
+
+    **Divergence, a tested layer without every gene.** ``scale.data`` usually
+    holds only the variable features. Genes that pass the filters (computed
+    from ``fc_layer``) but are not in the tested layer are left out with a
+    warning; Seurat stops with "subscript out of bounds" unless ``features``
+    names only genes the layer holds.
     """
+    _check_test_use(test_use)
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
@@ -439,6 +596,21 @@ def find_markers(
             else f"No cells left outside ident {ident_1} to compare against."
         )
 
+    # An assay may hold only some of the object's cells: merge keeps one that
+    # only one object has. As in Seurat, only the assay's cells are compared,
+    # and a group with none of them is an error.
+    held = _cells_held(seurat, assay_name)
+    cells_1 = [c for c in cells_1 if c in held]
+    cells_2 = [c for c in cells_2 if c in held]
+    if not cells_1 or not cells_2:
+        absent = (f"with ident {ident_1}" if not cells_1
+                  else f"with ident {ident_2}" if ident_2 is not None
+                  else f"outside ident {ident_1}")
+        raise ValueError(
+            f"No cells {absent} are in assay {assay_name!r}, which holds "
+            f"{len(held)} of the object's {len(cells)} cells."
+        )
+
     # Optional downsampling
     if max_cells_per_ident is not None:
         rng = np.random.default_rng(random_seed)
@@ -447,12 +619,25 @@ def find_markers(
         if len(cells_2) > max_cells_per_ident:
             cells_2 = list(rng.choice(cells_2, max_cells_per_ident, replace=False))
 
-    # Get expression matrix for all genes (features × cells)
-    data, feature_names = _get_expression_matrix(assay_obj, layer)
-
-    cell_idx_map = {c: i for i, c in enumerate(cells)}
-    idx_1 = [cell_idx_map[c] for c in cells_1]
-    idx_2 = [cell_idx_map[c] for c in cells_2]
+    # Seurat's FindMarkers.StdAssay tests `layer` (counts for the count-based
+    # tests, DEmethods_counts) and takes the fold change and the percentages
+    # from `fc.slot`, "data" by default, whichever layer is tested. Both used to
+    # come from the tested layer, always un-logged with expm1: wrong for CLR
+    # protein data, for counts, and NaN for scale.data.
+    _check_fc_layer(seurat, assay_name, fc_layer, test_use)
+    fc_scaled = _is_scale_layer(fc_layer)
+    fc_col = "avg_diff" if fc_scaled else "avg_log2FC"
+    test_layer = "counts" if test_use in _COUNT_TESTS else layer
+    data, feature_names, data_cells = _get_expression_layer(assay_obj, test_layer)
+    fc_data, fc_features, fc_cells = _get_expression_layer(assay_obj, fc_layer)
+    # Each layer finds the groups' cells by name: the two need not hold the same
+    # cells, or hold them in the same order.
+    tested = "counts layer" if test_layer == "counts" else "layer tested"
+    idx_1 = _columns_of(cells_1, data_cells, tested)
+    idx_2 = _columns_of(cells_2, data_cells, tested)
+    fc_from = f"{fc_layer!r} layer the fold change comes from"
+    fc_idx_1 = _columns_of(cells_1, fc_cells, fc_from)
+    fc_idx_2 = _columns_of(cells_2, fc_cells, fc_from)
 
     # Column-slice each group and leave it sparse. A lazy layer indexes like a
     # sparse one and hands back a scipy CSC, so it takes the same branch -- the
@@ -461,67 +646,68 @@ def find_markers(
     # Nothing here is densified. Both pre-filters below (`min_pct` and
     # `logfc_threshold`) are computable on the sparse matrices, and they are
     # what decides the handful of genes that a dense array is finally built for.
-    if sp.issparse(data) or is_lazy(data):
-        sub1 = data[:, idx_1]  # (features × n1)
-        sub2 = data[:, idx_2]  # (features × n2)
-    else:
-        sub1 = np.asarray(data)[:, idx_1].astype(float)
-        sub2 = np.asarray(data)[:, idx_2].astype(float)
-    n1, n2 = sub1.shape[1], sub2.shape[1]
+    fc1, fc2 = _columns(fc_data, fc_idx_1), _columns(fc_data, fc_idx_2)
+    n1, n2 = fc1.shape[1], fc2.shape[1]
 
     # Restrict features
     if features is not None:
         feat_set = set(features)
-        feat_mask = np.array([f in feat_set for f in feature_names])
+        feat_mask = np.array([f in feat_set for f in fc_features], dtype=bool)
     else:
-        feat_mask = np.ones(len(feature_names), dtype=bool)
+        feat_mask = np.ones(len(fc_features), dtype=bool)
 
     # Fraction of cells expressing (> 0), rounded as Seurat's `FoldChange` rounds
     # it. `min_pct` below filters on the rounded values, so a gene at 19 of 2,000
     # cells (0.0095, which R rounds to 0.010) passes a 0.01 cutoff in both tools.
-    pct1 = _round_like_r(_row_pct_positive(sub1))
-    pct2 = _round_like_r(_row_pct_positive(sub2))
+    pct1 = _round_like_r(_row_pct_positive(fc1))
+    pct2 = _round_like_r(_row_pct_positive(fc2))
 
     # Pre-filter: gene must be expressed in at least min_pct of either group
     pct_mask = (pct1 >= min_pct) | (pct2 >= min_pct)
     combined_mask = feat_mask & pct_mask
 
-    # Log2 fold change, matching Seurat 5's `log1pdata.mean.fxn` exactly:
-    #   log2((sum(expm1(x)) + pseudocount) / n)
-    # Data is log1p-normalized, so each cell is un-logged (expm1) before averaging.
-    #
-    # The pseudocount goes on the **sum**, not on the mean — it is one count added
-    # to the whole group, worth 1/n on the mean scale, not 1. Adding it to the mean
-    # instead (Seurat 4's `rowMeans(expm1(x)) + pseudocount`) floors every fold
-    # change near zero: a gene seen in 0 % of one group and 24 % of the other
-    # reads -1.26 that way against Seurat 5's -9.92. On pbmc3k that moved 98.9 %
-    # of genes, and because `logfc_threshold` filters on this value it also
-    # changed *which* genes came back — 2,298 against Seurat's 11,931 at 0.25.
-    #
-    # NOTE: the mean must be taken AFTER expm1, not before — expm1(mean(x)) is the
-    # geometric-style mean and systematically compresses fold-changes (Jensen).
-    group1_mean = (_row_expm1_sum(sub1) + PSEUDOCOUNT) / n1
-    group2_mean = (_row_expm1_sum(sub2) + PSEUDOCOUNT) / n2
-    avg_log2fc = np.log2(group1_mean) - np.log2(group2_mean)
+    # The fold change, as Seurat's FoldChange.Assay picks its mean function.
+    how = _fold_change_mean(
+        "scale.data" if fc_scaled else fc_layer, _normalization_method(seurat, assay_name)
+    )
+    avg_fc = _group_means(fc1, how) - _group_means(fc2, how)
 
-    # Pre-filter by logfc_threshold. Seurat skips it for DESeq2
-    # (`DEmethods_noprefilter()`) and keeps min.pct.
-    if logfc_threshold > 0 and test_use != "deseq2":
-        fc_mask_arr = np.abs(avg_log2fc) >= logfc_threshold
-        combined_mask = combined_mask & fc_mask_arr
+    # Pre-filter by logfc_threshold, as FindMarkers.default does: on |fc|, or on
+    # fc itself with only_pos, and dropping a NaN fold change even at 0. Seurat
+    # runs it at 0 for DESeq2 (`DEmethods_noprefilter()`) and keeps min.pct.
+    threshold = 0.0 if test_use == "deseq2" else logfc_threshold
+    with np.errstate(invalid="ignore"):
+        fc_mask_arr = (avg_fc >= threshold) if only_pos else (np.abs(avg_fc) >= threshold)
+    combined_mask = combined_mask & fc_mask_arr
 
-    test_indices = np.where(combined_mask)[0]
+    # The genes that passed, in the tested layer's rows.
+    passed = np.where(combined_mask)[0]
+    test_row = {f: i for i, f in enumerate(feature_names)}
+    untested = [fc_features[i] for i in passed if fc_features[i] not in test_row]
+    if untested:
+        shown = ", ".join(untested[:5]) + (", ..." if len(untested) > 5 else "")
+        warnings.warn(
+            f"{len(untested)} of the {len(passed)} genes that pass the filters are not "
+            f"in the {test_layer or 'data'!r} layer tested and are left out "
+            f"({shown}). Seurat stops here; pass features= to test only genes the "
+            "layer holds.",
+            UserWarning, stacklevel=2,
+        )
+    fc_rows = np.array([i for i in passed if fc_features[i] in test_row], dtype=int)
+    test_indices = np.array([test_row[fc_features[i]] for i in fc_rows], dtype=int)
+    tested_names = [fc_features[i] for i in fc_rows]
+    avg_fc, pct1, pct2 = avg_fc[fc_rows], pct1[fc_rows], pct2[fc_rows]
 
     # The pre-filters are done, so this is where the dense arrays the per-gene
     # tests need get built — for the surviving genes only. `deseq2` is excluded
     # because it never looks at them; it aggregates the counts layer itself.
     if test_use != "deseq2" and len(test_indices) > 0:
-        mat1 = _dense_rows(sub1, test_indices)  # (tested genes × n1)
-        mat2 = _dense_rows(sub2, test_indices)  # (tested genes × n2)
-    # Nothing below reads the sparse slices, and the per-gene loops they would
-    # otherwise sit through run for seconds. Between them they hold about one
-    # copy of the layer, so dropping them here is worth the line.
-    del sub1, sub2
+        # The default call tests the layer the fold change came from: reuse its
+        # slices rather than cut the matrix (a lazy store, maybe) twice.
+        same = data is fc_data
+        mat1 = _dense_rows(fc1 if same else _columns(data, idx_1), test_indices)
+        mat2 = _dense_rows(fc2 if same else _columns(data, idx_2), test_indices)
+    del fc1, fc2
 
     # Per-cell covariates for the regression-based tests. Mirrors Seurat's
     # `DEmethods_latent()` — negbinom, poisson, MAST, LR.
@@ -535,7 +721,7 @@ def find_markers(
     if test_use == "roc":
         if len(test_indices) == 0:
             return pd.DataFrame(
-                columns=["myAUC", "avg_diff", "power", "avg_log2FC", "pct.1", "pct.2"]
+                columns=["myAUC", "avg_diff", "power", fc_col, "pct.1", "pct.2"]
             )
         aucs = np.empty(len(test_indices))
         powers = np.empty(len(test_indices))
@@ -550,21 +736,21 @@ def find_markers(
                 "myAUC": aucs,
                 "avg_diff": avg_diff,
                 "power": powers,
-                "avg_log2FC": avg_log2fc[test_indices],
-                "pct.1": pct1[test_indices],
-                "pct.2": pct2[test_indices],
+                fc_col: avg_fc,
+                "pct.1": pct1,
+                "pct.2": pct2,
             },
-            index=[feature_names[i] for i in test_indices],
+            index=tested_names,
         )
         if only_pos:
-            roc_res = roc_res[roc_res["avg_log2FC"] > 0]
+            roc_res = roc_res[roc_res[fc_col] > 0]
         # Seurat: `order(-power, -myAUC)`.
         order = np.lexsort((-roc_res["myAUC"].to_numpy(float), -roc_res["power"].to_numpy(float)))
         return roc_res.iloc[order]
 
     if len(test_indices) == 0:
         return pd.DataFrame(
-            columns=["p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj"]
+            columns=["p_val", fc_col, "pct.1", "pct.2", "p_val_adj"]
         )
 
     # ---- p-value-based tests -------------------------------------------------
@@ -611,24 +797,18 @@ def find_markers(
             expr = np.concatenate([mat1[i, :], mat2[i, :]])
             p_vals[i] = _mast_pvalue(expr, group, latent)
     elif test_use in ("negbinom", "poisson"):
-        # Seurat's two GLMDETest families. Both read counts, not the data layer
-        # — and restricted to the tested genes for the same reason as above.
-        counts_mat, _ = _get_expression_matrix(assay_obj, "counts")
-        if sp.issparse(counts_mat) or is_lazy(counts_mat):
-            c1 = _dense_rows(counts_mat[:, idx_1], test_indices)
-            c2 = _dense_rows(counts_mat[:, idx_2], test_indices)
-        else:
-            dense_counts = np.asarray(counts_mat)
-            c1 = dense_counts[np.ix_(test_indices, np.asarray(idx_1))]
-            c2 = dense_counts[np.ix_(test_indices, np.asarray(idx_2))]
+        # Seurat's two GLMDETest families. Both run on counts, which is the
+        # tested layer for them (`_COUNT_TESTS`), so `mat1`/`mat2` are counts.
         group = np.concatenate([np.ones(n1), np.zeros(n2)])
         glm_test = _negbinom_pvalue if test_use == "negbinom" else _poisson_pvalue
         for i in range(len(test_indices)):
-            cnts = np.concatenate([c1[i, :], c2[i, :]])
+            cnts = np.concatenate([mat1[i, :], mat2[i, :]])
             p_vals[i] = glm_test(cnts, group, latent)
     elif test_use == "deseq2":
+        # `data` is the counts layer (`_COUNT_TESTS`), its columns already
+        # found by name.
         p_vals = _deseq2_pvalues(
-            seurat, assay_obj, cells_1, cells_2, idx_1, idx_2, sample_col,
+            seurat, data, idx_1 + idx_2, cells_1, cells_2, sample_col,
             feature_names, test_indices,
         )
     else:
@@ -637,23 +817,23 @@ def find_markers(
             "'LR', 'negbinom', 'poisson', 'mast', 'deseq2', or 'roc'."
         )
 
-    # Bonferroni correction (Seurat default: multiply by total gene count)
+    # Bonferroni correction, as Seurat's: over the tested layer's genes.
     n_total = len(feature_names)
     p_val_adj = np.minimum(p_vals * n_total, 1.0)
 
     results = pd.DataFrame(
         {
             "p_val": p_vals,
-            "avg_log2FC": avg_log2fc[test_indices],
-            "pct.1": pct1[test_indices],
-            "pct.2": pct2[test_indices],
+            fc_col: avg_fc,
+            "pct.1": pct1,
+            "pct.2": pct2,
             "p_val_adj": p_val_adj,
         },
-        index=[feature_names[i] for i in test_indices],
+        index=tested_names,
     )
 
     if only_pos:
-        results = results[results["avg_log2FC"] > 0]
+        results = results[results[fc_col] > 0]
 
     return _order_like_seurat(results)
 
@@ -670,12 +850,20 @@ def find_all_markers(
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
     return_thresh: float = 1e-2,
+    fc_layer: str = "data",
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
     Mirrors R's FindAllMarkers(pbmc, only.pos = TRUE).
 
-    Returns a single DataFrame with an extra 'cluster' column.
+    Returns a single DataFrame with an extra 'cluster' column. ``layer`` and
+    ``fc_layer`` are passed to :func:`find_markers`: the fold change and the
+    percentages come from ``fc_layer`` (``data``), whichever layer is tested.
+    On a layer that holds only some genes (``layer="scale.data"``), only those
+    genes are tested, and for ``wilcox`` no fold-change filter runs, as in
+    Seurat 6.0.1's FindAllMarkers with presto. One difference is left: with CLR
+    or RC data and ``fc_layer="scale.data"``, FindAllMarkers' fast path takes
+    plain means where truecell, like FindMarkers, follows the normalisation.
 
     ``return_thresh`` is Seurat's ``return.thresh``: only genes with
     ``p_val < return_thresh`` are returned (for ``test_use="roc"``, which has no
@@ -686,6 +874,12 @@ def find_all_markers(
     was 3,036 rows against Seurat's 3,446 spread over one fewer cluster, and on
     the two clusters whose membership matched Seurat exactly the filtered table
     reproduces Seurat's gene set exactly (151 and 242 genes).
+
+    A ``test_use`` truecell does not have stops before any cluster is tested.
+    A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
+    left out with a ``RuntimeWarning`` naming it and the reason, as Seurat
+    warns "When testing A versus all"; other errors are raised. An empty table
+    warns "No DE genes identified", as Seurat's does.
 
     Within each cluster, rows follow Seurat 5.5.1's
     ``order(p_val, -abs(pct.1 - pct.2))``, which is how :func:`find_markers`
@@ -699,8 +893,25 @@ def find_all_markers(
     ``myAUC`` above 0.7 or below 0.3 come back. It tests the value, not whether
     it was passed, so an explicit 0.01 is swapped too; truecell does the same.
     """
+    _check_test_use(test_use)
+    _check_fc_layer(seurat, assay, fc_layer, test_use)
     clusters = sorted(set(str(i) for i in seurat.idents), key=ident_sort_key)
+    _cells_held(seurat, assay or seurat.active_assay)
+    not_tested: list[tuple[str, str]] = []
     all_results = []
+
+    # FindAllMarkers on a layer that holds only some genes (scale.data, as a
+    # rule): Seurat 6.0.1's presto path, which the default `wilcox` takes, tests
+    # only the genes that layer holds and runs no fold-change filter on
+    # scale.data. Restricting `features` here matches that without a warning per
+    # cluster. (Seurat's other tests go through FindMarkers and stop with
+    # "subscript out of bounds"; truecell tests the layer's genes for them too.)
+    assay_obj = seurat.assays[assay or seurat.active_assay]
+    tested = _get_expression_matrix(
+        assay_obj, "counts" if test_use in _COUNT_TESTS else layer)[1]
+    held = None if len(tested) == len(assay_obj.features()) else list(tested)
+    threshold = (0.0 if test_use == "wilcox" and _is_scale_layer(layer)
+                 else logfc_threshold)
 
     for cluster in clusters:
         try:
@@ -713,22 +924,28 @@ def find_all_markers(
                 test_use=test_use,
                 only_pos=only_pos,
                 min_pct=min_pct,
-                logfc_threshold=logfc_threshold,
+                logfc_threshold=threshold,
+                features=held,
                 sample_col=sample_col,
                 max_cells_per_ident=max_cells_per_ident,
                 random_seed=random_seed,
+                fc_layer=fc_layer,
             )
             if len(df) > 0:
                 df = df.copy()
                 df["cluster"] = cluster
                 df["gene"] = df.index
                 all_results.append(df)
-        except Exception as e:
-            print(f"Warning: cluster {cluster} marker finding failed: {e}")
+        except ValueError as e:
+            # Seurat's FindAllMarkers catches each cluster's error and reports
+            # it once the loop is done; a print could not be caught or tested.
+            not_tested.append((cluster, str(e)))
 
+    fc_col = "avg_diff" if _is_scale_layer(fc_layer) else "avg_log2FC"
     if not all_results:
+        _warn_not_tested(not_tested, empty=True)
         return pd.DataFrame(
-            columns=["p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj", "cluster", "gene"]
+            columns=["p_val", fc_col, "pct.1", "pct.2", "p_val_adj", "cluster", "gene"]
         )
 
     # Clusters in the order visited, each already in Seurat's row order from
@@ -744,11 +961,24 @@ def find_all_markers(
             combined = combined[(auc > thresh) | (auc < 1 - thresh)]
         else:
             combined = combined[combined["p_val"] < return_thresh]
+    _warn_not_tested(not_tested, empty=combined.empty)
     if test_use == "roc":
         cols = ["cluster", "gene", "myAUC", "avg_diff", "power", "avg_log2FC",
                 "pct.1", "pct.2"]
         return combined[[c for c in cols if c in combined.columns]]
-    return combined[["cluster", "gene", "p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj"]]
+    return combined[["cluster", "gene", "p_val", fc_col, "pct.1", "pct.2", "p_val_adj"]]
+
+
+def _warn_not_tested(not_tested: list[tuple[str, str]], empty: bool) -> None:
+    """Seurat's ``.FindAllMarkersBuildTable`` warnings, in its order: "No DE
+    genes identified" for an empty table, then one per cluster not tested.
+    (Seurat skips both when ``only.pos = TRUE`` leaves rows; truecell does not.)"""
+    if empty:
+        warnings.warn("No DE genes identified", RuntimeWarning, stacklevel=3)
+    for cluster, message in not_tested:
+        warnings.warn(
+            f"The test was not performed when testing {cluster} versus all: "
+            f"{message}", RuntimeWarning, stacklevel=3)
 
 
 def find_conserved_markers(
@@ -763,6 +993,7 @@ def find_conserved_markers(
     min_pct: float = 0.01,
     logfc_threshold: float = 0.1,
     features: Optional[list[str]] = None,
+    fc_layer: str = "data",
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
@@ -785,19 +1016,23 @@ def find_conserved_markers(
     Returns
     -------
     DataFrame indexed by gene with, for each level ``g``, the columns
-    ``{g}_p_val, {g}_avg_log2FC, {g}_pct.1, {g}_pct.2, {g}_p_val_adj`` plus
+    ``{g}_p_val, {g}_avg_log2FC, {g}_pct.1, {g}_pct.2, {g}_p_val_adj`` (with
+    ``{g}_avg_diff`` for ``fc_layer="scale.data"``) plus
     ``max_pval`` (worst per-level p-value) and ``combined_p_val`` (Fisher-combined
     across levels), sorted by ``combined_p_val``. Only genes that are markers in
     all levels are returned.
     """
+    _check_test_use(test_use)
     from scipy.stats import combine_pvalues
 
+    _check_fc_layer(seurat, assay, fc_layer, test_use)
     if grouping_var not in seurat.meta_data.columns:
         raise KeyError(
             f"grouping_var {grouping_var!r} not found in meta_data "
             f"(columns: {list(seurat.meta_data.columns)})."
         )
 
+    _cells_held(seurat, assay or seurat.active_assay)
     cells = seurat.cell_names()
     group_of = seurat.meta_data.loc[cells, grouping_var].astype(str)
     levels = sorted(group_of.unique())
@@ -818,6 +1053,7 @@ def find_conserved_markers(
                 min_pct=min_pct,
                 logfc_threshold=logfc_threshold,
                 features=features,
+                fc_layer=fc_layer,
             )
         except ValueError as e:
             warnings.warn(
@@ -864,11 +1100,10 @@ def find_conserved_markers(
 
 def _deseq2_pvalues(
     seurat,
-    assay_obj,
+    counts_mat,
+    columns: list[int],
     cells_1: list[str],
     cells_2: list[str],
-    idx_1: list[int],
-    idx_2: list[int],
     sample_col: Optional[str],
     feature_names: list[str],
     test_indices: np.ndarray,
@@ -882,6 +1117,9 @@ def _deseq2_pvalues(
     size factors, local dispersion trend and Wald test, with no outlier refit. A
     gene R would give an NA p-value, a Cook's outlier or a gene with no counts,
     gets 1 here, as every other test in this function gives a gene it cannot test.
+
+    ``counts_mat`` is the counts layer :func:`find_markers` tests, and
+    ``columns`` its columns for ``cells_1`` then ``cells_2``, found by name there.
     """
     try:
         import pydeseq2  # noqa: F401
@@ -892,15 +1130,13 @@ def _deseq2_pvalues(
         ) from e
     from . import _deseq2
 
-    counts_mat, _ = _get_expression_matrix(assay_obj, "counts")
-    columns = list(idx_1) + list(idx_2)
+    cells = list(cells_1) + list(cells_2)
     if sp.issparse(counts_mat) or is_lazy(counts_mat):
         sub = _dense_rows(counts_mat[:, columns], test_indices)
     else:
         sub = np.asarray(counts_mat)[np.ix_(test_indices, np.asarray(columns))]
     sub = np.rint(sub).astype(np.int64)                  # tested genes × cells
     genes = [feature_names[i] for i in test_indices]
-    cells = list(cells_1) + list(cells_2)
     in_group1 = np.arange(len(cells)) < len(cells_1)
 
     if sample_col is None:
@@ -949,6 +1185,47 @@ def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
     if layer in ("scale_data", "scale.data"):
         return ("scale.data", "scale_data")
     return (layer,)
+
+
+def _cells_held(seurat, assay_name: str) -> set[str]:
+    """The object's cells that an assay holds; none at all is an error.
+
+    An assay made without ``cell_names`` names its cells ``cell_0``, ..., and a
+    metadata table put back without its index names the object's 0, 1, .... The
+    two cannot be told apart from an assay of other cells, so neither is read by
+    position.
+    """
+    names, object_names = seurat.assays[assay_name].cells(), seurat.cell_names()
+    held = set(names) & set(object_names)
+    if not held and names and object_names:
+        # .item(): a name from a NumPy array would print as np.str_('cell_0').
+        first, other = (n.item() if isinstance(n, np.generic) else n
+                        for n in (names[0], object_names[0]))
+        raise ValueError(
+            f"No cell of assay {assay_name!r} is in the object: the assay names its "
+            f"cells {first!r}, ... and the object {other!r}, .... Create "
+            "the assay with the object's cell names (cell_names=), and keep them as "
+            "the metadata's index."
+        )
+    return held
+
+
+def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int]:
+    """Where ``cells`` are among a layer's columns, which ``layer_cells`` name.
+
+    A layer may hold fewer cells than its assay. Testing the ones it has would
+    give a result for other groups than those asked for, so this raises, as
+    Seurat stops with "subscript out of bounds".
+    """
+    at = {c: i for i, c in enumerate(layer_cells)}
+    absent = [c for c in cells if c not in at]
+    if absent:
+        raise ValueError(
+            f"{len(absent)} of the {len(cells)} cells compared are not in the {what} "
+            f"({', '.join(map(str, absent[:3]))}{', ...' if len(absent) > 3 else ''}), "
+            f"which covers {len(at)} cells of the assay."
+        )
+    return [at[c] for c in cells]
 
 
 def _get_expression_matrix(assay_obj, layer: Optional[str]):

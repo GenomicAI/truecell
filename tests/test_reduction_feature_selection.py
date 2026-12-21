@@ -291,14 +291,14 @@ def test_integration_features_intersects_against_the_layer_not_the_assay():
     heights (a crash) or, with a compensating drop elsewhere, the same height and
     different genes.
     """
-    from truecell.anchors import _anchor_feature_matrix, _integration_features
+    from truecell.anchors import _anchor_feature_matrix, _pair_features
 
     a, b = _obj(seed=1, tag="a"), _obj(seed=2, tag="b")
     # Force the objects to disagree: rescale `b` on a different feature set.
     b_feats = list(b.assays["RNA"]._scaled_features)[:12]
     scale_data(b, features=b_feats)
 
-    shared = _integration_features([a, b], None, "scale.data")
+    shared = _pair_features([a, b], list(a.get_assay().features()), 0, "scale.data")[1]
     assert shared, "the two objects do share scaled features"
     a_scaled = set(a.assays["RNA"]._scaled_features)
     b_scaled = set(b.assays["RNA"]._scaled_features)

@@ -36,8 +36,8 @@ paired with the Truecell equivalent and both outputs are shown side by side.
 | Leverage, sketched regime — Spearman vs R | 0.946 (differing RNGs) |
 | **Does leverage track rarity?** Spearman(mean leverage, type size) | **truecell −0.918 · R −0.918** |
 | Rarest type (Eryth, n = 55) mean leverage vs overall | **2.80×** |
-| `project_data` labels — per-cell agreement with R | **94.6 %** (99.2 % on a shared sketch) |
-| `project_data` accuracy vs held-out annotations | **truecell 0.9074 · R 0.9029** |
+| `project_data` labels — per-cell agreement with R (Seurat 6.0.1) | **100 %** on R's sketch, exact neighbours (94.4 % with each tool's own sketch) |
+| `project_data` accuracy vs held-out annotations (Seurat 6.0.1), each tool's own sketch | **truecell 0.8985 · R 0.9070** (0.9067 each on R's sketch) |
 | Lazy on-disk matrix — leverage vs in-memory | identical (9.4e-16) |
 
 ---
@@ -235,7 +235,7 @@ sk <- ProjectData(
   full.reduction = "pca.full",
   umap.model = "umap", dims = 1:30,
   refdata = list(projected.celltype = "seurat_annotations"))
-#> label accuracy = 0.9029
+#> label accuracy = 0.9070
 ```
 
 </td>
@@ -248,7 +248,7 @@ project_data(
     umap_reduction="umap",
     full_umap_reduction="ref.umap",
     refdata={"projected.celltype": CELLTYPE})
-#> label accuracy = 0.9074
+#> label accuracy = 0.8985
 ```
 
 </td>
@@ -257,15 +257,25 @@ project_data(
 
 ![projected UMAP](figures_sketch/py_05_projected_umap.png)
 
-| | truecell | R |
-|---|---|---|
-| accuracy, all cells | **0.9074** | **0.9029** |
-| accuracy, cells *not* in the sketch | 0.9035 | 0.8972 |
-| per-cell agreement, each tool's own sketch | 94.6 % | 94.6 % |
-| per-cell agreement, both on **R's** sketch cells | **99.2 %** | **99.2 %** |
+As in Seurat, the full object is not scaled: `project_data` scales each
+cell's `data` with the **sketch's** means and SDs before the sketch's loadings
+(only the sketch went through `scale_data`).
 
-Analysing 14 % of the cells and projecting recovers 90 % of the annotations on
-the 86 % never analysed.
+| | truecell | R (Seurat 6.0.1) |
+|---|---|---|
+| accuracy, all cells, each tool's own sketch | **0.8985** | **0.9070** |
+| accuracy, cells *not* in its own sketch | 0.8917 | 0.9021 |
+| accuracy, both projecting from **R's** sketch, exact neighbours | **0.9067** | **0.9067** |
+
+Each tool draws its own sketch (the leverage draw uses each one's random
+numbers), and the two then label 94.4 % of cells the same. Handed R's sketch,
+with `TransferSketchLabels`' neighbour search made exact as truecell's is,
+they label **all 13,999** the same; against R's default, approximate, search,
+99.7 %. The `project_data` numbers here are from Seurat 6.0.1; the rest of
+this page is still the 5.5.1 run.
+
+Analysing 14 % of the cells and projecting recovers 89 to 90 % of the
+annotations on the 86 % never analysed.
 
 ---
 
@@ -405,8 +415,10 @@ python  tutorials/generate_sketch_plots.py
 ```
 
 The R script writes `r_leverage.csv`, `r_sketch_composition.csv`,
-`r_sketch_cells.csv` and `r_projection.csv` into `figures_sketch/`; the Python
-tutorial reads them back and prints the comparison. Without them the Python half
+`r_sketch_cells.csv`, `r_projection.csv` and `r_projection_exact.csv` (the
+same `ProjectData` with exact neighbours) into `figures_sketch/`; the Python
+tutorial reads them back, projects from R's sketch itself, and prints the
+comparison. Without them the Python half
 still runs and reports its own numbers.
 
 ---
@@ -427,3 +439,6 @@ still runs and reports its own numbers.
   Seurat. This changed in the same pull request.
 - **`project_data` no longer takes `seed`.** The label vote is a deterministic
   weighted k-NN, so there is nothing left to seed.
+- **`project_data` scales with the sketch's statistics** (#205), as
+  `ProjectData` does: the full object needs no `scale.data`, and `layer=` is
+  deprecated.

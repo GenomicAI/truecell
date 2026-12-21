@@ -40,8 +40,8 @@ obj.embeddings(reduction, dims=None) -> np.ndarray       # Embeddings()
 obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
 obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object
-obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object
-obj.rename_cells(new_names)          -> Truecell
+obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; union of genes, assays, images (Seurat's merge)
+obj.rename_cells(new_names)          -> Truecell   # RenameCells(); NEW object, unique names
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
 obj.rename_idents(mapping)           -> Truecell           # RenameIdents()
@@ -64,6 +64,10 @@ objects. Mixing them is the point:
 df = obj.fetch_data(["umap_1", "umap_2", "seurat_clusters", "MS4A1"])
 ```
 
+A reduction may cover only some cells, as one run on an assay only some cells have
+does. `fetch_data` gives the other cells NaN; Seurat gives NA and then drops rows
+that are NA throughout, which `fetch_data` does not.
+
 ## Assay5 (the v5 layered assay)
 
 ```python
@@ -79,7 +83,7 @@ a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
 a.split_layers(f, layer=None)        -> Assay5           # split counts by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
-a.merge(y, add_cell_ids=None)        -> Assay5
+a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
 a.cast_assay(to_sparse=True)         -> Assay5
 a.rename_cells(new_names)            -> Assay5
 ```
@@ -134,8 +138,8 @@ containers. The registered pairs that matter:
 | `split_layers` / `join_layers` | `StdAssay` |
 | `variable_features` | `Assay`, `StdAssay`, `Truecell`(`assay=`) |
 | `default_assay` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Truecell` |
-| `embeddings` | `DimReduc`, `Truecell`(`reduction`, `dims=`) |
-| `loadings` / `stdev` | `DimReduc` |
+| `embeddings` | `DimReduc`, `Truecell`(`reduction="pca"`, `dims=`) |
+| `loadings` / `stdev` | `DimReduc`, `Truecell`(`reduction="pca"`; `loadings` also `projected=`) |
 | `idents` / `which_cells` / `rename_idents` / `fetch_data` / `add_meta_data` | `Truecell` |
 | `radius` | `Centroids`, `SpatialImage` |
 | `get_image` | `SpatialImage` |
@@ -168,6 +172,9 @@ sub = obj.subset(cells=list_of_barcodes)          # by barcode
 sub = obj.subset(idents=["0", "3"])               # by active identity
 sub = obj.subset(features=gene_list)              # by feature
 ```
+
+A barcode the object does not have, or an identity no cell carries, raises
+`KeyError`, naming it (Seurat stops on the identity and drops the barcode).
 
 `subset` returns a new object — this is the one place in the API where not
 rebinding is the bug. QC filtering is normally expressed as a boolean mask over

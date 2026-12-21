@@ -15,9 +15,86 @@ from .graph import Graph
 from .neighbor import Neighbor
 
 
+def _require_object_order(seurat, reduction: str, function: str) -> None:
+    """Stop unless ``reduction`` holds the object's cells, in the object's order.
+
+    ``function`` reads the reduction row by row and names what it makes with
+    ``seurat.cell_names()``. A reduction over other cells, or the same cells in
+    another order, then hands each cell another cell's neighbours or
+    coordinates. ``run_pca`` on an assay that only some cells have, as `merge`
+    keeps one, makes a reduction over those cells. Seurat would work on those
+    cells alone; here the object is cut down to them first.
+    """
+    cells = seurat.reductions[reduction].cells()
+    object_cells = seurat.cell_names()
+    if cells == object_cells:
+        return
+    known = set(object_cells)
+    foreign = [c for c in cells if c not in known]
+    if foreign:
+        raise ValueError(
+            f"{function} reads reduction {reduction!r} in the object's cell order, but "
+            f"it holds {len(foreign)} cells the object does not have, e.g. "
+            f"{foreign[:3]}. Its cells have to be named as the object's are."
+        )
+    what = (f"holds {len(cells)} of the object's {len(object_cells)} cells"
+            if len(cells) < len(object_cells)
+            else "holds the object's cells in another order")
+    raise ValueError(
+        f"{function} reads reduction {reduction!r} in the object's cell order, but "
+        f"it {what}. Run it on the cells the reduction has: "
+        f"obj.subset(cells=obj.reductions[{reduction!r}].cells())."
+    )
+
+
+def _dims_columns(dims, n_dims: int, function: str) -> list[int]:
+    """The 0-based columns ``dims`` names, checked against the reduction's width.
+
+    Seurat stops with "More dimensions specified in dims than have been
+    computed" rather than index past the reduction's last column.
+    """
+    if dims is None:
+        raise ValueError(
+            f"{function} needs dims, the reduction's dimensions to use (0-based, "
+            "as range(10) for Seurat's 1:10)."
+        )
+    if isinstance(dims, (str, bytes, int, np.integer)):
+        raise TypeError(
+            f"{function} takes dims as a list of 0-based positions, as range(10) "
+            f"for Seurat's 1:10, not {dims!r}."
+        )
+    columns = list(dims)
+    # A boolean mask once indexed by mask and would now count as 0s and 1s, and
+    # a float would be truncated: refuse both rather than pick columns silently.
+    bad = [d for d in columns
+           if isinstance(d, (bool, np.bool_)) or not isinstance(d, (int, np.integer))]
+    if bad:
+        raise TypeError(
+            f"{function} takes dims as whole-number positions (0-based), not "
+            f"{bad[0]!r}. A boolean mask gives positions through numpy.flatnonzero."
+        )
+    columns = [int(d) for d in columns]
+    if any(c < 0 for c in columns):
+        raise ValueError(
+            f"{function}: dims are 0-based positions and cannot be negative "
+            f"(got {min(columns)}). R's negative indices, which leave a dimension "
+            "out, have no counterpart here."
+        )
+    if columns and max(columns) >= n_dims:
+        raise ValueError(
+            f"More dimensions specified in dims than have been computed: dims goes "
+            f"to {max(columns)} (0-based), the reduction has {n_dims}."
+        )
+    return columns
+
+
+# Seurat's FindNeighbors(dims = 1:10), 0-based. A range is immutable.
+SEURAT_NEIGHBOR_DIMS = range(10)
+
+
 def find_neighbors(
     seurat,
-    dims: Optional[Union[list[int], range]] = None,
+    dims: Union[list[int], range] = SEURAT_NEIGHBOR_DIMS,
     k_param: int = 20,
     assay: Optional[str] = None,
     reduction: str = "pca",
@@ -34,7 +111,12 @@ def find_neighbors(
 
     Parameters
     ----------
-    dims        : which PCs to use (0-indexed; default all available)
+    dims        : which dimensions of ``reduction`` to use, 0-based; the first
+                  10 (``range(10)``) by default, Seurat's ``dims = 1:10``. A
+                  dimension past the reduction's last stops, as in Seurat.
+                  ``None`` raises: Seurat's ``dims = NULL`` builds the graph on
+                  the assay's variable features instead, a path truecell does
+                  not have
     k_param     : number of nearest neighbors, **including the cell itself**
     reduction   : which reduction to use ('pca' by default)
     graph_name  : prefix for graph names (defaults to active assay name). With
@@ -72,14 +154,12 @@ def find_neighbors(
     # Get embeddings
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
+    _require_object_order(seurat, reduction, "find_neighbors")
     dr = seurat.reductions[reduction]
     embeddings = dr.cell_embeddings  # (cells × dims)
 
-    if dims is None:
-        emb = embeddings
-    else:
-        dims_list = list(dims)
-        emb = embeddings[:, dims_list]
+    dims_list = _dims_columns(dims, embeddings.shape[1], "find_neighbors")
+    emb = embeddings[:, dims_list]
 
     cells = seurat.cell_names()
     n_cells = len(cells)
@@ -113,7 +193,7 @@ def find_neighbors(
         seurat, "FindNeighbors", assay=assay_name, reduction=reduction,
         params={"k_param": k_param, "prune_snn": prune_snn,
                 "return_neighbor": return_neighbor, "compute_snn": compute_snn,
-                "dims": list(dims) if dims is not None else None},
+                "dims": dims_list},
     )
 
 

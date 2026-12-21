@@ -29,14 +29,21 @@ finding anchors between the sketch and the full dataset costs precisely what
 sketching exists to remove, so on the million-cell objects this API is written
 for the anchor route is unusable rather than merely different.
 
-Matching Seurat moved accuracy **down**, to Seurat's. Measured two ways, because
-they answer different questions:
+Matching Seurat moved accuracy **down**, to Seurat's. Measured two ways when
+that fix landed (against Seurat 5.5.1), because they answer different questions:
 
 * handed **R's own sketch cells**, so the transfer is the only variable, the two
   agree on **98.1 %** of cells (accuracy 0.9031 against R's 0.9050);
 * end to end, each tool drawing its own sketch, both land on **exactly 0.9050**
   at 94.9 % per-cell agreement — the extra disagreement is the differing draw,
   not the transfer.
+
+A later review found that ``project_data`` also scaled the full data with its
+own means and SDs, where ``ProjectData`` uses the sketch's (#205). Fixed, and
+against Seurat 6.0.1: handed R's sketch with exact neighbours on both sides
+(``r_projection_exact.csv`` from the R script), the two give every cell the
+same label (accuracy 0.9067 in each); each drawing its own sketch, truecell
+scores 0.8985 and R 0.9070, and they label 94.4 % of cells the same.
 
 A regression here would look like an improvement, so the test that guards it
 checks the mechanism rather than the score.
@@ -421,10 +428,10 @@ def run_projection(obj, sketch, hvg):
     saw for the 86 % of cells outside the sketch.
 
     No ``seed``: the label vote is a deterministic weighted k-NN in the projected
-    space, so unlike the sketch draw there is nothing here to seed.
+    space, so unlike the sketch draw there is nothing here to seed. Nor any
+    scaling of the full object: ``project_data`` scales it with the sketch's
+    means and SDs, as ``ProjectData`` does.
     """
-    present = [f for f in hvg if f in set(sketch.assays[sketch.active_assay].features())]
-    scale_data(obj, features=present)
     project_data(
         obj, sketch, reduction="pca", full_reduction="pca.full",
         umap_reduction="umap", full_umap_reduction="ref.umap",
@@ -551,7 +558,40 @@ def report_concordance(summary, figures=FIGURES):
             "py_accuracy": float((py == r_truth).mean()),
             "r_accuracy": float((r_pred == r_truth).mean()),
         }
+    if "shared_sketch" in summary:
+        out["shared_sketch"] = summary["shared_sketch"]
     return out
+
+
+def project_on_r_sketch(obj, hvg, figures=FIGURES):
+    """project_data on the sketch R drew, against R's exact-neighbour ProjectData.
+
+    Each tool drawing its own sketch mixes the draw into the comparison. Handed
+    R's sketch cells, with the same features, the projection and the label vote
+    are the only variables. ``None`` when R's files are not there.
+    """
+    cells_path = figures / "r_sketch_cells.csv"
+    exact_path = figures / "r_projection_exact.csv"
+    if not (cells_path.exists() and exact_path.exists()):
+        return None
+    drawn = pd.read_csv(cells_path, float_precision="round_trip")
+    r_cells = drawn.loc[drawn["method"] == "LeverageScore", "cell"].astype(str).tolist()
+    sketch = obj.subset(cells=r_cells)
+    analyse_sketch(sketch, hvg)
+    full = obj.subset(cells=obj.cell_names())
+    run_projection(full, sketch, hvg)
+    py = full.meta_data["projected.celltype"].astype(str)
+    frame = pd.read_csv(exact_path, float_precision="round_trip").set_index("cell")
+    cells = [c for c in full.cell_names() if c in frame.index]
+    r_pred = frame.loc[cells, "r_predicted"].astype(str).to_numpy()
+    truth = frame.loc[cells, "truth"].astype(str).to_numpy()
+    mine = py.loc[cells].to_numpy()
+    return {
+        "n_compared": len(cells),
+        "per_cell_concordance": float((mine == r_pred).mean()),
+        "py_accuracy": float((mine == truth).mean()),
+        "r_accuracy": float((r_pred == truth).mean()),
+    }
 
 
 def _print_report(summary, concordance):
@@ -607,6 +647,12 @@ def _print_report(summary, concordance):
         print(f"\n  project_data, {p['n_compared']} cells:")
         print(f"    per-cell concordance  {p['per_cell_concordance']:.4f}")
         print(f"    accuracy vs truth     py {p['py_accuracy']:.4f}   R {p['r_accuracy']:.4f}")
+    if concordance.get("shared_sketch"):
+        p = concordance["shared_sketch"]
+        print(f"\n  project_data on R's sketch, exact neighbours on both sides, "
+              f"{p['n_compared']} cells:")
+        print(f"    per-cell concordance  {p['per_cell_concordance']:.4f}")
+        print(f"    accuracy vs truth     py {p['py_accuracy']:.4f}   R {p['r_accuracy']:.4f}")
 
 
 def run_full(data_dir=None, verbose=True, do_projection=True, do_lazy=True):
@@ -624,6 +670,10 @@ def run_full(data_dir=None, verbose=True, do_projection=True, do_lazy=True):
 
     summary = summarize(obj, scores, sketches, hvg)
     summary["sketches"] = sketches
+    if do_projection:
+        shared = project_on_r_sketch(obj, hvg)
+        if shared is not None:
+            summary["shared_sketch"] = shared
     if do_lazy:
         summary["lazy"] = lazy_roundtrip(obj, hvg)
 

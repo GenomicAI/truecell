@@ -279,7 +279,7 @@ def test_glmpca_is_deterministic(counts_obj):
 def test_glmpca_embeddings_feed_downstream_steps(counts_obj):
     obj, _ = counts_obj
     glm_pca(obj, n_components=3, seed=0)
-    find_neighbors(obj, reduction="glmpca", graph_name="glmpca")
+    find_neighbors(obj, reduction="glmpca", dims=range(3), graph_name="glmpca")
     assert "glmpca_snn" in obj.graphs
 
 
@@ -478,7 +478,7 @@ def test_counts_for_rejects_negative_values():
     scaled = np.array([[-1.2, 0.4], [0.9, -0.3]])
 
     def getter(assay_obj, layer):
-        return scaled, ["a", "b"]
+        return scaled, ["a", "b"], ["c1", "c2"]
 
     with pytest.raises(ValueError, match="negative values"):
         _counts_for(None, ["a", "b"], "scale.data", getter)

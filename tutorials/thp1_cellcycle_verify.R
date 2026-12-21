@@ -11,9 +11,11 @@
 # Both AddModuleScore and CellCycleScoring sample control genes at random, and
 # R's RNG is not NumPy's, so the per-cell SCORES are not expected to be identical
 # across tools — only to correlate tightly, with the discrete Phase concordant.
-# To rule out gene-list drift as a second source of divergence, this reads the
-# exact S / G2M / IFN gene symbols the Python run resolved against the assay
-# (figures_cellcycle/*.txt) rather than Seurat's cc.genes.updated.2019 directly.
+# The S / G2M lists start from Seurat's own cc.genes.updated.2019, kept to the
+# genes this assay has, and the script stops unless they are exactly the lists
+# the Python run resolved from truecell's CC_GENES (figures_cellcycle/*.txt):
+# that checks truecell's lists, and rules out gene-list drift as a second
+# source of divergence. The IFN program is the tutorial's own, read from Python.
 #
 # Data: reads the same cache the Python tutorial (and the Mixscape tutorial)
 # download to. Run
@@ -68,11 +70,16 @@ cat(sprintf("RNA %d genes x %d cells\n", nrow(counts), ncol(counts)))
 obj <- CreateSeuratObject(counts = counts, min.cells = 3, meta.data = meta)
 obj <- NormalizeData(obj, verbose = FALSE)
 
-# ---- 2. Score on the SHARED resolved gene lists from Python -------------------
-s_genes   <- readLines(S_TXT)
-g2m_genes <- readLines(G2M_TXT)
+# ---- 2. Score on Seurat's lists, checked against Python's ---------------------
+s_genes   <- intersect(cc.genes.updated.2019$s.genes, rownames(obj))
+g2m_genes <- intersect(cc.genes.updated.2019$g2m.genes, rownames(obj))
 ifn_genes <- readLines(IFN_TXT)
-cat(sprintf("Using %d S + %d G2M + %d IFN genes from Python\n",
+for (chk in list(list("S", s_genes, S_TXT), list("G2M", g2m_genes, G2M_TXT))) {
+  if (!identical(chk[[2]], readLines(chk[[3]])))
+    stop(sprintf("%s genes differ from the Python run's %s: is truecell's CC_GENES Seurat's cc.genes.updated.2019?",
+                 chk[[1]], basename(chk[[3]])))
+}
+cat(sprintf("Using %d S + %d G2M genes from cc.genes.updated.2019 (the same as Python's) + %d IFN genes\n",
             length(s_genes), length(g2m_genes), length(ifn_genes)))
 
 obj <- CellCycleScoring(obj, s.features = s_genes, g2m.features = g2m_genes,
@@ -111,7 +118,7 @@ exact_col <- if ("IFN.Exact1" %in% colnames(obj[[]])) "IFN.Exact1" else "IFN.Exa
 # ever run at, and a multi-program call is a different code path from three
 # single-program ones — Seurat names the columns by position, which is exactly
 # the kind of convention that goes wrong silently.
-multi <- list(readLines(S_TXT), readLines(G2M_TXT), ifn_genes)
+multi <- list(s_genes, g2m_genes, ifn_genes)
 obj <- AddModuleScore(obj, features = multi, name = "Multi",
                       nbin = 12, ctrl = 40, seed = 1)
 
