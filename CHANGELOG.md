@@ -735,6 +735,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used `E[x^2] - E[x]^2`, which cancelled to 1.6e-11 on pbmc3k and loses about
   twelve digits on a gene near 1e6 counts. It now agrees with R to 2.9e-16, and
   the dense and sparse paths both use the two-pass form.
+- **BREAKING: `dot_plot` colours each dot with Seurat's average (#208).** The
+  colour was the mean of the log-normalised values; Seurat's `DotPlot` averages
+  `expm1` of them and takes `log1p` of that mean, before z-scoring across the
+  groups. With `scale=False` truecell took a second logarithm (1.53 where
+  Seurat gives 3.99 in the issue's example). With `scale=True` the colour bar
+  was fixed at `col_min` / `col_max`, which only clip; it now spans every
+  finite value computed, the dots `dot_min` hides included, as ggplot's does.
+  A value that is not finite (R's too: `expm1` of a count total overflows) or a
+  feature equal in every group, whose z-score R gives as NaN, is drawn grey, as
+  ggplot draws it. With one group the values are left unscaled with Seurat's
+  warning, where they were NaN. Seurat's `DotPlot` reads only `data`; with
+  another `layer` the values are averaged as they are. Checked against Seurat
+  6.0.1's `DotPlot()$data` and colour limits
+  (`tests/data/make_dot_plot_reference.R`). The PBMC 3k marker dot plot is
+  redrawn.
+- **BREAKING: `feature_plot`'s colour scale starts at the feature's minimum
+  (#209).** It started at 0 whatever the values, so a module score, a residual
+  or a PC drew every cell at or below 0 in the same grey (53 % of the cells for
+  the issue's score), and `nFeature_RNA`'s scale spent its lower part on values
+  no cell had. Left out, `min_cutoff` is now the feature's minimum, as in
+  Seurat's `FeaturePlot`, and a cutoff beyond the data no longer stretches the
+  scale: Seurat clips to the cutoffs and spans what is left. Genes in `data`
+  that some cells do not express have a minimum of 0 and draw as before; a
+  gene every cell expresses (TMSB4X on PBMC 3k) now starts at its lowest
+  value, and so does a gene in `scale.data`. When the cutoffs leave the scale
+  no range, the fallback is the feature's own range, not 0 to its maximum.
+  Also as in Seurat: a NaN or infinite value is drawn dark grey and left out
+  of the scale, where one such cell would have blanked the panel; a feature
+  with one value in every cell gets Seurat's warning and is drawn in the
+  middle of the scale (grey if the value is 0); and a quantile cutoff of a
+  feature with no value above 0, which R gives as `NA`, clips nothing, where
+  0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
+  scale (`tests/data/make_feature_plot_reference.R`).
+- **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
+  by layer (#210).** A gene not in `scale.data`, such as one outside the
+  variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
+  a row of zeros, which reads as "not expressed". It is now left out with
+  Seurat's warning naming it, and if no gene is left `do_heatmap` raises
+  `ValueError`, as `DoHeatmap` stops. Every
+  layer was clipped at 2.5; now `scale.data` is clipped at 2.5 and any other
+  layer at 6, Seurat's defaults, with the new `disp_min` and `disp_max` to set
+  them. The colour scale spans the clipped values, as Seurat's does, where it
+  was fixed at -2.5 to 2.5: on the PBMC 3k marker heatmap it now runs from
+  about -0.7 to 2.5, so most cells are blue where they were near white, as
+  they are purple in Seurat's. With `disp_min` above `disp_max` every value
+  becomes `disp_min`, as Seurat's `MinMax` leaves it. The colour bar reads
+  "Expression" on every layer, as Seurat's does; it read "Scaled expression" on
+  `scale.data`. A gene listed twice is drawn once, and within a
+  group the cells keep their order in the object, as in Seurat. Checked against
+  Seurat 6.0.1's `DoHeatmap` (`tests/data/make_do_heatmap_reference.R`). The
+  three marker heatmaps of the PBMC 3k and 8k tutorials are redrawn.
 - **`generics.loadings` and `generics.stdev` work on the object (#196).** They
   raised `NotImplementedError` on a `Truecell`, although `generics.embeddings`
   took the object and a reduction name. All three now take the object as
@@ -760,8 +811,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     at 10), whatever its `scale.data` holds. The objects are not changed.
     This holds for v3 assays too, which kept their `scale.data` features
     even when asked for `data`.
-  - `scale=False` builds the anchors from `layer` as it is (on a v3 assay,
-    from `scale.data` whatever `layer` says, #233), for objects already
+  - `scale=False` builds the anchors from `layer` as it is, on v3 and v5
+    assays alike (#233, fixed with #197), for objects already
     scaled on the anchor features. Each pair now runs on the anchor features
     both of its objects hold there, as Seurat's `RunCCA` does, where it ran
     on those every object holds; a warning names the features some pair
@@ -802,6 +853,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `scale = FALSE` likewise (1,863 and 1,807). Every run gives Seurat's
   anchor features and anchors, with scores within 1e-7. Before, the scaled
   runs used 58 features and found about 6 % of Seurat's anchors.
+- **BREAKING: a missing layer stops instead of another one being used (#197, #233).**
+  Each case below is now a `ValueError` that names the function, the layer,
+  what the assay has, and what makes the layer (a split layer such as
+  `counts.x` is named too, with how to join it):
+  - `find_variable_features(selection_method="vst")` with no `counts` on a v5
+    assay ran on `data`. On PBMC 3k only 700 of 2,000 genes matched the counts
+    run. Seurat warns and selects nothing there. On split counts Seurat selects
+    per layer, which truecell does not yet do (#191), so it asks for the layers
+    to be joined. On a v3 assay Seurat's vst warns ("count slot is empty; will
+    use data slot instead") and uses `data`, and truecell now does the same.
+    `dispersion` and `mean.var.plot` with no `data` ran on `counts`.
+  - `run_pca`, `run_ica`, `run_spca` and `jack_straw` with no `scale.data`
+    centred `data` and reduced that. Seurat's `RunPCA`, `RunICA` and `RunSPCA`
+    stop ("Please run ScaleData and retry"). On a v3 assay they also ignored
+    `layer=` and read `scale_data` whenever it existed, so
+    `run_pca(layer="data", features=...)` kept only the scaled ones and
+    `find_integration_anchors(scale=False, layer="data")` read `scale.data`
+    (#233). They now read the layer named, as on v5. Seurat's v3 `RunPCA` has no
+    `layer` argument and always reads `scale.data`, so on v3 this is truecell's
+    choice, the same as its v5 behaviour.
+  - `do_heatmap` and `dim_heatmap` with no `scale.data`, and any plot given a
+    `layer=` the assay lacks, drew another layer. That included
+    `vln_plot(layer="counts")` on split counts, which drew `data`.
+  - `leverage_score` and `sketch_data` with no `data`, or given a `layer=` the
+    assay lacks, scored the cells on another layer.
+
+  A plot with no `layer=` still reads `data`, or `counts` with a warning when
+  there is no `data`, as Seurat's FetchData does. `dot_plot`'s `layer` now
+  defaults to `None` for this reason: Seurat's `DotPlot` has no `layer`
+  argument. `layer="scale_data"`, the v3 slot's spelling, now also works on v5
+  assays. Scripts that relied on a fallback must call `scale_data`,
+  `normalize_data` or `join_layers` first, or pass `layer=` to name the layer
+  they mean.
 - **Duplicate feature names are now made unique the way R's `make.unique` does.**
   `read_10x` gave the second `DUP` in `["DUP", "DUP", "DUP.1"]` the name `DUP.1`, so
   two features shared a name; R gives `DUP.2`, skipping a name already taken. The

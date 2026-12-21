@@ -157,13 +157,19 @@ def test_the_batches_are_not_changed(batches):
     assert [len(o.get_assay()._scaled_features) for o in batches] == [100, 100, 100]
 
 
-def test_on_a_v3_assay_the_warning_names_the_layer_read():
-    """A v3 assay's scale.data is read whatever ``layer`` asks for (#233); the
-    warning names that layer, not the one asked for."""
-    v3 = _batches(use_v5=False)
-    with pytest.warns(UserWarning, match=r"92 of the 150 .* not in the 'scale.data' layer"):
-        tc.find_integration_anchors(v3, anchor_features=150, dims=10, scale=False,
-                                    layer="data")
+def test_a_v3_assay_is_read_at_the_layer_asked_for():
+    """A v3 assay's scale.data was read whatever ``layer`` asked for (#233), so
+    ``layer="data"`` dropped the 92 unscaled anchor features on v3 alone. It is
+    read at ``layer`` now, as on v5 (#197), so both give the same anchors."""
+    found = {}
+    for use_v5 in (True, False):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            anchors = tc.find_integration_anchors(
+                _batches(use_v5=use_v5), anchor_features=150, dims=10, scale=False,
+                layer="data")
+        found[use_v5] = anchors.anchors
+    pd.testing.assert_frame_equal(found[True], found[False])
 
 
 def test_without_scaling_each_pair_uses_the_features_both_batches_scaled(batches):

@@ -237,6 +237,9 @@ markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_thre
 top = markers.groupby("cluster").head(10)
 
 fig = truecell.feature_plot(obj, ["MS4A1", "CD3D", "LYZ", "NKG7"], reduction="umap", ncol=2)
+# do_heatmap draws scale.data, which holds the variable features only; scale the
+# markers too, or those outside them are left out with a warning (as in Seurat).
+truecell.scale_data(obj, features=list(set(truecell.generics.variable_features(obj)) | set(top["gene"])))
 fig = truecell.do_heatmap(obj, list(top["gene"]))
 fig = truecell.dot_plot(obj, canonical_markers)
 
@@ -259,7 +262,9 @@ Full DE detail — all nine tests, pseudobulk, conserved markers — in
 | `AttributeError: 'NoneType' object has no attribute …` | Rebound an in-place function: `obj = truecell.run_pca(obj)`. |
 | QC filter drops every cell | Filtered on a `percent.mt` column of all zeros — wrong pattern case for the species. |
 | `KeyError: 'RNA_snn'` in `find_clusters` | `find_neighbors` not run, or run on a different assay; pass `graph_name=`. |
-| `run_pca` fails or gives noise | `scale.data` missing (no `scale_data` call), or scaled on too few features. |
+| `ValueError: … needs the 'scale.data' layer` from `run_pca` or `do_heatmap` | No `scale_data` call. Seurat's `RunPCA` and `DoHeatmap` stop the same way; nothing falls back to `data` any more. |
+| `ValueError: … needs the 'counts' layer` from `find_variable_features` | vst fits on raw counts; the layer was dropped or split (`counts.x`). Join split layers with `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`, or pass `layer=` on purpose. |
+| `run_pca` gives noise | Scaled on too few features. |
 | Off-by-one vs R | `dims=range(1, 11)` instead of `range(10)`. |
 | Clusters differ from R's | Different graphs, not a clustering difference: R's default `annoy` search is approximate. Pass `nn.method = "rann"` in R. |
 | Clusters change every run | `random_seed` / `seed` left at different values between runs. |
