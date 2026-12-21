@@ -15,6 +15,38 @@ from .graph import Graph
 from .neighbor import Neighbor
 
 
+def _require_object_order(seurat, reduction: str, function: str) -> None:
+    """Stop unless ``reduction`` holds the object's cells, in the object's order.
+
+    ``function`` reads the reduction row by row and names what it makes with
+    ``seurat.cell_names()``. A reduction over other cells, or the same cells in
+    another order, then hands each cell another cell's neighbours or
+    coordinates. ``run_pca`` on an assay that only some cells have, as `merge`
+    keeps one, makes a reduction over those cells. Seurat would work on those
+    cells alone; here the object is cut down to them first.
+    """
+    cells = seurat.reductions[reduction].cells()
+    object_cells = seurat.cell_names()
+    if cells == object_cells:
+        return
+    known = set(object_cells)
+    foreign = [c for c in cells if c not in known]
+    if foreign:
+        raise ValueError(
+            f"{function} reads reduction {reduction!r} in the object's cell order, but "
+            f"it holds {len(foreign)} cells the object does not have, e.g. "
+            f"{foreign[:3]}. Its cells have to be named as the object's are."
+        )
+    what = (f"holds {len(cells)} of the object's {len(object_cells)} cells"
+            if len(cells) < len(object_cells)
+            else "holds the object's cells in another order")
+    raise ValueError(
+        f"{function} reads reduction {reduction!r} in the object's cell order, but "
+        f"it {what}. Run it on the cells the reduction has: "
+        f"obj.subset(cells=obj.reductions[{reduction!r}].cells())."
+    )
+
+
 def _dims_columns(dims, n_dims: int, function: str) -> list[int]:
     """The 0-based columns ``dims`` names, checked against the reduction's width.
 
@@ -122,6 +154,7 @@ def find_neighbors(
     # Get embeddings
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
+    _require_object_order(seurat, reduction, "find_neighbors")
     dr = seurat.reductions[reduction]
     embeddings = dr.cell_embeddings  # (cells × dims)
 

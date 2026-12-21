@@ -500,13 +500,21 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
     return np.asarray(row).flatten()
 
 
-def _get_embedding(obj, reduction: str) -> np.ndarray:
-    """Return cell embeddings (n_cells × 2) for *reduction*."""
+def _get_embedding(obj, reduction: str, function: str) -> np.ndarray:
+    """Return cell embeddings (n_cells × 2) for *reduction*, in the object's order.
+
+    The plots pair these rows with the object's metadata by position, so a
+    reduction over other cells, or in another order, stops here rather than
+    colour each point by another cell.
+    """
     if reduction not in obj.reductions:
         available = list(obj.reductions.keys())
         raise KeyError(
             f"Reduction '{reduction}' not found. Available: {available}"
         )
+    from .neighbors import _require_object_order
+
+    _require_object_order(obj, reduction, function)
     return obj.reductions[reduction].cell_embeddings[:, :2]
 
 
@@ -915,7 +923,7 @@ def feature_plot(
     if isinstance(features, str):
         features = [features]
 
-    emb = _get_embedding(obj, reduction)
+    emb = _get_embedding(obj, reduction, "feature_plot")
     rast = _should_raster(raster, len(emb))
     ax1_label, ax2_label = _axis_labels(obj, reduction)
 
@@ -1079,7 +1087,7 @@ def dim_plot(
     ncol      : panels per row when ``split_by`` is set.
     """
     plt = _mpl()
-    emb = _get_embedding(obj, reduction)
+    emb = _get_embedding(obj, reduction, "dim_plot")
     groups = _get_groups(obj, group_by)
     unique = _group_levels(obj, group_by, groups)
     colors = palette or _palette(len(unique))
@@ -1537,6 +1545,29 @@ def dim_heatmap(
     feat_names = dr._feature_names if hasattr(dr, "_feature_names") else []
 
     n_top = 10
+    assay_obj = _get_assay_obj(obj, None)
+    mat, scaled_feats = _resolve_layer(assay_obj, "scale.data")
+    scaled_row = {g: i for i, g in enumerate(scaled_feats)}
+
+    # DimHeatmap's cells, highest score on the left, found in the layer by name
+    # as Seurat's TopCells and FetchData find them. A reduction need not hold
+    # the layer's cells in the layer's order: one run on an assay that only
+    # some cells have holds fewer.
+    column_of = {c: i for i, c in enumerate(_layer_cell_names(assay_obj, mat))}
+    row_cells = dr.cells()
+    n_cells = emb.shape[0] if cells is None else cells
+    picked = []
+    for d0 in dims_0:
+        names = [row_cells[i] for i in _dim_heatmap_cells(emb[:, d0], n_cells, balanced)]
+        lacking = [c for c in names if c not in column_of]
+        if lacking:
+            raise ValueError(
+                f"dim_heatmap: {len(lacking)} of the cells reduction {reduction!r} "
+                f"ranks are not in the default assay's 'scale.data' layer, e.g. "
+                f"{lacking[:3]}."
+            )
+        picked.append([column_of[c] for c in names])
+
     nrow, nc = _subplot_grid(len(dims), ncol)
     if figsize is None:
         figsize = (nc * 5, nrow * 5)
@@ -1544,19 +1575,13 @@ def dim_heatmap(
     fig, axes = plt.subplots(nrow, nc, figsize=figsize, squeeze=False)
     axes_flat = axes.flatten()
 
-    assay_obj = _get_assay_obj(obj, None)
-    mat, scaled_feats = _resolve_layer(assay_obj, "scale.data")
-    scaled_row = {g: i for i, g in enumerate(scaled_feats)}
-
     for plot_i, (dim, d0) in enumerate(zip(dims, dims_0)):
         ax = axes_flat[plot_i]
         scores = emb[:, d0]
         col_loads = loadings[:, d0]
 
-        # DimHeatmap's cells, highest score on the left. `n_half` is where the
-        # high end meets the low end, for the separator below.
-        n_cells = len(scores) if cells is None else cells
-        sel_cells = _dim_heatmap_cells(scores, n_cells, balanced)
+        # `n_half` is where the high end meets the low end, for the separator below.
+        sel_cells = picked[plot_i]
         n_half = round(min(n_cells, len(scores)) / 2)
 
         # Select top-loading genes

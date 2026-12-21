@@ -478,7 +478,7 @@ def test_counts_for_rejects_negative_values():
     scaled = np.array([[-1.2, 0.4], [0.9, -0.3]])
 
     def getter(assay_obj, layer):
-        return scaled, ["a", "b"]
+        return scaled, ["a", "b"], ["c1", "c2"]
 
     with pytest.raises(ValueError, match="negative values"):
         _counts_for(None, ["a", "b"], "scale.data", getter)
