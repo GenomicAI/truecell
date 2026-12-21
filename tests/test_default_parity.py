@@ -284,6 +284,37 @@ def test_a_global_alias_beside_its_formal_is_not_a_collision(monkeypatch):
     assert stats["collisions"] == [("fake.f", "layer", ("layer", "slot"))]
 
 
+@pytest.mark.parametrize("formals, renames, param", [
+    # A function rename moves `slot` onto another formal: no longer the alias.
+    ({"x": "1", "slot": "NULL"}, {"slot": "x"}, "x"),
+    # `slot` lands on `layer` beside a renamed argument, not beside the formal.
+    ({"slot": "NULL", "foo": '"data"'}, {"foo": "layer"}, "layer"),
+    # Another global rename beside the formal it renames is not a deprecated alias.
+    ({"seed": "1", "seed.use": "1"}, {}, "seed"),
+])
+def test_only_slot_beside_its_formal_is_an_alias(monkeypatch, formals, renames, param):
+    monkeypatch.setattr(cd, "FUNCTION_RENAMES", {"fake.f": renames})
+    _, _, stats = _compare_one(monkeypatch, formals, _with_default(param, 1))
+    assert [(f, p) for f, p, _ in stats["collisions"]] == [("fake.f", param)]
+
+
+def test_the_command_line_fails_on_a_collision(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cd, "FUNCTION_RENAMES", {"fake.f": {"cols": "palette"}})
+    reference, _, stats = _compare_one(
+        monkeypatch, {"palette": "NULL", "cols": "NULL"}, _with_default("palette", None))
+    assert stats["collisions"]
+    for table in ("EQUIVALENT", "KNOWN_DIVERGENCES", "UNEVALUATED"):
+        monkeypatch.setattr(cd, table, {})
+    formals, listed = tmp_path / "formals.json", tmp_path / "np.json"
+    formals.write_text(json.dumps({"seurat": "6.0.1", "seurat_object": "5.4.0", **reference}))
+    listed.write_text("{}")
+    monkeypatch.setattr(cd.load_reference, "__defaults__", (formals,))
+    monkeypatch.setattr(cd.load_not_ported, "__defaults__", (listed,))
+    assert cd.main([]) == 1
+    out = capsys.readouterr().out
+    assert "COLLISION   f: palette, cols all map to palette" in out and "1 problem(s)" in out
+
+
 def test_no_r_default_is_not_unevaluated(monkeypatch):
     """An R formal with no default has nothing to compare, however truecell spells
     its own; it is neither compared nor listed as unevaluated."""

@@ -183,7 +183,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `umap.model = NULL` skips it, as `map_query` already did;
   - `spatial_dim_plot` and `spatial_feature_plot` scale the spots to the image
     `load_visium` read, where `image.scale = "lowres"` names the low-resolution
-    one; it is the same image unless `image_resolution="hires"` was passed.
+    one; it is the same image unless `image_resolution="hires"` was passed or
+    the bundle has no low-resolution image.
 
   The first two are listed as not yet fixed, the last three as kept. The
   written reason for `variable_feature_plot(log)` was false and now says what

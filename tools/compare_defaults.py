@@ -146,10 +146,13 @@ FUNCTIONS: dict[str, tuple[str, ...]] = {
 }
 
 #: R argument -> truecell argument, where the rename is not the mechanical
-#: ``a.b`` -> ``a_b``. Applied to every function. Only these may land on the name
-#: of another formal of the same function, as ``slot`` lands on ``layer``: a
-#: deprecated alias beside the argument it renames.
+#: ``a.b`` -> ``a_b``. Applied to every function.
 RENAMES: dict[str, str] = {"slot": "layer", "seed.use": "seed", "npcs": "n_pcs"}
+
+#: The deprecated aliases among :data:`RENAMES`: the only Seurat arguments that
+#: may land on the truecell name of another formal of the same function, as
+#: ``slot`` sits beside ``layer``. Any other overlap is a collision.
+DEPRECATED_ALIASES: frozenset[str] = frozenset({"slot"})
 
 #: Renames that hold for one function only, where the same R name means
 #: something else elsewhere.
@@ -612,8 +615,8 @@ def compare(reference: dict) -> tuple[list[Mismatch], dict]:
 
 
 def _is_alias(r_name: str, merged: dict, target: dict, renames: dict) -> bool:
-    """``r_name`` is a :data:`RENAMES` alias beside the formal it renames."""
-    return r_name in RENAMES and renames[r_name] == RENAMES[r_name] and any(
+    """``r_name`` is a :data:`DEPRECATED_ALIASES` alias beside the formal it renames."""
+    return r_name in DEPRECATED_ALIASES and renames[r_name] == RENAMES.get(r_name) and any(
         other not in renames and target[other] == target[r_name] for other in merged)
 
 
