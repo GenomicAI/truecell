@@ -122,8 +122,9 @@ def project_umap(
     loadings) and a UMAP reduction (``umap_reduction``) fitted with a returnable
     model — i.e. ``run_umap(reference, dims=...)``, which stashes the ``umap-learn`` model
     in ``reduction.misc["umap_model"]``. When the query is projected (no
-    ``query_reduction``), an SCTransform reference is refused, as Seurat's
-    ``FindTransferAnchors`` refuses it without ``normalization.method = "SCT"``.
+    ``query_reduction``), an SCTransform reference or query is refused, as
+    Seurat's ``FindTransferAnchors`` refuses either without
+    ``normalization.method = "SCT"``.
     A ``query_reduction`` is placed whatever the normalisation, as Seurat's
     ``ProjectUMAP`` places one.
 
@@ -280,7 +281,9 @@ def map_query(
 
     The results are written to the query object (the anchors' ``query``)
     once all three steps have run, so a call that fails leaves the query as
-    it was.
+    it was. Step 2 projects the query's active assay, so an SCTransform assay
+    made active after the anchors were found is refused there, as
+    :func:`~truecell.find_transfer_anchors` refuses it.
 
     Seurat finds the anchors of ``MapQuery`` in the reference's own PCA
     (``FindTransferAnchors(reference.reduction = "pca")``), while
@@ -706,9 +709,12 @@ def _project_with_reference_stats(
     ``dims`` is ``None``). Genes the reference PCA has but either object's
     ``data`` lacks are left out with a warning: Seurat drops them without one,
     which is how a projection on a fraction of its genes went unnoticed.
-    ``stacklevel`` points the warning at the caller's caller.
+    ``stacklevel`` points the warning at the caller's caller. An SCTransform
+    reference or query is refused, as ``FindTransferAnchors`` refuses either
+    without ``normalization.method = "SCT"``.
     """
     _refuse_sct(reference, "reference", "Projecting a query")
+    _refuse_sct(query, "query", "Projecting a query")
     ref_pca = reference.reductions[reduction]
     ref_feats = list(ref_pca.features())
     loadings = np.asarray(ref_pca.feature_loadings)  # (n_ref_feats × n_pcs)
