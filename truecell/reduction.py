@@ -177,16 +177,23 @@ def run_spca(
     assay          : assay name (defaults to active assay)
     reduction_name : key for storage in seurat.reductions
     reduction_key  : prefix for dimension names (e.g. 'SPC_')
-    seed           : random seed (the eigensolver starts from a random vector)
+    seed           : random seed (the SVD solver starts from a random vector)
     layer          : which layer to take data from
 
     Notes
     -----
-    Seurat runs `irlba` on ``XᵀGX``, which is an SVD and so ranks components by
-    ``|λ|``; we take the largest eigenvalues themselves, since ``vᵀXᵀGXv`` is
-    what is being maximised and a graph can push some eigenvalues negative. With
-    non-negative edge weights the leading eigenvalues are positive and the two
-    orderings agree, so this only ever differs in the tail.
+    This follows Seurat 6.0.1's ``RunSPCA.default`` step for step. The graph is
+    used as given, so a directed graph such as a KNN ``<assay>_nn`` stays
+    directed: ``HSIC = XᵀGX`` (features × features) and the loadings are its
+    leading *left* singular vectors, which is what ``irlba(A = HSIC, nv = npcs)``
+    returns as ``u``. The embeddings are the scaled data times the loadings, and
+    ``stdev`` is Seurat's ``d / sqrt(max(1, n_features - 1))`` from the singular
+    values ``d`` (kept in ``misc["singular_values"]``), not the spread of the
+    embeddings. On a symmetric graph such as ``wsnn`` the left singular vectors
+    are the eigenvectors of ``XᵀGX`` ranked by ``|λ|``; with non-negative edge
+    weights the leading eigenvalues are positive, so those are the leading
+    eigenvectors as before. Signs are pinned so the largest-magnitude entry of
+    each loading is positive.
     """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
@@ -208,10 +215,9 @@ def run_spca(
     n_features = X.shape[1]
     cells = _layer_cell_names(assay_obj, layer)
 
+    # Used as given, as Seurat's RunSPCA does: a directed KNN graph stays
+    # directed, and HSIC = XᵀGX is then not symmetric (#311).
     G = _graph_over(seurat.graphs[graph], graph, cells, layer)
-    # A KNN graph need not be symmetric; the eigendecomposition needs it to be,
-    # and (G + Gᵀ)/2 leaves the quadratic form vᵀXᵀGXv untouched anyway.
-    G = (G + G.T) * 0.5
 
     npcs = min(npcs, n_features - 1)
     if npcs < 1:
@@ -219,14 +225,12 @@ def run_spca(
             f"Need at least 2 features to run sPCA; got {n_features}.")
 
     np.random.seed(seed)
-    Z = X.T @ (G @ X)                                       # features × features
-    Z = np.asarray(Z)
-    Z = (Z + Z.T) * 0.5                                     # float asymmetry
-    eigenvalues, loadings = _top_eigenvectors(Z, npcs, seed=seed)
+    hsic = np.asarray(X.T @ (G @ X))                        # features × features
+    singular, loadings = _top_left_singular_vectors(hsic, npcs, seed=seed)
     loadings = _flip_signs(loadings)                        # reproducible signs
 
     embeddings = X @ loadings                               # cells × npcs
-    stdev = np.sqrt(np.var(embeddings, axis=0, ddof=1))
+    stdev = singular / np.sqrt(max(1, hsic.shape[0] - 1))
 
     seurat.reductions[reduction_name] = DimReduc(
         cell_embeddings=embeddings,
@@ -236,7 +240,7 @@ def run_spca(
         key=reduction_key,
         cell_names=cells,
         feature_names=used,
-        misc={"spca_graph": graph, "eigenvalues": eigenvalues},
+        misc={"spca_graph": graph, "singular_values": singular},
     )
 
 
@@ -353,16 +357,20 @@ def _default_features(assay_obj, features: Optional[list[str]]) -> list[str]:
     return assay_obj.var_features or assay_obj._feature_names
 
 
-def _top_eigenvectors(Z: np.ndarray, k: int, seed: int = 42):
-    """The k eigenvectors of symmetric ``Z`` with the largest eigenvalues."""
-    if k >= Z.shape[0] - 1:
-        eigenvalues, vectors = np.linalg.eigh(Z)
+def _top_left_singular_vectors(Z: np.ndarray, k: int, seed: int = 42):
+    """The k largest singular values of ``Z`` and their left singular vectors.
+
+    What ``irlba(A = Z, nv = k)`` returns as ``d`` and ``u``. For a symmetric
+    ``Z`` these are its eigenvectors ranked by ``|λ|``.
+    """
+    if k >= min(Z.shape) - 1:
+        u, d, _ = np.linalg.svd(Z)
     else:
-        from scipy.sparse.linalg import eigsh
-        v0 = np.random.default_rng(seed).normal(size=Z.shape[0])
-        eigenvalues, vectors = eigsh(Z, k=k, which="LA", v0=v0)
-    order = np.argsort(eigenvalues)[::-1][:k]
-    return eigenvalues[order], vectors[:, order]
+        from scipy.sparse.linalg import svds
+        v0 = np.random.default_rng(seed).normal(size=min(Z.shape))
+        u, d, _ = svds(Z, k=k, v0=v0)
+    order = np.argsort(d)[::-1][:k]
+    return d[order], u[:, order]
 
 
 def _flip_signs(vectors: np.ndarray) -> np.ndarray:

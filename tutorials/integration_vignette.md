@@ -326,8 +326,9 @@ are stored objects users read directly.
 Symmetrising the KNN graph was the costliest: Seurat's `nn` is the raw ranked
 table, so every row sums to `k` while column sums vary from 21 to 68 — that
 spread *is* the in-degree, the signal that says which cells are hubs, and
-`mat + mat.T` erased it. Both in-tree consumers already symmetrise at the point
-of use, exactly as Seurat's own do.
+`mat + mat.T` erased it. `run_umap` symmetrises at the point of use; `run_spca`
+did too, but Seurat's `RunSPCA` uses the graph as given, and since #311 so does
+`run_spca`.
 
 Restoring the SNN diagonal also required following Seurat to the consumer:
 `RunUMAP.Graph` opens with `diag(x = object) <- 0`, so `run_umap` now strips it
