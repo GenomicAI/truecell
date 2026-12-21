@@ -296,6 +296,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
+  (#302). `find_transfer_anchors` refused an SCTransform reference but took an
+  SCTransform query without a word: the query's SCT `data` (log1p of the corrected
+  counts) was scaled with the reference's log-normalised means and SDs, and anchors
+  and labels came back. Seurat 6.0.1 stops on the same cells with "An SCT assay
+  (SCT) was provided for query.assay but normalization.method was set as
+  LogNormalize". Now:
+  - `find_transfer_anchors` raises a `ValueError` when the query's active assay is
+    an SCTransform assay, as it does for the reference.
+  - `project_umap`, when it projects the query (no `query_reduction`), and
+    `map_query`, when it projects the anchors' query into `ref.pca`, refuse it too,
+    so a query whose SCT assay was made active after the anchors were found is not
+    projected. A `query_reduction` is still placed whatever the normalisation.
+  - A query SCTransformed after `normalize_data` maps from its log-normalised assay
+    once that is its active assay (`query.active_assay = "RNA"`), as Seurat maps it
+    with `query.assay = "RNA"`.
 - **`load_visium` no longer scales a `.h5` file whose features are all
   "Protein Expression"** (#308). It divided those counts by the file's
   `protein_scaling_factor`. Seurat 6.0.1's `Read10X_h5` divides only inside its
@@ -843,10 +859,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Also as in Seurat: a NaN or infinite value is drawn dark grey and left out
   of the scale, where one such cell would have blanked the panel; a feature
   with one value in every cell gets Seurat's warning and is drawn in the
-  middle of the scale (grey if the value is 0); and a quantile cutoff of a
-  feature with no value above 0, which R gives as `NA`, clips nothing, where
-  0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
+  middle of the scale (#306 extends this to 0, below); and a quantile cutoff
+  of a feature with no value above 0, which R gives as `NA`, clips nothing,
+  where 0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
   scale (`tests/data/make_feature_plot_reference.R`).
+- **BREAKING: `feature_plot` draws a feature that is 0 in every cell in the
+  middle colour of its scale, as Seurat does (#306).** It drew every cell light
+  grey, the bottom of the scale. Seurat's `FeaturePlot` first gives a constant
+  0 a one-colour grey scale, but its default `keep.scale = "feature"` replaces
+  that with the whole gradient over limits (0, 0), and ggplot draws a value on
+  a scale with no range in its middle, as it does for any other constant. A
+  gene no cell expresses is such a feature. With `split_by`, a panel whose
+  cells are all 0 is still grey when other panels have higher values, as in
+  Seurat. Checked against the colours of Seurat 6.0.1's plots
+  (`tests/data/make_feature_plot_reference.R`, which now records them).
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
