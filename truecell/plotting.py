@@ -470,6 +470,11 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
     The gene is looked up in *layer's own* feature list, not the assay's:
     ``scale.data`` holds only the features that were scaled (the variable ones, by
     default), so a gene's position in the assay is not its row in that layer.
+
+    The vector is the object's cells, in the object's order, found among the
+    layer's cells by name. After ``merge`` an assay may hold only some of the
+    cells (#304); a cell the layer lacks gets NaN, as Seurat's ``FetchData``
+    gives it ``NA``.
     """
     import scipy.sparse as sp
 
@@ -496,8 +501,81 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
 
     row = mat[idx, :]
     if sp.issparse(row):
-        return np.asarray(row.todense()).flatten()
-    return np.asarray(row).flatten()
+        row = np.asarray(row.todense()).flatten()
+    else:
+        row = np.asarray(row).flatten()
+    layer_cells = _layer_cell_names(assay_obj, mat)
+    cells = obj.cell_names()
+    if layer_cells == cells:
+        return row
+    _require_cells_named(obj, assay or obj.active_assay, layer_cells)
+    column = {c: i for i, c in enumerate(layer_cells)}
+    have = [i for i, c in enumerate(cells) if c in column]
+    values = np.full(len(cells), np.nan,
+                     dtype=row.dtype if np.issubdtype(row.dtype, np.floating) else float)
+    values[have] = row[[column[cells[i]] for i in have]]
+    return values
+
+
+def _require_cells_named(obj, assay: str, layer_cells: list) -> None:
+    """Stop when an assay's layer names none of the object's cells.
+
+    An assay made without ``cell_names`` names its cells ``cell_0``, ...; read by
+    name, it would give every cell NaN without a word.
+    """
+    from .markers import _cells_held
+
+    if layer_cells and not set(layer_cells) & set(obj.cell_names()):
+        _cells_held(obj, assay)  # names the assay's first cell and the object's
+        raise ValueError(f"No cell of a layer of assay {assay!r} is in the object.")
+
+
+def _layer_holds(obj, assay: str | None, layer: str | None) -> np.ndarray:
+    """Which of the object's cells the layer `_get_expression` reads holds.
+
+    A boolean mask in the object's order: after ``merge`` an assay, or one v5
+    layer of it, may hold only some of the cells (#304).
+    """
+    assay_obj = _get_assay_obj(obj, assay)
+    mat, _ = _resolve_layer(assay_obj, layer)
+    layer_cells = _layer_cell_names(assay_obj, mat)
+    cells = obj.cell_names()
+    if layer_cells == cells:
+        return np.ones(len(cells), dtype=bool)
+    own = set(layer_cells)
+    return np.array([c in own for c in cells], dtype=bool)
+
+
+def _feature_held(obj, feature: str, assay: str | None,
+                  layer: str | None) -> np.ndarray:
+    """Which of the object's cells have a value of ``feature`` to read.
+
+    Every cell for a metadata column, even one whose value is NaN: that NaN is
+    the object's own, and is read as before. For a feature of the assay, the cells
+    of the layer `_get_expression` reads, which after ``merge`` may be only some
+    of them (#304); the others get NaN, which Seurat's ``FetchData`` gives NA.
+    """
+    if feature in obj.meta_data.columns:
+        return np.ones(len(obj.cell_names()), dtype=bool)
+    return _layer_holds(obj, assay, layer)
+
+
+def _assay_cells(obj, assay: str | None) -> np.ndarray:
+    """Which of the object's cells ``assay`` holds, as a boolean mask.
+
+    Seurat's ``VlnPlot``, ``RidgePlot`` and ``DotPlot`` draw the cells of the
+    assay they read (``Cells(object, assay = assay)``): after ``merge`` an assay
+    may hold only some of them, and a group with none of its cells is not drawn
+    (#304).
+    """
+    name = assay or obj.active_assay
+    held = obj.assays[name].cells()
+    cells = obj.cell_names()
+    if held == cells:
+        return np.ones(len(cells), dtype=bool)
+    _require_cells_named(obj, name, held)
+    own = set(held)
+    return np.array([c in own for c in cells], dtype=bool)
 
 
 def _get_embedding(obj, reduction: str, function: str) -> np.ndarray:
@@ -713,7 +791,9 @@ def vln_plot(
     if isinstance(features, str):
         features = [features]
 
-    groups = _get_groups(obj, group_by)
+    # The assay's cells: after merge it may hold only some of the object's (#304).
+    held = _assay_cells(obj, assay)
+    groups = _get_groups(obj, group_by)[held]
     unique = _group_levels(obj, group_by, groups)
     if pt_size is None:
         pt_size = _auto_point_size(len(groups))
@@ -729,6 +809,7 @@ def vln_plot(
         colors = palette or _palette(len(unique))
     else:
         split_labels, sub_levels = _split_levels(obj, split_by)
+        split_labels = split_labels[held]
         colors = palette or _palette(len(sub_levels))
 
     n_sub = len(sub_levels)
@@ -745,11 +826,14 @@ def vln_plot(
 
     for i, feat in enumerate(features):
         ax = axes_flat[i]
-        expr = _get_expression(obj, feat, assay, layer)
+        expr = _get_expression(obj, feat, assay, layer)[held]
+        # A cell a v5 layer lacks has no value, and ggplot leaves its row out.
+        # Only those: a NaN in a metadata column is read as before.
+        valued = _feature_held(obj, feat, assay, layer)[held]
 
         for j, g in enumerate(unique):
           for k, lv in enumerate(sub_levels):
-            in_cell = (groups == g)
+            in_cell = (groups == g) & valued
             if lv is not None:
                 in_cell = in_cell & (split_labels == lv)
             vals = expr[in_cell]
@@ -802,7 +886,7 @@ def vln_plot(
             jitter_span = 0.2 * (1 if n_sub == 1 else slot / violin_width)
             for j, g in enumerate(unique):
                 for k, lv in enumerate(sub_levels):
-                    in_cell = (groups == g)
+                    in_cell = (groups == g) & valued
                     if lv is not None:
                         in_cell = in_cell & (split_labels == lv)
                     vals = expr[in_cell]
@@ -1251,6 +1335,15 @@ def feature_scatter(
     x = _get_expression(obj, feature1, assay, layer)
     y = _get_expression(obj, feature2, assay, layer)
     groups = _get_groups(obj, group_by)
+    if group_by is None:
+        # A cell the layer lacks (#304) has no value of either feature, and
+        # Seurat's FetchData leaves it out, so its group is not in the legend
+        # unless other cells have it. With a metadata column to colour by, the
+        # cell has that value, and FetchData keeps it. A NaN in a metadata column
+        # is the object's own: that cell is kept, as before, and not drawn.
+        kept = (_feature_held(obj, feature1, assay, layer)
+                | _feature_held(obj, feature2, assay, layer))
+        x, y, groups = x[kept], y[kept], groups[kept]
     unique = _group_levels(obj, group_by, groups)
     colors = palette or _palette(len(unique))
     rast = _should_raster(raster, len(x))
@@ -1845,7 +1938,9 @@ def ridge_plot(
     if isinstance(features, str):
         features = [features]
 
-    groups = _get_groups(obj, group_by)
+    # The assay's cells: after merge it may hold only some of the object's (#304).
+    held = _assay_cells(obj, assay)
+    groups = _get_groups(obj, group_by)[held]
     unique = _group_levels(obj, group_by, groups)[::-1]
     colors = palette or _palette(len(unique))
 
@@ -1860,13 +1955,16 @@ def ridge_plot(
 
     for i, feat in enumerate(features):
         ax = axes_flat[i]
-        expr = _get_expression(obj, feat, assay, layer)
-        xmin, xmax = expr.min(), expr.max()
+        expr = _get_expression(obj, feat, assay, layer)[held]
+        # A cell a v5 layer lacks has no value, and ggplot leaves its row out.
+        # Only those: a NaN in a metadata column is read as before.
+        valued = _feature_held(obj, feat, assay, layer)[held]
+        xmin, xmax = expr[valued].min(), expr[valued].max()
         xs = np.linspace(xmin - 0.1, xmax + 0.1, 300)
 
         for j, (g, color) in enumerate(zip(unique, colors[::-1])):
-            vals = expr[groups == g]
-            if vals.std() < 1e-9 or len(vals) < 3:
+            vals = expr[(groups == g) & valued]
+            if len(vals) < 3 or vals.std() < 1e-9:
                 continue
             kde = gaussian_kde(vals, bw_method="scott")
             ys = kde(xs)
@@ -1973,15 +2071,36 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     and whether they were scaled. A colour value can be infinite or NaN, as in
     R: ``expm1`` of a metadata column such as ``nFeature_RNA`` overflows.
     """
-    groups = _get_groups(obj, group_by)
+    # The assay's cells: after merge it may hold only some of the object's, and
+    # a group with none of them is not drawn, as in Seurat (#304).
+    held = _assay_cells(obj, assay)
+    groups = _get_groups(obj, group_by)[held]
     unique = _group_levels(obj, group_by, groups)
+
+    # A v5 layer may hold fewer cells than its assay. A cell it lacks has no value
+    # of any of its features, and when no feature has a value there (a metadata
+    # column has one in every cell), Seurat's FetchData leaves the cell out and
+    # its DotPlot stops ("replacement has 10 rows, data has 6"). So does this.
+    valued = np.zeros(int(held.sum()), dtype=bool)
+    for feat in features:
+        valued |= _feature_held(obj, feat, assay, layer)[held]
+    if not valued.all():
+        name = assay or obj.active_assay
+        raise ValueError(
+            f"dot_plot: layer {layer or 'data'!r} of assay {name!r} holds "
+            f"{int(valued.sum())} of the assay's {len(valued)} cells, and the others "
+            f"have no value of any feature asked for; Seurat's DotPlot stops there "
+            f"too. Plot the layer's cells: "
+            f"obj.subset(cells=obj.assays[{name!r}].cells({layer or 'data'!r}))."
+        )
 
     logged = layer in (None, "data")
     avg = np.zeros((len(features), len(unique)))
     pct = np.zeros((len(features), len(unique)))
     with np.errstate(over="ignore", invalid="ignore"):
         for fi, feat in enumerate(features):
-            expr = _get_expression(obj, feat, assay, layer)
+            # A cell the layer lacks is NaN here, as it is NA in R.
+            expr = _get_expression(obj, feat, assay, layer)[held]
             for gi, g in enumerate(unique):
                 cell_vals = expr[groups == g]
                 if cell_vals.size == 0:

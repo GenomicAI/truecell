@@ -11,7 +11,9 @@ them (``tests/data/make_seurat_cc_genes.R``).
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
+import scipy.sparse as sp
 
 import truecell
 from truecell import module_score
@@ -52,7 +54,10 @@ def test_cell_cycle_scoring_defaults_to_the_2019_list(monkeypatch):
         raise StopIteration
 
     monkeypatch.setattr(module_score, "add_module_score", fake)
+    # An object, as cell_cycle_scoring first checks the assay holds every cell (#304).
+    obj = truecell.create_truecell_object(sp.csc_matrix(np.ones((2, 3))),
+                                          feature_names=["a", "b"], cell_names=["c1", "c2", "c3"])
     with pytest.raises(StopIteration):
-        module_score.cell_cycle_scoring(object())
+        module_score.cell_cycle_scoring(obj)
     assert seen["S.Score"] == REF["cc.genes.updated.2019"]["s.genes"]
     assert seen["G2M.Score"] == REF["cc.genes.updated.2019"]["g2m.genes"]

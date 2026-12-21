@@ -188,6 +188,7 @@ for gene in genes:
 | Colour scale washed out | One outlier cell; use `min_cutoff="q05"`, `max_cutoff="q95"`. They are taken over the cells expressing the gene, as in Seurat, so a sparse gene is fine. |
 | Plotting protein shows RNA | Pass `assay="ADT"`; there is no default-assay switch. |
 | `dim_plot` / `feature_plot` stop: the reduction "holds 80 of the object's 105 cells" | The reduction was run on an assay only some cells have, after a merge. Plot `obj.subset(cells=obj.reductions["apca"].cells())`. |
+| A group is missing from `vln_plot` / `ridge_plot` / `dot_plot` of protein after a merge | No cell of that group has the protein assay; these plots draw the assay's cells, as Seurat's do. `feature_plot` draws the cells without it grey. |
 | Spatial plot mirrored | Toggle `flip_y`. |
 | Memory grows across a loop | Figures never closed. |
 | Legend squeezed off, or a layout-engine warning | `fig.tight_layout()` on `viz_dim_loadings`, `image_dim_plot` or `spatial_dim_plot`. They come laid out by constrained layout, which keeps room for the legend at any size; `tight_layout` replaces it. Save with `bbox_inches="tight"` instead. |

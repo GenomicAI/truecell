@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from .markers import _get_expression_matrix
+from .markers import _cells_held, _get_expression_layer
 
 # Metadata keys that resolve to the object's active identities rather than a
 # meta_data column, matching Seurat's group.by = "ident".
@@ -35,6 +35,61 @@ def _group_labels(seurat, group_by: list[str]) -> pd.Series:
                 f"(columns: {list(meta.columns)})."
             )
     return parts.astype(str).agg("_".join, axis=1)
+
+
+def _assay_groups(seurat, name: str, layer: str, labels: pd.Series,
+                  features: list[str] | None):
+    """One assay's layer, its features, its groups, an indicator and the group sizes.
+
+    The groups are those of the assay's cells, sorted, found in ``labels`` by cell
+    name, not by position: after ``merge`` an assay may hold only some of the
+    object's cells, and a group with none of them is left out, as Seurat's
+    ``PseudobulkExpression`` leaves it out (#304). The indicator is the layer's
+    cells × groups, for ``data @ indicator`` to sum each group's columns; a v5
+    layer may hold fewer cells than its assay. The sizes are the groups' cells in
+    the assay, not in the layer: Seurat's ``AverageExpression`` divides the sum of
+    the layer's cells by them.
+    """
+    assay_obj = seurat.assays[name]
+    data, feature_names, layer_cells = _get_expression_layer(assay_obj, layer)
+    assay_cells = list(assay_obj.cells())
+    object_cells = list(labels.index)
+    if assay_cells != object_cells or layer_cells != assay_cells:
+        _cells_held(seurat, name)
+        known = set(object_cells)
+        foreign = [c for c in assay_cells if c not in known]
+        if foreign:
+            raise ValueError(
+                f"Assay {name!r} holds {len(foreign)} cells the object does not "
+                f"have, e.g. {foreign[:3]}."
+            )
+        labels = labels.loc[assay_cells]
+    if features is not None:
+        feat_set = set(features)
+        keep = np.array([f in feat_set for f in feature_names], dtype=bool)
+        feature_names = [f for f, k in zip(feature_names, keep) if k]
+        data = data[keep, :]
+    groups = sorted(labels.unique())
+    # One-hot cells × groups indicator; data (features × cells) @ indicator
+    # sums each group's columns in a single sparse matmul.
+    group_index = {g: j for j, g in enumerate(groups)}
+    n_cells = len(labels)
+    col_idx = np.fromiter((group_index[g] for g in labels), dtype=int, count=n_cells)
+    indicator = sp.csr_matrix(
+        (np.ones(n_cells), (np.arange(n_cells), col_idx)),
+        shape=(n_cells, len(groups)),
+    )
+    sizes = np.asarray(indicator.sum(axis=0)).ravel()
+    if layer_cells != assay_cells:
+        row = {c: i for i, c in enumerate(assay_cells)}
+        foreign = [c for c in layer_cells if c not in row]
+        if foreign:
+            raise ValueError(
+                f"Layer {layer!r} of assay {name!r} holds {len(foreign)} cells the "
+                f"assay does not have, e.g. {foreign[:3]}."
+            )
+        indicator = indicator[[row[c] for c in layer_cells], :]
+    return data, feature_names, groups, indicator, sizes
 
 
 def aggregate_expression(
@@ -98,28 +153,11 @@ def aggregate_expression(
         assay_names = [assays] if isinstance(assays, str) else list(assays)
 
     labels = _group_labels(seurat, group_cols)
-    groups = sorted(labels.unique())
-    n_cells = len(labels)
-    n_groups = len(groups)
-
-    # One-hot cells × groups indicator; counts(features×cells) @ indicator
-    # sums each group's columns in a single sparse matmul.
-    group_index = {g: j for j, g in enumerate(groups)}
-    col_idx = np.fromiter((group_index[g] for g in labels), dtype=int, count=n_cells)
-    indicator = sp.csr_matrix(
-        (np.ones(n_cells), (np.arange(n_cells), col_idx)),
-        shape=(n_cells, n_groups),
-    )
 
     agg_frames: dict[str, pd.DataFrame] = {}
     for name in assay_names:
-        assay_obj = seurat.assays[name]
-        data, feature_names = _get_expression_matrix(assay_obj, layer)
-        if features is not None:
-            feat_set = set(features)
-            keep = np.array([f in feat_set for f in feature_names])
-            feature_names = [f for f, k in zip(feature_names, keep) if k]
-            data = data[keep, :]
+        data, feature_names, groups, indicator, _ = _assay_groups(
+            seurat, name, layer, labels, features)
         summed = data @ indicator  # features × groups
         if sp.issparse(summed):
             summed = summed.toarray()
@@ -128,7 +166,7 @@ def aggregate_expression(
         )
 
     if return_object:
-        obj = _to_truecell(seurat, agg_frames, labels, groups, group_cols, "Aggregate")
+        obj = _to_truecell(seurat, agg_frames, labels, group_cols, "Aggregate")
         if normalization_method is not None:
             from .preprocessing import normalize_data
             for name in assay_names:
@@ -196,28 +234,14 @@ def average_expression(
         assay_names = [assays] if isinstance(assays, str) else list(assays)
 
     labels = _group_labels(seurat, group_cols)
-    groups = sorted(labels.unique())
-    n_cells = len(labels)
-
-    group_index = {g: j for j, g in enumerate(groups)}
-    col_idx = np.fromiter((group_index[g] for g in labels), dtype=int, count=n_cells)
-    indicator = sp.csr_matrix(
-        (np.ones(n_cells), (np.arange(n_cells), col_idx)),
-        shape=(n_cells, len(groups)),
-    )
-    # Divide by the group's own size, not by the mean size: the groups are
-    # rarely balanced and Seurat averages within each.
-    sizes = np.asarray(indicator.sum(axis=0)).ravel()
 
     avg_frames: dict[str, pd.DataFrame] = {}
     for name in assay_names:
-        assay_obj = seurat.assays[name]
-        data, feature_names = _get_expression_matrix(assay_obj, layer)
-        if features is not None:
-            feat_set = set(features)
-            keep = np.array([f in feat_set for f in feature_names])
-            feature_names = [f for f, k in zip(feature_names, keep) if k]
-            data = data[keep, :]
+        # Divide by the group's own size, not by the mean size: the groups are
+        # rarely balanced and Seurat averages within each. The size counts the
+        # group's cells in the assay, even those a v5 layer lacks, as Seurat's.
+        data, feature_names, groups, indicator, sizes = _assay_groups(
+            seurat, name, layer, labels, features)
         if layer == "data":
             data = expm1_keeping_sparsity(data)
         summed = data @ indicator
@@ -228,7 +252,7 @@ def average_expression(
         )
 
     if return_object:
-        obj = _to_truecell(seurat, avg_frames, labels, groups, group_cols, "Average")
+        obj = _to_truecell(seurat, avg_frames, labels, group_cols, "Average")
         # Seurat leaves the averaged values in `counts` and writes log1p of them
         # to `data`, rather than running NormalizeData over a matrix that is
         # already a per-group average.
@@ -243,7 +267,7 @@ def average_expression(
     return avg_frames
 
 
-def _to_truecell(seurat, agg_frames, labels, groups, group_cols, project):
+def _to_truecell(seurat, agg_frames, labels, group_cols, project):
     """Assemble aggregated frames into a Truecell object (one 'cell' per group).
 
     Identities, ``orig.ident`` and the project are set as Seurat's
@@ -251,9 +275,17 @@ def _to_truecell(seurat, agg_frames, labels, groups, group_cols, project):
     ``orig.ident`` is the identity field when ``group_by`` includes the
     identities and the group label otherwise, and the project is
     ``"Aggregate"`` or ``"Average"``. Left to ``create_truecell_object`` they
-    would be read from the labels' first ``_`` field."""
+    would be read from the labels' first ``_`` field.
+
+    An assay that only some cells have has only the groups of its cells (#304),
+    and is kept over those groups, as Seurat keeps it. The object's groups are
+    every group, so it is built from an assay that has them all: the active
+    assay if it does, else the first that does. The active assay stays active,
+    as Seurat keeps the object's ``DefaultAssay``.
+    """
     from .truecell import create_truecell_object
 
+    groups = sorted(set().union(*(frame.columns for frame in agg_frames.values())))
     # Decode one representative row of group_by values per group.
     decoded = pd.DataFrame(index=seurat.cell_names())
     for col in group_cols:
@@ -268,7 +300,15 @@ def _to_truecell(seurat, agg_frames, labels, groups, group_cols, project):
         .loc[groups, group_cols]
     )
 
-    primary = seurat.active_assay if seurat.active_assay in agg_frames else next(iter(agg_frames))
+    whole = [name for name, frame in agg_frames.items() if list(frame.columns) == groups]
+    if not whole:
+        raise ValueError(
+            "No assay aggregated has every group, so none can be the object's: "
+            + "; ".join(f"{name!r} has {list(frame.columns)}"
+                        for name, frame in agg_frames.items())
+            + ". Aggregate the assays one at a time."
+        )
+    primary = seurat.active_assay if seurat.active_assay in whole else whole[0]
     base = agg_frames[primary]
     obj = create_truecell_object(
         counts=sp.csc_matrix(base.to_numpy()),
@@ -292,7 +332,9 @@ def _to_truecell(seurat, agg_frames, labels, groups, group_cols, project):
         obj.assays[name] = create_assay5_object(
             counts=sp.csc_matrix(frame.to_numpy()),
             feature_names=list(frame.index),
-            cell_names=groups,
+            cell_names=list(frame.columns),
             key=f"{name.lower()}_",
         )
+    if seurat.active_assay in agg_frames:
+        obj.active_assay = seurat.active_assay
     return obj

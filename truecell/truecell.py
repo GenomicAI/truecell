@@ -320,33 +320,24 @@ class Truecell:
         layer: Optional[str] = None,
     ) -> pd.DataFrame:
         cells = cells or self.cell_names()
-        if any(v in self.reductions or self._reduction_column(v) is not None
+        assay = self.get_assay()
+        all_features = set(assay.features())
+        if any(v in all_features or v in self.reductions
+               or self._reduction_column(v) is not None
                for v in vars if v not in self.meta_data.columns):
-            # A reduction lacking a cell gives it NaN; a cell the object lacks is
-            # a mistake, as it is for a metadata column.
+            # An assay or a reduction lacking a cell gives it NaN; a cell the
+            # object lacks is a mistake, as it is for a metadata column.
             known = set(self.meta_data.index)
             unknown = [c for c in cells if c not in known]
             if unknown:
                 raise KeyError(f"{len(unknown)} cell(s) not in the object: {unknown[:5]}")
         result = {}
 
-        assay = self.get_assay()
-        all_features = set(assay.features())
-
         for v in vars:
             if v in self.meta_data.columns:
                 result[v] = self.meta_data.loc[cells, v]
             elif v in all_features:
-                mat = assay.layer_data(layer=layer or self._fetch_layer(assay),
-                                       features=[v], cells=cells)
-                # `np.asarray` on a sparse matrix yields a 0-d *object* array
-                # wrapping it rather than its contents, so the values have to be
-                # taken out explicitly. Getting this wrong is silent: the frame
-                # still has the right column name and row count, and every row
-                # holds a copy of the whole matrix.
-                if sp.issparse(mat):
-                    mat = mat.toarray()
-                result[v] = np.asarray(mat).ravel()
+                result[v] = self._fetch_feature(assay, v, cells, layer)
             elif v in self.reductions:
                 # Columns are named by the reduction's Key, as R's `Embeddings`
                 # names them — `PC_1`, not `pca_1`. That is what `Key()` is for,
@@ -363,6 +354,49 @@ class Truecell:
                 raise KeyError(f"Variable '{v}' not found in metadata, features, or reductions.")
 
         return pd.DataFrame(result, index=cells)
+
+    def _fetch_feature(self, assay, feature: str, cells: list[str],
+                       layer: str | None) -> np.ndarray:
+        """``feature``'s values in ``cells``, found in the layer by cell name.
+
+        After ``merge`` an assay may hold only some of the object's cells, and a
+        v5 layer may hold its own (#304). A cell the layer lacks gets NaN, as
+        Seurat's ``FetchData`` gives it ``NA``.
+        """
+        from .assay5 import Assay5
+
+        layer = layer or self._fetch_layer(assay)
+        own = (assay.cells(layer) if isinstance(assay, Assay5) else assay.cells())
+        held = set(own)
+        have = [c for c in cells if c in held]
+        if not have:
+            if own:
+                from .markers import _cells_held
+
+                _cells_held(self, self.active_assay)  # stops for an assay named unlike the object
+            # Seurat 6.0.1's FetchData stops here too, rather than give all NA.
+            raise ValueError(
+                f"None of the cells requested found in this assay: assay "
+                f"{self.active_assay!r} holds {len(own)} of the object's "
+                f"{len(self.meta_data)} cells, none of the {len(cells)} asked for."
+            )
+        mat = assay.layer_data(layer=layer, features=[feature], cells=have)
+        # `np.asarray` on a sparse matrix yields a 0-d *object* array
+        # wrapping it rather than its contents, so the values have to be
+        # taken out explicitly. Getting this wrong is silent: the frame
+        # still has the right column name and row count, and every row
+        # holds a copy of the whole matrix.
+        if sp.issparse(mat):
+            mat = mat.toarray()
+        values = np.asarray(mat).ravel()
+        if len(have) == len(cells):
+            return values
+        dtype = values.dtype if np.issubdtype(values.dtype, np.floating) else np.float64
+        out = np.full(len(cells), np.nan, dtype=dtype)
+        found = {c: i for i, c in enumerate(have)}
+        rows = [i for i, c in enumerate(cells) if c in found]
+        out[rows] = values[[found[cells[i]] for i in rows]]
+        return out
 
     @staticmethod
     def _fetch_layer(assay) -> str:
