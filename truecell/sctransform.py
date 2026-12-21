@@ -77,13 +77,28 @@ _KSMOOTH_SD = 0.3706506
 # Gene summaries
 # ---------------------------------------------------------------------------
 
+def _canonical(counts_csr: sp.csr_matrix) -> sp.csr_matrix:
+    """``counts_csr`` with duplicate entries summed, on a copy if any are.
+
+    scipy allows a sparse matrix to store several entries for one cell; its
+    value is their sum. The per-entry loops below need one entry per cell.
+    """
+    if counts_csr.has_canonical_format:
+        return counts_csr
+    out = counts_csr.copy()
+    out.sum_duplicates()
+    return out
+
+
 def _row_gmean(counts_csr: sp.csr_matrix, eps: float = 1.0) -> np.ndarray:
     """Per-gene geometric mean: ``exp(mean(log(x + eps))) - eps``.
 
     Mirrors sctransform's ``row_gmean``. The regularization is smoothed against
     log10 of *this*, not the arithmetic mean — the two differ substantially on
-    sparse counts and pick out different neighbourhoods of genes.
+    sparse counts and pick out different neighbourhoods of genes. Duplicate
+    entries are summed first, as R's dgCMatrix holds one value per cell.
     """
+    counts_csr = _canonical(counts_csr)
     G, N = counts_csr.shape
     out = np.empty(G)
     log_eps = np.log(eps)
@@ -93,6 +108,28 @@ def _row_gmean(counts_csr: sp.csr_matrix, eps: float = 1.0) -> np.ndarray:
         total = np.log(row + eps).sum() + (N - row.shape[0]) * log_eps
         out[i] = np.exp(total / N) - eps
     return out
+
+
+def _cells_detected(counts_csr: sp.csr_matrix, *, strict_zero: bool) -> np.ndarray:
+    """Per-gene number of cells in which the gene is detected, by *value*.
+
+    sctransform's ``vst`` counts values, not stored entries: a counts matrix
+    may carry explicitly stored zeros, and those are not detections. ``vst``
+    uses two rules, so this offers both:
+
+    * ``strict_zero=False``: ``rowSums(umi >= 0.01)``, the rule for
+      ``min_cells`` and for ``detection_rate``;
+    * ``strict_zero=True``: ``rowSums(umi[, cells_step1] > 0)``, the rule for
+      the step-1 genes when the model is fitted on a subset of cells.
+
+    On integer counts the two agree; they part only on values in (0, 0.01).
+    Duplicate entries are summed first: the rules apply to a cell's value,
+    and R's dgCMatrix holds one value per cell.
+    """
+    counts_csr = _canonical(counts_csr)
+    hit = counts_csr.data > 0 if strict_zero else counts_csr.data >= 0.01
+    per_entry = np.repeat(np.arange(counts_csr.shape[0]), np.diff(counts_csr.indptr))
+    return np.bincount(per_entry[hit], minlength=counts_csr.shape[0])
 
 
 def _row_var(counts_csr: sp.csr_matrix) -> np.ndarray:
@@ -574,6 +611,10 @@ def sctransform(
                   expression (Seurat default 2000). ``None`` uses every gene.
     n_features  : number of variable features by residual variance (default 3000).
     min_cells   : drop genes detected in fewer than this many cells (default 5).
+                  Detected means a count of at least 0.01, sctransform's
+                  ``rowSums(umi >= 0.01)``; explicitly stored zeros in a sparse
+                  counts layer are not detections. The same count, over all
+                  cells, is ``detection_rate``.
     vars_to_regress : metadata columns (e.g. 'percent.mt') regressed out of the
                   Pearson residuals, mirroring SCTransform's vars.to.regress;
                   fitted as :func:`scale_data` fits them (text and categorical
@@ -624,9 +665,11 @@ def sctransform(
                              function="sctransform")
               if vars_to_regress else None)
 
-    # Drop genes detected in too few cells.
-    nnz_per_gene = np.diff(counts.tocsr().indptr)
-    keep = np.where(nnz_per_gene >= min_cells)[0]
+    # Drop genes detected in too few cells. Detected means a value of at least
+    # 0.01, as sctransform's `rowSums(umi >= 0.01)`: a stored zero is not a
+    # detection.
+    cells_per_gene = _cells_detected(counts.tocsr(), strict_zero=False)
+    keep = np.where(cells_per_gene >= min_cells)[0]
     counts = counts[keep, :]
     genes = [all_genes[i] for i in keep]
     G = len(genes)
@@ -645,7 +688,8 @@ def sctransform(
     # ---- step 1: which cells and genes estimate the model ----
     if N > n_cells:
         cells_step1 = np.sort(rng.choice(N, n_cells, replace=False))
-        det = np.diff(counts_csr[:, cells_step1].tocsr().indptr)
+        # sctransform's `rowSums(umi[, cells_step1] > 0)`.
+        det = _cells_detected(counts_csr[:, cells_step1].tocsr(), strict_zero=True)
         genes_step1 = np.where(det >= min_cells)[0]
     else:
         cells_step1 = np.arange(N)
@@ -798,7 +842,9 @@ def sctransform(
     # Seurat's and renaming the columns would defeat that. `b0r`/`b1r` are the
     # *regularized* coefficients, which is what R stores here too (the
     # unregularized step-1 fits are separate `step1_*` columns there).
-    detection_rate = np.diff(counts_csr.indptr) / float(N)
+    # sctransform's `genes_cell_count[genes] / ncol(umi)`, the `>= 0.01` count
+    # that also chose the genes.
+    detection_rate = cells_per_gene[keep] / float(N)
     # `variance` is sctransform's own feature attribute, the row variance of the
     # counts over every cell, and the middle column of Seurat's HVFInfo on an SCT
     # assay.
