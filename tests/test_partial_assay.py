@@ -293,13 +293,29 @@ def test_a_layer_with_its_own_cells_is_read_by_its_own_names(layer, test):
         warnings.simplefilter("ignore")
         want = tc.find_markers(_merged("alone"), "x", "y", **kwargs)
         got = tc.find_markers(obj, "x", "y", **kwargs)
-    pd.testing.assert_frame_equal(got, want)
+    # Exactly: the same numbers in the same order. deseq2's p-values, near 1e-27,
+    # move by only a few parts in a million when other cells' counts are read.
+    pd.testing.assert_frame_equal(got, want, check_exact=True)
     # The count-based tests test counts (#176), so every test checks the layer it
     # tests for the groups' cells before anything is computed.
     what = "layer tested" if layer == "data" else "counts layer"
     with pytest.raises(ValueError, match=rf"20 of the 20 cells compared are not in the {what}"):
         tc.find_markers(obj, "x", "z", test_use=test, **EVERY)
 
+
+
+def test_fc_layer_is_read_by_its_own_names_too():
+    """The fold change comes from fc_layer (#176), found by name there as well."""
+    ident = dict(zip(R["cells_without"] + R["cells_with"], R["idents"]))
+    obj = _with_layer_over("counts", [c for c in R["cells_with"] if ident[c] != "z"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        want = tc.find_markers(_merged("alone"), "x", "y", fc_layer="counts", **EVERY)
+        got = tc.find_markers(obj, "x", "y", fc_layer="counts", **EVERY)
+    pd.testing.assert_frame_equal(got, want, check_exact=True)
+    with pytest.raises(ValueError, match=r"20 of the 20 cells compared are not in the "
+                                         r"'counts' layer the fold change comes from"):
+        tc.find_markers(obj, "x", "z", fc_layer="counts", **EVERY)
 
 # do_heatmap and calc_perturb_sig ------------------------------------------------
 

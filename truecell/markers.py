@@ -683,11 +683,11 @@ def find_markers(
     # The genes that passed, in the tested layer's rows.
     passed = np.where(combined_mask)[0]
     test_row = {f: i for i, f in enumerate(feature_names)}
-    absent = [fc_features[i] for i in passed if fc_features[i] not in test_row]
-    if absent:
-        shown = ", ".join(absent[:5]) + (", ..." if len(absent) > 5 else "")
+    untested = [fc_features[i] for i in passed if fc_features[i] not in test_row]
+    if untested:
+        shown = ", ".join(untested[:5]) + (", ..." if len(untested) > 5 else "")
         warnings.warn(
-            f"{len(absent)} of the {len(passed)} genes that pass the filters are not "
+            f"{len(untested)} of the {len(passed)} genes that pass the filters are not "
             f"in the {test_layer or 'data'!r} layer tested and are left out "
             f"({shown}). Seurat stops here; pass features= to test only genes the "
             "layer holds.",
@@ -704,7 +704,7 @@ def find_markers(
     if test_use != "deseq2" and len(test_indices) > 0:
         # The default call tests the layer the fold change came from: reuse its
         # slices rather than cut the matrix (a lazy store, maybe) twice.
-        same = data is fc_data and idx_1 == fc_idx_1 and idx_2 == fc_idx_2
+        same = data is fc_data
         mat1 = _dense_rows(fc1 if same else _columns(data, idx_1), test_indices)
         mat2 = _dense_rows(fc2 if same else _columns(data, idx_2), test_indices)
     del fc1, fc2
@@ -805,8 +805,10 @@ def find_markers(
             cnts = np.concatenate([mat1[i, :], mat2[i, :]])
             p_vals[i] = glm_test(cnts, group, latent)
     elif test_use == "deseq2":
+        # `data` is the counts layer (`_COUNT_TESTS`), its columns already
+        # found by name.
         p_vals = _deseq2_pvalues(
-            seurat, assay_obj, cells_1, cells_2, sample_col,
+            seurat, data, idx_1 + idx_2, cells_1, cells_2, sample_col,
             feature_names, test_indices,
         )
     else:
@@ -1098,7 +1100,8 @@ def find_conserved_markers(
 
 def _deseq2_pvalues(
     seurat,
-    assay_obj,
+    counts_mat,
+    columns: list[int],
     cells_1: list[str],
     cells_2: list[str],
     sample_col: Optional[str],
@@ -1114,6 +1117,9 @@ def _deseq2_pvalues(
     size factors, local dispersion trend and Wald test, with no outlier refit. A
     gene R would give an NA p-value, a Cook's outlier or a gene with no counts,
     gets 1 here, as every other test in this function gives a gene it cannot test.
+
+    ``counts_mat`` is the counts layer :func:`find_markers` tests, and
+    ``columns`` its columns for ``cells_1`` then ``cells_2``, found by name there.
     """
     try:
         import pydeseq2  # noqa: F401
@@ -1124,9 +1130,7 @@ def _deseq2_pvalues(
         ) from e
     from . import _deseq2
 
-    counts_mat, _, counts_cells = _get_expression_layer(assay_obj, "counts")
     cells = list(cells_1) + list(cells_2)
-    columns = _columns_of(cells, counts_cells, "counts layer")
     if sp.issparse(counts_mat) or is_lazy(counts_mat):
         sub = _dense_rows(counts_mat[:, columns], test_indices)
     else:
