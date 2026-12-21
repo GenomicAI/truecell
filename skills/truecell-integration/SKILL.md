@@ -63,7 +63,7 @@ Needs `pip install truecell[integration]` (harmonypy).
 | `rpca` | Large datasets, or batches with limited cell-type overlap. Conservative. |
 
 On the ifnb IFN-β benchmark Harmony and CCA reach batch mixing **0.991** and
-**0.992**, and RPCA **0.917**, each within 0.001 of Seurat's own. RPCA's lower
+**0.992**, and RPCA **0.914**, each within 0.003 of Seurat's own. RPCA's lower
 figure is Seurat's too: on RPCA's graph, Seurat's clustering splits CD14
 monocytes along the batch, and `find_clusters` returns that partition. Method
 choice is about the data's shape, not about accuracy here.
@@ -98,8 +98,8 @@ residuals), which truecell does not offer, and `scale=False` is not that
 route. `dims=30` here is a **count**, not a
 0-based range — one of the few places in the API where that is true.
 
-RPCA agrees with **100 % of Seurat's v4 anchors** (649/649) and 30/30 PCs on the
-v5 embedding; CCA anchors agree 99.9 %.
+RPCA agrees with **100 % of Seurat's v4 anchors** (654/654) and 30/30 PCs on the
+v5 embedding (the 30/30 measured at 86e0df8, 25 Jul 2026, on Seurat 5.5.1, not re-measured on 21 Dec); CCA anchors agree 100 % on Seurat 6.0.1 (99.9 % on 5.5.1).
 
 ## Reference mapping
 
@@ -175,11 +175,12 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
   (`run_umap` on the reference, before mapping).
 
 On the panc8 cross-technology benchmark, with exact neighbours on the R side
-(`nn.method = "rann"`), label transfer finds the **same 2,654 anchors** as R
-Seurat and gives 2,393 of 2,394 query cells the same label (the one difference
-is Seurat's approximate neighbour search inside `TransferData`); both are
+(`nn.method = "rann"`), label transfer finds **as many anchors as R
+Seurat (2,654)** and gives 2,393 of 2,394 query cells the same label (the one
+difference most likely comes from Seurat's approximate neighbour search inside
+`TransferData`); both are
 ~98.7 % accurate against held-out ground truth. `map_query`'s `ref.pca` matches
-`MapQuery`'s to 7e-8. Balanced, skewed and one-type queries, the anchor filter,
+Seurat 6.0.1's `MapQuery` to 7e-8. Balanced, skewed and one-type queries, the anchor filter,
 `reduction="cca"` and `map_query` are tested against stored Seurat results.
 
 **Always keep the prediction score.** `prediction.score.max` is how you find the

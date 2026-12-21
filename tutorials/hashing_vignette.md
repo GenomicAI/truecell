@@ -36,11 +36,14 @@ identically. Two consequences worth stating up front:
    not affect the R-vs-Python comparison — both tools see the same droplets.
 2. **The RNA is aligned to a combined human + mouse genome.** That is deliberate:
    a droplet with both human and mouse transcripts is a species-mixed multiplet
-   *no hashtag was consulted for* — an independent doublet signal (used in Step 5).
+   *no hashtag was consulted for* — an independent doublet signal (used in Step 4).
 
 ```
-40,899 genes × 39,842 cells   ·   8 hashtags: BatchA … BatchH
+34,456 genes × 39,842 cells   ·   8 hashtags: BatchA … BatchH
 ```
+
+The raw matrix holds 40,899 genes; the 34,456 printed are those detected in at
+least 3 cells (`min_cells=3`).
 
 ---
 
@@ -136,11 +139,11 @@ obj.meta_data["HTO_classification.global"].value_counts()
 </td></tr>
 </table>
 
-| Global class | Truecell | R Seurat |
+| Global class (truecell · R) | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
-| Singlet  | 19,346 | 19,351 |
-| Doublet  |  3,895 |  3,916 |
-| Negative | 16,601 | 16,575 |
+| Singlet  | 19,346 · 19,351 | 19,346 · 19,351 |
+| Doublet  |  3,895 · 3,916 |  3,895 · 3,916 |
+| Negative | 16,601 · 16,575 | 16,601 · 16,575 |
 
 The eight samples come out balanced (Truecell `hash.ID`): BatchA 2,470 · BatchB
 2,807 · BatchC 2,529 · BatchD 2,305 · BatchE 2,080 · BatchF 2,089 · BatchG
@@ -239,25 +242,32 @@ pipeline runs on real barnyard data; it does not adjudicate the demux calls.
 Every cell, compared call-for-call against the Seurat reference on identical
 input (`report_concordance()` reads the `r_calls.csv` the verify script writes):
 
-| Comparison | Agreement |
-|---|---:|
-| **HTODemux** global class (Singlet/Doublet/Negative) | **99.81 %** |
-| **HTODemux** sample assignment (`hash.ID`)           | **99.81 %** |
-| **MULTIseqDemux** call (`MULTI_ID`)                  | **94.67 %** |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---:|---:|
+| **HTODemux** global class (Singlet/Doublet/Negative) | **99.81 %** | **99.81 %** |
+| **HTODemux** sample assignment (`hash.ID`)           | **99.81 %** | **99.81 %** |
+| **MULTIseqDemux** call (`MULTI_ID`)                  | **94.67 %** | **94.67 %** |
+
+Seurat 5.5.1 and 6.0.1 write a byte-identical `r_calls.csv`, so these figures,
+and the cross-tab below, hold for both.
 
 HTODemux global — Truecell (rows) × R (cols):
 
-|          | R Doublet | R Negative | R Singlet |
-|---|---:|---:|---:|
-| **Doublet**  | 3,889 |     0 |     6 |
-| **Negative** |     0 | 16,566 |    35 |
-| **Singlet**  |    27 |     9 | 19,310 |
+| | Seurat 5.5.1: R Doublet · Negative · Singlet | Seurat 6.0.1: R Doublet · Negative · Singlet |
+|---|---:|---:|
+| **Doublet**  | 3,889 · 0 · 6 | 3,889 · 0 · 6 |
+| **Negative** | 0 · 16,566 · 35 | 0 · 16,566 · 35 |
+| **Singlet**  | 27 · 9 · 19,310 | 27 · 9 · 19,310 |
 
 **HTODemux reproduces Seurat to 99.81 %** — just 77 of 39,842 cells differ, for
-both the global class *and* the per-sample assignment. That residual is `clara`'s
-sampling nondeterminism (R and Python draw different sub-samples and neither can
-seed the other — see `truecell._clara`), comfortably inside the ~1 % the docstring
-promises. **This is the confirmation the initiative was built to get: the CLR fix
+both the global class *and* the per-sample assignment. That residual is most
+likely R's `clara` itself, which is deterministic (its own 16-bit generator,
+seeded to 0) but not the same on every processor: built for arm64, as on this
+Mac, `clara.c` fuses a multiply-add that flips near-tied swaps, and truecell
+follows the x86_64 build; the Linux x86-64 run before 2.0.0 gave 100.00 % (see
+`truecell._clara`). It is comfortably inside the ~1 % the docstring promises. **This is the confirmation the initiative was built to get: the CLR fix
 (#32) and the `clara` default (#34) hold up against real Seurat.**
 
 **MULTIseqDemux agrees on 94.67 %** — materially lower, and legitimately so. Both

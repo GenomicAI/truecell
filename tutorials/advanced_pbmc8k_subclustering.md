@@ -381,15 +381,20 @@ python tutorials/pbmc8k_subclustering_tutorial.py --report
 Nothing is pinned across the two sides. Both run the whole two-stage pipeline
 from the same 10x bytes.
 
-| Stage | truecell vs Seurat 5.5.1 |
-|---|---|
-| QC | **the same 7,475 barcodes**; nCount and nFeature exact, percent.mt to 5.3e-15 |
-| Normalized data | total to 8.2e-13 relative · kNN graph **149,500 on both** |
-| Stage 1 clusters | 12 vs 12 · **ARI 1.0000** · all 7,475 cells agree · SNN graph **523,663 on both**, weights to 2.7e-12 |
-| Broad lineage, per cell | **1.0000** |
-| **T/NK compartment** | **Jaccard 1.0000** — all 4,635 cells are the same barcodes |
-| Stage 2 subclusters | 11 vs 11 · **ARI 1.0000** · PC stdev to 9.1e-14 · 3,468 markers on both |
-| T/NK subset label, per cell | **1.0000**; every subset the same size, cell for cell |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| Stage | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| QC | **the same 7,475 barcodes**; nCount and nFeature exact, percent.mt to 5.3e-15 | **the same 7,475 barcodes**; nCount and nFeature exact, percent.mt to 5.3e-15 |
+| Normalized data | total to 8.2e-13 relative · kNN graph **149,500 on both** | total to 8.2e-13 relative · kNN graph **149,500 on both** |
+| Stage 1 clusters | 12 vs 12 · **ARI 1.0000** · all 7,475 cells agree · SNN graph **523,663 on both**, weights to 2.7e-12 · PC stdev to 4.6e-14 | 12 vs 12 · **ARI 1.0000** · all 7,475 cells agree · SNN graph **523,663 on both**, weights to 2.7e-12 · PC stdev to 9.1e-14 |
+| Broad lineage, per cell | **1.0000** | **1.0000** |
+| **T/NK compartment** | **Jaccard 1.0000** — all 4,635 cells are the same barcodes | **Jaccard 1.0000** — all 4,635 cells are the same barcodes |
+| Stage 2 subclusters | 11 vs 11 · **ARI 1.0000** · 3,468 markers on both | 11 vs 11 · **ARI 1.0000** · 3,468 markers on both |
+| T/NK subset label, per cell | **1.0000**; every subset the same size, cell for cell | **1.0000**; every subset the same size, cell for cell |
+
+The PC stdev is the global (stage 1) PCA's; it is the only number that differs
+between the two Seurat versions, at machine precision.
 
 ### Why the compartment is compared by barcode
 

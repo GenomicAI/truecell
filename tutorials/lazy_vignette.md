@@ -1,7 +1,7 @@
 # Out of Core: `LazyMatrix` against BPCells
 
 **Dataset** — pbmc3k, 13,714 features × 2,638 cells (10x Genomics, 2016)
-**R side** — Seurat 5.5.1 + BPCells 0.3.1 · `tutorials/lazy_bpcells_verify.R`
+**R side** — Seurat 5.5.1 and 6.0.1 + BPCells 0.3.1 · `tutorials/lazy_bpcells_verify.R`
 **Python side** — `tutorials/lazy_bpcells_tutorial.py`
 
 ---
@@ -37,22 +37,34 @@ The second question turned out to be the interesting one.
 ## Result
 
 **15 of 15 compared anchors match**, 8 of them exactly. truecell's out-of-core
-pipeline reproduces Seurat's *in-memory* pipeline to ~1e-15 on normalisation,
-mean, variance and scaled data, to 2.6e-13 on the standardized variance, and
-selects **1999 of Seurat's 2000** variable features. The one it doesn't is an
-exact tie at rank 2000 (below).
+pipeline reproduces Seurat's *in-memory* pipeline to 2.3e-16 or better on the
+normalisation, mean and variance heads (the normalised sum to 7.0e-13 relative),
+to 2.5e-14 on scaled data, to 2.6e-13 on the
+standardized variance, and selects **1999 of Seurat's 2000** variable features.
+The one it doesn't is an exact tie at rank 2000 (below).
+
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| truecell out of core vs Seurat in memory | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| compared anchors matching | **15 of 15** (8 exactly) | **15 of 15** (8 exactly) |
+| normalised values, head (max relative diff) | 2.0e-16 | 0 |
+| mean / variance, head | 0 / 2.3e-16 | 0 / 2.3e-16 |
+| `scale.data`, head / absolute sum | 2.5e-14 / 3.7e-12 | 2.5e-14 / 3.7e-12 |
+| `variance.standardized`, head | 2.6e-13 | 2.6e-13 |
+| variable features shared, with Seurat's in-memory / BPCells run | 1999 / 1999 of 2000 | 1999 / 1999 of 2000 |
 
 But the headline is the control, which is Seurat run against itself:
 
 ![a tool against itself](figures_lazy/py_01_self_consistency.png)
 
-| on-disk vs in-memory, same input | truecell | Seurat 5.5.1 + BPCells |
-|---|---|---|
-| normalised values | **0 — bit-identical** | 1.02e-06 |
-| `scale.data` | **0** | 1.72e-06 |
-| `variance.standardized` | **0** | 2.06e-02 |
-| variable features agreeing with own in-memory run | **2000 / 2000** | 1999 / 2000 |
-| DE tests supported out of core | **all 8** | `wilcox` only |
+| on-disk vs in-memory, same input | truecell | Seurat 5.5.1 + BPCells | Seurat 6.0.1 + BPCells |
+|---|---|---|---|
+| normalised values | **0 — bit-identical** | 1.02e-06 | 1.02e-06 |
+| `scale.data` | **0** | 1.72e-06 | 1.72e-06 |
+| `variance.standardized` | **0** | 2.06e-02 | 2.06e-02 |
+| variable features agreeing with own in-memory run | **2000 / 2000** | 1999 / 2000 | 1999 / 2000 |
+| DE tests supported out of core | **all 8** | `wilcox` only | `wilcox` only |
 
 **Seurat's own two paths disagree.** BPCells computes in single precision, so
 moving a matrix to disk changes Seurat's numbers and changes which gene it calls
@@ -288,7 +300,8 @@ not needed when the store is written from a `dgCMatrix`.
 Three of the five initial anchor mismatches were **an artefact of the R script's
 own JSON serialisation**, which rounded to 10 decimal places. For a mean of
 0.0034 that is a 2.9e-8 relative floor — larger than several of the differences
-under test:
+under test. As measured then (6faf999, 20 Jul 2026, Seurat 5.5.1; the current
+values are in the [Result](#result) table):
 
 | anchor | with the rounding | true |
 |---|---|---|

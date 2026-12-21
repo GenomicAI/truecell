@@ -3,7 +3,7 @@
 **Dataset** — ifnb (Kang et al. 2018); v4 section: a fixed 2,400-cell subsample
 (CTRL 1,200 / STIM 1,200); v5 section: the full 13,999 cells (CTRL 6,548 /
 STIM 7,451) · 2,000 shared anchor features throughout
-**R side** — Seurat 5.5.1 · `tutorials/anchors_verify.R` (v4, `nn.method = "rann"`,
+**R side** — Seurat 5.5.1 and 6.0.1 · `tutorials/anchors_verify.R` (v4, `nn.method = "rann"`,
 exact neighbours) · `tutorials/ifnb_integration_verify.R` (v5)
 **Python side** — `tutorials/anchors_tutorial.py` (v4) ·
 `tutorials/ifnb_integration_tutorial.py` (v5)
@@ -33,23 +33,36 @@ as a claim to check rather than a place to stop —
 
 ![anchor agreement](figures_anchors/py_01_anchor_agreement.png)
 
-| | Seurat | truecell | shared | recall | precision | score *r* | identical |
-|---|---|---|---|---|---|---|---|
-| **CCA** | 2,814 | 2,815 | 2,811 | **99.9 %** | 99.9 % | 0.99985 | 97.2 % |
-| **RPCA** | 649 | 649 | 649 | **100.0 %** | 100.0 % | 0.99997 | 99.5 % |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
 
-RPCA agrees on **every anchor**, and on 99.5 % of them the score is identical to
-the last bit. Before this work CCA recovered **70.0 %** of Seurat's anchors at
+| | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| **CCA** anchors: Seurat / truecell / shared | 2,860 / 2,859 / 2,856 | 2,859 / 2,859 / 2,859 |
+| **CCA** recall / precision | **99.9 %** / 99.9 % | **100.0 %** / 100.0 % |
+| **CCA** score *r* / identical | 0.99986 / 97.5 % | 1.00000 / 100.0 % |
+| **RPCA** anchors: Seurat / truecell / shared | 654 / 654 / 654 | 654 / 654 / 654 |
+| **RPCA** recall / precision | **100.0 %** / 100.0 % | **100.0 %** / 100.0 % |
+| **RPCA** score *r* / identical | 0.99997 / 99.5 % | 1.00000 / 100.0 % |
+
+On Seurat 6.0.1 truecell finds exactly Seurat's anchors, CCA and RPCA, and every
+score agrees to within 1e-15 (largest difference 5.6e-16). On 5.5.1 RPCA agrees
+on **every anchor**, with 99.5 % of the scores identical, and CCA on 2,856 of
+Seurat's 2,860. Before this work CCA recovered **70.0 %** of Seurat's anchors at
 60.3 % precision.
 
 ![correction](figures_anchors/py_02_correction.png)
 
-| correction over the query half | truecell | Seurat |
+| correction over the query half, truecell vs Seurat | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
-| CCA mean \|Δ\| | 0.099286 | 0.099201 |
-| CCA fraction of entries moved | 0.6461 | 0.6460 |
-| RPCA mean \|Δ\| | 0.087997 | 0.088026 |
-| RPCA fraction of entries moved | 0.6937 | 0.6942 |
+| CCA mean \|Δ\| | 0.099401 vs 0.099379 | 0.099401 vs 0.099378 |
+| CCA fraction of entries moved | 0.6438 vs 0.6434 | 0.6438 vs 0.6437 |
+| RPCA mean \|Δ\| | 0.087972 vs 0.088015 | 0.087972 vs 0.088016 |
+| RPCA fraction of entries moved | 0.6993 vs 0.6996 | 0.6993 vs 0.6996 |
+
+The anchor counts (before: CCA 2,814 on Seurat 5.5.1 and 2,815 on Seurat 6.0.1
+and truecell; RPCA 649 in all three) moved with #165's vst loess, which
+changed 7 of the 2,000 anchor features both tools read. The truecell CCA
+correction published before that (0.099286) was already out of date.
 
 ---
 
@@ -226,8 +239,9 @@ deterministic, and six times faster than a dense SVD on data this shape.
 | RPCA cell-type recovery (full ifnb) | 0.677 | **0.922** (Seurat: 0.736) |
 
 Both clustering rows were measured while `find_clusters` ran igraph's single
-Louvain pass. With Seurat's own optimiser they read 0.9165 and 0.7300, beside
-Seurat's 0.9171 and 0.7364.
+Louvain pass. With Seurat's own optimiser they read 0.9144 and 0.7283 today
+(truecell at cb68821, 21 Dec 2026), beside Seurat 5.5.1's 0.9173 and 0.7288 and
+Seurat 6.0.1's 0.9162 and 0.7302 ([tutorial 8](integration_vignette.md)).
 
 Reference-half cells — the ones `IntegrateEmbeddings` copies through
 untouched — now match Seurat at **exactly** zero difference, not just close;
@@ -238,7 +252,7 @@ rather than copies will show noise there.
 agreement with R (`ARI(py,R)`) stayed at 0.774 with the embedding matching to
 30/30 dims, and clustering **Seurat's own** RPCA embedding through truecell gave
 truecell's numbers, not Seurat's. `find_clusters` now runs Seurat's optimiser,
-and `ARI(py,R)` is 0.942: see
+and `ARI(py,R)` is 0.9457 on Seurat 5.5.1 and 0.9486 on 6.0.1 (21 Dec 2026): see
 [the clustering section of the integration vignette](integration_vignette.md#the-clustering-divergence-and-why-it-was-closed).
 
 ---

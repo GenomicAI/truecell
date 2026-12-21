@@ -1,7 +1,7 @@
 # Visium: the tutorial where Seurat is the one that's wrong
 
 **Dataset** — 10x V1_Mouse_Brain_Sagittal_Anterior, Space Ranger 1.1.0 · 2,695 in-tissue spots (of 4,992 on the slide) × 32,285 genes
-**R side** — Seurat 5.5.1 · `tutorials/visium_verify.R`
+**R side** — Seurat 5.5.1 and 6.0.1 · `tutorials/visium_verify.R`
 **Python side** — `tutorials/visium_tutorial.py`
 
 ---
@@ -33,7 +33,21 @@ tool.
 
 **26 of 26 compared anchors match**, 17 of them exactly. Coordinates agree to
 `max|dx| = max|dy| = 0` across all 2,695 spots, all four scale factors are
-exact, and the tissue image matches to **1.68e-08** — float32 epsilon.
+exact, and the tissue image's corner pixel, range and mean match to **1.74e-08** or
+better, which is float32 rounding.
+
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| truecell vs Seurat | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| compared anchors matching | **26 of 26** (17 exactly) | **26 of 26** (17 exactly) |
+| spots in tissue / on the slide | 2,695 / 4,992 | 2,695 / 4,992 |
+| spot coordinates, max\|dx\| = max\|dy\| | **0** | **0** |
+| tissue image, corner pixel · mean | **1.68e-08** · 1.74e-08 | **1.68e-08** · 1.74e-08 |
+| variable features shared | **2000 / 2000** | **2000 / 2000** |
+| `variance.standardized`, head (max relative diff) | 1.0e-14 | 3.8e-14 |
+| PCA stdev, head (max relative diff) | 3.2e-15 | 7.8e-15 |
+| `Radius()` on the `VisiumV2` (reported, not matched) | `NULL` | a value (method added in 5.6.0) |
 
 ![the container works](figures_visium/py_02_spots_on_tissue.png)
 
@@ -61,10 +75,10 @@ needs no documentation and no reference implementation — and as a corroboratio
 rather than a premise, read as a diameter the field lands on 10x's 65 µm
 reference spot to **1.0047×**.
 
-| | radius |
-|---|---|
-| Seurat 5.5.1 | 89.47199235723474 |
-| **truecell** | **44.73599617861737** |
+| radius | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| Seurat | 89.47199235723474 | 89.47199235723474 |
+| **truecell** | **44.73599617861737** | **44.73599617861737** |
 
 Ratio **2.000000**. truecell keeps its value, and
 `test_truecell_radius_is_half_seurats_on_purpose` pins the divergence so a later
@@ -84,7 +98,7 @@ On 5.5.1, `methods("Radius")` listed Centroids, STARmap, SlideSeq, SpatialImage 
 one level down, but the accessor on Seurat 5's own current-generation Visium class
 returned nothing. Seurat 5.6.0 added the method
 ([satijalab/seurat#10454](https://github.com/satijalab/seurat/pull/10454)); on
-6.0.1 `Radius(img)` returns `0.0077`, a rescaled value rather than the stored
+6.0.1 `Radius(img)` returns a rescaled value rather than the stored
 `89.47199`. truecell's `VisiumV2.radius()` answered all along, and returns the
 stored value.
 
@@ -106,8 +120,8 @@ stored value.
 matplotlib nor Pillow is a declared dependency of truecell, so which branch ran
 was environment luck. Plotting hid it completely, because `imshow` accepts both.
 
-Normalised to float in [0, 1]. Both backends now return bit-identical arrays
-that match Seurat to float32 epsilon. The guard that matters is not a dtype
+Normalised to float in [0, 1]. Both backends now return bit-identical arrays,
+and the image anchors match Seurat to float32 rounding. The guard that matters is not a dtype
 assertion on one backend — that passes either way — but
 `test_both_image_backends_return_the_same_array`, which reads the file twice and
 compares, plus a third test confirming the Pillow branch is actually reached.
@@ -150,18 +164,20 @@ the same frame, and `coords$cell` ported from R would fail on it. Both now.
 Until vst's loess was ported, `variance.standardized` differed, the two tools
 selected **1995 of the same 2000** variable features, and the PCA that followed
 differed by 1.9e-3. Re-running that PCA on Seurat's own 2000 features brought
-it to 2.49e-05, which showed the decomposition was fine and the gap was the
+it to 2.49e-05 when the tutorial was written (fec3832, 20 Jul 2026), and to
+4.0e-15 at e2e2f8d, the commit just before #165 (re-run against the 21 Dec Seurat
+6.0.1 reference), which showed the decomposition was fine and the gap was the
 five features upstream of it. The out-of-core tutorial traces that gap to the
 loess: truecell fitted every point directly, while R interpolates over a
 kd-tree.
 
 With `_loess_interpolate` porting R's surface, the chain closes:
 
-| | before | now |
-|---|---|---|
-| `variance.standardized`, head | reported only | **3.8e-14** (matched) |
-| variable features shared | 1995 / 2000 | **2000 / 2000** |
-| PCA stdev, head | 1.9e-3, reported only | **7.8e-15** (matched) |
+| | before | now, Seurat 5.5.1 | now, Seurat 6.0.1 |
+|---|---|---|---|
+| `variance.standardized`, head | reported only | **1.0e-14** (matched) | **3.8e-14** (matched) |
+| variable features shared | 1995 / 2000 | **2000 / 2000** | **2000 / 2000** |
+| PCA stdev, head | 1.9e-3, reported only | **3.2e-15** (matched) | **7.8e-15** (matched) |
 
 Both former residuals are now matched anchors at 1e-12, which is the 24 → 26.
 

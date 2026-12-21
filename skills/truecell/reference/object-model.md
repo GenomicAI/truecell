@@ -2,7 +2,8 @@
 
 Ported from Seurat v5's S4 classes onto `__slots__`-based Python classes. Every
 container below is the direct analogue of the R one, and the object-model
-tutorial pins **91 of 91 anchors exactly against Seurat, no tolerance**.
+tutorial matches **91 of 91 anchors against Seurat**, 82 of them compared with no
+tolerance (the other nine are floats, at a relative tolerance).
 
 ## Truecell
 

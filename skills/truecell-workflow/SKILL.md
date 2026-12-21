@@ -165,8 +165,8 @@ fig = truecell.variable_feature_plot(obj)
 - `"mvp"` / `"dispersion"` — honours `mean_cutoff` and `dispersion_cutoff`
   instead, and **ignores `nfeatures`**. That split is Seurat's, not a quirk here.
 
-Expect ~1,998 of 2,000 genes to match R on the same data; the pair that swaps
-sits at the selection boundary.
+Expect 1,999 of 2,000 genes to match R on PBMC 3k; the one that differs is an
+exact tie at rank 2,000 (identical counts), which R breaks by one ulp.
 
 ## Step 5 — How many PCs
 

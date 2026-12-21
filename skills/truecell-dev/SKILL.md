@@ -151,8 +151,8 @@ Rscript tutorials/export_seuratdata.R panc8    # ~117 MB
 ### Anchors, not vibes
 
 Each comparison declares specific quantities. An **anchor** is one named number
-that must match, at a stated tolerance or exactly. "91 of 91 anchors match, no
-tolerance" is checkable line by line; "the object model works" is not.
+that must match, at a stated tolerance or exactly. "91 of 91 anchors match, 82
+of them with no tolerance" is checkable line by line; "the object model works" is not.
 
 Two comparison designs, chosen deliberately: some tutorials pin nothing (both
 sides run their own pipeline end to end — what a user experiences); others pin

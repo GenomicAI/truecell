@@ -210,4 +210,4 @@ truecell.project_data(obj, sketch, refdata={"celltype": "seurat_clusters"})
 ## Reference
 
 - [Leverage-score sketching](https://genomicai.github.io/truecell/tutorials/sketch_vignette/) — both of Seurat's regimes, with the uniform control.
-- [Out of core: `LazyMatrix` vs BPCells](https://genomicai.github.io/truecell/tutorials/lazy_vignette/) — 14 of 14 anchors, and the memory measurements.
+- [Out of core: `LazyMatrix` vs BPCells](https://genomicai.github.io/truecell/tutorials/lazy_vignette/) — 15 of 15 anchors, and the memory measurements.

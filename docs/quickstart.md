@@ -83,9 +83,9 @@ same count.
     holding `None` — a difference worth internalising early. `subset` is the
     exception: it returns a new object, as it must.
 
-`find_variable_features` picks **1,998 of the same 2,000 genes** Seurat picks.
-The two that differ sit at the selection boundary, where the standardized
-variances agree to three decimals; see [Fidelity](fidelity.md#what-actually-differs).
+`find_variable_features` picks **1,999 of the same 2,000 genes** Seurat picks.
+The other is an exact tie at rank 2,000 (HEMGN and GINS2 have identical counts),
+which R breaks by one ulp; see [Fidelity](fidelity.md#what-actually-differs).
 
 ## Reduce, cluster, embed
 
@@ -122,10 +122,10 @@ variances agree to three decimals; see [Fidelity](fidelity.md#what-actually-diff
     negative of 182 SNN edges.
 
 ```
-clusters: [703, 480, 457, 344, 303, 162, 143, 32, 14]
+clusters: [683, 480, 473, 344, 297, 162, 153, 32, 14]
 ```
 
-Nine clusters, as Seurat finds on the same data, at **ARI 0.928**. `find_clusters`
+Nine clusters, as Seurat finds on the same data, at **ARI 0.957**. `find_clusters`
 runs Seurat's own modularity optimiser, so the 32-cell dendritic-cell population
 separates here too.
 

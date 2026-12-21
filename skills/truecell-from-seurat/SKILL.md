@@ -172,7 +172,7 @@ gets blamed on the wrong function.
 | Difference | Size | Why |
 |---|---|---|
 | Seurat's `FindClusters` partition | arm64 vs x86_64, where edge weights tie exactly | On one graph truecell gives Seurat's labels, but Seurat's arm64 build fuses a multiply-add that flips near-tied moves. truecell follows x86_64, as with `clara`. |
-| Variable features | ~2 of 2,000 | Boundary jitter — the swapped genes agree on standardized variance to three decimals. |
+| Variable features | 1 of 2,000 | An exact tie at rank 2,000; standardized variances agree to ~1e-13. |
 | `add_module_score`, `jack_straw` | RNG-sized | Random control genes / permutations. 96.0 % phase concordance (two NumPy seeds agree 95.8–96.1 %), Pearson ≥ 0.997. Prove differences distribution-against-distribution over matched seeds, never from a single pair. |
 | JackStraw PC cutoff | \|Δ\| ≤ 5 | R seeds each replicate from its loop index, so its answer is one fixed draw (14 on PBMC 3k). With R's seeds offset, R spans 10–16 with mode 15, and so does truecell over 60 seeds. |
 | Visium spot radius | truecell = half of Seurat's | `spot_diameter_fullres` is a diameter; Seurat stores it in a `radius` slot. Here Seurat is the one that is wrong. |

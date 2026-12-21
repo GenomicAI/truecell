@@ -8,7 +8,7 @@ the Truecell equivalent and both outputs are shown side by side.
 
 > **Dataset:** 10x Xenium mouse brain, coronal CTX + HP section.
 > **36,602 cells × 248 genes**, one FOV. Auto-downloads (~14 MB).
-> **R reference:** Seurat 5.5.1 / SeuratObject 5.4.0 · **Python:** Truecell
+> **R reference:** Seurat 5.5.1 and 6.0.1 / SeuratObject 5.4.0 · **Python:** Truecell
 
 | Seurat | Truecell |
 |---|---|
@@ -31,15 +31,25 @@ the Truecell equivalent and both outputs are shown side by side.
 
 ## Headline
 
-| Metric | Result |
-|---|---|
-| **Anchors matching Seurat exactly** | **39 / 39** |
-| **Moran's I per gene vs R** (248 genes, 2,000 cells) | **max abs diff 1.6e-14**, Pearson 1.0000000000 |
-| Moran's I — Seurat's top 10 recovered | **10 / 10**, in the same order |
-| *Before the fix* — kNN weighting vs R | Pearson 0.986, but **7/10** top genes and a median **1.23×** bias |
-| `Centroids.radius()` — auto radius vs `.AutoRadius` | **42.82543** vs 42.82543 |
-| `Segmentation` ring vertices (square, per cell) | **5** vs 5 |
-| Full-slide Moran's I, R's exact weights | **5.3 s, 0.95 GB** — Seurat needs a **10.7 GB** dense matrix |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| Metric | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| **Anchors matching Seurat exactly** | **39 / 39** | **39 / 39** |
+| **Moran's I per gene vs R** (248 genes, 2,000 cells) | **max abs diff 1.6e-14**, Pearson 1.0000000000 | **max abs diff 1.6e-14**, Pearson 1.0000000000 |
+| Moran's I — Seurat's top 10 recovered | **10 / 10**, in the same order | **10 / 10**, in the same order |
+| *Before the fix* — kNN weighting vs R | Pearson 0.986, but **7/10** top genes and a median **1.23×** bias | Pearson 0.986, but **7/10** top genes and a median **1.23×** bias |
+| `Centroids.radius()` — auto radius vs `.AutoRadius` | **42.82543** vs 42.82543 | **42.82543** vs 42.82543 |
+| `Segmentation` ring vertices (square, per cell) | **5** vs 5 | **5** vs 5 |
+
+The two R runs' anchors differ only in the last bits of the observed I (at most
+6.1e-16; over all 248 genes the observed I differs by at most 9.99e-16), far
+inside the anchors' 1e-9 tolerance; the permutation p-values
+differ, as they do between any two R runs (they come from unseeded permutations).
+
+Not re-measured on 21 Dec: full-slide Moran's I with R's exact weights takes
+truecell **5.3 s and 0.95 GB**, where Seurat needs a **10.7 GB** dense matrix.
+That timing is truecell's own, from e071b34 (19 Jul 2026); no Seurat version enters it.
 
 The last anchor to match was `GetTissueCoordinates`' shape: truecell carried the
 cell only as the row label until its frame gained the `cell` column R returns.
@@ -349,8 +359,9 @@ described backwards, so it is left alone.
 ### Two differences left standing
 
 **The Moran's I p-value.** R runs a 999-permutation test through
-`Rfast2::moranI`. On this 248-gene panel that produces **14 distinct p-values**
-and ties **233 of 248 genes** at its floor of 1/1025 — it cannot tell the most
+`Rfast2::moranI`. On this 248-gene panel that produces **13–15 distinct
+p-values** and ties **230–235 of 248 genes** at its floor of 1/1025 (the
+permutations are unseeded, so it varies run to run) — it cannot tell the most
 spatially variable gene in the panel from the two-hundredth. truecell's
 normal-approximation p-value is continuous, deterministic and the standard
 closed form for Moran's I. Matching R would have cost real information and bought
@@ -379,12 +390,12 @@ all 39 anchors match.
 
 ## Parity — verified against R Seurat
 
-| Section | Anchors | Matching | Tolerance |
-|---|---|---|---|
-| `container` — cells, features, boundaries, radius, coordinate frame | 22 | 22 | exact except 3 float anchors |
-| `toy` — the constructors on 4 cells and 2 squares | 10 | 10 | exact except `auto_radius` |
-| `moransi` — top genes, I values, ranking digest | 7 | 7 | exact except 3 float anchors |
-| **Total** | **39** | **39** | |
+| Section | Anchors | Seurat 5.5.1 | Seurat 6.0.1 | Tolerance |
+|---|---|---|---|---|
+| `container` — cells, features, boundaries, radius, coordinate frame | 22 | 22 | 22 | exact except 3 float anchors |
+| `toy` — the constructors on 4 cells and 2 squares | 10 | 10 | 10 | exact except `auto_radius` |
+| `moransi` — top genes, I values, ranking digest | 7 | 7 | 7 | exact except 3 float anchors |
+| **Total** | **39** | **39** | **39** | |
 
 Thirty-two of the thirty-nine anchors are compared with **no tolerance at all** —
 names, orders, counts, digests, boundary sets, vertex counts. The seven floating

@@ -94,8 +94,8 @@ geometry settles it. **truecell's `radius()` returns half of Seurat's, on purpos
 and a test pins that divergence so it cannot be "fixed" back.
 
 Also: R's `Radius()` returned `NULL` on a `VisiumV2` until Seurat 5.6.0, which added
-`Radius.VisiumV2`; it now returns a rescaled value (`0.0077` on the tutorial slide),
-not the stored one. truecell's `VisiumV2.radius()` returns the stored value.
+`Radius.VisiumV2`; it now returns a rescaled value, not the
+stored one. truecell's `VisiumV2.radius()` returns the stored value.
 This is the one tutorial where Seurat is the one that is wrong.
 
 ## Spatial statistics
@@ -217,5 +217,5 @@ the recipes, checked through zarr.
 
 - [Xenium spatial](https://genomicai.github.io/truecell/tutorials/xenium_spatial_tutorial/) — verified to 8 s.f. against R Seurat.
 - [Spatial statistics & the container](https://genomicai.github.io/truecell/tutorials/svf_vignette/) — 39 of 39 anchors exact.
-- [Visium](https://genomicai.github.io/truecell/tutorials/visium_vignette/) — 24 of 24 anchors, and the radius finding.
+- [Visium](https://genomicai.github.io/truecell/tutorials/visium_vignette/) — 26 of 26 anchors, and the radius finding.
 - [AnnData, Scanpy and SpatialData](https://genomicai.github.io/truecell/interop/) — what `as_anndata` carries, checked against `scanpy.read_visium`, and the SpatialData recipes.

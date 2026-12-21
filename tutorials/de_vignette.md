@@ -7,8 +7,8 @@ the same shape of coverage that let the CLR and SCTransform defects survive. A
 ninth, `poisson`, came in 1.2.0, and all nine are compared below.
 
 > **Dataset:** pbmc3k — 2,700 PBMCs, 10x Genomics (2016). The comparison runs on
-> **clusters 0 and 1** (703 and 480 cells, 13,714 genes).
-> **R reference:** Seurat 5.5.1 · MAST 1.38.0 · DESeq2 1.52.0 · **Python:** Truecell
+> **clusters 0 and 1** (683 and 480 cells, 13,714 genes).
+> **R reference:** Seurat 5.5.1 and 6.0.1 · MAST 1.38.0 · DESeq2 1.52.0 · **Python:** Truecell
 
 | Seurat | Truecell |
 |---|---|
@@ -35,21 +35,24 @@ difference would look exactly like a DE difference.
 
 ## Headline
 
-| Metric | Result |
-|---|---|
-| **`avg_log2FC` vs Seurat**, all 13,714 shared genes | **max abs diff 1.78e-15** |
-| **Tests reproducing Seurat's top 50 genes** | **8 of 8** p-value tests (`roc` scores AUC, not p) |
-| `wilcox` · `t` · `bimod` · `LR` — p-value Spearman | **1.000000** · 0.999977 · 0.999996 · 0.999977 |
-| `mast` — Spearman (all genes / detected >5%) | 0.9464 / **0.9993** |
-| `negbinom` — Spearman (all genes / detected >5%) | 0.9995 / **0.9999995** |
-| `poisson` — Spearman (all genes / detected >5%) | 0.9996 / **0.9999989** |
-| `deseq2` — Spearman (all genes / detected >5%) | 0.9992 / **0.9999991**, and the same 712 genes at `p_val_adj < 0.05` |
-| `roc` — max abs AUC difference | 5.0e-04, which is Seurat's own 3-dp rounding |
-| *Before the fix* — genes returned at `logfc_threshold=0.25` | truecell **2,299** vs Seurat **11,907** (Jaccard 0.193) |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
 
-> These numbers are on the two clusters Seurat's optimiser finds, 703 and 480
-> cells. Where a section below traces how a defect was found, its numbers are
-> from that day, on the earlier partition of 692 and 515 cells, and it says so.
+| Metric | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| **`avg_log2FC` vs Seurat**, all 13,714 shared genes | **max abs diff 1.78e-15** | **0**, bit-identical |
+| **Tests reproducing Seurat's top 50 genes** | **8 of 8** p-value tests (`roc` scores AUC, not p) | **8 of 8** p-value tests |
+| `wilcox` · `t` · `bimod` · `LR` — p-value Spearman | **1.000000** · 0.999972 · 0.999995 · 0.999981 | **1.000000** · 0.999972 · 0.999997 · 0.999981 |
+| `mast` — Spearman (all genes / detected >5%) | 0.9479 / **0.9993** | 0.9479 / **0.9993** |
+| `negbinom` — Spearman (all genes / detected >5%) | 0.9995 / **0.9999996** | 0.9995 / **0.9999996** |
+| `poisson` — Spearman (all genes / detected >5%) | 0.9996 / **0.9999989** | 0.9996 / **0.9999989** |
+| `deseq2` — Spearman (all genes / detected >5%) | 0.9977 / **0.9999984**; 718 of Seurat's 720 genes at `p_val_adj < 0.05`, none extra | 0.9977 / **0.9999984**; 718 of Seurat's 720 genes, none extra |
+| `roc` — max abs AUC difference | 5.0e-04, which is Seurat's own 3-dp rounding | 5.0e-04 |
+
+> These numbers are on the two clusters Seurat's optimiser finds, 683 and 480
+> cells (703 and 480 until #165's vst loess and #169's `scale_data` clip moved
+> 20 cells; the DE code gives the same output as before on the old clusters).
+> Where a section below traces how a defect was found, its numbers are from that
+> day, on the earlier partition of 692 and 515 cells, and it says so.
 
 ---
 
@@ -58,13 +61,13 @@ difference would look exactly like a DE difference.
 The ninth test, added after the four waves closed. `poisson` is the other branch
 of Seurat's `GLMDETest` — `glm(family = "poisson")` on the counts layer, Wald
 p-value off the group coefficient — and it ports cleanly: **50/50** on the top
-50, `avg_log2FC` to **1.8e-15**, Spearman **0.9999989** on genes detected above
-5 %, and not one gene on which the two tools disagree about `p_val_adj < 0.05`.
+50, `avg_log2FC` to **1.8e-15** (0 against 6.0.1), Spearman **0.9999989** on
+genes detected above 5 %, and not one gene on which the two tools disagree about `p_val_adj < 0.05`.
 
 **The residual is Seurat's, which has now happened three times in this port.**
 truecell's p-values agree to about six significant figures rather than bit-for-bit,
-and the gap *grows* with significance — median |Δlog10 p| 1.7e-6 below
-`-log10 p = 2`, and 9.8e-5 above 150. That is tail amplification, not a
+and the gap *grows* with significance — median |Δlog10 p| 1.8e-6 below
+`-log10 p = 2`, and 1.1e-4 above 150. That is tail amplification, not a
 different statistic: at z ≈ 37 a shift of 0.005 in z moves p by 20 %.
 
 Traced on GPX1, the worst gene on the earlier partition:
@@ -82,11 +85,11 @@ worst case (8.1e-2 → 1.4e-3). truecell is the more converged of the two, so
 nothing was "fixed" to chase it — the same call as the Visium tutorial's
 radius-in-a-diameter-slot.
 
-**One divergence on the gene set, verified exactly.** R returns 11,387 genes
-where truecell returns 13,714. All **2,327** of the difference fail
+**One divergence on the gene set, verified exactly.** R returns 11,357 genes
+where truecell returns 13,714. All **2,357** of the difference fail
 `GLMDETest`'s `min.cells = 3`-in-*both*-groups gate — fewer than 3 expressing
 cells in each group, which no gene R keeps has — and R flags them with a
-sentinel p-value of 2 and then deletes them; 437 are not expressed at all.
+sentinel p-value of 2 and then deletes them; 446 are not expressed at all.
 truecell returns them with `p_val = 1` — no evidence rather than no row — so the
 gene set stays identical across every `test_use`. The two sets were compared
 gene-by-gene rather than assumed to line up.
@@ -122,21 +125,25 @@ source: a tricube-weighted local quadratic over the nearest 70 % of genes, each
 weighted by its mean. It matches locfit evaluated at each gene to 8e-9 on the
 test fixture; DESeq2 itself reads the trend off locfit's interpolation, up to
 6e-3 away. The floor is what closed the gap per cell: without it truecell calls
-652 genes, every one of them among Seurat's 712.
+652 genes, every one of them among Seurat's 712 (on the earlier 703/480
+clusters).
 Seurat's `FindMarkers` wiring came across too — no `logfc_threshold` pre-filter
 for DESeq2, Bonferroni over every feature, and the fold change from the data
 layer, as for every other test.
 
-| Per cell, on clusters 0 and 1 | |
-|---|---|
-| Top 50 | **50/50** |
-| p-value Spearman, all genes / detected >5 % | 0.999241 / **0.9999991** |
-| Genes at `p_val_adj < 0.05` | **712** in both, the same genes; one differs at 0.01 |
-| Seurat's NA p-values (Cook's outliers and empty genes) | 593, each p = 1 in truecell |
-| `avg_log2FC` | 1.8e-15 |
+| Per cell, on clusters 0 and 1 | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| Top 50 | **50/50** | **50/50** |
+| p-value Spearman, all genes / detected >5 % | 0.997658 / **0.9999984** | 0.997658 / **0.9999984** |
+| Genes at `p_val_adj < 0.05` | **718** in truecell, **720** in Seurat, all 718 shared; one differs at 0.01 | **718** in truecell, **720** in Seurat, all 718 shared; one differs at 0.01 |
+| Seurat's NA p-values (Cook's outliers and empty genes) | 606, each p = 1 in truecell | 606, each p = 1 in truecell |
+| `avg_log2FC` | 1.8e-15 | 0 |
 
-The largest single-gene gap is CD14, 4.2 decades: 4.2e-150 in truecell against
-2.5e-154 in Seurat. That far into the tail a small shift in the Wald z moves p by
+The two genes only Seurat calls sit on the line: NMI (`p_val_adj` 0.0511 in
+truecell, 0.0490 in Seurat) and TWF2 (0.0512 against 0.0495).
+
+The largest single-gene gap is CD14, 4.2 decades: 3.1e-151 in truecell against
+1.9e-155 in Seurat. That far into the tail a small shift in the Wald z moves p by
 decades, as in the `poisson` note above.
 
 **On Seurat's own pseudobulk vignette.** The Frontiers revision compared the tools
@@ -234,9 +241,9 @@ res <- FindMarkers(obj, ident.1 = "0", ident.2 = "1",
 res <- res[res$p_val > 0, ]
 head(res[order(res$p_val), c("p_val","avg_log2FC")], 3)
 #>                p_val avg_log2FC
-#> TYROBP  5.886013e-216  -6.359645
-#> S100A9  4.864041e-214  -7.554741
-#> S100A8  4.249814e-213  -7.578722
+#> TYROBP  1.221598e-211  -6.309658
+#> S100A9  3.480890e-210  -7.555894
+#> S100A8  6.163795e-208  -7.459839
 ```
 
 </td>
@@ -247,9 +254,9 @@ res = find_markers(sub, "0", "1", test_use="wilcox",
                    logfc_threshold=0, min_pct=0)
 res.head(3)[["p_val", "avg_log2FC"]]
 #>                p_val  avg_log2FC
-#> TYROBP  5.886013e-216   -6.359645
-#> S100A9  4.864041e-214   -7.554741
-#> S100A8  4.249814e-213   -7.578722
+#> TYROBP  1.221598e-211   -6.309658
+#> S100A9  3.480890e-210   -7.555894
+#> S100A8  6.163795e-208   -7.459839
 ```
 
 </td>
@@ -285,7 +292,8 @@ cluster 0 and 24 % of cluster 1 read **−1.26** where Seurat reads **−9.93**.
 
 **Why this is a defect and not a cosmetic difference.** `logfc_threshold`
 filters on this value, so the error did not merely misreport fold changes — it
-changed which genes came back:
+changed which genes came back (measured at a91891e, 12 Sep 2026, Seurat 5.5.1, on
+clusters of 703 and 480 cells; not re-measured on 21 Dec):
 
 | `logfc_threshold` | truecell (before) | Seurat | Jaccard |
 |---|---|---|---|
@@ -326,25 +334,28 @@ The Frontiers revision's fresh install, on statsmodels 0.15.0, read 49 of the to
 the coefficients alternating with maximum likelihood for theta. Its output is
 the same bits under statsmodels 0.14.6 and 0.15.0, and against R:
 
-| detection (max of the two groups) | genes | median \|log10 ratio\| | Spearman |
-|---|---|---|---|
-| > 25 % | 917 | 2e-10 | **1.0000** |
-| 10 – 25 % | 1,474 | 7e-11 | **1.0000** |
-| 5 – 10 % | 1,840 | 6e-10 | **1.0000** |
-| 1 – 5 % | 4,918 | 4e-6 | 0.9998 |
-| < 1 % | 2,224 | 1e-5 | 0.9857 |
+Each cell reads: genes in the bin · median \|log10 ratio\| of the p-values ·
+Spearman.
+
+| detection (max of the two groups) | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| > 25 % | 919 · 2e-10 · **1.0000** | 919 · 2e-10 · **1.0000** |
+| 10 – 25 % | 1,472 · 8e-11 · **1.0000** | 1,472 · 8e-11 · **1.0000** |
+| 5 – 10 % | 1,843 · 5e-10 · **1.0000** | 1,843 · 5e-10 · **1.0000** |
+| 1 – 5 % | 4,876 · 4e-6 · 0.9998 | 4,876 · 4e-6 · 0.9998 |
+| < 1 % | 2,233 · 1e-5 · 0.9834 | 2,233 · 1e-5 · 0.9834 |
 
 No gene anywhere differs by more than 0.006 decades, and none lands on the other
 side of `p_val_adj` = 0.05 or 0.01. The small spread left is in near-empty genes,
 which Seurat does not report anyway: its `min.cells.feature` default drops them,
-and in this run R returned 11,387 genes against truecell's 13,714 — **every one of
-the 2,327 it dropped was below 1 % detection in both groups** (the highest reached
+and in this run R returned 11,357 genes against truecell's 13,714 — **every one of
+the 2,357 it dropped was below 1 % detection in both groups** (the highest reached
 0.4 %).
 
 ### Differences left standing, and why
 
 **`mast` is a hand-rolled hurdle model**, not a call to the MAST package, which
-has no Python equivalent to depend on. Spearman 0.946 across all genes, **0.9993
+has no Python equivalent to depend on. Spearman 0.948 across all genes, **0.9993
 on genes detected above 5 %**, and the same top 50. Worth knowing: Seurat's
 `MASTDETest` fits `~ condition` alone — it adds **no** cellular detection rate
 term unless you pass one. truecell's docstring previously advised passing CDR "to
@@ -354,7 +365,7 @@ match Seurat's default CDR covariate", which had it backwards; that is corrected
 comparison cannot be tighter than 5e-4 however correct both sides are. That is
 R's rounding, not a divergence — stated because it looks like one.
 
-**Genes expressed in neither group get `p = 1`.** truecell returns 1 for the 437
+**Genes expressed in neither group get `p = 1`.** truecell returns 1 for the 446
 genes with no expression in either group, and so does Seurat when it runs
 `wilcox` through presto, as it does for these references. Base R's
 `wilcox.test`, which Seurat falls back to without presto, returns `NaN` for them.
@@ -373,21 +384,28 @@ every correlation reported here, since neither carries a rank.
 
 ## Parity — verified against R Seurat
 
-| Test | Genes | max \|Δlog2FC\| | p Spearman (all) | p Spearman (detected >5 %) | Top 50 |
-|---|---|---|---|---|---|
-| `wilcox` | 13,714 | 1.8e-15 | **1.000000** | 1.0000 | 50/50 |
-| `t` | 13,714 | 1.8e-15 | 0.999977 | 1.0000 | 50/50 |
-| `bimod` | 13,714 | 1.8e-15 | 0.999996 | 1.0000 | 50/50 |
-| `LR` | 13,714 | 1.8e-15 | 0.999977 | 1.0000 | 50/50 |
-| `negbinom` | 11,387 | 1.8e-15 | 0.999544 | **1.0000** | 50/50 |
-| `poisson` | 11,387 | 1.8e-15 | 0.999623 | **1.0000** | 50/50 |
-| `roc` | 13,714 | 1.8e-15 | *AUC 5.0e-04* | — | — |
-| `mast` | 13,714 | 1.8e-15 | 0.946414 | **0.9993** | 50/50 |
-| `deseq2` | 13,714 | 1.8e-15 | 0.999241 | **1.0000** | 50/50 |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+Each cell reads: max \|Δlog2FC\| · p-value Spearman over all genes · p-value
+Spearman over genes detected in more than 5 % of cells · top 50 shared. `roc`'s
+second figure is the largest AUC difference.
+
+| Test (genes compared) | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| `wilcox` (13,714) | 1.8e-15 · **1.000000** · 1.0000 · 50/50 | 0 · **1.000000** · 1.0000 · 50/50 |
+| `t` (13,714) | 1.8e-15 · 0.999972 · 1.0000 · 50/50 | 0 · 0.999972 · 1.0000 · 50/50 |
+| `bimod` (13,714) | 1.8e-15 · 0.999995 · 1.0000 · 50/50 | 0 · 0.999997 · 1.0000 · 50/50 |
+| `LR` (13,714) | 1.8e-15 · 0.999981 · 1.0000 · 50/50 | 0 · 0.999981 · 1.0000 · 50/50 |
+| `negbinom` (11,357) | 1.8e-15 · 0.999500 · **1.0000** · 50/50 | 0 · 0.999500 · **1.0000** · 50/50 |
+| `poisson` (11,357) | 1.8e-15 · 0.999603 · **1.0000** · 50/50 | 0 · 0.999603 · **1.0000** · 50/50 |
+| `roc` (13,714) | 1.8e-15 · *AUC 5.0e-04* | 0 · *AUC 5.0e-04* |
+| `mast` (13,714) | 1.8e-15 · 0.947920 · **0.9993** · 50/50 | 0 · 0.947920 · **0.9993** · 50/50 |
+| `deseq2` (13,714) | 1.8e-15 · 0.997658 · **1.0000** · 50/50 | 0 · 0.997658 · **1.0000** · 50/50 |
 
 > Re-measured when `find_clusters` became Seurat's own optimiser, which changed
-> the two clusters from 692 and 515 cells to 703 and 480. The notes below were
-> written on the earlier clusters.
+> the two clusters from 692 and 515 cells to 703 and 480, and again when #165's
+> vst loess and #169's `scale_data` clip moved them to 683 and 480. The notes
+> below were written on the earlier clusters.
 
 > R's side of every column is read from the hex-float tables `pbmc3k_de_verify.R`
 > writes, not its 15-digit CSVs. That took the fold-change bound from 6.2e-15, which
@@ -427,17 +445,21 @@ annotating clusters looks at: the fold change they sort by, and the **adjusted**
 p-value they threshold on. Neither was compared until an expert reviewer pointed
 out that the max-difference bound and a set overlap answer neither question.
 
-| Test | logFC Spearman | logFC Kendall | Top 50 by \|logFC\| | `p_val_adj` to 6 s.f. | Same call at 0.05 | Genes differing |
-|---|---|---|---|---|---|---|
-| `wilcox` | **1.000000** | **1.000000** | 50/50 | 0.9932 | **1.0000** | 0 |
-| `t` | **1.000000** | **1.000000** | 50/50 | 1.0000 | **1.0000** | 0 |
-| `bimod` | **1.000000** | **1.000000** | 50/50 | 0.9996 | 0.9999 | 2 |
-| `LR` | **1.000000** | **1.000000** | 50/50 | 0.9909 | **1.0000** | 0 |
-| `negbinom` | **1.000000** | **1.000000** | 50/50 | 0.9809 | **1.0000** | 0 |
-| `poisson` | **1.000000** | **1.000000** | 50/50 | 0.8538 | **1.0000** | 0 |
-| `roc` | **1.000000** | **1.000000** | 50/50 | — | — | — |
-| `mast` | **1.000000** | **1.000000** | 50/50 | 0.8556 | 0.9973 | 37 |
-| `deseq2` | **1.000000** | **1.000000** | 50/50 | 0.9415 | **1.0000** | 0 |
+Each cell reads: logFC Spearman · logFC Kendall · top 50 by \|logFC\| ·
+`p_val_adj` agreeing to 6 significant figures · same call at 0.05 · genes
+whose call differs.
+
+| Test | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| `wilcox` | **1.000000** · **1.000000** · 50/50 · 0.9930 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.9930 · **1.0000** · 0 |
+| `t` | **1.000000** · **1.000000** · 50/50 · 1.0000 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 1.0000 · **1.0000** · 0 |
+| `bimod` | **1.000000** · **1.000000** · 50/50 · 0.9996 · 0.9999 · 2 | **1.000000** · **1.000000** · 50/50 · 0.9996 · 0.9999 · 2 |
+| `LR` | **1.000000** · **1.000000** · 50/50 · 0.9911 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.9911 · **1.0000** · 0 |
+| `negbinom` | **1.000000** · **1.000000** · 50/50 · 0.9811 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.9811 · **1.0000** · 0 |
+| `poisson` | **1.000000** · **1.000000** · 50/50 · 0.8547 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.8547 · **1.0000** · 0 |
+| `roc` | **1.000000** · **1.000000** · 50/50 · — · — · — | **1.000000** · **1.000000** · 50/50 · — · — · — |
+| `mast` | **1.000000** · **1.000000** · 50/50 · 0.8574 · 0.9976 · 33 | **1.000000** · **1.000000** · 50/50 · 0.8574 · 0.9976 · 33 |
+| `deseq2` | **1.000000** · **1.000000** · 50/50 · 0.9407 · 0.9998 · 2 | **1.000000** · **1.000000** · 50/50 · 0.9407 · 0.9998 · 2 |
 
 Rank correlation is reported *alongside* the max-difference bound rather than
 instead of it, because the two fail differently. A uniform scale error leaves
@@ -448,16 +470,16 @@ is preserved exactly for all nine tests.
 **Do identical adjusted p-values occur?** Mostly not, and the reason is worth
 stating rather than the rate. The *correction* is identical — both tools compute
 `min(p × 13,714, 1)`, which holds bit-exactly on both sides — but the raw
-p-values feeding it differ by up to **0.61 % relative** on `wilcox`, a real
+p-values feeding it differ by up to **0.63 % relative** on `wilcox`, a real
 difference between SciPy's Wilcoxon and Seurat's, so the product rarely lands on
 the same double. What survives that is what matters: the ordering is exact, and
-**every gene** falls on the same side of 0.05 for `wilcox`, `t`, `LR`, `negbinom`, `poisson`
-and `deseq2`.
+**every gene** falls on the same side of 0.05 for `wilcox`, `t`, `LR`, `negbinom`
+and `poisson`; `deseq2` differs on 2 genes sitting at 0.049–0.051.
 
 Two traps in measuring this, both of which had to be fixed before the numbers
 above meant anything:
 
-- **Seurat clamps `p_val_adj` at 1, and 11,948 of 13,714 genes land there.** A
+- **Seurat clamps `p_val_adj` at 1, and 11,968 of 13,714 genes land there.** A
   bare "fraction identical" therefore reads ≈0.87 before a single interesting
   gene is considered. `--report` scores the unclamped subset separately.
 - **Neither side's CSV round-tripped a float64.** R's `write.csv` renders 15
@@ -484,11 +506,11 @@ if one falls outside:
 
 | band | range | why |
 |---|---|---|
-| top 50, the eight p-value tests | **= 50** | Same statistic, same cells. One dropped gene is a regression. At `deseq2`'s cut the 50th and 51st genes sit 5.0 decades apart in truecell and 4.9 in Seurat, and no gene within three ranks of it differs by more than 0.05. |
+| top 50, the eight p-value tests | **= 50** | Same statistic, same cells. One dropped gene is a regression. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
 | p Spearman >5 %, `wilcox`/`t`/`bimod`/`LR` | **≥ 0.9999** | Measured at 1.0 to nine decimal places. |
-| p Spearman >5 %, `negbinom` | **≥ 0.9999** | glm.nb's own estimator: 0.9999995. It was 0.9217, and set at ≥ 0.88, while `negbinom` ran statsmodels' fit. |
+| p Spearman >5 %, `negbinom` | **≥ 0.9999** | glm.nb's own estimator: 0.9999996. It was 0.9217, and set at ≥ 0.88, while `negbinom` ran statsmodels' fit. |
 | p Spearman >5 %, `mast` | **≥ 0.99** | A hand-rolled hurdle model, not the MAST package: 0.9993. |
-| p Spearman >5 %, `deseq2` | **≥ 0.9999** | DESeq2's Wald test on the same cells: 0.9999991. |
+| p Spearman >5 %, `deseq2` | **≥ 0.9999** | DESeq2's Wald test on the same cells: 0.9999984. |
 | max \|Δlog2FC\|, every test | **≤ 1e-12** | Arithmetic on the shared matrix, and every test, `deseq2` included, reports Seurat's fold change. |
 | max \|ΔAUC\|, `roc` | **≤ 5e-4** | Half a unit in Seurat's third decimal. Measured exactly 5e-4 once the subtraction's last few ULPs are rounded off, i.e. on the boundary. |
 
