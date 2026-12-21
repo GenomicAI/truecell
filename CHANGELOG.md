@@ -110,7 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on a raw file with spots outside the tissue included. Cell Ranger 2's layout
   with one genome reads too; several genomes are an error, where Seurat keeps a
   layer per genome. Protein counts are divided by the file's
-  `protein_scaling_factor`, as Seurat and `read_10x_h5` divide them. Where the
+  `protein_scaling_factor` when the file holds more than one feature type, as
+  Seurat and `read_10x_h5` divide them. Where the
   file holds several feature types, Seurat keeps one layer per type and
   truecell one counts layer in file order, as from the folder. With
   `filter_by_tissue` truecell drops the spots outside the tissue from the
@@ -294,6 +295,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   phase agreement with R is 95.98 % (it was 95.86 %).
 
 ### Fixed
+
+- **`load_visium` no longer scales a `.h5` file whose features are all
+  "Protein Expression"** (#308). It divided those counts by the file's
+  `protein_scaling_factor`. Seurat 6.0.1's `Read10X_h5` divides only inside its
+  split by feature type, which it makes only when the file holds more than one
+  type, so `Load10X_Spatial` keeps such a file's counts as they are (checked on a
+  planted protein-only bundle with a factor of 2: sum 500 in R, 250 in truecell
+  before the fix). `read_10x_h5` already followed Seurat. Files with genes and
+  protein together are divided as before.
 
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
