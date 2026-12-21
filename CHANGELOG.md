@@ -849,10 +849,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Also as in Seurat: a NaN or infinite value is drawn dark grey and left out
   of the scale, where one such cell would have blanked the panel; a feature
   with one value in every cell gets Seurat's warning and is drawn in the
-  middle of the scale (grey if the value is 0); and a quantile cutoff of a
-  feature with no value above 0, which R gives as `NA`, clips nothing, where
-  0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
+  middle of the scale (#306 extends this to 0, below); and a quantile cutoff
+  of a feature with no value above 0, which R gives as `NA`, clips nothing,
+  where 0 stood in for it. Checked against the limits of Seurat 6.0.1's colour
   scale (`tests/data/make_feature_plot_reference.R`).
+- **BREAKING: `feature_plot` draws a feature that is 0 in every cell in the
+  middle colour of its scale, as Seurat does (#306).** It drew every cell light
+  grey, the bottom of the scale. Seurat's `FeaturePlot` first gives a constant
+  0 a one-colour grey scale, but its default `keep.scale = "feature"` replaces
+  that with the whole gradient over limits (0, 0), and ggplot draws a value on
+  a scale with no range in its middle, as it does for any other constant. A
+  gene no cell expresses is such a feature. With `split_by`, a panel whose
+  cells are all 0 is still grey when other panels have higher values, as in
+  Seurat. Checked against the colours of Seurat 6.0.1's plots
+  (`tests/data/make_feature_plot_reference.R`, which now records them).
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as

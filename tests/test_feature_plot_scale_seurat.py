@@ -116,24 +116,49 @@ def test_a_value_that_is_not_finite_is_drawn_dark_grey_and_left_out_of_the_scale
         plt.close(fig)
 
 
-@pytest.mark.parametrize("value", [5.0, -2.0, 0.0])
-def test_a_feature_with_one_value_warns_as_seurat_does(obj, value):
-    """Seurat warns, and draws a 0 in its first colour, grey, and any other value
-    in the middle of its gradient; every cell was grey, which reads as 'at the
-    bottom of the scale'."""
+@pytest.mark.parametrize("case", REF["constant"], ids=[f"{c['value']:g}" for c in REF["constant"]])
+def test_a_feature_with_one_value_warns_and_is_drawn_where_seurat_draws_it(obj, case):
+    """Seurat warns, and draws every cell in the middle of its gradient, a 0 too
+    (#306): ``keep.scale = "feature"`` replaces the one-colour scale Seurat first
+    gives a constant 0 with the whole gradient over limits (0, 0), and ggplot
+    puts a value on a scale with no range in its middle. Every cell was grey,
+    which reads as 'at the bottom of the scale', and a constant 0 still was."""
     plt = pytest.importorskip("matplotlib.pyplot")
+    value = float(case["value"])
     obj.meta_data["flat"] = np.full(len(REF["cells"]), value)
     with pytest.warns(UserWarning, match=f"^All cells have the same value \\({value:g}\\) of \u201cflat\u201d$"):
         fig = tc.feature_plot(obj, "flat", reduction="emb")
     try:
         grey, coloured = fig.axes[0].collections[:2]
-        if value == 0:
-            assert len(grey.get_offsets()) == len(REF["cells"]) and len(coloured.get_offsets()) == 0
-        else:
-            assert len(grey.get_offsets()) == 0
-            cmap = plt.get_cmap("YlOrRd")
-            fig.canvas.draw()                               # colours are mapped at draw time
-            np.testing.assert_allclose(coloured.get_facecolors(), [cmap(0.5)] * len(REF["cells"]))
+        assert len(grey.get_offsets()) == 0
+        cmap = plt.get_cmap("YlOrRd")
+        fig.canvas.draw()                                   # colours are mapped at draw time
+        (position,) = case["positions"]
+        np.testing.assert_allclose(coloured.get_facecolors(), [cmap(float(position))] * len(REF["cells"]))
+    finally:
+        plt.close(fig)
+
+
+def test_a_panel_with_one_value_is_coloured_on_the_features_scale(obj):
+    """With split_by, a panel whose cells share one value is not a constant
+    feature: Seurat draws the panel of 0s at the bottom of the feature's scale
+    (grey) and the panel of 3s at the top."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    import matplotlib as mpl
+
+    n = len(REF["cells"])
+    obj.meta_data["grp"] = np.tile(["a", "b"], n // 2)
+    obj.meta_data["half"] = np.where(obj.meta_data["grp"] == "a", 0.0, 3.0)
+    fig = tc.feature_plot(obj, "half", reduction="emb", split_by="grp")
+    try:
+        cmap = plt.get_cmap("YlOrRd")
+        fig.canvas.draw()                                   # colours are mapped at draw time
+        for ax, (position,), level in zip(fig.axes[:2], REF["split_constant"], ["a", "b"]):
+            drawn = [c for c in ax.collections if len(c.get_offsets())]
+            assert sum(len(c.get_offsets()) for c in drawn) == n // 2, level
+            colours = {tuple(rgba) for c in drawn for rgba in c.get_facecolors()}
+            expected = mpl.colors.to_rgba("#D3D3D3") if position == 0 else cmap(float(position))
+            assert colours == {tuple(expected)}, level
     finally:
         plt.close(fig)
 
