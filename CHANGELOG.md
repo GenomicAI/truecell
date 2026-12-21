@@ -347,6 +347,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `KeyError` that names the assays it has, for both methods; before, CCA silently
   integrated the active assay and RPCA raised a bare `KeyError`. Calls without
   `assay`, and Harmony, are unchanged.
+- **SCTransform counts detections by value, not by stored entry (#310).** A sparse
+  counts layer may hold explicitly stored zeros. `sctransform` counted them as
+  detections in three places where sctransform 0.4.3's `vst` counts values:
+  - `min_cells` kept genes by stored entries; it now counts values of at least 0.01,
+    `vst`'s `rowSums(umi >= 0.01)`.
+  - With `n_cells` below the number of cells, the step-1 genes were chosen by stored
+    entries among the sampled cells; they are now chosen by values above 0, `vst`'s
+    `rowSums(umi[, cells_step1] > 0)`.
+  - `detection_rate` was stored entries over cells; it is now the `min_cells` count
+    over cells, `vst`'s `genes_cell_count[genes] / ncol(umi)`.
+  Results change only when the counts layer holds explicitly stored zeros (a sparse
+  layer) or nonzero values below 0.01 (small fractions, negatives). Counts whose
+  nonzero values are all at least 0.01 and that store no zeros, as 10x Cell Ranger
+  output, give the same results as before. R keeps such zeros stored through
+  `Matrix::sparseMatrix(x = c(0, ...))` and `CreateSeuratObject` and still counts by
+  value: on a 30 x 120 matrix with 48 stored zeros, Seurat 6.0.1 `SCTransform` keeps
+  29 genes, and truecell now keeps the same 29 (30 before) with `detection_rate`,
+  `gmean` and `variance` within 1.5e-14 of R's (`detection_rate` was off by up to
+  0.17).
+
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran
