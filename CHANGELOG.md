@@ -295,6 +295,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
+  (#302). `find_transfer_anchors` refused an SCTransform reference but took an
+  SCTransform query without a word: the query's SCT `data` (log1p of the corrected
+  counts) was scaled with the reference's log-normalised means and SDs, and anchors
+  and labels came back. Seurat 6.0.1 stops on the same cells with "An SCT assay
+  (SCT) was provided for query.assay but normalization.method was set as
+  LogNormalize". Now:
+  - `find_transfer_anchors` raises a `ValueError` when the query's active assay is
+    an SCTransform assay, as it does for the reference.
+  - `project_umap`, when it projects the query (no `query_reduction`), and
+    `map_query`, when it projects the anchors' query into `ref.pca`, refuse it too,
+    so a query whose SCT assay was made active after the anchors were found is not
+    projected. A `query_reduction` is still placed whatever the normalisation.
+  - A query SCTransformed after `normalize_data` maps from its log-normalised assay
+    once that is its active assay (`query.active_assay = "RNA"`), as Seurat maps it
+    with `query.assay = "RNA"`.
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran
