@@ -180,6 +180,27 @@ def test_protein_counts_are_divided_by_the_files_scaling_factor(tmp_path):
     np.testing.assert_allclose(split["Protein Expression"][0].toarray(), want[[1, -1]])
 
 
+def test_a_file_of_protein_features_alone_is_not_scaled(tmp_path):
+    """Read10X_h5 divides by protein_scaling_factor only inside its split by feature
+    type, which it does only when the file holds more than one type (#308). Seurat
+    6.0.1 reads this bundle, every feature "Protein Expression" and a factor of 2,
+    with the counts unchanged (sum 500 both from Read10X_h5 and Load10X_Spatial)."""
+    import h5py
+
+    bundle = _copy(tmp_path, ["filtered_feature_bc_matrix"])
+    h5 = bundle / "filtered_feature_bc_matrix.h5"
+    types = _types(h5)
+    types[:] = b"Protein Expression"
+    with h5py.File(h5, "a") as f:
+        f.attrs["protein_scaling_factor"] = np.array([2.0])
+    _rewrite(h5, "matrix/features/feature_type", types)
+    _same_as_r(load_visium(bundle), REF["default"])
+    from truecell.io import read_10x_h5
+
+    mat, _, _ = read_10x_h5(h5)
+    np.testing.assert_array_equal(mat.toarray(), np.asarray(REF["default"]["counts"], dtype=float))
+
+
 def _cell_ranger_2(h5, genomes):
     """The bundle's matrix in Cell Ranger 2's layout, one group per genome."""
     import h5py

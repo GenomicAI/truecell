@@ -141,6 +141,10 @@ def integrate_layers(
                      (defaults to '{method}')
     group_by       : batch column identifying the layers/batches to integrate
                      (required for every method)
+    assay          : assay to integrate (default: the active assay). As in
+                     ``IntegrateLayers(assay = ...)``, CCA and RPCA find their
+                     anchors in this assay, whichever assay is active; the
+                     object's active assay is left as it was.
     """
     method = method.lower()
     new_reduction = new_reduction or method
@@ -255,12 +259,24 @@ def _integrate_anchor_reduction(
             f"group_by={column!r} has < 2 levels; nothing to integrate."
         )
 
+    # IntegrateLayers hands `object[[assay]]` to the method (the default assay
+    # when `assay` is NULL), so the anchors come from the assay named. Each
+    # split object reads its active assay from here on (feature selection,
+    # scaling, anchor search), so the named assay is made active on each.
+    assay = assay or seurat.active_assay
+    if assay not in seurat.assays:
+        raise KeyError(
+            f"assay {assay!r} not found; available: {list(seurat.assays)}."
+        )
+
     all_cells = seurat.cell_names()
     labels = seurat.meta_data[column]
     objects = [
         seurat.subset(cells=[c for c in all_cells if labels.loc[c] == g])
         for g in groups
     ]
+    for obj in objects:
+        obj.active_assay = assay
 
     # RPCAIntegration re-scales each batch on the anchor features
     # (`VariableFeatures <- features`, then ScaleData per object → per-object
