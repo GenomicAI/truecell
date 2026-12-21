@@ -10,7 +10,7 @@ section so it can be shared.
 > (the same section featured in
 > [Seurat's spatial vignette](https://satijalab.org/seurat/articles/spatial_vignette_2)).
 > **36,602 cells × 248 genes**, single FOV. Auto-downloads (~20 MB).  
-> **R reference:** Seurat 5.5.1 · **Python:** Truecell
+> **R reference:** Seurat 5.5.1 and 6.0.1 (byte-identical R output) · **Python:** Truecell
 
 This tutorial exercises the spatial Seurat-parity layer added to Truecell:
 `load_xenium` · `get_tissue_coordinates` · `image_dim_plot` ·
@@ -378,11 +378,11 @@ nn["distance"].median()                # 24.0739 µm
 </tr>
 </table>
 
-| metric | R Seurat (FNN) | Truecell | 
+| metric (R Seurat with FNN · truecell) | Seurat 5.5.1 | Seurat 6.0.1 |
 |--------|---------------:|-------:|
-| n Vascular | 3,016 | 3,016 |
-| nearest-neighbour **median** | 24.0739 µm | 24.0739 µm |
-| nearest-neighbour **mean** | 30.5612 µm | 30.5612 µm |
+| n Vascular | 3,016 · 3,016 | 3,016 · 3,016 |
+| nearest-neighbour **median** | 24.0739 · 24.0739 µm | 24.0739 · 24.0739 µm |
+| nearest-neighbour **mean** | 30.5612 · 30.5612 µm | 30.5612 · 30.5612 µm |
 
 ---
 
@@ -526,20 +526,23 @@ fig = image_dim_plot(obj, group_by="niches", size=1.5)
 ## Parity — verified against R Seurat
 
 Cross-checked by `compare_xenium_anchors.py` (R reference ↔ Truecell). Every
-deterministic anchor matches to **8 significant figures**:
+deterministic anchor matches to **8 significant figures** (the largest relative
+difference among the matched anchors is 3.6e-14, the χ² p).
 
-| anchor | R Seurat | Truecell | |
-|--------|---------:|-------:|:-:|
-| cells (raw / QC) | 36,602 / 36,419 | 36,602 / 36,419 | ✓ |
-| genes | 248 | 248 | ✓ |
-| cell-type counts (×8) | *exact* | *exact* | ✓ |
-| Vascular nearest-neighbour median | 24.073884 | 24.073884 | ✓ |
-| Vascular nearest-neighbour mean | 30.561227 | 30.561227 | ✓ |
-| Vascular local density mean | 0.18106764 | 0.18106764 | ✓ |
-| composition log2 ratios (×8) | *exact* | *exact* | ✓ |
-| composition Fisher p / BH padj | *exact* | *exact* | ✓ |
-| composition χ² p | 1.138165e-163 | 1.138165e-163 | ✓ |
-| clusters / niches (stochastic) | 20 / 6 | 18 / 6 | structure |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| anchor (✓ = Truecell equals R Seurat) | Seurat 5.5.1 | Seurat 6.0.1 |
+|--------|---------:|---------:|
+| cells (raw / QC) | 36,602 / 36,419 ✓ | 36,602 / 36,419 ✓ |
+| genes | 248 ✓ | 248 ✓ |
+| cell-type counts (×8) | *exact* ✓ | *exact* ✓ |
+| Vascular nearest-neighbour median | 24.073884 ✓ | 24.073884 ✓ |
+| Vascular nearest-neighbour mean | 30.561227 ✓ | 30.561227 ✓ |
+| Vascular local density mean | 0.18106764 ✓ | 0.18106764 ✓ |
+| composition log2 ratios (×8) | *exact* ✓ | *exact* ✓ |
+| composition Fisher p / BH padj | *exact* ✓ | *exact* ✓ |
+| composition χ² p | 1.138165e-163 ✓ | 1.138165e-163 ✓ |
+| clusters / niches, Truecell v R (stochastic) | 19 / 6 v 20 / 6 (structure) | 19 / 6 v 20 / 6 (structure) |
 
 ---
 
@@ -565,7 +568,6 @@ deterministic anchor matches to **8 significant figures**:
 ```bash
 git clone https://github.com/GenomicAI/truecell.git
 cd truecell
-git checkout feature/spatial-seurat-parity
 uv venv && source .venv/bin/activate
 uv pip install -e ".[analysis]"
 

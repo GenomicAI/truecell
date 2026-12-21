@@ -8,7 +8,7 @@ are shown side by side.
 > **Dataset:** PBMC 3k — 2,700 peripheral blood mononuclear cells, 10x Genomics
 > (2016), the same section used in [Tutorial 1](pbmc3k_tutorial.md).
 > Auto-downloads (~8 MB).
-> **R reference:** Seurat 5.5.1 · **Python:** Truecell
+> **R reference:** Seurat 5.5.1 and 6.0.1 · **Python:** Truecell
 
 | Seurat | Truecell |
 |---|---|
@@ -30,18 +30,23 @@ are shown side by side.
 
 ## Headline
 
-| Metric | Result | Band |
-|---|---|---|
-| **PCs kept** (run before the drop-off) | **truecell 13 · R 14** | \|Δ\| ≤ **5** |
-| PCs significant at α = 0.05 | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | ≥ **0.70** |
-| PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | ≥ PC 14 |
-| ICA, matched \|Pearson r\| over 20 components | **0.9997** (worst pair 0.9984) | — |
-| t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.481** | — |
-| t-SNE, 30-NN shared between the two tools | 0.886 | — |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| Metric | Seurat 5.5.1 | Seurat 6.0.1 | Band |
+|---|---|---|---|
+| **PCs kept** (run before the drop-off) | **truecell 13 · R 14** | **truecell 13 · R 14** | \|Δ\| ≤ **5** |
+| PCs significant at α = 0.05 | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | ≥ **0.70** |
+| PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | through PC **20** of 20, min \|r\| **1.0000** | ≥ PC 14 |
+| ICA, matched \|Pearson r\| over 20 components | **0.9997** (worst pair 0.9984) | **0.9997** (worst pair 0.9984) | — |
+| t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.482** | truecell **0.477** · R **0.481** | — |
+| t-SNE, 30-NN shared between the two tools | 0.890 | 0.886 | — |
+
+R's JackStraw output is byte-identical under the two versions, and its PCA and
+ICA agree up to sign; only R's t-SNE layout changed between them.
 
 The **Band** column is the point of this revision: those three numbers are
-allowed to move, so `--report` now checks each against a declared range and
-exits non-zero outside it. Every band is derived from measurement — a 60-seed
+allowed to move, so the tutorial's run after the R script now checks each
+against a declared range and exits non-zero outside it. Every band is derived from measurement — a 60-seed
 sweep of each tool for the cutoff — and carries its reason in
 `BANDS` in `pbmc3k_dimreduc_tutorial.py`.
 
@@ -165,6 +170,8 @@ significant_dims(scores, alpha=0.05)
 </tr>
 </table>
 
+The R columns are the same under Seurat 5.5.1 and 6.0.1:
+
 | PC | truecell score | R score | truecell features ≤ 1e-5 | R features ≤ 1e-5 |
 |---:|---:|---:|---:|---:|
 | 1 | 9.8e-185 | 4.0e-136 | 696 | 536 |
@@ -173,7 +180,7 @@ significant_dims(scores, alpha=0.05)
 | 13 | 4.4e-03 | 5.0e-04 | 10 | 14 |
 | **14** | **0.248** | **8.6e-04** | 3 | 13 |
 | 15 | 7.6e-03 | 0.133 | 9 | 4 |
-| 16 | 0.133 | 0.074 | 4 | 5 |
+| 16 | 0.133 | 0.073 | 4 | 5 |
 | 17 | 1.000 | 1.000 | 1 | 1 |
 | 19 | 1.000 | 0.013 | 0 | 8 |
 | 20 | 0.023 | 0.479 | 7 | 2 |
@@ -230,7 +237,7 @@ on PC 14: 5.3 against R's 9.3 on average)
 
 `BANDS["jackstraw_keep_gap"]` asserts how far one run may sit from R's reference
 draw: `|truecell − R| ≤ 5`. Both sweeps reach 4 (their runs at 10), and the band
-adds one PC of margin. `--report` exits non-zero if the band is exceeded. Note
+adds one PC of margin. The tutorial exits non-zero if the band is exceeded. Note
 what the band could *not* do: before the fix the gap also peaked at 4. A
 one-run band against a one-draw reference only bounds scatter, and the defect
 showed up only when the two distributions were compared. The guard for it is a
@@ -393,10 +400,10 @@ run_tsne(obj, dims=range(10), reduction="pca")
 </tr>
 </table>
 
-| | truecell | R Seurat |
-|---|---|---|
-| 30-NN retained from PCA | **0.477** | **0.481** |
-| 30-NN shared between the tools | 0.886 | |
+| | truecell | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|---|
+| 30-NN retained from PCA | **0.477** | **0.482** | **0.481** |
+| 30-NN shared between the tools | | 0.890 | 0.886 |
 
 Both panels are coloured by *LYZ* rather than by cluster — cluster labels are
 arbitrary integers that would not correspond between tools, whereas this gene's
@@ -417,6 +424,7 @@ value on this cell is the same number on both sides.
 ```bash
 python tutorials/pbmc3k_dimreduc_tutorial.py   # downloads ~8 MB, writes the shared lists
 Rscript tutorials/pbmc3k_dimreduc_verify.R     # slow: 100 PCA refits, ~2 min
+python tutorials/pbmc3k_dimreduc_tutorial.py   # re-run → the R-vs-Python comparison and bands
 python tutorials/generate_dimreduc_plots.py    # figures + the side-by-side numbers
 ```
 

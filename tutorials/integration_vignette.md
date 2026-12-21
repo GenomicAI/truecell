@@ -153,15 +153,15 @@ scoreboard:
 
 | method | sil_batch ↓ | sil_celltype ↑ | n_clusters | ARI→celltype ↑ | batch-mix ↑ |
 |--------|---:|---:|---:|---:|---:|
-| uncorrected (PCA) | 0.1070 | 0.1413 | 16 | 0.5263 | 0.2314 |
-| **Harmony** | **0.0077** | 0.1942 | 12 | **0.9217** | **0.9912** |
-| **CCA** | **0.0039** | 0.2311 | 14 | **0.9280** | **0.9916** |
-| **RPCA** | **0.0052** | 0.2195 | 15 | 0.7300 | 0.9165 |
+| uncorrected (PCA) | 0.1071 | 0.1407 | 17 | 0.5213 | 0.1546 |
+| **Harmony** | **0.0078** | 0.1935 | 13 | **0.9361** | **0.9908** |
+| **CCA** | **0.0038** | 0.2315 | 14 | **0.9218** | **0.9916** |
+| **RPCA** | **0.0052** | 0.2182 | 15 | 0.7283 | 0.9144 |
 
-Uncorrected, the cells separate by condition (batch-mix 0.23 — clusters are
+Uncorrected, the cells separate by condition (batch-mix 0.15 — clusters are
 mostly single-condition). All three methods remove that separation from the
 embedding (sil_batch 0.004–0.008). Harmony and CCA go on to mix the clusters
-fully and raise cell-type recovery to 0.92–0.93. RPCA's clusters mix less and
+fully and raise cell-type recovery to 0.92–0.94. RPCA's clusters mix less and
 recover cell types less, and so do Seurat's own on its RPCA embedding; the
 concordance section below shows why.
 
@@ -203,17 +203,40 @@ clusterings (`ARI(py,R)`, 1 = identical), each tool's own cell-type recovery
 batch mixing (`mix`, 1 = fully mixed). All are computed from the cluster labels
 `report_concordance()` reads out of the verify script's `r_calls.csv`.
 
-| method | ARI(py,R) | py ARI→type | R ARI→type | py mix | R mix |
-|--------|---:|---:|---:|---:|---:|
-| PCA (baseline) | 0.9523 | 0.5263 | 0.5178 | 0.2314 | 0.1633 |
-| **Harmony** | 0.9642 | 0.9217 | 0.9306 | **0.9912** | **0.9908** |
-| **CCA** | 0.9828 | 0.9280 | 0.9273 | **0.9916** | **0.9909** |
-| **RPCA** | 0.9424 | 0.7300 | 0.7364 | 0.9165 | 0.9171 |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
 
-**All three integrations match Seurat closely on every axis**, partition
-agreement included: truecell's integration paths reproduce Seurat's result on the
-standard benchmark, cluster for cluster. The uncorrected baseline, which neither
-tool is meant to get right, agrees at ARI 0.952.
+Cells with two numbers are truecell / Seurat.
+
+| method · metric | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---:|---:|
+| PCA (baseline): ARI(py,R) | 0.9775 | 0.9794 |
+| PCA: ARI→type, py / R | 0.5213 / 0.5191 | 0.5213 / 0.5180 |
+| PCA: mix, py / R | 0.1546 / 0.1622 | 0.1546 / 0.1594 |
+| **Harmony**: ARI(py,R) | 0.9755 | 0.9744 |
+| **Harmony**: ARI→type, py / R | 0.9361 / 0.9325 | 0.9361 / 0.9309 |
+| **Harmony**: mix, py / R | **0.9908 / 0.9904** | **0.9908 / 0.9910** |
+| **CCA**: ARI(py,R) | 0.9128 | 0.9065 |
+| **CCA**: ARI→type, py / R | 0.9218 / 0.8662 | 0.9218 / 0.8630 |
+| **CCA**: mix, py / R | **0.9916 / 0.9907** | **0.9916 / 0.9912** |
+| **RPCA**: ARI(py,R) | 0.9457 | 0.9486 |
+| **RPCA**: ARI→type, py / R | 0.7283 / 0.7288 | 0.7283 / 0.7302 |
+| **RPCA**: mix, py / R | 0.9144 / 0.9173 | 0.9144 / 0.9162 |
+
+**Harmony and RPCA match Seurat closely on every axis**, partition agreement
+included, and all three match it on batch mixing (within 0.003). CCA's partition
+agreement is lower, at ARI 0.9128 (5.5.1) and 0.9065 (6.0.1). Both tools' CCA
+clusters moved with one variable gene. #165's vst loess swapped the 2,000th
+variable gene on ifnb, CD3G out and CCNB1IP1 in, and Seurat 5.5.1 and 6.0.1
+pick exactly that set themselves (CCNB1IP1 scores 1.119459 against CD3G's
+1.119193), so truecell moved toward Seurat. The R script reads truecell's
+variable-gene list, so it moved too: given the list from before #165 it
+reproduces its earlier clusters byte for byte on both versions, and given
+today's its CCA cell-type ARI falls from 0.927 / 0.926 to 0.866 / 0.863.
+truecell's went from 0.928 to 0.922. CCA clustering on ifnb at resolution 0.5
+is sensitive to that one boundary gene in both tools. No later merge, #234
+included, changes any number in this tutorial.
+The uncorrected baseline, which neither tool is meant to get right, agrees at
+ARI 0.9775 / 0.9794.
 
 **RPCA took four bugs to get here, in two rounds.** The first two were caught
 by an earlier pass of this tutorial and are described in
@@ -257,8 +280,10 @@ through at **exactly** zero difference.
 recovery 0.922 and batch mixing 0.991, Seurat's 0.736 and 0.917. Clustering
 **Seurat's own** RPCA embedding with truecell gave truecell's numbers, not
 Seurat's, so the gap sat in `find_clusters` itself. Since `find_clusters` became
-Seurat's own modularity optimiser, RPCA agrees at **ARI 0.942**, and both tools'
-clusters score about 0.73 for cell types and 0.92 for batch mixing.
+Seurat's own modularity optimiser, RPCA agrees at **ARI 0.946** (Seurat 5.5.1)
+and **0.949** (6.0.1), and both tools'
+clusters score about 0.73 for cell types and 0.91–0.92 for batch mixing
+(truecell 0.914, Seurat 0.916–0.917).
 
 ---
 
@@ -281,7 +306,8 @@ Seurat's graph, Seurat's partition scores **0.899903** and the single pass's
 the single pass reaches Seurat's.
 
 **The deeper optimum does not look like the better answer.** Seurat's 16
-clusters split **CD14 Mono** in two, along the batch axis:
+clusters here (exact `rann` neighbours; the tutorial script's own R RPCA run
+now gives 15) split **CD14 Mono** in two, along the batch axis:
 
 | Seurat cluster | cells | CD14 Mono | CTRL | STIM |
 |---|---|---|---|---|

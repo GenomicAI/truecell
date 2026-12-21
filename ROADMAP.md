@@ -91,8 +91,8 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 468 Seurat arguments, many of which exist under another
-name (#217). Examples that matter: `min.cells.group` in `FindMarkers` (its
+same-named parameter for 397 Seurat arguments, many of which exist under another
+name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
 
@@ -492,14 +492,20 @@ relied on the defaults are unaffected.
   figures for the joint embedding and the modality weights.
 - **Agreement with R:** both sides find 16 RNA clusters and 21 WNN clusters at
   `resolution = 0.6` and resolve the same nine lineages with the same
-  multiplicities. Eight of nine per-cell-type `ADT.weight` means match Seurat to
-  0.02 or better; progenitor is the exception at 0.06, on a 146-cell population
-  the two sides do not cut identically. truecell's neighbour search is exact where
-  R's is approximate (annoy) and the Louvain implementations differ, so cluster
-  boundaries still move slightly — small populations feel it most. Since
-  `find_clusters` became Seurat's own optimiser (2026-09-12) the RNA graph gives
-  15 clusters to Seurat's 16: truecell's graph folds Seurat's 69-cell DC/Mono
-  cluster into CD14+ Mono, and R's exact (`rann`) neighbours also give 16.
+  multiplicities. On 21 Dec 2026 (Seurat 5.5.1 and 6.0.1) eight of nine
+  per-cell-type `ADT.weight` means match Seurat to 0.02 or better; platelet is the
+  exception at 0.29 against 0.23, because truecell labels 148 cells platelet and
+  Seurat 119, all of them inside truecell's 148 (progenitor, the earlier exception
+  at 0.06 on 146 cells, now has the same 184 cells on both sides, at 0.2823
+  against 0.2822).
+  Cluster boundaries still move slightly — small populations feel it most. The
+  difference most likely sits upstream of the neighbour search, in the embedding
+  (deduced, not traced). From
+  `find_clusters` becoming Seurat's own optimiser (2026-09-12) until #165 the RNA
+  graph gave 15 clusters to Seurat's 16: truecell's graph folded Seurat's 69-cell
+  DC/Mono cluster into CD14+ Mono, and R's exact (`rann`) neighbours also gave 16.
+  On 21 Dec 2026 (Seurat 5.5.1 and 6.0.1) both sides give 16 RNA clusters, and
+  truecell's cluster 13 holds exactly Seurat's 69 DC/Mono cells.
 
 ---
 
@@ -1235,7 +1241,7 @@ regime. Don't "simplify" them.
     `k.filter = 200`, and it hid a defect: truecell scaled the query with the
     query's own means and SDs, where Seurat uses the reference's; see #172. With
     Seurat's defaults and exact neighbours the two tools now find the same
-    anchors and agree on 2,393 of 2,394 labels, and 21 of the 31 misses are in
+    number of anchors (2,654) and agree on 2,393 of 2,394 labels, and 21 of the 31 misses are in
     abundant types, not rare ones.)* The tutorial reported **no defect found**.
     A later review found two: the query scaling (#172) and, in the UMAP
     placement, the same scaling plus a missing `IntegrateEmbeddings` (#173).
@@ -1274,10 +1280,14 @@ regime. Don't "simplify" them.
     `leverage_score` / `sketch_data` / `project_data` on ifnb
     (`sketch_vignette.md`), exercising **both** of Seurat's regimes by moving
     `nsketch` rather than the dataset. After the fixes the exact regime is a
-    per-cell match (Spearman **1.000000**, max abs diff 3.4e-6 — below R's own
-    unseeded-`irlba` noise), leverage tracks cell-type rarity at Spearman
-    **−0.929** in both tools, and `project_data` reaches Seurat's accuracy
-    exactly (**0.9050** each). **Two bugs, both fixed here:** (1) leverage was
+    per-cell match (Spearman **1.000000**, max abs diff 3.4e-6 at delivery;
+    4.7e-6 on 21 Dec 2026 on Seurat 5.5.1 and 6.0.1, where R's own exact-regime
+    scores agree across the two versions to 1.1e-15, so this is a small
+    difference between the tools, not R noise as first written), leverage tracks
+    cell-type rarity at the same Spearman in both tools (**−0.929** at delivery,
+    −0.918 on 21 Dec), and `project_data` reached Seurat's accuracy exactly at
+    delivery (**0.9050** each; on 21 Dec, each from its own sketch, 0.8985 against
+    0.8991 on 5.5.1 and 0.9070 on 6.0.1). **Two bugs, both fixed here:** (1) leverage was
     whitened against the *full rank* rather than Seurat's rank-50 truncation, so
     on 2000 HVGs the scores were crushed to a max/median of **1.34** against R's
     **6.48** — uniform sampling scores 1.00, so leverage sampling had become an
@@ -1296,8 +1306,9 @@ regime. Don't "simplify" them.
     `Embeddings`/`Loadings`/`Stdev`, `Graphs`, `FetchData`, `Idents`/`WhichCells`/
     `RenameIdents`/`subset`, and the command log, on pbmc3k
     (`objects_vignette.md`). The container rather than an algorithm, which makes
-    it the sharpest net in the series: nothing here is stochastic, so **89 of the
-    91 anchors are compared with no tolerance at all** — orders, names,
+    it the sharpest net in the series: nothing here is stochastic, so **82 of the
+    91 anchors are compared with no tolerance at all** (the other nine are
+    floats, at a relative tolerance) — orders, names,
     dimensions, keys and non-zero counts either match or they do not. Coverage
     went from 36/103 exports at the start of the initiative to 81/104 as counted
     at the time — see the note on counting method in the plan bullet above.
@@ -1345,8 +1356,9 @@ regime. Don't "simplify" them.
     where R keeps `NULL`, so every true-to-scale spot renderer silently fell back
     to a fixed-size scatter on every non-Visium FOV. (3) **`Segmentation` stored
     polygons open** where R closes each ring. **Left standing on purpose:** the
-    Moran's I p-value (R's 999-permutation test returns 14 distinct values and
-    ties 233 of 248 genes at its floor — matching it would cost information), and
+    Moran's I p-value (R's 999-permutation test, unseeded, returned 13 distinct
+    values on Seurat 5.5.1 and 15 on 6.0.1 on 21 Dec 2026, tying 231 of 248 genes at
+    its floor on both — matching it would cost information), and
     the FOV `Key`, which appears only in `__repr__`.
   - **Also fixed here, found in passing:** the pbmc3k figure generator's
     hardcoded cluster→cell-type map had **`1↔2` and `3↔4` transposed**, so the
@@ -1424,7 +1436,8 @@ regime. Don't "simplify" them.
   - **T-lazy out-of-core — ✅ delivered. Seven defects, and the initiative's
     last tutorial.** `LazyMatrix` against **BPCells 0.3.1**, the same pbmc3k
     matrix down both tools' on-disk and in-memory paths (`lazy_vignette.md`).
-    **14 of 14 anchors match**, 1998/2000 variable features shared with Seurat.
+    **14 of 14 anchors match**, 1998/2000 variable features shared with Seurat
+    at delivery (15 of 15 and 1999/2000 on 21 Dec 2026).
     The finding is each tool measured against *itself*: **truecell's on-disk and
     in-memory paths are bit-identical, and Seurat's are not** — BPCells computes
     in single precision, so its out-of-core run differs by 1.0e-06 on
@@ -1464,8 +1477,9 @@ regime. Don't "simplify" them.
     `load_visium` / `VisiumV2` against `Read10X_Image` / `Load10X_Spatial` on
     the 10x V1_Mouse_Brain_Sagittal_Anterior Space Ranger 1.1.0 bundle, 2,695
     in-tissue spots × 32,285 genes (`visium_vignette.md`). **24 of 24 anchors
-    match**, 17 exactly; coordinates to `max|dx| = max|dy| = 0` over every spot;
-    all four scale factors exact; the tissue image to 1.68e-08.
+    match** at delivery (26 of 26 on 21 Dec 2026), 17 exactly; coordinates to `max|dx| = max|dy| = 0` over every spot;
+    all four scale factors exact; the tissue image's corner
+    pixel to 1.68e-08.
     **This is the first tutorial where the difference was Seurat's.** Every
     earlier one treated R as the reference and a mismatch as truecell's defect,
     which was right 29 times. Here it would have introduced one: Seurat builds
@@ -1494,18 +1508,24 @@ regime. Don't "simplify" them.
     **True**, resolution `hires` → **`lowres`**, image key `"spatial"` →
     **`"slice1"`**. And `GetTissueCoordinates` now returns Seurat's frame —
     `x, y, cell` with the cells on the index too, not `x, y` alone.
-    **Left standing:** the LOESS residual reaches here as well — 1995/2000
-    shared variable features and a 1.9e-3 PCA gap. Isolated rather than
+    **Left standing at delivery:** the LOESS residual reached here as well —
+    1995/2000 shared variable features and a 1.9e-3 PCA gap. Isolated rather than
     tolerated: on Seurat's own feature list the decompositions agree to
-    **2.49e-05**, so the gap is feature selection, not the PCA.
+    **2.49e-05** (fec3832, 20 Jul 2026; 4.0e-15 at e2e2f8d, the commit before
+    #165), so the gap is feature selection, not the PCA. #165 closed it: on
+    21 Dec 2026, 2000/2000 shared variable features and PCA stdev to 3.2e-15
+    (Seurat 5.5.1) and 7.8e-15 (6.0.1).
   - **T-int anchor internals — ✅ delivered. Eighteen defects, all fixed.**
     `find_integration_anchors` / `integrate_data` against
     `FindIntegrationAnchors` / `IntegrateData` on a 2,400-cell ifnb subsample,
     2,000 shared anchor features, both reductions (`anchors_vignette.md`).
-    **RPCA agrees on 100 % of Seurat's anchors** (649/649, 99.5 % of scores
-    identical to the last bit); **CCA on 99.9 %**, up from 70.0 % at 60.3 %
+    At delivery: **RPCA agreed on 100 % of Seurat's anchors** (649/649; 99.5 % of
+    scores identical to the last bit); **CCA on 99.9 %**, up from 70.0 % at 60.3 %
     precision. Corrected expression over the query half: `mean|Δ| 0.0993`
-    against Seurat's `0.0992`.
+    against Seurat's `0.0992`. On 21 Dec 2026 (after #165): RPCA 654/654 on
+    both versions, scores identical on 99.5 % (Seurat 5.5.1) and 100 % (6.0.1);
+    CCA recall and precision 99.9 % (5.5.1) and 100 % (6.0.1); CCA
+    `mean|Δ| 0.0994` against Seurat's `0.0994` on both.
     **Why T6 missed all of it:** T6 compares *clusterings*. A partition survives
     a great deal of damage before an adjusted Rand index notices, and the anchor
     set underneath it was barely two-thirds right the whole time. Anchors are
@@ -1567,7 +1587,8 @@ regime. Don't "simplify" them.
     now runs a faithful port of `RunModularityClusteringCpp` by default, because a
     port is judged by returning what Seurat returns. On Seurat's own RPCA graph it
     gives Seurat's 16 clusters exactly, the CD14 Mono batch split included, and
-    `ARI(py,R)` for RPCA rose from 0.774 to 0.942. `optimizer="igraph"` keeps the
+    `ARI(py,R)` for RPCA rose from 0.774 to 0.942 (0.9457 on Seurat 5.5.1 and
+    0.9486 on 6.0.1 on 21 Dec 2026). `optimizer="igraph"` keeps the
     single pass.
 - **Expect bugs, and read a mismatch as a bug report.** Wave 1 went T7, T9 and T8
   clean, while **T6 found the first two defects**, **T-dr the next two**,

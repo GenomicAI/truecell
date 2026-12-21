@@ -45,37 +45,40 @@ measured in R under both versions, and then against truecell.
 
 Seurat 5.6.0 rewrote the numerical backends of most core steps (threaded C++ for
 normalisation, PCA, neighbours and anchors) and 6.0.0 changed how a seeded
-leverage-score sketch is drawn. All 18 tutorials were re-run on 6.0.1 and their R
-output compared file by file with the 5.5.1 output (148 handoff files, kept
-outside the repository).
+leverage-score sketch is drawn. On 21 Dec 2026 all 18 tutorials were re-run on
+truecell `cb68821` against both versions, from the same Python handoff, and the R
+output of the two versions compared file by file (kept outside the repository).
+truecell's side, run again at `d68daee` after the fixes for #302–#311, gave the same numbers.
 
-**Unchanged to floating point** (differences of 1e-9 relative or less, most of them
+**Unchanged to floating point** (differences of 1.3e-9 relative or less, most of them
 1e-12 or less; relative means |x − y| / max(|x|, |y|)): LogNormalize and CLR,
-variable features, the PCA and ICA values (a component's *sign* flipped in 7 of PBMC 3k's
-columns and 13 in the dimensionality-reduction tutorial, which a sign-free comparison
-ignores), the SCT model, WNN weights, cell-cycle scores, the Xenium and Lazy anchors
-and the observed Moran's I. Eight of the nine `FindMarkers` tests are in this group
-too, with differences of at most 1.6e-10 (`roc`'s `avg_diff`); a few columns are
-bit-identical, most are not.
-
-**Small but not floating point:** the `LR` test's p-values. 560 of 13,714 differ,
-by up to 6.4e-5 relative. None crosses 0.05, 0.01 or 1e-5, and the order of the top
-100 genes by p-value is unchanged.
+variable features, the PCA and ICA values (a component's *sign* flipped in 7 of PBMC
+3k's 10 PCA columns, 14 of the dimensionality-reduction tutorial's 20 PCA columns and
+2 of its ICA columns, which a sign-free comparison ignores; a few of that tutorial's
+near-zero values differ by up to 5.2e-7 relative, under 1e-10 in absolute terms), the SCT model (its
+largest move, `residual_mean`, 1.27e-9 relative), WNN weights, cell-cycle scores,
+JackStraw (byte-identical), the Xenium and Lazy anchors, the hashing calls
+(byte-identical) and the observed Moran's I. All nine `FindMarkers` tests are in
+this group too, their p-values within 1.3e-10 relative; a few columns are
+bit-identical, most are not. (On the earlier 703/480-cell clusters the `LR` test's
+p-values differed by up to 6.4e-5 relative in 560 genes, none crossing 0.05.)
 
 **Moved, and why it does not change a result:**
 
 | What | Size | Cause |
 |---|---|---|
-| Row order of `t`, `LR` and `bimod` tables | Order only; values as above | Rows whose p-value underflows to exactly 0 tie, and the tie order changed. truecell's order matched neither version. |
-| CCA anchors (ifnb) | 2,814 → 2,815; mean score 0.51946 → 0.51938 | 5.6.0 rewrote the anchor-scoring code (the runs used one thread, so it is not threading) |
-| RPCA anchor scores | Same 649 anchors; mean score 0.56843 → 0.56848 | Same |
-| R's clusters on ifnb | ARI between the two Seurat versions 0.95–0.99 | Probably the new nearest-neighbour backend (not isolated). The truecell-against-R concordance table is unchanged to four digits. |
-| R's t-SNE layout | Different layout | Probably the flipped PCA signs it starts from (not isolated). Comparison is by shared neighbours, so nothing fails. |
-| Reference-mapping scores (panc8) | 21 of 2,394 moved by more than 0.01, largest 0.118; 1 label changed | Anchor scoring |
-| Sketched leverage, sampled cells | Exact leverage identical (rank correlation 1.0); 2,285 of 4,000 sampled cells shared | 6.0.0's blocked random projection. Seeded results differ from 5.5.1 by design. |
+| Row order of the `t` and `bimod` tables | Order only (147 and 1,026 rows); values as above | Probably near-ties: the rows that moved have p-values that agree across versions only to about 1e-12 (not isolated). |
+| CCA anchors (ifnb) | 2,860 → 2,859 (2,856 shared); mean score 0.52562 → 0.52521 | 5.6.0 rewrote the anchor-scoring code (the runs used one thread, so it is not threading) |
+| RPCA anchor scores | Same 654 anchors; mean score 0.57151 → 0.57155 | Same |
+| R's clusters on ifnb | ARI between the two Seurat versions 0.97–0.99 | Probably the new nearest-neighbour backend (not isolated). The truecell-against-R table moves in the third or fourth digit (CCA partition ARI 0.9128 on 5.5.1, 0.9065 on 6.0.1). |
+| R's t-SNE layout | Different layout; the two versions share 0.911 of each cell's 30 nearest neighbours | Probably the flipped PCA signs it starts from (not isolated). Comparison is by shared neighbours, so nothing fails. |
+| `MixscapeLDA` guide assignment (THP-1) | 2 of 20,729 cells assigned differently | Not isolated. truecell matches 6.0.1 on every cell. |
+| Reference-mapping scores (panc8) | 2,654 anchors on both versions (counts compared, not the pairs), no label changed, largest score move 0.004; `MapQuery`'s `ref.pca` moved by up to 0.08 (2 of 2,394 cells get a different 30-neighbour set) | Anchor scoring |
+| Sketched leverage, sampled cells | Exact leverage identical (rank correlation 1.0); 2,370 of 4,000 sampled cells shared (370 of 2,000 leverage-sketch cells; all 2,000 uniform). `ProjectData` accuracy 0.8991 → 0.9070 | Most likely 6.0.0's blocked random projection (not isolated). |
 | Moran's I p-values (Xenium) | Differ on every run, 14–19 rows, up to 0.8 relative | Not a version effect: `Rfast2::moranI` takes its p-values from unseeded random permutations. The observed values are identical. |
 | SCT `min_variance` | recorded as 0.04, not `"umi_median"` | 6.0.0 resolves the floor before storing it |
-| `Radius()` on a `VisiumV2` | `NULL` → 0.0077 | Fixed in 5.6.0 ([#10454](https://github.com/satijalab/seurat/pull/10454)) |
+| `Radius()` on a `VisiumV2` | `NULL` → a value (0.0077 at 38f39e3, 18 Dec 2026; not re-measured on 21 Dec) | Fixed in 5.6.0 ([#10454](https://github.com/satijalab/seurat/pull/10454)) |
+| `avg_log2FC` (DE suite) | 1.8e-15 from truecell's on 5.5.1, bit-identical on 6.0.1 | One unit in the last place |
 
 **What this does not show.** The tutorials only exercise some of what 5.6 and 6.0
 changed. The cosine-distance fix in `FindNeighbors`, the PCA feature cap,
@@ -101,8 +104,8 @@ difference and be attributed to the wrong function.
 ### Anchors, not vibes
 
 Each comparison declares specific quantities. An *anchor* is one named number
-that must match, at a stated tolerance or exactly. "91 of 91 anchors match, no
-tolerance" is a claim you can check line by line; "the object model works" is
+that must match, at a stated tolerance or exactly. "91 of 91 anchors match, 82
+of them with no tolerance" is a claim you can check line by line; "the object model works" is
 not.
 
 ## What the checking has caught
@@ -115,10 +118,10 @@ found in the same area:
 |---|---|
 | [Anchor internals](tutorials/anchors_vignette.md) | **18** — CCA standardizing instead of L2-normalizing, randomized SVD drifting reciprocal-PCA's trailing PCs, `integrate_layers` silently running v4's algorithm behind the v5 name, a symmetrized KNN graph, a missing SNN diagonal; and **1 found by a review** (#174): `find_integration_anchors` used only the anchor features every object had already scaled, where Seurat scales them all |
 | [The object model](tutorials/objects_vignette.md) | **11** — a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log |
-| [Batch integration](tutorials/integration_vignette.md) | **8** — a crash on unequal batch sizes, and a 4× under-integration: RPCA's batch mixing 0.222 → 0.867 → 0.991, on truecell's clusters before `find_clusters` ran Seurat's optimiser (0.917 now, as in Seurat) |
+| [Batch integration](tutorials/integration_vignette.md) | **8** — a crash on unequal batch sizes, and a 4× under-integration: RPCA's batch mixing 0.222 → 0.867 → 0.991, on truecell's clusters before `find_clusters` ran Seurat's optimiser (0.914 now; Seurat 0.916–0.917) |
 | [Out of core](tutorials/lazy_vignette.md) | **7** — five functions that densified the whole store, so going on disk *raised* peak memory 4.6× |
 | [Spatial statistics](tutorials/svf_vignette.md) | **3** — Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons |
-| [Dim-reduction extras](tutorials/dimreduc_vignette.md) | **2** — a too-tight JackStraw null, and the wrong aggregation test |
+| [Dim-reduction extras](tutorials/dimreduc_vignette.md) | **3** — a too-tight JackStraw null, the wrong aggregation test, and a null refit with a different PCA estimator |
 | [Leverage sketching](tutorials/sketch_vignette.md) | **2** — full-rank leverage, anchor-based label transfer. A review later found a third: `project_data` scaled the full data with its own means and SDs, where Seurat uses the sketch's ([#205](https://github.com/GenomicAI/truecell/issues/205)) |
 | [Reference mapping](tutorials/refmap_vignette.md) | **2, found by a review rather than by the tutorial** — the query scaled with its own means and SDs, and L2-normalised before the PCA, where Seurat scales it with the reference's. A one-type query came out 41 % right where Seurat gets 100 %. The tutorial's query holds every cell type, and it was compared against a non-default Seurat call (`k.filter = 200`), so it agreed at 98.87 % ([#172](https://github.com/GenomicAI/truecell/issues/172)). The UMAP placement had the same scaling defect, left out reference PCA genes the query had not scaled without a warning, and skipped `MapQuery`'s correction across the anchors; the tutorial compared only the pictures ([#173](https://github.com/GenomicAI/truecell/issues/173)) |
 | [The DE test suite](tutorials/de_vignette.md) | **2** — Seurat's pseudocount applied to the group mean instead of the sum, which also changed *which genes* `logfc_threshold` returned |
@@ -141,7 +144,7 @@ Real, understood, and not going away:
 
 **Clusters differ only where the graphs do.** `find_clusters` runs Seurat's own
 modularity optimiser, so the same graph gives the same partition: every one of 12
-runs on PBMC 3k's SNN graph, and Seurat's 16 clusters on ifnb's RPCA graph, cell
+runs on PBMC 3k's SNN graph, and Seurat's 16 clusters on ifnb's RPCA graph (exact `rann` neighbours), cell
 for cell. End to end each tool builds its own graph, and on PBMC 3k the two
 partitions agree at ARI 0.957, nine clusters on both sides. Where edge weights tie
 exactly, Seurat's own partition depends on the processor: built for arm64, its C++
@@ -174,7 +177,8 @@ the same package versions except four Bioconductor infrastructure packages one
 patch release apart. truecell's deterministic steps gave the same cells,
 variable genes, clusters, labels and marker rows on both. Seurat's moved: the
 CITE-seq RNA clusters went from 16 on the Mac to 15 on Linux, PBMC 3k's cluster
-agreement from ARI 0.928 to 0.969, and hashing from 99.81 % to 100 %.
+agreement from ARI 0.928 to 0.969, and hashing from 99.81 % to 100 % (those were
+measured before #165 and #169; on the Mac today PBMC 3k reads ARI 0.957).
 Some of truecell's steps moved as well, each one that turns rounding into a
 different choice: the sketch's sampling, JackStraw's permutations, Harmony in the
 fourth decimal place, and which cell pairs become integration anchors. These
@@ -183,13 +187,17 @@ has both machines side by side.
 
 **Seurat's default neighbour search is approximate.** `annoy` against an exact
 search is a difference in the *reference*, not in either implementation. The
-verify scripts pass `nn.method = "rann"`; skipping that once cost one script a
+PBMC 3k, PBMC 8k and object-model verify scripts build their graphs with
+`nn.method = "rann"`, and the anchor and reference-mapping ones find their anchors
+with it. The CITE-seq, integration, SCTransform, Xenium and sketch ones do not, so
+their R neighbour graphs are approximate (the sketch script switches only
+`ProjectData`'s neighbour search to `rann`). Skipping it once cost one script a
 false negative of 182 SNN edges. One step cannot be switched: `TransferData` calls
 `FindWeights` without passing `nn.method`, so Seurat 6.0.1 always finds each
-query cell's nearest anchors with annoy. On panc8 that leaves 1 of 2,394
-transferred labels different and `prediction.score.max` up to 0.12 apart, with
-the same 2,654 anchors on both sides. With an exact search there too, every label
-matches and every score agrees within 1e-8.
+query cell's nearest anchors with annoy. That is the most likely reason 1 of the
+2,394 transferred labels on panc8 differs, with 2,654 anchors on each side: an
+earlier run with an exact search there too (2029428, 19 Dec 2026; not re-measured
+on 21 Dec) matched every label.
 
 ## What is deliberately not compared, and why { #not-compared }
 
@@ -237,11 +245,11 @@ non-zero outside one. Two rules make them worth having:
 | Band | Range | Why it is where it is |
 |---|---|---|
 | JackStraw PC cutoff | \|truecell − R\| ≤ 5 | R's `JackRandom` seeds each replicate from its loop index, so R's reference is one fixed draw (14). With those seeds offset 60 ways, R keeps 10/13/14/15/16 PCs for 1/5/19/30/5 runs. truecell over 60 seeds keeps them for 2/9/16/29/4 (Mann-Whitney p = 0.46). Both reach a gap of 4 from the reference, and the band adds one PC. |
-| The eight DE p-value tests | exactly 50 | One dropped gene is a regression. All eight gave 50 of 50 both before and after `find_clusters` began running Seurat's optimiser, which moved cells between the two clusters. At `deseq2`'s cut the 50th and 51st genes sit 5.0 decades apart in truecell and 4.9 in Seurat, and no gene within three ranks of it differs by more than 0.05. |
-| `roc` max ∆AUC | ≤ 5e-4 | Half a unit in Seurat's third decimal. Measured 4.9986e-4 — bands are inclusive by design, and this one sits on its boundary. |
+| The eight DE p-value tests | exactly 50 | One dropped gene is a regression. All eight gave 50 of 50 both before and after `find_clusters` began running Seurat's optimiser, which moved cells between the two clusters. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the earlier 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
+| `roc` max ∆AUC | ≤ 5e-4 | Half a unit in Seurat's third decimal. Measured 5.0e-4 (0.0005000000000000004) against both Seurat 5.5.1 and 6.0.1 — bands are inclusive by design, and this one sits on its boundary. |
 
 `max |Δlog2FC|` is one band over every test, `deseq2` included: all of them
-report Seurat's fold change on the same matrix, so all of them agree to 1.8e-15,
+report Seurat's fold change on the same matrix, so all of them agree to 1.8e-15 against Seurat 5.5.1 and exactly against 6.0.1,
 one unit in the last place of a double, read against R's hex-float tables.
 
 ## The reference has to be the one the handoff asked for

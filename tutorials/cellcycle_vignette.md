@@ -157,11 +157,13 @@ the flat all-G1 that resting PBMCs would give:
 </tr>
 </table>
 
-| phase | Truecell | R Seurat |
-|-------|---:|---:|
-| G1 | 70.8 % | 71.1 % |
-| S | 16.4 % | 16.3 % |
-| G2M | 12.8 % | 12.7 % |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| phase | Truecell | Seurat 5.5.1 | Seurat 6.0.1 |
+|-------|---:|---:|---:|
+| G1 | 70.8 % | 71.1 % | 71.1 % |
+| S | 16.4 % | 16.3 % | 16.3 % |
+| G2M | 12.8 % | 12.7 % | 12.7 % |
 
 `add_module_score` on the interferon program produces the expected distribution —
 most cells near zero, a positive tail of responders:
@@ -174,13 +176,19 @@ most cells near zero, a positive tail of responders:
 
 Both functions sample control genes at random, and NumPy's RNG is not R's, so the
 per-cell scores are **not** expected to be identical — only to track. They track
-extremely tightly, and the discrete phase is robust to the residual wobble:
+extremely tightly, and the discrete phase is robust to the residual wobble.
 
-| metric | Pearson | Spearman |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| metric (Pearson / Spearman) | Seurat 5.5.1 | Seurat 6.0.1 |
 |--------|---:|---:|
-| `S.Score` | **0.9973** | 0.9757 |
-| `G2M.Score` | **0.9990** | 0.9776 |
-| `IFN.Response` (`add_module_score`) | **0.9995** | 0.9993 |
+| `S.Score` | **0.9973** / 0.9757 | **0.9973** / 0.9757 |
+| `G2M.Score` | **0.9990** / 0.9776 | **0.9990** / 0.9776 |
+| `IFN.Response` (`add_module_score`) | **0.9995** / 0.9993 | **0.9995** / 0.9993 |
+| Per-cell `Phase` concordance | **0.9598** (19,896 / 20,729) | **0.9598** (19,896 / 20,729) |
+
+The two Seurat versions give the same R output: no phase call differs, and the
+scores agree to 1.1e-14 (largest difference 1.02e-14).
 
 > **Per-cell Phase concordance: 0.9598 (19,896 / 20,729 cells).**
 > (Agreement with Papalexi's *published* phase — a different pipeline — is 0.86,
@@ -191,14 +199,15 @@ extremely tightly, and the discrete phase is robust to the residual wobble:
 `CellCycleScoring` draws as many control genes per scored gene as the smaller
 gene set has: 41 here, the S genes found on this panel. truecell used to pass
 `AddModuleScore`'s own 100. Matching Seurat moved the phase split onto R's: at
-100 controls truecell calls 73.9 / 13.9 / 12.2 % of cells G1 / S / G2M, at 41
-it calls 70.8 / 16.4 / 12.8 %, against R's 71.1 / 16.3 / 12.7 %.
+100 controls truecell called 73.9 / 13.9 / 12.2 % of cells G1 / S / G2M (e52b739,
+20 Dec, not re-measured on 21 Dec); at 41 it calls 70.8 / 16.4 / 12.8 %, against R's 71.1 / 16.3 / 12.7 %.
 
 About 96 % is the ceiling the control draw sets. With 41 controls, truecell
 agrees with *itself* across four NumPy seeds (1 to 4) 95.78–96.06 % of the
 time, and with R 95.82–95.98 %: as often as with itself. With 100 it agrees with
 itself 97.65–97.80 %, but with R only 95.79–96.23 %, short of its own ceiling by
-the parameter difference.
+the parameter difference. (This seed sweep is from e52b739, 20 Dec, and was not
+re-measured on 21 Dec.)
 
 These numbers are on Seurat's `cc.genes.updated.2019`. Until truecell's
 `CC_GENES` became that list (#202), it mixed Seurat's two lists, and both
@@ -217,15 +226,16 @@ in a single bin, and `ctrl` equal to the pool size then draws that whole bin:
 summation order is free. Scored that way, the two tools must produce the same
 number, not a correlated one:
 
-| | max \|Δ\| across 20,729 cells |
-|---|---:|
-| `nbin = 1`, `ctrl` = pool (control set forced) | **6.66e-15** |
-| `ctrl = 8` (bins ≈ 8 genes), two seeds in R alone | 1.8e-01 |
+| max \|Δ\| across 20,729 cells | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---:|---:|
+| `nbin = 1`, `ctrl` = pool (control set forced) | **6.66e-15** | **6.66e-15** |
 
-6.66e-15 is floating-point associativity over 18,649 genes — R shows 6.2e-15
-between two of *its own* seeds in this regime, and truecell 3.6e-15. So the
-binning, the control-set selection and the mean subtraction are exact; the
-0.9995 above is the RNG and nothing else.
+With the draw left random, `ctrl = 8` (bins ≈ 8 genes) moves R's own scores by
+1.8e-01 between two seeds. 6.66e-15 is floating-point associativity over 18,649
+genes — R shows 6.2e-15 between two of *its own* seeds in this regime, and
+truecell 3.6e-15. (The 1.8e-01, 6.2e-15 and 3.6e-15 are from aab6bd5, 8 Aug,
+and were not re-measured on 21 Dec.) So the binning, the control-set selection and the mean
+subtraction are exact; the 0.9995 above is the RNG and nothing else.
 
 There is no exact regime in the general case, which is worth stating so nobody
 looks for one: `cut()` produces uneven bins, R errors if `ctrl` exceeds the

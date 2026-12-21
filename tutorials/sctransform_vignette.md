@@ -269,17 +269,27 @@ of the resolution difference:
 | Naive vs memory CD4 (CCR7 vs S100A4) | yes | yes | ✅ |
 | `vst.flavor` default | v2 | v2 | ✅ |
 | Resolves more than log-norm | yes (the vignette's claim) | yes — 12 vs 11 | ✅ |
-| Clusters at resolution 0.8 | **12** (live run; vignette prints none) | **12** | ✅ |
-| Clusters, LogNormalize arm | **11** | **11** | ✅ |
-| Variable features shared with R | 3,000 | 2,913 (97.1%) | ✅ |
-| Regularized theta vs R (Spearman) | — | **1.0000** over the 8,724 finite thetas | ✅ |
-| Genes v2 calls non-overdispersed | 3,848 | 3,848 — the *same* genes (Jaccard 1.0000) | ✅ |
-| Regularized intercept vs R (Spearman) | — | 1.0000 | ✅ |
-| Residual variance vs R (Spearman) | — | 0.9986 (Pearson 0.9996) | ✅ |
-| `detection_rate` · `gmean` vs R | — | max abs diff 5.0e-16 · 1.2e-12 | ✅ |
-| Residual clips (`sqrt(N)` · `sqrt(N/30)`) | ±51.9615 · ±9.4868 | identical | ✅ |
 
-**These numbers are reproduced, not recorded.** Everything in the table above
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| Step (truecell vs a live R run) | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| Clusters at resolution 0.8, truecell v R (vignette prints none) | **12** v 12 | **12** v 12 |
+| Clusters, LogNormalize arm, truecell v R | **11** v 11 | **11** v 11 |
+| Variable features shared with R | 2,913 of 3,000 (97.1%) | 2,913 of 3,000 (97.1%) |
+| Regularized theta (Spearman) | **1.0000** over the 8,724 finite thetas | **1.0000** over the 8,724 finite thetas |
+| Genes v2 calls non-overdispersed | 3,848 v 3,848 — the *same* genes (Jaccard 1.0000) | 3,848 v 3,848 — the *same* genes (Jaccard 1.0000) |
+| Regularized intercept (Spearman) | 1.0000 | 1.0000 |
+| Residual variance (Spearman) | 0.9986 (Pearson 0.9996) | 0.9986 (Pearson 0.9996) |
+| `detection_rate` · `gmean`, max abs diff | 5.0e-16 · 1.2e-12 | 5.0e-16 · 1.2e-12 |
+| Residual clips (`sqrt(N)` · `sqrt(N/30)`) | ±51.9615 · ±9.4868, identical | ±51.9615 · ±9.4868, identical |
+
+The two Seurat versions fit the same model to 7e-13 absolute, 1.3e-9 relative (`residual_variance` and
+`residual_mean` differ only in floating point); apart from that, the only stored
+difference is `min_variance`, which 6.0.1 records as 0.04 where 5.5.1 kept
+`"umi_median"`.
+
+**These numbers are reproduced, not recorded.** Everything in the tables above
 comes out of a comparison you can re-run:
 
 ```bash
@@ -297,9 +307,9 @@ UMAP. A picture cannot fail; a Spearman of −0.89 can.
 
 **Where it matches.** The model, the 3,000 variable features, the 30-PC
 embedding, and the **biology** all reproduce: the CD8-effector / CD4 / NK split
-and the marker patterns the vignette highlights are all recovered. Against a live
-Seurat 5.5.1 / sctransform 0.4.3 run on the same cells, `detection_rate` and
-`gmean` agree to machine precision, the regularized intercept and theta both rank
+and the marker patterns the vignette highlights are all recovered. Against live
+Seurat 5.5.1 and 6.0.1 runs (sctransform 0.4.3) on the same cells,
+`detection_rate` and `gmean` agree to machine precision, the regularized intercept and theta both rank
 identically (Spearman 1.0000), the 3,848 genes v2 declares non-overdispersed are
 *exactly* the same genes on both sides, and both arms of the workflow now land on
 the same cluster counts — **12** under SCTransform, **11** under LogNormalize.

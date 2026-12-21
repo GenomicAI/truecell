@@ -402,40 +402,45 @@ obj.meta_data.groupby("protein_celltype")["ADT.weight"].mean().sort_values(ascen
 
 The lineages the antibody panel targets head-on lean on protein, and the
 ordering tracks how well the panel covers each type. Seurat's numbers on the
-same data are alongside:
+same data are alongside (Seurat 5.5.1 and 6.0.1 give the same values to the
+digits shown):
 
-| Cell type | Truecell `ADT.weight` | R Seurat | in the panel? |
-|-----------|--------------------|----------|---------------|
-| NK | 0.65 | 0.65 | CD16 + CD56 |
-| CD4 T | 0.64 | 0.64 | CD4 — and CD4/CD8 is a protein call, not an RNA one |
-| B | 0.54 | 0.54 | CD19 |
-| CD14+ Mono | 0.48 | 0.49 | CD14 |
-| Erythroid | 0.40 | 0.40 | ✗ |
-| CD8 T | 0.37 | 0.38 | CD8 |
-| Platelet | 0.29 | 0.30 | ✗ |
-| Progenitor | 0.28 | 0.29 | CD34 only |
-| DC / Mono | — | 0.21 | ✗ — no clean DC probe |
+| Cell type | Seurat 5.5.1: `ADT.weight` truecell · R | Seurat 6.0.1: `ADT.weight` truecell · R | in the panel? |
+|-----------|---|---|---------------|
+| NK | 0.65 · 0.65 | 0.65 · 0.65 | CD16 + CD56 |
+| CD4 T | 0.64 · 0.64 | 0.64 · 0.64 | CD4 — and CD4/CD8 is a protein call, not an RNA one |
+| B | 0.54 · 0.54 | 0.54 · 0.54 | CD19 |
+| CD14+ Mono | 0.49 · 0.49 | 0.49 · 0.49 | CD14 |
+| Erythroid | 0.40 · 0.41 | 0.40 · 0.41 | ✗ |
+| CD8 T | 0.38 · 0.38 | 0.38 · 0.38 | CD8 |
+| Platelet | 0.29 · 0.23 | 0.29 · 0.23 | ✗ |
+| Progenitor | 0.28 · 0.28 | 0.28 · 0.28 | CD34 only |
+| DC / Mono | 0.21 · 0.21 | 0.21 · 0.21 | ✗ — no clean DC probe |
 
 The panel's targets sit at the top and the populations it cannot see sit at the
 bottom, which is the result you would hope for. `DC / Mono` is the case worth
 dwelling on: protein tells WNN almost nothing about those cells, so nearly all
 the weight goes to RNA. A weighting pinned near 0.5 could never express that.
-truecell's RNA clusters fold those 69 cells into CD14+ Mono, so the label gets no
-row of its own here, but truecell weights the same cells 0.21 as well. Erythroid
-and platelet carry no antibody either, and both duly fall back toward RNA.
+truecell's RNA clusters give the same 69 cells a cluster of their own, and
+weight them 0.21 as well. Erythroid and platelet carry no antibody either, and
+both duly fall back toward RNA.
 
-**Progenitor is the one row that does not line up** — 0.35 here against R's 0.29,
-where every other type agrees to 0.02. It is a 146-cell population, and the two
-sides do not cut quite the same cells into it (R's progenitor cluster carries
-mean CD34 1.31, Truecell's 1.5).
+**Platelet is the one row that does not line up** — 0.29 here against R's 0.23,
+where every other type agrees to 0.01. truecell labels 148 cells platelet and
+Seurat 119, all of them inside truecell's 148; truecell's own weights under
+Seurat's labels read 0.231, so the gap is which cells carry the label, not the
+weights.
 
-This used to be as far as the tutorial could go: it read like small-population
-clustering noise rather than a difference in the WNN maths, but that was a
-reading. **It is now established.** Re-grouping Truecell's *own* per-cell weights
-by *R's* labels puts progenitor at **0.283** against R's 0.285 — the weights
-agree to three decimals, and the gap was entirely in which cells carry the
-label. See [How close is this to Seurat?](#how-close-is-this-to-seurat) for the
-per-cell comparison that shows it.
+Progenitor used to be that row: 0.35 against R's 0.29, on a 146-cell population
+the two sides did not cut alike (R's progenitor cluster carried mean CD34 1.31,
+Truecell's 1.5). That read like small-population clustering noise rather than a
+difference in the WNN maths, but it was a reading. **It is now established.**
+Re-grouping Truecell's *own* per-cell weights by *R's* labels put progenitor at
+**0.283** against R's 0.285 — the weights agreed to three decimals, and the gap
+was entirely in which cells carried the label. Today both sides label the same
+184 progenitors and weight them 0.282. See
+[How close is this to Seurat?](#how-close-is-this-to-seurat) for the per-cell
+comparison that shows it.
 
 ### Reading the plots
 
@@ -472,10 +477,11 @@ description of a typical cell:
 The two panels are drawn to be read against each other. Both put the cell types in
 the same order and give each one the same colour, taken from Seurat's `hue_pal`
 over all twelve labels `annotate_cells` can return. Both mark the median, which
-`vln_plot` always draws and the R script adds, and neither draws points. R has one
-more violin: its clustering finds a 69-cell **DC / Mono** cluster, and Truecell's
-puts the same 69 cells in CD14+ Mono. The colours are spread over the whole list,
-so the type Truecell lacks moves no other colour.
+`vln_plot` always draws and the R script adds, and neither draws points. Both
+show a **DC / Mono** violin, the same 69 cells on each side; before #165 Truecell's
+clustering put them in CD14+ Mono.
+The colours are spread over the whole list, so a type one side lacks moves no
+other colour.
 
 > `ADT.weight` is a metadata column, not a gene, but `vln_plot` resolves it the
 > same way Seurat's `VlnPlot` does. Both panels label the axis `ADT weight` rather
@@ -488,16 +494,24 @@ so the type Truecell lacks moves no other colour.
 ### How close is this to Seurat?
 
 Close, and now measured rather than asserted. `--report` compares three things
-against a live Seurat 5.5.1 run:
+against a live Seurat run.
 
-| Quantity | Agreement |
-|---|---|
-| **ADT CLR** — per-protein mean · sd · min · max | max abs diff **4.9e-15** (no RNG anywhere in it) |
-| **WNN modality weight**, per cell on 8,617 shared barcodes | Pearson **0.9838** · Spearman 0.9812 · median abs diff **0.0161** |
-| Mean ADT weight, whole panel | 0.5539 against 0.5556 — relative 3.1e-03 |
-| Cell-type label, per cell | **98.72%** concordant (8,507 / 8,617) |
-| WNN clusters · cells · genes · proteins | 21 · 8,617 · 20,379 · 13 — all identical |
-| RNA clusters | 15 against Seurat's 16: truecell's graph folds Seurat's 69-cell DC/Mono cluster into CD14+ Mono |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| Quantity | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| **ADT CLR** — per-protein mean · sd · min · max | max abs diff **4.9e-15** (no RNG anywhere in it) | max abs diff **4.9e-15** (no RNG anywhere in it) |
+| **WNN modality weight**, per cell on 8,617 shared barcodes | Pearson **0.9902** · Spearman 0.9896 · median abs diff **0.0071** | Pearson **0.9902** · Spearman 0.9896 · median abs diff **0.0071** |
+| Mean ADT weight, whole panel | 0.5539 against 0.5556 — relative 3.1e-03 | 0.5539 against 0.5556 — relative 3.1e-03 |
+| Cell-type label, per cell | **99.58%** concordant (8,581 / 8,617) | **99.58%** concordant (8,581 / 8,617) |
+| WNN clusters · cells · genes · proteins | 21 · 8,617 · 20,379 · 13 — all identical | 21 · 8,617 · 20,379 · 13 — all identical |
+| RNA clusters | 16 against 16, including Seurat's 69-cell DC/Mono cluster, the same 69 cells | 16 against 16, including Seurat's 69-cell DC/Mono cluster, the same 69 cells |
+
+The weights, labels and RNA cluster count moved from 0.9838, 98.72 % and 15 v 16
+with #165's vst loess (truecell re-run just before and after that merge, against
+today's Seurat output; today's truecell weights are byte-identical to those right after it).
+
+**Earlier measurement, not re-measured on 21 Dec (d3841c5, 25 Jul 2026, Seurat 5.5.1; CHANGELOG 0.9.0)**
 
 **The progenitor gap was never a WNN difference.** This section used to record
 progenitor at 0.06 away from Seurat while every other type agreed to 0.02, and
@@ -516,14 +530,18 @@ progenitor/erythroid boundary landed differently, which barely moved
 erythroid's 600-cell mean and visibly moved progenitor's 150-cell one. That is
 a small-population effect on an annotation threshold, not a modality-weighting
 difference — and it is the kind of thing a per-cell-type summary table can never
-distinguish, which is why the handoff is keyed by barcode. With Seurat's
-optimiser on both sides the progenitor side of that boundary lands alike, 184
-cells each, and truecell's own progenitor label reads 0.283 against Seurat's 0.282.
-Erythroid is 568 cells against 593.
+distinguish, which is why the handoff is keyed by barcode.
 
-The residual cause is the graph each tool builds. Seurat's exact (`rann`)
-neighbours give the same 16 RNA clusters as its default annoy search, so the
-difference sits upstream of the neighbour search, in the embedding. Both sides
+**Measured on 21 Dec 2026 (cb68821; the same on Seurat 5.5.1 and 6.0.1)**
+
+With Seurat's optimiser on both sides the progenitor side of that boundary lands
+alike, 184 cells each, and truecell's own progenitor label reads 0.2823 against
+Seurat's 0.2822 (truecell's weights on R's labels: 0.2823). Erythroid is 568
+cells against 593, at 0.401 against 0.406 (0.407 on R's labels).
+
+The RNA cluster counts now match, 16 against 16, but not every boundary falls
+alike (erythroid and platelet above). The difference most likely sits upstream
+of the neighbour search, in the embedding (deduced, not traced). Both sides
 run the same CLR and the same `annotate_cells` thresholds, shared verbatim
 between the two scripts.
 

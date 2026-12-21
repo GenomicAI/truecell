@@ -497,6 +497,8 @@ Median of 3 timed repeats per arm, warm-up discarded. *Shared pipeline* excludes
 | **shared pipeline** | **33.0s** | **45.7s** | **1.4x** | **1668 MB** | **3099 MB** |  |  |
 
 Median of 2 timed repeats per arm, warm-up discarded. *Shared pipeline* excludes interpreter start-up.
+The `pca_on_sct` results (14.3395 against 14.2162) were measured before #264 centred
+`sctransform`'s residuals, and have not been re-measured since.
 
 #### `pbmc3k_de`
 

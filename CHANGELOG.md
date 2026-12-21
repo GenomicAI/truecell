@@ -823,8 +823,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`test_lda_guide_block_is_seurats_prep_lda`) checks against an oracle written
   from Seurat's source and fails under each wrong step: a two-sided clip, no clip,
   a centred PCA, sklearn's PCA and a randomized SVD.
-- **`subset`, `which_cells` and `add_meta_data` name what they cannot find
-  (#194).** `subset(idents=["typo"])` returned no cells,
+- **BREAKING: `subset`, `which_cells` and `add_meta_data` name what they cannot
+  find (#194).** `subset(idents=["typo"])` returned no cells,
   `subset(idents=["A", "typo"])` dropped the typo without a word, and
   `add_meta_data` with names that match no cell added a column of missing
   values. Each now raises, as Seurat 6.0.1 stops: "Cannot find the following

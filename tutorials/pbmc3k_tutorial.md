@@ -382,10 +382,11 @@ print(top10)
 > starts from random jitter, and Truecell's `repel=True` with a deterministic placement
 > worked out whenever the figure is drawn. Without `repel`, names in the crowded
 > top-right corner print over one another.
-> **Top-10 gene overlap: 9/10 (90%)** — the same `PPBP, LYZ, S100A9, IGLL5, GNLY, FTL, PF4,
-> FTH1, S100A8` HVGs as the R tutorial; `GNG11` sits just outside the top 10 (rank 11).
+> **Top-10 gene overlap: 10/10 (100%)** — the same `PPBP, LYZ, S100A9, IGLL5, GNLY, FTL, PF4,
+> FTH1, GNG11, S100A8` HVGs as the R tutorial.
 > The LOESS is R's own interpolating surface, ported (kd-tree, vertex fits, cubic
-> Hermite), so the statistics behind these ranks agree with Seurat 6.0.1 to 2.6e-13.
+> Hermite), so the statistics behind these ranks agree with Seurat 5.5.1 and 6.0.1 to
+> 2.6e-13.
 
 ---
 
@@ -502,11 +503,11 @@ fig = elbow_plot(pbmc, ndims=20)
 </tr>
 </table>
 
-| PC | R stdev | Truecell stdev |
-|----|---------|--------------|
-| 1  | ~6.8    | 6.766        |
-| 2  | ~4.8    | 4.808        |
-| 10 | ~1.7    | 1.684        |
+| PC stdev (R · truecell, 21 Dec) | Seurat 5.5.1 | Seurat 6.0.1 |
+|----|---|---|
+| 1  | 7.0981 · 7.0981 | 7.0981 · 7.0981 |
+| 2  | 4.4955 · 4.4955 | 4.4955 · 4.4955 |
+| 10 | 1.8347 · 1.8348 | 1.8347 · 1.8348 |
 
 ---
 
@@ -559,17 +560,17 @@ pinned to a single setting says less than it looks like it does. The tutorial
 runs `find_clusters(pbmc, resolution=[0.4, 0.8, 1.2, 0.5])` — Seurat's own
 vector idiom — and scores every one against R:
 
-| resolution | truecell | Seurat | ARI | concordance |
-|---:|---:|---:|---:|---:|
-| 0.4 | 9 | 9 | 0.9454 | 0.9792 |
-| **0.5** | **9** | **9** | **0.9566** | **0.9833** |
-| 0.8 | 11 | 11 | 0.9655 | 0.9852 |
-| 1.2 | 11 | 12 | 0.9415 | 0.9685 |
+| resolution | Seurat 5.5.1: clusters truecell · R, ARI, concordance | Seurat 6.0.1: clusters truecell · R, ARI, concordance |
+|---:|---:|---:|
+| 0.4 | 9 · 9, 0.9454, 0.9792 | 9 · 9, 0.9454, 0.9792 |
+| **0.5** | **9 · 9, 0.9566, 0.9833** | **9 · 9, 0.9566, 0.9833** |
+| 0.8 | 11 · 11, 0.9655, 0.9852 | 11 · 11, 0.9655, 0.9852 |
+| 1.2 | 11 · 12, 0.9415, 0.9685 | 11 · 12, 0.9415, 0.9685 |
 
 The cluster count matches at every resolution but 1.2. Agreement runs from 0.94
-to 0.97 at the tutorial's seed, but one seed is one draw: over 20 clustering
-seeds the medians are 0.968, 0.957, 0.909 and 0.942, and the spread at each
-resolution is 0.03–0.07 wide. A single swapped variable feature, below, is
+to 0.97 at the tutorial's seed, but one seed is one draw: over 30 clustering
+seeds the medians are 0.968, 0.957, 0.909 and 0.943, and the spread at each
+resolution is 0.03–0.07 wide (one offline sweep of seeds 0–29 at c0fea0e, #169, 19 Dec; not re-measured on 21 Dec). A single swapped variable feature, below, is
 enough to move a boundary. Agreement used to fall from 0.90 to 0.80 as the
 resolution rose, while the two tools ran different optimisers.
 
@@ -607,13 +608,14 @@ seeds the gap there is one boundary inside the CD4 T continuum.
 > cells (2,623 zeros, fourteen 1s, one 3), so their scores are equal, and R puts
 > GINS2 at rank 2,000 by one ulp of its own rounding. That one gene moves the PCA
 > — matched \|r\| 0.9994 over the 10 dims clustering uses, stdev 3.1e-3; given
-> Seurat's 2,000 features instead, the stdev agrees to 4.3e-6 — which leaves the
-> two SNN graphs 200 entries apart (194,354 against 194,554), which moves the
-> cells the two partitions disagree about.
+> Seurat's 2,000 features instead, the stdev agrees to 4.3e-6 (measured at
+> 09c4284, 19 Dec; not re-measured on 21 Dec) — which leaves the two SNN graphs 200
+> entries apart (194,354 against 194,554), which moves the cells the two
+> partitions disagree about.
 >
 > Run `Rscript tutorials/pbmc3k_verify.R` then
 > `python tutorials/pbmc3k_tutorial.py --report` to reproduce every number in
-> this note.
+> this note but the 4.3e-6.
 
 ---
 
@@ -656,8 +658,8 @@ fig = dim_plot(pbmc, reduction="umap", label=False)
 > rotated, reflected, or positioned further apart. This is a known and well-documented
 > difference between the two libraries and does **not** indicate an error in the
 > analysis. The important thing is that the **same 9 biologically meaningful clusters**
-> are recovered in both. Both tools number clusters by size, so the numbering agrees
-> except for clusters 1 and 2, which differ in size by one cell here (see Step 17).
+> are recovered in both. Both tools number clusters by size, and all nine come out
+> numbered alike (see Step 17).
 
 ---
 
@@ -709,9 +711,10 @@ fig = feature_plot(
 </table>
 
 > **Note — minor visual differences are expected, not bugs.**
-> Both plots use the same yellow→red expression gradient and the `order=True` behaviour
-> (high-expression cells drawn on top). Cells with zero expression are rendered in light
-> gray in both R and Truecell, making the expressing cells stand out clearly.
+> The colours differ by choice: the Python call asks for a yellow→red gradient
+> (`colormap="YlOrRd"`) and draws high-expression cells on top (`order=True`, truecell's
+> default), while Seurat's `FeaturePlot` defaults to light grey→blue with `order = FALSE`.
+> Cells with zero expression are rendered in light gray in both R and Truecell.
 > The **spatial layout** of the underlying UMAP differs for the same reason described
 > in Step 12 (different UMAP implementations), but the **gene expression patterns are
 > biologically identical**: MS4A1/CD79A in B cells, NKG7/GNLY in NK cells, LYZ/FCGR3A
@@ -1031,7 +1034,7 @@ fig = ridge_plot(
 | `FeatureScatter(pbmc, feature1, feature2)` | `feature_scatter(pbmc, feature1, feature2)` | same |
 | `VariableFeaturePlot(pbmc)` | `variable_feature_plot(pbmc)` | same |
 | `VizDimLoadings(pbmc, dims, reduction)` | `viz_dim_loadings(pbmc, dims, reduction)` | same |
-| `DimHeatmap(pbmc, dims, cells, balanced)` | `dim_heatmap(pbmc, dims, cells, balanced)` | same |
+| `DimHeatmap(pbmc, dims, cells, balanced)` | `dim_heatmap(pbmc, dims, cells, balanced)` | not the same: truecell draws 20 genes per PC (10 from each end) and has no `nfeatures`; Seurat draws 30, and `balanced` picks genes as well as cells (#301) |
 | `DoHeatmap(pbmc, features)` | `do_heatmap(pbmc, features)` | same |
 | `RidgePlot(pbmc, features, ncol)` | `ridge_plot(pbmc, features, ncol)` | same |
 
@@ -1086,17 +1089,19 @@ python tutorials/pbmc3k_tutorial.py --report
 
 Neither side is pinned to the other: both run their own pipeline from the same
 10x bytes, which is what makes the comparison worth anything. What it reports
-on this dataset:
+on this dataset.
 
-| | truecell vs Seurat 6.0.1 |
-|---|---|
-| Cells surviving QC | **the same 2,638 barcodes**; nCount and nFeature exact, percent.mt to 5.3e-15 |
-| VST per gene (13,714) | mean 5.0e-15 · variance 4.9e-15 · `variance.expected` 2.6e-13 · `variance.standardized` 2.6e-13, all relative |
-| Variable features | **1,999 of 2,000 shared** (the other is an exact tie at rank 2,000), rank Spearman 1.0000 |
-| PCA (10 dims) | matched \|r\| mean **0.9994**, min 0.9950, no reordering |
-| kNN graph | **52,760 on both** (2,638 × 20) |
-| Clusters | 9 vs 9 — **ARI 0.957**, concordance 0.983 (see Step 11) |
-| Markers, where the clusters hold identical cells | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 6.4e-15, 6.7e-15 and 4.6e-14 respectively |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| Cells surviving QC | **the same 2,638 barcodes**; nCount and nFeature exact, percent.mt to 5.3e-15 | **the same 2,638 barcodes**; nCount and nFeature exact, percent.mt to 5.3e-15 |
+| VST per gene (13,714) | mean 5.0e-15 · variance 4.9e-15 · `variance.expected` 2.6e-13 · `variance.standardized` 2.6e-13, all relative | mean 5.0e-15 · variance 4.9e-15 · `variance.expected` 2.6e-13 · `variance.standardized` 2.6e-13, all relative |
+| Variable features | **1,999 of 2,000 shared** (the other is an exact tie at rank 2,000), rank Spearman 1.0000 | **1,999 of 2,000 shared** (the other is an exact tie at rank 2,000), rank Spearman 1.0000 |
+| PCA (10 dims) | matched \|r\| mean **0.9994**, min 0.9950, no reordering | matched \|r\| mean **0.9994**, min 0.9950, no reordering |
+| kNN graph | **52,760 on both** (2,638 × 20) | **52,760 on both** (2,638 × 20) |
+| Clusters | 9 vs 9 — **ARI 0.957**, concordance 0.983 (see Step 11) | 9 vs 9 — **ARI 0.957**, concordance 0.983 (see Step 11) |
+| Markers, where the clusters hold identical cells | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 4.9e-15, 5.3e-15 and 4.6e-14 respectively | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 6.4e-15, 6.7e-15 and 4.6e-14 respectively |
 
 That last row is the one to read carefully. Three clusters — B cells, dendritic
 cells and platelets — came out with exactly the same membership on both sides,
@@ -1106,11 +1111,12 @@ clustering, not of the DE code.
 
 Two notes on reading the report's marker table:
 
-- **`top10 by p` is not the right column to judge.** R's Wilcoxon p-values
-  underflow to exactly 0 for the strongest markers — between 40 and 302 genes
-  per cluster on this dataset — so Seurat's own top-10 ordering is decided by
-  its fold-change tie-break, not by p. `top10 by FC`, which both tools resolve
-  exactly, runs 8–10 of 10.
+- **`top10 by p` is not the right column to judge where p ties.** R's Wilcoxon
+  p-values underflow to exactly 0 for the strongest markers of three clusters on
+  this dataset — 3, 2 and 5 genes in clusters 1, 3 and 8 (the report's
+  `R ties@p=0` column), and none in the other six — so in those three clusters
+  Seurat's own top-10 ordering is decided by its fold-change tie-break, not by p.
+  `top10 by FC`, which both tools resolve exactly, runs 9–10 of 10.
 - Building this handoff found a real defect in `find_all_markers`: it was
   missing Seurat's `return.thresh = 0.01`, so it returned rows Seurat does not.
   It now applies the same filter and breaks p-value ties on descending

@@ -47,12 +47,12 @@ numbers rather than declaring success. A few of them:
 
 | Comparison | Result |
 |---|---|
-| Object model — `Cells`, `Layers`, `FetchData`, `Idents`, `Command` | 91 of 91 anchors exact, no tolerance |
-| Differential expression, all nine tests | all eight p-value tests reproduce Seurat's top 50 exactly; `avg_log2FC` to 1.8e-15 |
-| Anchors, RPCA | 649 of 649 of Seurat's v4 anchors, 30 of 30 v5 embedding PCs |
-| Moran's I on 36,602 Xenium cells | 1.6e-14, on a slide R cannot hold in memory |
-| Cell hashing against cross-species ground truth | 99.81 % call-concordant |
-| Label transfer, celseq2 → smartseq2 | with exact neighbours for the anchors, the same 2,654 anchors; 2,393 of 2,394 labels the same |
+| Object model — `Cells`, `Layers`, `FetchData`, `Idents`, `Command` | 91 of 91 anchors match, 82 of them compared with no tolerance |
+| Differential expression, all nine tests | all eight p-value tests reproduce Seurat's top 50 exactly; `avg_log2FC` to 1.8e-15 (exact against Seurat 6.0.1) |
+| Anchors, RPCA | 654 of 654 of Seurat's v4 anchors; 30 of 30 v5 embedding PCs (86e0df8, 25 Jul 2026, Seurat 5.5.1; not re-measured on 21 Dec) |
+| Moran's I on Xenium, 2,000-cell subset both tools can run | 1.6e-14; truecell also runs the full 36,602-cell slide, which R cannot hold in memory |
+| Cell hashing, `HTODemux` against Seurat on 39,842 raw barcodes | 99.81 % call-concordant (77 cells differ) |
+| Label transfer, celseq2 → smartseq2 | with exact neighbours for the anchors, 2,654 anchors on each side; 2,393 of 2,394 labels the same |
 
 The tutorials are not a demo. **They are how the defects were found** — dozens of
 them in this package, and one in Seurat. Each vignette says which bugs its

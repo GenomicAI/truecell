@@ -165,9 +165,9 @@ Not bugs; do not "fix" them, and do not report them as regressions.
   `find_clusters` is Seurat's optimiser and gives its labels on the same graph, but
   Seurat built for arm64 fuses a multiply-add that flips near-tied moves; truecell
   follows the x86_64 build. PBMC 3k's SNN graph is unaffected.
-- **Variable-feature selection jitters at the boundary.** 1,998 of 2,000 genes
-  shared on PBMC 3k; the two that swap sit at ranks ~1916–2016 where
-  standardized variances agree to three decimals.
+- **Variable-feature selection ties at the boundary.** 1,999 of 2,000 genes
+  shared on PBMC 3k; the other is an exact tie at rank 2,000 (HEMGN and GINS2
+  have identical counts), broken by R at its last bit.
 - **Anything with an RNG differs by its RNG and only by that.**
   `add_module_score` draws control genes at random (96.0 % phase concordance,
   Pearson ≥ 0.997 on the scores); `jack_straw` permutes.

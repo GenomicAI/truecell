@@ -94,8 +94,8 @@ fig = truecell.feature_plot(obj, ["CD3", "CD4", "CD8", "CD19"], assay="ADT",
                           reduction="umap", min_cutoff="q05", max_cutoff="q95", ncol=4)
 ```
 
-Verified against Seurat: CLR to 4.9e-15, WNN modality weights at Pearson 0.9838,
-cell-type labels 98.72 % concordant.
+Verified against Seurat (5.5.1 and 6.0.1): CLR to 4.9e-15, WNN modality weights at
+Pearson 0.9902, cell-type labels 99.58 % concordant.
 
 ---
 
@@ -152,8 +152,10 @@ singlets = obj.subset(cells=list(obj.meta_data.index[
     obj.meta_data["HTO_classification.global"] == "Singlet"]))
 ```
 
-99.81 % call-concordant with R Seurat's `HTODemux` on GSE108313, against
-cross-species doublet ground truth.
+99.81 % call-concordant with R Seurat's `HTODemux` on GSE108313 (77 of 39,842
+barcodes differ, on Seurat 5.5.1 and 6.0.1). That is agreement with Seurat's calls,
+not accuracy: the cross-species check is only a weak sanity check, since HTODemux
+calls 45 of the 997 species-mixed droplets Doublet.
 
 ---
 
@@ -187,7 +189,8 @@ active identity), `mixscape_class.global`, and `mixscape_class_p_ko`; per-gene
 bookkeeping goes to `obj.misc["mixscape"]`. It also **adds rows to `PRTB`**: a DE
 gene outside the signature's features gets its signature computed on the NT
 neighbours `calc_perturb_sig` stored in `obj.misc["calc_perturb_sig"]`, as
-Seurat's `GetMissingPerturb` does (THP-1: 2,000 → 4,193 genes). `mixscape_lda`
+Seurat's `GetMissingPerturb` does (THP-1: 2,000 → 4,191 genes in truecell on 21
+Dec; R's count was not printed that day). `mixscape_lda`
 computes such rows without storing them. Keep that `misc` record: without it a
 missing DE gene raises and `calc_perturb_sig` must be re-run.
 

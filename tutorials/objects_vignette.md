@@ -9,7 +9,7 @@ the Truecell equivalent and both outputs are shown side by side.
 > **Dataset:** PBMC 3k — 2,700 cells × 13,714 genes (10x Genomics), the same
 > object used in [the guided tutorial](pbmc3k_tutorial.md) and
 > [Tutorial T-dr](dimreduc_vignette.md). Auto-downloads (~24 MB).
-> **R reference:** Seurat 5.5.1 / SeuratObject 5.4.0 · **Python:** Truecell
+> **R reference:** Seurat 5.5.1 and 6.0.1 / SeuratObject 5.4.0 · **Python:** Truecell
 
 | Seurat | Truecell |
 |---|---|
@@ -37,7 +37,8 @@ the Truecell equivalent and both outputs are shown side by side.
 
 Almost nothing here is stochastic. Cell orders, layer names, matrix dimensions,
 key strings, non-zero counts and command names either match R exactly or they
-are wrong — **89 of the 91 anchors are compared with no tolerance at all**. The
+are wrong — **82 of the 91 anchors are compared with no tolerance at all**; the
+other nine are floats, compared at a relative tolerance (see below). The
 other tutorials have to argue about whether a 2 % gap is RNG or a bug; this one
 mostly does not have that conversation.
 
@@ -51,24 +52,32 @@ the right shape, full of exactly the right numbers, in the wrong order.
 
 ## Headline
 
-| Anchor | Result |
-|---|---|
-| **Anchors matching Seurat exactly** | **91 / 91** |
-| Cells — count and order (md5 of the barcode vector) | **identical** (`e9278a0983c2`) |
-| Features — count and order | **identical**, 13,714 |
-| Variable features — the shared 2,000-gene basis | **identical** (`fbd5a143114e`) |
-| Layers and their dimensions | `counts` 13714×2700 · `data` 13714×2700 · `scale.data` 2000×2700 — **all match** |
-| Assay key / PCA key | `rna_` / `PC_` — **match** |
-| Metadata columns | `orig.ident`, `nCount_RNA`, `nFeature_RNA` — **match** |
-| `nCount_RNA` total | **6,386,518** on both |
-| Identities (marker-gated) | T 1300 · Mono 788 · B 322 · Other 290 — **match** |
-| `WhichCells(idents = "T")` — count *and order* | **1,300**, identical vector |
-| `subset(idents = "Mono")` | **788** cells × 13,714 features — match |
-| `FetchData` — `CD3E` column total | **2,831.901591** on both |
-| **`split` → `JoinLayers` round trip** | **identity** — name, cell order and matrix all restored |
-| Command log | 5 entries, `NormalizeData.RNA` … `FindNeighbors.RNA.pca` — **match** |
-| PCA standard deviations | agree to ~4e-4 relative (randomized SVD vs `irlba`) |
-| kNN / SNN graph edges | `RNA_nn` **54,000** = 2,700 × 20 and `RNA_snn` **199,616** on both |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+The two R runs write byte-identical anchors.
+
+| Anchor | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| **Anchors matching Seurat exactly** | **91 / 91** | **91 / 91** |
+| Cells — count and order (md5 of the barcode vector) | **identical** (`e9278a0983c2`) | **identical** (`e9278a0983c2`) |
+| Features — count and order | **identical**, 13,714 | **identical**, 13,714 |
+| Variable features — the shared 2,000-gene basis | **identical** (`5b698eb6250c`) | **identical** (`5b698eb6250c`) |
+| Layers and their dimensions | `counts` 13714×2700 · `data` 13714×2700 · `scale.data` 2000×2700 — **all match** | `counts` 13714×2700 · `data` 13714×2700 · `scale.data` 2000×2700 — **all match** |
+| Assay key / PCA key | `rna_` / `PC_` — **match** | `rna_` / `PC_` — **match** |
+| Metadata columns | `orig.ident`, `nCount_RNA`, `nFeature_RNA` — **match** | `orig.ident`, `nCount_RNA`, `nFeature_RNA` — **match** |
+| `nCount_RNA` total | **6,386,518** on both | **6,386,518** on both |
+| Identities (marker-gated) | T 1300 · Mono 788 · B 322 · Other 290 — **match** | T 1300 · Mono 788 · B 322 · Other 290 — **match** |
+| `WhichCells(idents = "T")` — count *and order* | **1,300**, identical vector | **1,300**, identical vector |
+| `subset(idents = "Mono")` | **788** cells × 13,714 features — match | **788** cells × 13,714 features — match |
+| `FetchData` — `CD3E` column total | **2,831.901591** on both | **2,831.901591** on both |
+| **`split` → `JoinLayers` round trip** | **identity** — name, cell order and matrix all restored | **identity** — name, cell order and matrix all restored |
+| Command log | 5 entries, `NormalizeData.RNA` … `FindNeighbors.RNA.pca` — **match** | 5 entries, `NormalizeData.RNA` … `FindNeighbors.RNA.pca` — **match** |
+| PCA standard deviations / Σ\|PC_1\| | **identical** to the 6 decimals compared (6.873671 · 4.444094 · 3.842006 …; 15,682.743308) | **identical** to the 6 decimals compared (6.873671 · 4.444094 · 3.842006 …; 15,682.743308) |
+| kNN / SNN graph edges | `RNA_nn` **54,000** = 2,700 × 20 and `RNA_snn` **198,616** on both | `RNA_nn` **54,000** = 2,700 × 20 and `RNA_snn` **198,616** on both |
+
+The variable-feature digest (`7243d23599f1` on both sides on 18 Dec) and the
+`RNA_snn` count (199,616) moved with #165's vst loess, on both sides together.
+The digest published before that, `fbd5a143114e`, was already out of date.
 
 ---
 
@@ -254,14 +263,14 @@ Key(obj[["pca"]])            # "PC_"
 dim(Embeddings(obj[["pca"]]))   # 2700 20
 dim(Loadings(obj[["pca"]]))     # 2000 20
 round(Stdev(obj[["pca"]])[1:3], 4)
-# 6.9345 4.4608 3.8388
+# 6.8737 4.4441 3.8420
 
 Graphs(obj)                  # "RNA_nn" "RNA_snn"
 
 round(FetchData(obj, c("nCount_RNA", "CD3E", "PC_1"))[1:2, ], 6)
-#                  nCount_RNA     CD3E     PC_1
-# AAACATACAACCAC-1       2419 2.226555 4.563726
-# AAACATTGAGCTAC-1       4903 0.000000 0.247260
+#                  nCount_RNA     CD3E      PC_1
+# AAACATACAACCAC-1       2419 2.226555 -4.606047   (5.5.1: +4.606047)
+# AAACATTGAGCTAC-1       4903 0.000000 -0.167081   (5.5.1: +0.167081)
 ```
 
 </td>
@@ -273,14 +282,14 @@ G.key(obj.reductions["pca"])    # 'PC_'
 G.embeddings(obj.reductions["pca"]).shape   # (2700, 20)
 G.loadings(obj.reductions["pca"]).shape     # (2000, 20)
 np.round(G.stdev(obj.reductions["pca"])[:3], 4)
-# [6.9344 4.4608 3.8386]
+# [6.8737 4.4441 3.842 ]
 
 list(obj.graphs)                # ['RNA_nn', 'RNA_snn']
 
 G.fetch_data(obj, ["nCount_RNA", "CD3E", "PC_1"]).head(2)
 #                   nCount_RNA      CD3E      PC_1
-# AAACATACAACCAC-1      2419.0  2.226555 -4.549421
-# AAACATTGAGCTAC-1      4903.0  0.000000 -0.233127
+# AAACATACAACCAC-1      2419.0  2.226555 -4.606047
+# AAACATTGAGCTAC-1      4903.0  0.000000 -0.167081
 ```
 
 </td>
@@ -291,13 +300,14 @@ G.fetch_data(obj, ["nCount_RNA", "CD3E", "PC_1"]).head(2)
 `CD3E` agrees to the last digit shown — and to **2,831.901591** summed over all
 2,700 cells.
 
-`PC_1` does **not** agree, and should not: a principal component's sign is
-arbitrary, so R's `+4.563726` and truecell's `−4.549421` are the same axis pointed
-opposite ways. That is why the tutorial compares the *absolute* column sum
-across tools, and pins the exact value only *within* one tool — a fetched
-embedding column must be the object's own embedding column, whatever the two
-PCAs did. The residual magnitude difference (~0.1 %) is the randomized SVD
-against `irlba`, which is [T-dr's subject](dimreduc_vignette.md), not this one's.
+`PC_1`'s sign is not compared, and should not be: a principal component's sign
+is arbitrary. Seurat 6.0.1 returns `−4.606047` like truecell, while Seurat 5.5.1
+returns `+4.606047`, the same axis pointed the other way. That is why the
+tutorial compares the *absolute* column sum across tools, and pins the exact
+value only *within* one tool — a fetched embedding column must be the object's
+own embedding column, whatever the two PCAs did. The |PC_1| column sums now agree
+to six decimals (15,682.743308 on both sides); PCA fidelity itself is
+[T-dr's subject](dimreduc_vignette.md), not this one's.
 
 ---
 
@@ -422,7 +432,8 @@ model. Both were investigated and fixed in **PR #55**, and both are now exact:
   `k.param`. It now stores the directed graph — degree is exactly 20 for every
   cell and nnz is exactly 2,700 × 20 = **54,000**, matching Seurat.
 - The SNN dropped the self-edge Seurat keeps. It is now present on all 2,700
-  cells, and `RNA_snn` nnz is **199,616** on both sides.
+  cells, and `RNA_snn` nnz is **198,616** on both sides (199,616 before #165's
+  vst loess changed the variable-feature list).
 
 ![kNN degree distribution](figures_objects/py_03_nn_degree.png)
 
@@ -430,34 +441,37 @@ One wrinkle is worth keeping, because it made the comparison lie for a while
 after the fix had landed. `FindNeighbors` defaults to `nn.method = "annoy"`,
 which is *approximate*, while truecell's neighbour search is exact — so the two
 sides were building their graphs from different neighbour tables. That cost 182
-SNN edges (199,434 against 199,616) and read as a truecell defect. This tutorial's
-R script now pins `nn.method = "rann"` so both sides use exact neighbours, and
-the graphs agree. If you change the neighbour method on one side only, expect
-this anchor to move.
+SNN edges (199,434 against 199,616, on the variable-feature list of the time)
+and read as a truecell defect. This tutorial's R script now pins
+`nn.method = "rann"` so both sides use exact neighbours, and the graphs agree.
+If you change the neighbour method on one side only, expect this anchor to move.
 
 ---
 
 ## Parity — verified against R Seurat
 
-| Section | Anchors | Matching |
-|---|---|---|
-| `layers` (names, dims, nnz, sums, per-layer cells) | 21 | 21 |
-| `split_join` (the round trip) | 14 | 14 |
-| `ident_ops` (`WhichCells`, `RenameIdents`, `subset`) | 11 | 11 |
-| `idents` | 6 | 6 |
-| `fetch` (`FetchData`) | 6 | 6 |
-| `reductions` | 5 | 5 |
-| `variable_features` | 4 | 4 |
-| `features` · `cells` · `assay` | 4 each | 4 each |
-| `graphs` | 4 | 4 |
-| `meta` | 3 | 3 |
-| `shape` · `join_all_layers` | 2 each | 2 each |
-| `commands` | 1 | 1 |
-| **Total** | **91** | **91** |
+| Section | Anchors | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|---|
+| `layers` (names, dims, nnz, sums, per-layer cells) | 21 | 21 | 21 |
+| `split_join` (the round trip) | 14 | 14 | 14 |
+| `ident_ops` (`WhichCells`, `RenameIdents`, `subset`) | 11 | 11 | 11 |
+| `idents` | 6 | 6 | 6 |
+| `fetch` (`FetchData`) | 6 | 6 | 6 |
+| `reductions` | 5 | 5 | 5 |
+| `variable_features` | 4 | 4 | 4 |
+| `features` · `cells` · `assay` | 4 each | 4 each | 4 each |
+| `graphs` | 4 | 4 | 4 |
+| `meta` | 3 | 3 | 3 |
+| `shape` · `join_all_layers` | 2 each | 2 each | 2 each |
+| `commands` | 1 | 1 | 1 |
+| **Total** | **91** | **91** | **91** |
 
-Every anchor is an exact match; the only tolerances applied anywhere are on the
-two fields that read a PCA, and they are named explicitly in `FLOAT_TOLERANCES`
-rather than applied across the board. The `graphs` row was 2 of 4 when this
+Every anchor is an exact match. The nine float anchors are compared at a
+relative tolerance: 1e-6 for seven sums (counts, data and scale.data totals,
+`nCount_RNA` from metadata and from `fetch_data`, `nFeature_RNA`, `CD3E`), and wider ones for the two fields that
+read a PCA, named explicitly in `FLOAT_TOLERANCES` rather than applied across
+the board. All nine agree to the six decimals written, so the tolerances go
+unused. The `graphs` row was 2 of 4 when this
 tutorial was written — see [the two graph differences](#the-two-graph-differences-since-closed).
 
 ---

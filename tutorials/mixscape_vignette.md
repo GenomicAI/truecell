@@ -157,8 +157,10 @@ draws after `set.seed(1)`, so the fit is R's.
 
 Most DE genes are not among the 2,000 the signature was built on. Seurat's
 `GetMissingPerturb` computes their signature on the stored neighbours, and so
-does truecell, so `PRTB` grows from 2,000 genes to 4,193 in both tools, with the
-same rows in the same order and the same values.
+does truecell, so `PRTB` grows from 2,000 genes to 4,191 (truecell's count on 21
+Dec; the R script does not print R's, so that run did not re-check the rows). When
+truecell ported it (2f688d6, 19 Dec, before #165 moved the variable features) the
+4,193 rows were R's, in R's order and with the same values.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -172,7 +174,7 @@ obj <- RunMixscape(obj, assay = "PRTB",
         prtb.type = "KO")
 table(obj$mixscape_class.global)
 #     KO    NP    NT
-#   5109 13234  2386
+#   5106 13237  2386
 ```
 
 </td><td>
@@ -185,19 +187,26 @@ run_mixscape(obj, assay="PRTB", labels="gene",
         min_de_genes=5, iter_num=10,
         prtb_type="KO")
 obj.meta_data["mixscape_class.global"].value_counts()
-#  NP    13234
+#  NP    13237
 #  NT     2386
-#  KO     5109
+#  KO     5106
 ```
 
 </td></tr>
 </table>
 
-| Global class | Truecell | R Seurat |
-|---|---:|---:|
-| KO | 5,109 | 5,109 |
-| NP | 13,234 | 13,234 |
-| NT | 2,386 | 2,386 |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+
+| Global class | Truecell | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---:|---:|---:|
+| KO | 5,106 | 5,106 | 5,106 |
+| NP | 13,237 | 13,237 | 13,237 |
+| NT | 2,386 | 2,386 | 2,386 |
+
+These counts moved from 5,109 / 13,234 with #165's vst loess, which swapped two
+of the shared HVGs; both tools moved together. (Re-running the tutorial's Python
+at 2fd33ef without and with #165 merged in gives 5,109 and 5,106; the R script is
+unchanged and reads the HVG file, which changes only at #165.)
 
 The **per-guide knockout rate** is the headline: how often the edit actually took.
 Both tools sort the *same eleven* guides into "has a detectable phenotype" and the
@@ -205,14 +214,20 @@ Both tools sort the *same eleven* guides into "has a detectable phenotype" and t
 protein, not RNA, level (`CD86`, `PDCD1LG2`, `CMTM6` …), which is exactly why the
 original screen also measured protein.
 
-| gene | KO rate (both tools) |    | gene | KO rate (both tools) |
-|------|---:|---|------|---:|
-| SMAD4  | 0.82 | | IRF1 | 0.67 |
-| STAT2  | 0.79 | | BRD4 | 0.45 |
-| JAK2   | 0.78 | | SPI1 | 0.44 |
-| IFNGR2 | 0.75 | | CUL3 | 0.38 |
-| STAT1  | 0.75 | | MYC  | 0.24 |
-| IFNGR1 | 0.73 | | *(14 more)* | 0.00 |
+| gene | KO rate, Truecell | KO rate, Seurat 5.5.1 | KO rate, Seurat 6.0.1 |
+|------|---:|---:|---:|
+| SMAD4 | 0.82 | 0.82 | 0.82 |
+| STAT2 | 0.80 | 0.80 | 0.80 |
+| JAK2 | 0.78 | 0.78 | 0.78 |
+| STAT1 | 0.75 | 0.75 | 0.75 |
+| IFNGR2 | 0.75 | 0.75 | 0.75 |
+| IFNGR1 | 0.73 | 0.73 | 0.73 |
+| IRF1 | 0.67 | 0.67 | 0.67 |
+| BRD4 | 0.45 | 0.45 | 0.45 |
+| SPI1 | 0.44 | 0.44 | 0.44 |
+| CUL3 | 0.38 | 0.38 | 0.38 |
+| MYC | 0.24 | 0.24 | 0.24 |
+| *(14 more)* | 0.00 | 0.00 | 0.00 |
 
 The **perturbation-score density** for `IFNGR2` is the diagnostic for *why*
 Mixscape split a guide the way it did: NT controls and the NP escapers share the
@@ -271,24 +286,34 @@ Every cell, compared call-for-call against the Seurat reference on shared input 
 a shared variable-feature basis (`report_concordance()` reads the `r_calls.csv` the
 verify script writes):
 
-| Comparison | Agreement |
-|---|---:|
-| **Mixscape** global class (KO/NP/NT)       | **100.00 %** |
-| **Mixscape** full class (`<gene> KO`/`NP`) | **100.00 %** |
-| **MixscapeLDA** guide assignment           | **100.00 %** |
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
 
-Mixscape global — Truecell (rows) × R (cols):
+| Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---:|---:|
+| **Mixscape** global class (KO/NP/NT)       | **100.00 %** | **100.00 %** |
+| **Mixscape** full class (`<gene> KO`/`NP`) | **100.00 %** | **100.00 %** |
+| **MixscapeLDA** guide assignment           | 99.99 % (2 cells) | **100.00 %** |
+
+The two LDA cells on 5.5.1 are cells where Seurat 5.5.1 and 6.0.1 themselves
+assign different guides; truecell matches 6.0.1 on both.
+
+Mixscape global — Truecell (rows) × R (cols), the same on both Seurat versions:
 
 |          | R KO | R NP | R NT |
 |---|---:|---:|---:|
-| **KO** | 5,109 |     0 |     0 |
-| **NP** |     0 | 13,234 |    0 |
+| **KO** | 5,106 |     0 |     0 |
+| **NP** |     0 | 13,237 |    0 |
 | **NT** |     0 |     0 | 2,386 |
 
-**Every step is Seurat's.** On the same counts, `PRTB` has R's 4,193 rows with the
-same values, every guide has R's DE-gene count, every one of the 20,729 cells gets
-R's Mixscape call with a KO posterior within 1e-13 of R's, and the LDA assigns
-every cell as `MixscapeLDA` does, with posteriors within 1e-10.
+**Every step is Seurat's.** On the same counts, every one of the 20,729 cells gets
+R's Mixscape call, and the LDA assigns every cell as `MixscapeLDA` does on Seurat
+6.0.1. `PRTB` grows to 4,191 rows (truecell's count; the R script does not print
+R's, so this run did not re-check the rows against R's). Not re-measured on 21 Dec,
+because `r_calls.csv` holds the labels only: KO posteriors within 1e-13 of R's
+(2fd33ef, 19 Dec, Seurat 6.0.1 as its test header records), and every guide's
+DE-gene count equal to R's, and LDA posteriors within 1e-10 (2f688d6, 19 Dec; the commit
+records no Seurat version, most likely 6.0.1, on which the R references were
+re-baselined in 38f39e3, 18 Dec).
 
 The mixture is `normalmixEM` as `RunMixscape` calls it: the NP component pinned at
 the NT cells' mean and SD, the ECM updates, a posterior from the likelihood ratio

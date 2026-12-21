@@ -11,8 +11,8 @@ because subclassing `scipy.sparse` is a well-known trap. Everything you reach
 through [the generics](generics.md) behaves the same either way.
 
 The object model is checked against Seurat anchor by anchor in
-[The Object Model Itself](../tutorials/objects_vignette.md) — 91 of 91 exact, no
-tolerance.
+[The Object Model Itself](../tutorials/objects_vignette.md) — 91 of 91
+match, 82 of them compared with no tolerance.
 
 ## The top-level object
 
