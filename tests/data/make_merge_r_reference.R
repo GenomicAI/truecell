@@ -11,8 +11,8 @@
 #
 # Also recorded: repeated cell names, add.cell.ids, a feature-metadata column
 # two objects both have, images of two objects with the same project, an
-# SCTransform assay that one or both objects have, and FindMarkers on a protein
-# assay only the second object has.
+# SCTransform assay that one or both objects have, and FindMarkers, DoHeatmap and
+# CalcPerturbSig on a protein assay only the second object has.
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -149,6 +149,32 @@ out$markers <- list(
   x_py = list(wilcox = markers("x", c("p", "y"), "wilcox")),
   stopped = list(p_x = stopped("p", "x"), x_p = stopped("x", "p"), p_rest = stopped("p", NULL)),
   all_clusters = I(unique(as.character(every$cluster))), all_warnings = I(all.warned))
+
+# DoHeatmap draws the assay's cells and stops for a cell the assay lacks.
+# CalcPerturbSig stops when the assay lacks one of the object's cells, and runs
+# once the object is cut down to the assay's cells. The embedding and the guide
+# labels follow each cell's number in the merge.
+proteins <- rownames(raised)
+drawn <- suppressWarnings(DoHeatmap(both, features = proteins, assay = "ADT", slot = "data"))$data
+drawn <- drawn[!is.na(drawn$Expression), ]
+k <- seq_len(ncol(both))
+emb <- cbind(emb_1 = (k * 37) %% 101 / 10, emb_2 = (k * k * 13) %% 97 / 10 + k / 1000)
+rownames(emb) <- colnames(both)
+both[["emb"]] <- CreateDimReducObject(embeddings = emb, key = "emb_", assay = "RNA")
+both$guide <- ifelse(k %% 2 == 1, "NT", "KO")
+perturb <- function(o) CalcPerturbSig(o, assay = "ADT", features = proteins, gd.class = "guide",
+                                      nt.cell.class = "NT", reduction = "emb", ndims = 2,
+                                      num.neighbors = 5, verbose = FALSE)
+prtb <- perturb(subset(both, cells = colnames(pr)))[["PRTB"]]
+out$plots <- list(
+  heatmap_cells = I(sort(unique(as.character(drawn$Cell)))),
+  heatmap_groups = I(levels(droplevels(drawn$Identity))),
+  heatmap_stopped = tryCatch({
+    DoHeatmap(both, features = proteins, assay = "ADT", slot = "data", cells = colnames(both)[c(1, 30)])
+    "" }, error = conditionMessage),
+  perturb_stopped = tryCatch({ perturb(both); "" }, error = conditionMessage),
+  prtb_cells = I(colnames(prtb)), prtb_features = I(rownames(prtb)),
+  prtb = unname(as.matrix(GetAssayData(prtb, layer = "data"))))
 
 write_json(out, file.path(here, "merge_r_reference.json"), digits = NA, auto_unbox = TRUE)
 cat("wrote merge_r_reference.json\n")

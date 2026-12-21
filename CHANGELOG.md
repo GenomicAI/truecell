@@ -884,6 +884,16 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   `cell_names`, which used to be read by position. On such a merge with v3
   assays, `subset` keeps the cells and features each assay has, as it does for
   v5, and an object split or subset until an assay has no cells merges again.
+- **`do_heatmap` and `calc_perturb_sig` read the cells they name on such an assay
+  (#189).** Both took positions from the object's cell list. `do_heatmap` drew
+  other cells' values, or stopped with an `IndexError`; it now draws the assay's
+  cells by default, as Seurat's `DoHeatmap` does, finds `cells` by name, and
+  raises for a cell the layer lacks, where Seurat stops too. `calc_perturb_sig`
+  found neighbours at other cells' places in the reduction. It now finds each cell
+  by name in the layer and the reduction, and, as `CalcPerturbSig` does, stops
+  when either lacks one of the object's cells; on the object cut down to the
+  assay's cells it gives Seurat's signature. Ordinary objects draw and compute as
+  before.
 - **`prep_sct_find_markers` skipped when it should not, and `subset` left the SCT
   models stale.** The skip rule was Seurat 5.5.1's: it skipped whenever every stored
   depth was above the observed minimum, which is the state after a subset removes the

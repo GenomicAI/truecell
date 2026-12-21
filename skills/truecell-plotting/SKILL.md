@@ -100,7 +100,9 @@ its own range.
 
 `do_heatmap` reads `scale.data` by default, so the genes you pass must have been
 scaled. If your heatmap is empty, that is usually why: `scale_data` defaults to
-the variable features, and your marker list may reach outside them.
+the variable features, and your marker list may reach outside them. It draws the
+assay's cells, as `DoHeatmap` does: after a merge, a protein assay only one object
+had covers only that object's cells, and `cells` must be among them.
 
 ```python
 truecell.scale_data(obj, features=list(set(truecell.generics.variable_features(obj)) | set(genes)))

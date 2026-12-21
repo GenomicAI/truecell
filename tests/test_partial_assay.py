@@ -1,9 +1,10 @@
-"""find_markers on an assay that holds only some of the object's cells (#189).
+"""Functions on an assay that holds only some of the object's cells (#189).
 
 `merge` keeps an assay only one object has, over that object's cells.
-find_markers took column positions from the object's cell list, so on such an
-assay it compared other cells than the ones asked for, or ran off the end, and a
-group with no cells in the assay could get a full table.
+find_markers, do_heatmap and calc_perturb_sig took column positions from the
+object's cell list, so on such an assay they read other cells than the ones
+asked for, or ran off the end, and a group with no cells in the assay could get
+a full table. subset, and merging again, failed on such v3 assays.
 
 Checked against Seurat 6.0.1: `tests/data/make_merge_r_reference.R` merged 25
 cells without a protein assay and 80 with one, in that order. The numbers for
@@ -29,7 +30,8 @@ from truecell.lazy import write_lazy_matrix
 from truecell.markers import _TESTS
 
 DATA = Path(__file__).parent / "data"
-R = json.loads((DATA / "merge_r_reference.json").read_text())["markers"]
+REFERENCE = json.loads((DATA / "merge_r_reference.json").read_text())
+R, PLOTS = REFERENCE["markers"], REFERENCE["plots"]
 PROTEINS = [f"P{i}" for i in range(1, 7)]
 EVERY = {"assay": "ADT", "logfc_threshold": 0, "min_pct": 0}
 
@@ -295,3 +297,137 @@ def test_a_layer_with_its_own_cells_is_read_by_its_own_names(layer, test):
                                          if test != "deseq2" else
                                          rf"20 of the 50 cells compared are not in the {what}"):
         tc.find_markers(obj, "x", "z", test_use=test, **EVERY)
+
+
+# do_heatmap and calc_perturb_sig ------------------------------------------------
+
+
+def _scaled(obj):
+    tc.scale_data(obj, assay="ADT", features=PROTEINS)
+    return obj
+
+
+def _heatmap(obj, **kwargs):
+    """The values drawn, a column per cell, and the group labels on the bar."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    fig = tc.do_heatmap(obj, PROTEINS, assay="ADT", **kwargs)
+    try:
+        return (np.asarray(fig.axes[1].images[0].get_array()),
+                [text.get_text() for text in fig.axes[0].texts])
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_do_heatmap_draws_the_assays_cells(order, use_v5):
+    """Seurat draws the 80 cells with the protein, in groups x, y and z."""
+    assert sorted(PLOTS["heatmap_cells"]) == sorted(R["cells_with"])
+    values, groups = _heatmap(_scaled(_merged(order, use_v5)))
+    want, _ = _heatmap(_scaled(_merged("alone", use_v5)))
+    assert values.shape == (len(PROTEINS), 80)
+    np.testing.assert_array_equal(values, want)
+    assert groups == PLOTS["heatmap_groups"]
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_do_heatmap_finds_the_cells_asked_for_by_name(order, use_v5):
+    cells = R["cells_with"][::-3]
+    values, _ = _heatmap(_scaled(_merged(order, use_v5)), cells=cells)
+    want, _ = _heatmap(_scaled(_merged("alone", use_v5)), cells=cells)
+    assert values.shape == (len(PROTEINS), len(cells))
+    np.testing.assert_array_equal(values, want)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_do_heatmap_stops_for_a_cell_without_the_assay(order, use_v5):
+    assert "subscript out of bounds" in PLOTS["heatmap_stopped"]
+    cells = [R["cells_with"][0], R["cells_without"][3], R["cells_with"][9]]
+    with pytest.raises(ValueError, match=r"1 of the cells to draw are not in layer "
+                                         r"'scale.data' of assay 'ADT', which holds 80 "
+                                         r"of the object's 105 cells: \['R004'\]"):
+        _heatmap(_scaled(_merged(order, use_v5)), cells=cells)
+
+
+def test_do_heatmap_reads_a_layer_by_its_own_cell_names():
+    obj = _scaled(_merged("alone"))
+    want, _ = _heatmap(obj)
+    old = obj.assays["ADT"]
+    backwards = list(reversed(old.cells()))
+    obj.assays["ADT"] = tc.Assay5(
+        layers={name: old.layer_data(name, cells=backwards if name == "scale.data" else None)
+                for name in old.layers},
+        feature_names=old.features(), cell_names=old.cells(),
+        layer_cells={name: backwards if name == "scale.data" else old.cells()
+                     for name in old.layers})
+    got, _ = _heatmap(obj)
+    np.testing.assert_array_equal(got, want)
+
+
+def test_do_heatmap_refuses_an_assay_named_unlike_the_object():
+    obj = _merged("alone")
+    obj.assays["ADT"] = tc.create_assay5_object(
+        counts=obj.assays["ADT"].layer_data("counts"), feature_names=PROTEINS,
+        cell_names=[f"cell_{i}" for i in range(80)])
+    with pytest.raises(ValueError, match=r"Assay 'ADT' has cells the object does not: "
+                                         r"\['cell_0'"):
+        _heatmap(obj, layer="counts")
+
+
+def _screen(obj):
+    """Seurat's embedding and guide labels, both following the cell's number."""
+    number = {c: k + 1 for k, c in enumerate(R["cells_without"] + R["cells_with"])}
+    k = np.array([number[c] for c in obj.cell_names()], dtype=float)
+    obj.reductions["emb"] = tc.DimReduc(
+        cell_embeddings=np.c_[(k * 37) % 101 / 10, (k * k * 13) % 97 / 10 + k / 1000],
+        cell_names=obj.cell_names(), key="emb_")
+    obj.meta_data["guide"] = ["NT" if number[c] % 2 else "KO" for c in obj.cell_names()]
+    return obj
+
+
+def _signature(obj):
+    tc.calc_perturb_sig(obj, assay="ADT", features=PROTEINS, labels="guide",
+                        reduction="emb", ndims=2, num_neighbors=5)
+    prtb = obj.assays["PRTB"]
+    return prtb.cells(), np.asarray(prtb.layer_data("data").todense())
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_calc_perturb_sig_stops_as_seurat_does_then_runs_on_the_assays_cells(order, use_v5):
+    assert "subscript out of bounds" in PLOTS["perturb_stopped"]
+    merged = _screen(_merged(order, use_v5))
+    with pytest.raises(ValueError, match=r"needs every cell of the object in layer 'data' of "
+                                         r"assay 'ADT', as Seurat's CalcPerturbSig does\. It "
+                                         r"lacks 25 of the 105: \['R001'"):
+        _signature(merged)
+    cells, values = _signature(merged.subset(cells=R["cells_with"]))
+    assert cells == PLOTS["prtb_cells"]
+    np.testing.assert_allclose(values, np.asarray(PLOTS["prtb"]), rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("backwards", ["layer", "reduction"])
+def test_calc_perturb_sig_finds_cells_by_name(backwards):
+    """An assay layer or a reduction may hold the cells in its own order."""
+    want = _signature(_screen(_merged("alone")))
+    obj = _screen(_merged("alone"))
+    if backwards == "layer":
+        obj = _screen(_with_layer_over("data", R["cells_with"]))
+    else:
+        emb = obj.reductions["emb"]
+        obj.reductions["emb"] = tc.DimReduc(cell_embeddings=emb.cell_embeddings[::-1],
+                                            cell_names=emb.cells()[::-1], key="emb_")
+    got = _signature(obj)
+    assert got[0] == want[0]
+    np.testing.assert_array_equal(got[1], want[1])
+
+
+def test_calc_perturb_sig_stops_for_a_reduction_without_every_cell():
+    obj = _screen(_merged("alone"))
+    emb = obj.reductions["emb"]
+    obj.reductions["emb"] = tc.DimReduc(cell_embeddings=emb.cell_embeddings[:70],
+                                        cell_names=emb.cells()[:70], key="emb_")
+    with pytest.raises(ValueError, match=r"in reduction 'emb'.* It lacks 10 of the 80"):
+        _signature(obj)
