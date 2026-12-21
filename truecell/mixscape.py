@@ -765,6 +765,14 @@ def _split_groups(seurat, split_by: Optional[str], cells) -> list[np.ndarray]:
     if split_by is None:
         return [np.arange(n)]
     vals = _aligned_meta(seurat, split_by, cells)
+    blank = pd.isna(vals)
+    if blank.any():
+        # Those cells would be in no group, and their signature left unset.
+        raise ValueError(
+            f"Metadata column {split_by!r} has no value for {int(blank.sum())} of the "
+            f"{n} cells, as Seurat finds too (\"Cannot find the following identities in "
+            "the object: NA\"). Fill it in, or subset to the cells that have one."
+        )
     groups = []
     for level in pd.unique(vals):
         groups.append(np.where(vals == level)[0])

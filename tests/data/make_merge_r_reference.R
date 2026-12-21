@@ -157,6 +157,10 @@ out$markers <- list(
 proteins <- rownames(raised)
 drawn <- suppressWarnings(DoHeatmap(both, features = proteins, assay = "ADT", slot = "data"))$data
 drawn <- drawn[!is.na(drawn$Expression), ]
+# The cells in the order drawn, and each protein's value in them; drawn$Cell also
+# holds the blank columns between groups, which have no value.
+shown <- levels(drawn$Cell)[levels(drawn$Cell) %in% as.character(drawn$Cell)]
+value <- tapply(drawn$Expression, list(as.character(drawn$Feature), as.character(drawn$Cell)), sum)
 k <- seq_len(ncol(both))
 emb <- cbind(emb_1 = (k * 37) %% 101 / 10, emb_2 = (k * k * 13) %% 97 / 10 + k / 1000)
 rownames(emb) <- colnames(both)
@@ -167,8 +171,8 @@ perturb <- function(o) CalcPerturbSig(o, assay = "ADT", features = proteins, gd.
                                       num.neighbors = 5, verbose = FALSE)
 prtb <- perturb(subset(both, cells = colnames(pr)))[["PRTB"]]
 out$plots <- list(
-  heatmap_cells = I(sort(unique(as.character(drawn$Cell)))),
-  heatmap_groups = I(levels(droplevels(drawn$Identity))),
+  heatmap_cells = I(shown), heatmap_values = unname(value[proteins, shown]),
+  heatmap_levels = I(levels(drawn$Identity)),
   heatmap_stopped = tryCatch({
     DoHeatmap(both, features = proteins, assay = "ADT", slot = "data", cells = colnames(both)[c(1, 30)])
     "" }, error = conditionMessage),

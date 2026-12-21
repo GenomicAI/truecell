@@ -320,14 +320,21 @@ def _heatmap(obj, **kwargs):
 
 @pytest.mark.parametrize("use_v5", [True, False])
 @pytest.mark.parametrize("order", ["first", "second"])
-def test_do_heatmap_draws_the_assays_cells(order, use_v5):
-    """Seurat draws the 80 cells with the protein, in groups x, y and z."""
-    assert sorted(PLOTS["heatmap_cells"]) == sorted(R["cells_with"])
-    values, groups = _heatmap(_scaled(_merged(order, use_v5)))
+def test_do_heatmap_draws_seurats_cells_and_values(order, use_v5):
+    """The 80 cells with the protein, by group, each group in the assay's order."""
+    values, groups = _heatmap(_merged(order, use_v5), layer="data")
+    np.testing.assert_allclose(values, np.asarray(PLOTS["heatmap_values"]), rtol=1e-10)
+    # Seurat also labels "p", which has no cell here, over an empty gap.
+    assert groups == ["x", "y", "z"] == PLOTS["heatmap_levels"][1:]
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_do_heatmap_draws_what_the_assay_alone_draws(order, use_v5):
+    values, _ = _heatmap(_scaled(_merged(order, use_v5)))
     want, _ = _heatmap(_scaled(_merged("alone", use_v5)))
     assert values.shape == (len(PROTEINS), 80)
     np.testing.assert_array_equal(values, want)
-    assert groups == PLOTS["heatmap_groups"]
 
 
 @pytest.mark.parametrize("use_v5", [True, False])
@@ -422,6 +429,17 @@ def test_calc_perturb_sig_finds_cells_by_name(backwards):
     got = _signature(obj)
     assert got[0] == want[0]
     np.testing.assert_array_equal(got[1], want[1])
+
+
+def test_calc_perturb_sig_stops_for_a_split_with_no_value():
+    """As after a merge where only one object had the column. Seurat stops with
+    "Cannot find the following identities in the object: NA"; the cells used to
+    get a signature of 0."""
+    obj = _screen(_merged("alone"))
+    obj.meta_data["replicate"] = [None if i % 4 == 0 else f"r{i % 2}" for i in range(80)]
+    with pytest.raises(ValueError, match=r"'replicate' has no value for 20 of the 80 cells"):
+        tc.calc_perturb_sig(obj, assay="ADT", features=PROTEINS, labels="guide",
+                            reduction="emb", ndims=2, num_neighbors=5, split_by="replicate")
 
 
 def test_calc_perturb_sig_stops_for_a_reduction_without_every_cell():
