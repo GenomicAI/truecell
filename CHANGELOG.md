@@ -321,6 +321,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the fix). `read_10x_h5` already followed Seurat. Files with genes and
   protein together are divided as before.
 
+- **Callers and a message left behind by #298 and #242 (#309).** No result changes.
+  - `tutorials/generate_multimodal_plots.py` called `truecell.plotting._get_embedding`
+    with two arguments; #298 made its third, `function`, required, so the script raised
+    `TypeError` at figure 04 and figures 04 to 10 could not be redrawn. Figures 04 and
+    09 are now drawn by `protein_vs_rna` and `wnn_vs_rna_umap`, which pass it, and the
+    test suite draws both on a small object. A test also checks that every
+    `_get_embedding` call in `tutorials/` passes each required argument.
+  - `_embedding_rows` (behind `fetch_data` and `as_anndata`) indexed the embedding with
+    a `list[int | None]`, two mypy errors. It now uses an integer array with -1 for a
+    missing cell; `mypy truecell` is back to 4 errors in 2 files.
+  - `project_data`'s refusal of a UMAP run on other cells than the sketch's advised
+    `run_umap(sketch)`, which raises since #242, as Seurat's `RunUMAP` does without
+    `dims`, `graph`, `features` or `nn.name`. It now advises
+    `run_umap(sketch, dims=...)`.
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran

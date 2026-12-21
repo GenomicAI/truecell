@@ -29,7 +29,9 @@ from truecell.reduction import run_pca  # noqa: E402
 from truecell.plotting import dim_plot, hue_pal, vln_plot  # noqa: E402
 from truecell._utils import ident_sort_key
 from tutorials.cbmc_citeseq_tutorial import CELL_TYPES, annotate_cells, run_wnn  # noqa: E402
-from tutorials.generate_multimodal_plots import _group_panel, adt_weight_violins  # noqa: E402
+from tutorials.generate_multimodal_plots import (
+    _group_panel, adt_weight_violins, protein_vs_rna, wnn_vs_rna_umap,
+)
 
 TUTORIALS = Path(__file__).resolve().parent.parent / "tutorials"
 
@@ -188,6 +190,48 @@ def test_modality_weight_plots_as_a_metadata_feature():
     # The violin must span the real weight spread, not collapse to a point.
     lo, hi = fig.axes[0].get_ylim()
     assert hi > lo
+
+
+def test_protein_vs_rna_and_wnn_vs_rna_figures_draw():
+    """Figures 04 and 09 read embeddings through plotting._get_embedding.
+
+    #298 gave _get_embedding a required ``function`` argument; the script's
+    two-argument calls raised TypeError at figure 04, so figures 04 to 10 could
+    not be redrawn.
+    """
+    import matplotlib.pyplot as plt
+
+    from truecell.umap import run_umap
+
+    obj, n = _wnn_ready_object()
+    run_wnn(obj, rna_dims=range(10), resolution=1.0)
+    run_umap(obj, dims=range(10), seed=42)
+    obj.meta_data["protein_celltype"] = ["x" if i < n // 2 else "y" for i in range(n)]
+
+    fig = protein_vs_rna(obj, [("prot0", "g0"), ("prot1", "g1")])
+    assert len([ax for ax in fig.axes if ax.get_title()]) == 4
+    plt.close(fig)
+
+    fig = wnn_vs_rna_umap(obj)
+    assert [ax.get_title() for ax in fig.axes] == ["RNA-only UMAP", "WNN joint UMAP"]
+    plt.close(fig)
+
+
+def test_tutorial_scripts_call_get_embedding_with_its_required_arguments():
+    """No test runs the figure scripts end to end, so check their calls here."""
+    import inspect
+
+    from truecell.plotting import _get_embedding
+
+    required = [p for p in inspect.signature(_get_embedding).parameters.values()
+                if p.default is inspect.Parameter.empty]
+    short = []
+    for path in sorted(TUTORIALS.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_get_embedding"
+                    and len(node.args) + len(node.keywords) < len(required)):
+                short.append(f"{path.name}:{node.lineno}")
+    assert short == []
 
 
 def test_group_panel_colours_labels_consistently():
