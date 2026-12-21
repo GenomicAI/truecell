@@ -295,6 +295,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`integrate_layers(method="cca" | "rpca", assay=...)` integrates the assay named**
+  (#303). The anchors were found in the active assay whatever `assay` said: the
+  anchor features and the anchor search read the active assay, while RPCA's
+  per-batch rescaling (#234) wrote the assay named, which was then never read. With
+  `RNA` active, `assay="RNA2"` integrated `RNA`, and RPCA warned that most anchor
+  features were not in `scale.data`. Seurat's `IntegrateLayers` hands
+  `object[[assay]]` to `CCAIntegration` and `RPCAIntegration`. Now each batch reads
+  the assay named, and the result is the one given by making that assay active
+  first, as it is in Seurat 6.0.1. An assay the object does not have now raises a
+  `KeyError` that names the assays it has, for both methods; before, CCA silently
+  integrated the active assay and RPCA raised a bare `KeyError`. Calls without
+  `assay`, and Harmony, are unchanged.
 - **BREAKING: `find_transfer_anchors` follows Seurat's `FindTransferAnchors` step
   for step** (#172). The query was scaled with its own means and SDs, both
   datasets were L2-normalised per cell before the PCA, and the anchor filter ran
