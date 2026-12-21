@@ -76,7 +76,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `Key` | `KeyMixin` |  |
 | `Key<-` | `KeyMixin` |  |
 | `LeverageScore` | `leverage_score` |  |
-| `Load10X_Spatial` | `load_visium` |  |
+| `Load10X_Spatial` | `load_visium` | every feature goes into one counts layer, in file order, whatever its type; Seurat keeps one layer per feature type |
 | `LoadNanostring` | `load_cosmx` |  |
 | `LoadVizgen` | `load_merscope` |  |
 | `LoadXenium` | `load_xenium` |  |

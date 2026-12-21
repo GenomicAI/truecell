@@ -609,7 +609,8 @@
   },
   "Load10X_Spatial": {
    "status": "ported",
-   "truecell": "load_visium"
+   "truecell": "load_visium",
+   "note": "every feature goes into one counts layer, in file order, whatever its type; Seurat keeps one layer per feature type"
   },
   "LoadAkoya": {
    "status": "planned",
