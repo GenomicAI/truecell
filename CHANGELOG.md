@@ -1170,6 +1170,20 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   now matters in graph mode, as in Seurat: one umap-learn cannot compute on
   the component centroids, such as `"correlation"` with isolated cells or
   `"mahalanobis"`, raises where it used to be ignored.
+- **`run_umap(graph=...)` passes the graph as given as UMAP's data (#307).** The
+  data was the symmetrized graph, `max(G, Gᵀ)`. Seurat 6.0.1's `RunUMAP.Graph`
+  zeroes the diagonal and passes the graph with no symmetrization
+  (`diag(object) <- 0; data <- object`), and so does `run_umap` now. The data is
+  used only to place the components of a graph with more than twice
+  `n_components` of them, from their centroids. With the default `cosine` metric
+  nothing changes, because those centroids are all at distance 1 from each
+  other; on a symmetric graph, such as an SNN graph or `wsnn`, nothing changes
+  either. On an asymmetric graph, such as a kNN graph, with another metric the
+  layout moves: on nine asymmetric 40-cell blocks with `metric="euclidean"`,
+  Seurat's `RunUMAP.Graph` code through reticulate (with the two argument fixes
+  umap-learn 0.5.12 needs, 200 epochs, and the graph laid out symmetrized as
+  `run_umap` still does, #274) was up to 23.9 away from `run_umap` before and is
+  now within 4e-15 after centring.
 
 ## [2.2.0] - 2026-12-06
 
