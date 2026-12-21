@@ -54,8 +54,15 @@ def run_umap(
     n_components   : output dimensions (2 for visualization)
     n_neighbors    : UMAP n_neighbors (Seurat default 30)
     min_dist       : UMAP min_dist (Seurat default 0.3)
-    metric         : distance for the neighbour search, reduction mode only.
-                     ``"cosine"``, Seurat's default.
+    metric         : distance for the neighbour search in reduction mode, and,
+                     in graph mode, between the centroids of the graph's
+                     separate components when they are laid out, as
+                     ``RunUMAP.Graph`` uses it. ``"cosine"``, Seurat's default.
+                     In graph mode it is used only when the graph has more
+                     than twice ``n_components`` components (isolated cells
+                     count); metrics umap-learn cannot compute on such
+                     centroids, such as ``"correlation"`` with isolated cells
+                     or ``"mahalanobis"``, then raise, as they do in Seurat.
     reduction_name : storage key in seurat.reductions
     reduction_key  : prefix for the dimension names. ``None`` makes it from
                      ``reduction_name`` the way Seurat's ``Key()`` does, so
@@ -77,7 +84,7 @@ def run_umap(
                "; Seurat has no default dims for RunUMAP.")
         )
     if graph is not None:
-        coords = _umap_from_graph(seurat, graph, n_components, min_dist, seed)
+        coords = _umap_from_graph(seurat, graph, n_components, min_dist, seed, metric)
         seurat.reductions[reduction_name] = DimReduc(
             cell_embeddings=coords,
             assay_used=assay_name,
@@ -93,8 +100,10 @@ def run_umap(
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
 
+    from .neighbors import _dims_columns, _require_object_order
+
+    _require_object_order(seurat, reduction, "run_umap")
     embeddings = seurat.reductions[reduction].cell_embeddings  # (cells × n_dims)
-    from .neighbors import _dims_columns
 
     columns = _dims_columns(dims, embeddings.shape[1], "run_umap")
     if len(columns) < n_components:
@@ -129,6 +138,7 @@ def _umap_from_graph(
     n_components: int,
     min_dist: float,
     seed: int,
+    metric: str = "cosine",
 ) -> np.ndarray:
     """Embed a precomputed affinity graph with UMAP's simplicial_set_embedding."""
     from sklearn.utils import check_random_state
@@ -150,8 +160,15 @@ def _umap_from_graph(
     mat = mat.maximum(mat.T)
 
     a, b = find_ab_params(1.0, min_dist)
+    # The graph is also the data, as in RunUMAP.Graph (`data <- object`). With
+    # more components than twice n_components, umap-learn lays the components
+    # out from their centroids in `data`; given no data it guessed them with
+    # numpy's global random state, so `seed` did not fix the result (#200).
+    # A copy: `tocoo()` shares its values with `mat`, and umap-learn zeroes
+    # weak edges of `graph` in place before it takes the centroids, which
+    # Seurat computes from the unpruned graph.
     coords, _ = simplicial_set_embedding(
-        data=None,
+        data=mat.copy(),
         graph=mat.tocoo(),
         n_components=n_components,
         initial_alpha=1.0,
@@ -162,7 +179,7 @@ def _umap_from_graph(
         n_epochs=200,
         init="spectral",
         random_state=check_random_state(seed),
-        metric="euclidean",
+        metric=metric,
         metric_kwds={},
         densmap=False,
         densmap_kwds={},

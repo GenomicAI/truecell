@@ -199,19 +199,24 @@ find_multi_modal_neighbors(seurat, reduction_list=("pca", "apca"), dims_list=Non
 find_markers(seurat, ident_1, ident_2=None, assay=None, layer=None, test_use="wilcox",
              only_pos=False, min_pct=0.01, logfc_threshold=0.1, features=None,
              latent_vars=None, sample_col=None, max_cells_per_ident=None,
-             random_seed=1) -> pd.DataFrame
+             random_seed=1, fc_layer="data") -> pd.DataFrame
 find_all_markers(seurat, assay=None, layer=None, test_use="wilcox", only_pos=False,
                  min_pct=0.01, logfc_threshold=0.1, sample_col=None,
-                 max_cells_per_ident=None, random_seed=1, return_thresh=0.01) -> pd.DataFrame
+                 max_cells_per_ident=None, random_seed=1, return_thresh=0.01,
+                 fc_layer="data") -> pd.DataFrame
 find_conserved_markers(seurat, ident_1, grouping_var, ident_2=None, assay=None,
                        layer=None, test_use="wilcox", only_pos=False, min_pct=0.01,
-                       logfc_threshold=0.1, features=None) -> pd.DataFrame
+                       logfc_threshold=0.1, features=None, fc_layer="data") -> pd.DataFrame
 aggregate_expression(seurat, group_by="ident", assays=None, features=None,
                      layer="counts", return_object=False,
                      normalization_method="LogNormalize", scale_factor=10000.0)
 ```
 
 `test_use`: `wilcox` · `t` · `bimod` · `LR` · `negbinom` · `poisson` · `mast` · `deseq2` · `roc`.
+
+`layer` is the layer tested (Seurat's `slot`; `negbinom`, `poisson` and `deseq2`
+always test `counts`). `fc_layer` is Seurat's `fc.slot`: the fold change and
+`pct.1`/`pct.2` come from it, `data` by default, whatever `layer` says.
 
 `PrepSCTFindMarkers` → `prep_sct_find_markers(obj, assay="SCT")`. Required before
 `find_markers` on an SCT assay carrying **more than one** model (several objects

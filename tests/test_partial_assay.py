@@ -6,6 +6,13 @@ object's cell list, so on such an assay they read other cells than the ones
 asked for, or ran off the end, and a group with no cells in the assay could get
 a full table. subset, and merging again, failed on such v3 assays.
 
+run_pca, run_ica, run_spca and glm_pca named the rows of a reduction on such an
+assay with the object's cells, and stopped (#295). They now name them with the
+layer's, as Seurat's RunPCA does; subset, fetch_data, as_anndata and dim_heatmap
+find a
+reduction's rows by cell name, and the functions that pair its rows with the
+object's cells by position stop and say how to cut the object down to them.
+
 Checked against Seurat 6.0.1: `tests/data/make_merge_r_reference.R` merged 25
 cells without a protein assay and 80 with one, in that order. The numbers for
 every test are then checked to be the assay's own, whatever the merge order.
@@ -293,13 +300,29 @@ def test_a_layer_with_its_own_cells_is_read_by_its_own_names(layer, test):
         warnings.simplefilter("ignore")
         want = tc.find_markers(_merged("alone"), "x", "y", **kwargs)
         got = tc.find_markers(obj, "x", "y", **kwargs)
-    pd.testing.assert_frame_equal(got, want)
+    # Exactly: the same numbers in the same order. deseq2's p-values, near 1e-27,
+    # move by only a few parts in a million when other cells' counts are read.
+    pd.testing.assert_frame_equal(got, want, check_exact=True)
+    # The count-based tests test counts (#176), so every test checks the layer it
+    # tests for the groups' cells before anything is computed.
     what = "layer tested" if layer == "data" else "counts layer"
-    with pytest.raises(ValueError, match=rf"20 of the 20 cells compared are not in the {what}"
-                                         if test != "deseq2" else
-                                         rf"20 of the 50 cells compared are not in the {what}"):
+    with pytest.raises(ValueError, match=rf"20 of the 20 cells compared are not in the {what}"):
         tc.find_markers(obj, "x", "z", test_use=test, **EVERY)
 
+
+
+def test_fc_layer_is_read_by_its_own_names_too():
+    """The fold change comes from fc_layer (#176), found by name there as well."""
+    ident = dict(zip(R["cells_without"] + R["cells_with"], R["idents"]))
+    obj = _with_layer_over("counts", [c for c in R["cells_with"] if ident[c] != "z"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        want = tc.find_markers(_merged("alone"), "x", "y", fc_layer="counts", **EVERY)
+        got = tc.find_markers(obj, "x", "y", fc_layer="counts", **EVERY)
+    pd.testing.assert_frame_equal(got, want, check_exact=True)
+    with pytest.raises(ValueError, match=r"20 of the 20 cells compared are not in the "
+                                         r"'counts' layer the fold change comes from"):
+        tc.find_markers(obj, "x", "z", fc_layer="counts", **EVERY)
 
 # do_heatmap and calc_perturb_sig ------------------------------------------------
 
@@ -451,3 +474,305 @@ def test_calc_perturb_sig_stops_for_a_reduction_without_every_cell():
                                         cell_names=emb.cells()[:70], key="emb_")
     with pytest.raises(ValueError, match=r"in reduction 'emb'.* It lacks 10 of the 80"):
         _signature(obj)
+
+
+# Reductions on the assay (#295) ------------------------------------------------
+
+REDUCTIONS = REFERENCE["reductions"]
+
+
+def _signs_matched(got, want):
+    """``got`` with each column's sign turned to agree with ``want``'s.
+
+    The sign of a component is arbitrary, and the two tools pin it differently.
+    """
+    got = np.asarray(got, dtype=float)
+    return got * np.sign((got * np.asarray(want)).sum(axis=0))
+
+
+def _with_pca(order, use_v5=True):
+    obj = _scaled(_merged(order, use_v5))
+    tc.run_pca(obj, assay="ADT", features=PROTEINS, n_pcs=3)
+    return obj
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_run_pca_is_seurats_over_the_assays_cells(order, use_v5):
+    """RunPCA names the rows with the 80 cells that have the assay; it stopped here."""
+    obj = _with_pca(order, use_v5)
+    pca = obj.reductions["pca"]
+    assert pca.cells() == obj.assays["ADT"].cells() == REDUCTIONS["pca_cells"]
+    assert len(obj.cell_names()) == 105
+    scaled = obj.assays["ADT"].layer_data("scale.data" if use_v5 else "scale_data")
+    scaled = scaled.toarray() if sp.issparse(scaled) else np.asarray(scaled)
+    np.testing.assert_allclose(scaled, np.asarray(REDUCTIONS["scaled"]), atol=1e-10)
+    want = np.asarray(REDUCTIONS["pca_embeddings"])
+    np.testing.assert_allclose(_signs_matched(pca.cell_embeddings, want), want, atol=1e-8)
+    loadings = np.asarray(REDUCTIONS["pca_loadings"])
+    assert pca.features() == REDUCTIONS["pca_features"]
+    np.testing.assert_allclose(_signs_matched(pca.feature_loadings, loadings), loadings, atol=1e-8)
+    np.testing.assert_allclose(pca.stdev, REDUCTIONS["pca_stdev"], rtol=1e-8)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_run_ica_and_glm_pca_name_the_assays_cells(use_v5):
+    obj = _with_pca("second", use_v5)
+    tc.run_ica(obj, assay="ADT", features=PROTEINS, nics=3)
+    assert obj.reductions["ica"].cells() == REDUCTIONS["ica_cells"]
+    # GLM-PCA is not Seurat's; it fits the same 80 cells' counts.
+    tc.glm_pca(obj, assay="ADT", features=PROTEINS, n_components=2, layer="counts")
+    assert obj.reductions["glmpca"].cells() == REDUCTIONS["pca_cells"]
+
+
+def _graph(cells):
+    """Each cell joined to the next, as a Graph over ``cells`` in that order."""
+    from truecell.graph import Graph
+
+    n = len(cells)
+    ring = sp.csc_matrix((np.ones(n), (np.arange(n), (np.arange(n) + 1) % n)), shape=(n, n))
+    return Graph(ring + ring.T, cell_names=list(cells), assay_used="ADT")
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_run_spca_reads_the_graph_by_cell_name(use_v5):
+    """The same graph stored with its cells in another order gives the same sPCA.
+
+    Seurat multiplies by position, so it would pair each cell with another's edges.
+    """
+    from truecell.graph import Graph
+
+    obj = _with_pca("second", use_v5)
+    cells = obj.assays["ADT"].cells()
+    rng = np.random.default_rng(5)
+    weights = sp.random(80, 80, density=0.1, random_state=rng, format="csr")
+    weights = weights + weights.T
+    obj.graphs["g"] = Graph(weights, cell_names=cells, assay_used="ADT")
+    tc.run_spca(obj, graph="g", assay="ADT", features=PROTEINS, npcs=3)
+    in_order = obj.reductions["spca"]
+    shuffle = rng.permutation(80)
+    obj.graphs["g"] = Graph(weights[shuffle][:, shuffle], cell_names=[cells[i] for i in shuffle],
+                            assay_used="ADT")
+    assert (obj.graphs["g"].tocsr() != weights).nnz  # really stored in another order
+    tc.run_spca(obj, graph="g", assay="ADT", features=PROTEINS, npcs=3)
+    again = obj.reductions["spca"]
+    assert again.cells() == in_order.cells() == cells
+    np.testing.assert_allclose(again.cell_embeddings, in_order.cell_embeddings, atol=1e-10)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_run_spca_stops_for_a_graph_over_other_cells(use_v5):
+    """Seurat stops too: the layer and the graph do not multiply."""
+    obj = _with_pca("second", use_v5)
+    obj.graphs["all"] = _graph(obj.cell_names())
+    with pytest.raises(ValueError, match=r"over 105 cells, but layer 'scale.data' holds 80"):
+        tc.run_spca(obj, graph="all", assay="ADT", features=PROTEINS, npcs=3)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_subset_keeps_a_reduction_over_the_cells_it_has(order, use_v5):
+    obj = _with_pca(order, use_v5)
+    pca = obj.reductions["pca"]
+    mixed = R["cells_without"][:10] + R["cells_with"][:15]
+    cut = obj.subset(cells=mixed)
+    assert cut.reductions["pca"].cells() == REDUCTIONS["subset_pca_cells"]
+    rows = [pca.cells().index(c) for c in REDUCTIONS["subset_pca_cells"]]
+    np.testing.assert_array_equal(cut.reductions["pca"].cell_embeddings,
+                                  pca.cell_embeddings[rows])
+    # With none of its cells left, Seurat drops the reduction.
+    assert "pca" not in obj.subset(cells=R["cells_without"][:10]).reductions
+    assert "pca" not in REDUCTIONS["subset_without_reductions"]
+
+
+def test_subset_still_refuses_a_reduction_named_unlike_the_object():
+    obj = _with_pca("second")
+    pca = obj.reductions["pca"]
+    obj.reductions["pca"] = tc.DimReduc(cell_embeddings=pca.cell_embeddings,
+                                        cell_names=[f"other_{c}" for c in pca.cells()],
+                                        key="PC_")
+    with pytest.raises(ValueError, match="not in this reduction"):
+        obj.subset(cells=obj.cell_names()[:30])
+
+
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_fetch_data_reads_a_reduction_by_cell_name(order):
+    obj = _with_pca(order)
+    pca = obj.reductions["pca"]
+    fetched = obj.fetch_data(["PC_1", "nCount_RNA"])
+    assert list(fetched.index) == obj.cell_names()
+    # Seurat gives NA to the 25 cells without it (and then, by default, drops
+    # rows with nothing but NA, which fetch_data does not do).
+    assert sorted(fetched.index[fetched["PC_1"].isna()]) == REDUCTIONS["fetched_na"]
+    np.testing.assert_array_equal(fetched.loc[pca.cells(), "PC_1"], pca.cell_embeddings[:, 0])
+    whole = obj.fetch_data(["pca"], cells=R["cells_with"][::-1])
+    np.testing.assert_array_equal(whole.to_numpy(), pca.cell_embeddings[::-1])
+
+
+_ON_ROWS = {
+    "find_neighbors": lambda o: tc.find_neighbors(o, dims=range(3), k_param=10),
+    "run_umap": lambda o: tc.run_umap(o, dims=range(3), n_neighbors=10, seed=1),
+    "run_tsne": lambda o: tc.run_tsne(o, dims=range(3), perplexity=5),
+    "run_harmony": lambda o: tc.run_harmony(o, group_by="orig.ident", dims=range(3)),
+    "find_multi_modal_neighbors": lambda o: tc.find_multi_modal_neighbors(
+        o, reduction_list=["pca", "pca"], dims_list=[range(3), range(2)], k_nn=10),
+    "dim_plot": lambda o: tc.dim_plot(o, reduction="pca"),
+    "feature_plot": lambda o: tc.feature_plot(o, ["P1"], reduction="pca", assay="ADT"),
+}
+
+
+@pytest.mark.parametrize("function", list(_ON_ROWS))
+def test_what_reads_a_reduction_by_position_stops_and_runs_on_its_cells(function):
+    """They name what they make with the object's cells: the 80-cell PCA stops them.
+
+    Seurat would run them on the 80 cells. Cut down to those cells, they run.
+    """
+    if function == "run_harmony":
+        pytest.importorskip("harmonypy")
+    obj = _with_pca("second")
+    with pytest.raises(ValueError, match=rf"{function} reads reduction 'pca' in the object's "
+                                         r"cell order, but it holds 80 of the object's 105"):
+        _ON_ROWS[function](obj)
+    cut = obj.subset(cells=obj.reductions["pca"].cells())
+    cut.meta_data["orig.ident"] = ["a" if i % 2 else "b" for i in range(80)]
+    result = _ON_ROWS[function](cut)
+    if hasattr(result, "savefig"):
+        import matplotlib.pyplot as plt
+        plt.close(result)
+
+
+def test_a_reduction_in_another_order_stops_them_too():
+    """The same cells reversed: each cell would get another cell's neighbours (#291)."""
+    obj = _with_pca("alone")
+    pca = obj.reductions["pca"]
+    obj.reductions["pca"] = tc.DimReduc(cell_embeddings=pca.cell_embeddings[::-1],
+                                        cell_names=pca.cells()[::-1], key="PC_")
+    with pytest.raises(ValueError, match="holds the object's cells in another order"):
+        tc.find_neighbors(obj, dims=range(3), k_param=10)
+
+
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_dim_heatmap_finds_the_reductions_cells_by_name(order):
+    """The cells PC 1 ranks, read from the layer by name: as the assay alone draws them."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+
+    def drawn(obj):
+        obj.active_assay = "ADT"
+        fig = tc.dim_heatmap(obj, reduction="pca", dims=[1, 2], cells=30)
+        try:
+            return [np.asarray(ax.images[0].get_array()) for ax in fig.axes if ax.images]
+        finally:
+            plt.close(fig)
+
+    want = drawn(_with_pca("alone"))
+    for got, expected in zip(drawn(_with_pca(order)), want, strict=True):
+        np.testing.assert_array_equal(got, expected)
+    # The same reduction with its rows stored backwards draws the same cells.
+    backwards = _with_pca(order)
+    pca = backwards.reductions["pca"]
+    backwards.reductions["pca"] = tc.DimReduc(
+        cell_embeddings=pca.cell_embeddings[::-1], feature_loadings=pca.feature_loadings,
+        cell_names=pca.cells()[::-1], feature_names=pca.features(), key="PC_")
+    for got, expected in zip(drawn(backwards), want, strict=True):
+        np.testing.assert_array_equal(got, expected)
+
+
+def test_dim_heatmap_stops_for_cells_the_layer_lacks():
+    obj = _with_pca("second")
+    tc.normalize_data(obj)
+    tc.scale_data(obj, features=obj.assays["RNA"].features()[:5])
+    tc.run_pca(obj, features=obj.assays["RNA"].features()[:5], n_pcs=2,
+               reduction_name="rna_pca", reduction_key="rnaPC_")
+    obj.active_assay = "ADT"
+    with pytest.raises(ValueError, match=r"25 of the cells reduction 'rna_pca' ranks are not"):
+        tc.dim_heatmap(obj, reduction="rna_pca", dims=1)
+
+
+@pytest.mark.parametrize("order", ["first", "second"])
+def test_subset_puts_a_reduction_stored_backwards_in_the_objects_order(order):
+    obj = _with_pca(order)
+    pca = obj.reductions["pca"]
+    obj.reductions["pca"] = tc.DimReduc(cell_embeddings=pca.cell_embeddings[::-1],
+                                        cell_names=pca.cells()[::-1], key="PC_")
+    cut = obj.subset(cells=R["cells_without"][:10] + R["cells_with"][:15])
+    assert cut.reductions["pca"].cells() == REDUCTIONS["subset_pca_cells"]
+    rows = [pca.cells().index(c) for c in REDUCTIONS["subset_pca_cells"]]
+    np.testing.assert_array_equal(cut.reductions["pca"].cell_embeddings,
+                                  pca.cell_embeddings[rows])
+
+
+def test_an_empty_subset_keeps_the_reductions_empty():
+    obj = _with_pca("alone")
+    assert obj.subset(cells=[]).reductions["pca"].cell_embeddings.shape == (0, 3)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.int64, np.bool_])
+@pytest.mark.parametrize("order", ["alone", "second"])
+def test_fetch_data_keeps_an_embeddings_type(dtype, order):
+    """As before; only a cell the reduction lacks turns it into a float, for NaN."""
+    obj = _with_pca(order)
+    pca = obj.reductions["pca"]
+    obj.reductions["pca"] = tc.DimReduc(cell_embeddings=pca.cell_embeddings.astype(dtype),
+                                        cell_names=pca.cells(), key="PC_")
+    want = dtype if order == "alone" or dtype == np.float32 else np.float64
+    assert obj.fetch_data(["PC_1"])["PC_1"].dtype == want
+    assert obj.fetch_data(["pca"]).dtypes.eq(want).all()
+    assert obj.fetch_data(["pca"], cells=pca.cells()[:5]).dtypes.eq(dtype).all()
+
+
+def test_fetch_data_still_refuses_a_cell_the_object_lacks():
+    obj = _with_pca("second")
+    with pytest.raises(KeyError, match=r"1 cell\(s\) not in the object: \['nope'\]"):
+        obj.fetch_data(["PC_1"], cells=[R["cells_with"][0], "nope"])
+
+
+@pytest.mark.parametrize("order", ["second", "alone"])
+@pytest.mark.parametrize("backwards", [False, True])
+def test_as_anndata_gives_each_cell_its_own_row(order, backwards):
+    pytest.importorskip("anndata")
+    from truecell.compat.anndata import as_anndata
+
+    obj = _with_pca(order)
+    pca = obj.reductions["pca"]
+    if backwards:
+        obj.reductions["pca"] = tc.DimReduc(cell_embeddings=pca.cell_embeddings[::-1],
+                                            cell_names=pca.cells()[::-1], key="PC_")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        adata = as_anndata(obj)
+    rows = pd.DataFrame(adata.obsm["X_pca"], index=adata.obs_names)
+    lacking = REDUCTIONS["fetched_na"] if order == "second" else []
+    assert sorted(rows.index[rows[0].isna()]) == lacking
+    np.testing.assert_array_equal(rows.loc[pca.cells()].to_numpy(), pca.cell_embeddings)
+
+
+def test_the_check_names_cells_the_object_does_not_have():
+    obj = _with_pca("alone")
+    pca = obj.reductions["pca"]
+    obj.reductions["pca"] = tc.DimReduc(
+        cell_embeddings=np.vstack([pca.cell_embeddings, np.zeros((5, 3))]),
+        cell_names=pca.cells() + [f"extra{i}" for i in range(5)], key="PC_")
+    with pytest.raises(ValueError, match=r"holds 5 cells the object does not have, "
+                                         r"e.g. \['extra0', 'extra1', 'extra2'\]"):
+        tc.find_neighbors(obj, dims=range(3), k_param=10)
+
+
+@pytest.mark.parametrize("keep", [80, 60])
+def test_run_pca_names_a_v5_layers_own_cells(keep):
+    """A scale.data layer over its own cells, backwards: each row is its cell's."""
+    obj = _scaled(_merged("alone"))
+    old = obj.assays["ADT"]
+    cells = {name: list(old.cells()) for name in old.layers}
+    cells["scale.data"] = old.cells()[::-1][:keep]
+    obj.assays["ADT"] = tc.Assay5(
+        layers={name: old.layer_data(name, cells=cells[name]) for name in old.layers},
+        feature_names=old.features(), cell_names=old.cells(), layer_cells=cells,
+        layer_features={"scale.data": PROTEINS})
+    tc.run_pca(obj, assay="ADT", features=PROTEINS, n_pcs=3)
+    pca = obj.reductions["pca"]
+    assert pca.cells() == cells["scale.data"]
+    scaled = old.layer_data("scale.data")
+    scaled = scaled.toarray() if sp.issparse(scaled) else np.asarray(scaled)
+    column = {c: i for i, c in enumerate(old.cells())}
+    by_name = scaled[:, [column[c] for c in pca.cells()]].T @ pca.feature_loadings
+    np.testing.assert_allclose(pca.cell_embeddings, by_name, atol=1e-10)

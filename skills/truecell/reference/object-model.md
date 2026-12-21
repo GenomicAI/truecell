@@ -64,6 +64,10 @@ objects. Mixing them is the point:
 df = obj.fetch_data(["umap_1", "umap_2", "seurat_clusters", "MS4A1"])
 ```
 
+A reduction may cover only some cells, as one run on an assay only some cells have
+does. `fetch_data` gives the other cells NaN; Seurat gives NA and then drops rows
+that are NA throughout, which `fetch_data` does not.
+
 ## Assay5 (the v5 layered assay)
 
 ```python
@@ -90,7 +94,8 @@ integration functions expect a split object. A split/join round trip preserves
 column order — that was a real defect once, and is now a pinned anchor.
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
-rather than a layer. Prefer `Assay5`.
+rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
+and by gene name over the scaled genes only. Prefer `Assay5`.
 
 ## DimReduc
 

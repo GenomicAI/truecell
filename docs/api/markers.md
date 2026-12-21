@@ -8,7 +8,7 @@ the eight that return a p-value reproduce Seurat's top 50 genes exactly, and
 replicate, as Seurat's `DESeq2DETest` does; `sample_col` sums each sample's cells
 first and makes it a pseudobulk test.
 
-Two numbers to know before reading a result table:
+Three things to know before reading a result table:
 
 - **`avg_log2FC` carries Seurat's pseudocount on the group *sum*, not the group
   mean.** Getting that backwards shifts every fold change and also changes which
@@ -18,6 +18,14 @@ Two numbers to know before reading a result table:
   on them, as Seurat's `FoldChange` rounds them, and by R's rule rather than
   NumPy's. A gene detected in 19 of 2,000 cells (0.0095) therefore passes
   `min_pct=0.01` in both tools, and the two columns match Seurat's exactly.
+- **The fold change and both percentages come from `fc_layer`, `data` by
+  default, whichever `layer` is tested**, as from Seurat's `fc.slot`. Each group
+  is averaged as the recorded normalisation says: log-normalised data is
+  un-logged (`expm1`) before summing; CLR and RC data and `counts` are summed as
+  they are. From `scale.data` the column is `avg_diff`: the plain difference of
+  the means for log-normalised data, the CLR/RC rule for CLR or RC data. Checked
+  against Seurat 6.0.1 on nine `FindMarkers` and two `FindAllMarkers` runs
+  (`tests/test_markers_fold_change_vs_seurat.py`).
 
 ## Per-cluster and per-pair tests
 

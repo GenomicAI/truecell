@@ -11,8 +11,8 @@
 #
 # Also recorded: repeated cell names, add.cell.ids, a feature-metadata column
 # two objects both have, images of two objects with the same project, an
-# SCTransform assay that one or both objects have, and FindMarkers, DoHeatmap and
-# CalcPerturbSig on a protein assay only the second object has.
+# SCTransform assay that one or both objects have, and FindMarkers, DoHeatmap,
+# CalcPerturbSig, RunPCA and RunICA on a protein assay only the second object has.
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -179,6 +179,27 @@ out$plots <- list(
   perturb_stopped = tryCatch({ perturb(both); "" }, error = conditionMessage),
   prtb_cells = I(colnames(prtb)), prtb_features = I(rownames(prtb)),
   prtb = unname(as.matrix(GetAssayData(prtb, layer = "data"))))
+
+# RunPCA and RunICA on the protein assay name their rows with the 80 cells that
+# have it. subset keeps such a reduction over the cells it has, and drops it when
+# it has none of them; FetchData gives NA to a cell the reduction lacks.
+scaled <- ScaleData(both, assay = "ADT", features = proteins, verbose = FALSE)
+pcs <- suppressWarnings(RunPCA(scaled, assay = "ADT", features = proteins, npcs = 3,
+                               verbose = FALSE))
+icas <- suppressWarnings(RunICA(scaled, assay = "ADT", features = proteins, nics = 3,
+                                verbose = FALSE))
+cut <- subset(pcs, cells = colnames(pcs)[c(1:10, 26:40)])
+none <- suppressWarnings(subset(pcs, cells = colnames(pcs)[1:10]))
+fetched <- suppressWarnings(FetchData(pcs, vars = c("PC_1", "nCount_RNA")))
+out$reductions <- list(
+  scaled = unname(as.matrix(LayerData(scaled[["ADT"]], layer = "scale.data"))),
+  pca_cells = I(Cells(pcs[["pca"]])), pca_features = I(rownames(Loadings(pcs[["pca"]]))),
+  pca_embeddings = unname(Embeddings(pcs[["pca"]])), pca_loadings = unname(Loadings(pcs[["pca"]])),
+  pca_stdev = Stdev(pcs[["pca"]]),
+  ica_cells = I(Cells(icas[["ica"]])),
+  subset_pca_cells = I(Cells(cut[["pca"]])),
+  subset_without_reductions = I(Reductions(none)),
+  fetched_na = I(rownames(fetched)[is.na(fetched$PC_1)]))
 
 write_json(out, file.path(here, "merge_r_reference.json"), digits = NA, auto_unbox = TRUE)
 cat("wrote merge_r_reference.json\n")

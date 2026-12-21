@@ -142,10 +142,16 @@ def as_anndata(
         )
 
     # ---- obsm ----
+    # Row for row with obs_names. A reduction may hold only some of the cells (one
+    # run on an assay only some cells have), or hold them in another order: its
+    # rows are found by name, and a cell it lacks gets NaN, as FetchData gives NA.
+    from ..truecell import _embedding_rows
+
     obsm = {}
     for red_name, dr in seurat.reductions.items():
         key = f"X_{red_name.lower()}"
-        obsm[key] = dr.cell_embeddings
+        obsm[key] = (dr.cell_embeddings if dr.cells() == cells
+                     else _embedding_rows(dr, cells))
 
     # ---- varm ----
     varm = {}

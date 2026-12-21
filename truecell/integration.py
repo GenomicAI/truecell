@@ -66,6 +66,9 @@ def run_harmony(
         raise KeyError(
             f"Reduction '{reduction}' not found. Run run_pca() first."
         )
+    from .neighbors import _require_object_order
+
+    _require_object_order(seurat, reduction, "run_harmony")
     dr = seurat.reductions[reduction]
     embeddings = dr.cell_embeddings  # (cells × dims)
 
