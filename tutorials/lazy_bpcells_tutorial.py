@@ -77,12 +77,12 @@ NFEATURES = 2000
 # single precision, so Seurat's own out-of-core numbers sit ~1e-6 from its
 # in-memory ones, while truecell stays in float64 throughout.
 FLOAT_TOLERANCES = {
-    # Summation order only. Measured 2.9e-15 / 3.8e-15 / 3.7e-15 / 2.5e-14.
+    # Summation order only. Measured 2.0e-16 (0 on 6.0.1) / 0 / 2.3e-16 / 2.5e-14.
     "mem.normalize_head": 1e-13,
     "mem.vst_mean_head": 1e-13,
     "mem.vst_variance_head": 1e-13,
     "mem.scale_head": 1e-12,
-    # Accumulated rounding over every non-zero (2.2M and 36M terms). 7.0e-13 / 4.2e-7.
+    # Accumulated rounding over every non-zero (2.2M and 36M terms). 7.0e-13 / 3.7e-12.
     "mem.normalize_sum": 1e-11,
     "mem.scale_abs_sum": 1e-5,
     # `variance.standardized` is proportional to 1/variance.expected, and

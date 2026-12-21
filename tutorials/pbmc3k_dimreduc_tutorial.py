@@ -34,7 +34,7 @@ both fixed in the same pull request as this tutorial:
    all 20 pbmc3k PCs was **8.1e-112**, so no PC ever failed.
 
 Together they made the function unable to do its one job: truecell kept **all 20**
-PCs where Seurat kept 13. A third, smaller
+PCs where Seurat kept 13 (14 since #165's vst loess). A third, smaller
 gap is closed too — ``JackStrawData.fake_reduction_scores`` was declared but
 never populated, where R stores the null.
 
@@ -91,6 +91,7 @@ Usage
 Then, for the side-by-side numbers and figures:
 
     Rscript tutorials/pbmc3k_dimreduc_verify.R      # slow: 100 PCA refits
+    python  tutorials/pbmc3k_dimreduc_tutorial.py   # re-run: the comparison and its bands
     python  tutorials/generate_dimreduc_plots.py
 
 References

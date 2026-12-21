@@ -115,7 +115,9 @@ obj <- RunPCA(obj, features = hvg, npcs = N_PCS, verbose = FALSE)
 # is approximate, and truecell's neighbour search is exact — so the default made
 # the graph anchors compare two different neighbour tables and report a
 # difference that belongs to annoy rather than to either object model. On this
-# dataset annoy costs 182 SNN edges (199,434 against the exact 199,616).
+# dataset annoy cost 182 SNN edges (199,434 against the exact 199,616) before
+# #165 changed the variable features; the exact count is 198,616 since, and the
+# annoy count was not re-measured.
 obj <- FindNeighbors(obj, dims = 1:10, nn.method = "rann", verbose = FALSE)
 
 # Identities from the same deterministic marker gates, applied in the same order.

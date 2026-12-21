@@ -10,7 +10,7 @@ matrix moves to disk. 02 is why the fixes mattered — before them, backing a
 matrix on disk *raised* peak memory. 03 is where truecell loses.
 
 The R-side numbers are constants read off a live Seurat 5.5.1 / BPCells 0.3.1
-session rather than recomputed here, so these figures render without R
+session (6.0.1 gives the same values) rather than recomputed here, so these figures render without R
 installed. `Rscript tutorials/lazy_bpcells_verify.R` reproduces them.
 
 Usage
@@ -39,7 +39,7 @@ _SEURAT = "#c1666b"
 _GREY = "0.35"
 _BEFORE = "#c1666b"
 
-# R: Seurat 5.5.1 + BPCells 0.3.1, pbmc3k 13,714 x 2,638, in-memory run against
+# R: Seurat 5.5.1 + BPCells 0.3.1 (6.0.1 identical), pbmc3k 13,714 x 2,638, in-memory run against
 # out-of-core run. See tutorials/lazy_bpcells_verify.R.
 SEURAT_SELF = {
     "normalise": 1.0153110547861e-06,
@@ -55,12 +55,13 @@ MEMORY = {
     "on-disk, before the fixes": 1169,
     "on-disk, after": 335,
 }
-# bytes
+# bytes, as the tutorial and lazy_bpcells_verify.R record them in
+# figures_lazy/py_anchors.json and r_anchors.json (the same on Seurat 5.5.1 and 6.0.1)
 STORAGE = {
     "dgCMatrix arrays": 26_875_340,
-    "truecell LazyMatrix": 26_875_830,
-    "BPCells (float64)": 20_710_000,
-    "BPCells (uint32)": 4_501_708,
+    "truecell LazyMatrix": 26_875_840,
+    "BPCells (float64)": 20_714_391,
+    "BPCells (uint32)": 4_504_805,
 }
 
 

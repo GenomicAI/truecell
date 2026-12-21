@@ -38,7 +38,8 @@ perturbation signature, each target gene is handled independently:
    genes the signature was computed over: as Seurat's ``GetMissingPerturb`` does,
    its signature is computed on the NT neighbours :func:`calc_perturb_sig` stored,
    and the ``PRTB`` assay keeps the new rows. On the THP-1 screen the signature
-   grows from 2,000 variable genes to 4,193, row for row Seurat's.
+   grows from 2,000 variable genes to 4,191 (the tutorial prints truecell's
+   count only; it does not re-check the rows against Seurat's).
 2. **Iterative mixture classification.** Restricted to those DE genes, a
    *perturbation vector* is formed — the mean signature of the currently-KO cells
    minus the mean signature of the NT cells — and every cell is projected onto it
@@ -550,8 +551,10 @@ def mixscape_lda(
       centre/scale each response gene by the reference cells' mean and SD (clipped
       at ``+scale_max`` only, as R does), project through the reference's
       uncentred-PCA loadings. On the THP-1 screen, run end to end from the
-      counts, every one of the 20,729 assignments is ``MixscapeLDA``'s and the
-      posteriors agree to 1e-10.
+      counts, every one of the 20,729 assignments is Seurat 6.0.1's ``MixscapeLDA``
+      (on Seurat 5.5.1, 2 cells differ, the 2 where 5.5.1 and 6.0.1 themselves
+      differ); the posteriors agreed to 1e-10 when this was ported (2f688d6, 19
+      Dec), which later runs, writing labels only, have not re-measured.
     * **The leave-one-out CV posterior** (MASS ``lda(..., CV = TRUE)``) that Seurat
       stashes in ``misc`` is not computed; only the resubstitution assignment and
       posterior are kept, which is all the plot and the metadata columns use.

@@ -192,7 +192,7 @@ def test_ifnb_leverage_tracks_rarity():
     Leverage sampling exists to keep rare cell states. On ifnb the annotations
     span 4,362 cells (CD14 Mono) down to 55 (Eryth), so "does leverage rise as a
     population gets rarer" is directly measurable — Spearman between a type's
-    mean leverage and its size, which is -0.93 in both tools.
+    mean leverage and its size, which is -0.918 in both tools.
 
     This is the check no synthetic fixture can stand in for. Poisson clusters
     around a shared baseline do *not* reproduce it (several were tried, and R
@@ -217,7 +217,7 @@ def test_ifnb_leverage_tracks_rarity():
     # Real spread, not the near-uniform weights the old implementation produced.
     assert exact.max() / np.median(exact) > 2.5
 
-    # The payoff: rarer types score higher. Observed -0.93 in both tools.
+    # The payoff: rarer types score higher. Observed -0.918 in both tools.
     assert summary["rarity_spearman"]["exact"] < -0.5
 
     # And the sketch acts on it — the rarest types are over-represented against

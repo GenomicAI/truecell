@@ -76,9 +76,9 @@ and 1.00 for uniform sampling. **Sketching was therefore doing almost nothing**:
 ``sketch_data`` was an expensive way to sample uniformly, which is precisely the
 thing leverage sampling exists to avoid. Nothing about the output looked wrong.
 
-After the fix the exact regime agrees with Seurat to **2.4e-6** — below R's own
-run-to-run noise, since ``irlba`` starts from a random vector and R never seeds
-it.
+After the fix the exact regime agrees with Seurat to **4.7e-6**. R itself is
+reproducible here (Seurat 5.5.1 and 6.0.1 give the same exact-regime scores to
+1.1e-15, 21 Dec), so that is a small difference between the tools, not R noise.
 
 Why ifnb, and why two regimes
 -----------------------------
@@ -86,7 +86,7 @@ Seurat picks between two algorithms on cell count, and the tutorial exercises
 both on the same data by moving the threshold rather than the dataset:
 
   * ``nsketch = 10000`` → **exact**: 13,999 cells < 1.5 × 10000, so R takes the
-    truncated SVD. Deterministic up to ``irlba``, and truecell matches it exactly.
+    truncated SVD. R's scores are reproducible (above), and truecell's agree to 4.7e-6.
   * ``nsketch = 5000``  → **sketched**: ``CountSketch`` → ``QR`` →
     Johnson–Lindenstrauss. Both tools draw their random matrices from their own
     RNG, so this one is compared statistically, never bit-for-bit.
@@ -116,9 +116,10 @@ distribution over matched seeds rather than argued from a single pair of runs:
   its own exact scores at Spearman only 0.31 — the JL projection is a large
   approximation, and Seurat leaves it unscaled, so the sketched scores are not
   even on the same scale (they sum to ~70,000, not 50). truecell reproduces that
-  gap at 0.31 too (R 0.309, truecell 0.307), which is the useful evidence that the
-  sketched path is faithful. **Compare scores within one regime, never across
-  the two**, and read the sketched one as "cheap and roughly right".
+  gap (R 0.310 on Seurat 5.5.1 and 0.306 on 6.0.1, truecell 0.305), which is the
+  useful evidence that the sketched path is faithful. **Compare scores within
+  one regime, never across the two**, and read the sketched one as "cheap and
+  roughly right".
 
 Lazy matrices have no R side here
 ---------------------------------
@@ -149,6 +150,7 @@ Usage
 Then, for the side-by-side numbers and figures:
 
     Rscript tutorials/ifnb_sketch_verify.R
+    python  tutorials/ifnb_sketch_tutorial.py       # re-run: prints the R-vs-Python concordance
     python  tutorials/generate_sketch_plots.py
 
 References

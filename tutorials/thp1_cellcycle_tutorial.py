@@ -55,6 +55,7 @@ Usage
 Then, for the side-by-side numbers and figures:
 
     Rscript tutorials/thp1_cellcycle_verify.R
+    python  tutorials/thp1_cellcycle_tutorial.py    # re-run: prints the R-vs-Python concordance
     python  tutorials/generate_cellcycle_plots.py
 
 References

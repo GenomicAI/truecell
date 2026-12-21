@@ -43,12 +43,13 @@ Two more differences are left standing on purpose, and saying why is half the
 point of this file:
 
 * **The Moran's I p-value.** R runs a 999-permutation test. On this 248-gene
-  panel that yields 14 distinct p-values and ties **233 genes** at its 1/1025
-  floor — it cannot rank the most spatially variable gene against the
-  two-hundredth. truecell's normal-approximation p-value is continuous and
-  deterministic. Matching R here would cost information and buy nothing, so the
-  statistic was fixed and the p-value deliberately was not. Parity is the goal
-  right up until it makes the port worse.
+  panel that yields 13-15 distinct p-values (unseeded, so it varies run to run)
+  and ties **230-235 genes** at its 1/1025 floor — it cannot rank the most
+  spatially variable gene against the two-hundredth. truecell's
+  normal-approximation p-value is continuous and deterministic. Matching R here
+  would cost information and buy nothing, so the statistic was fixed and the
+  p-value deliberately was not. Parity is the goal right up until it makes the
+  port worse.
 * **The FOV ``Key``.** R derives it from the assay (``RNA_``); truecell hardcodes
   ``fov_``. It appears in ``__repr__`` and nowhere else — no lookup, no
   prefixing, no fetch — so changing a default to fix a display string was not
@@ -380,7 +381,7 @@ def report_concordance() -> pd.DataFrame:
 def _print_report(table: pd.DataFrame) -> None:
     matched = int(table["match"].sum())
     total = len(table)
-    print(f"\n  Anchors matching Seurat 6.0.1: {matched}/{total}")
+    print(f"\n  Anchors matching Seurat: {matched}/{total}")
     bad = table.loc[~table["match"]]
     if bad.empty:
         print("  Every anchor agrees.")

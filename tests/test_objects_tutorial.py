@@ -282,9 +282,10 @@ def test_r_reference_pins_exact_neighbours():
     `FindNeighbors` defaults to `nn.method = "annoy"`, which is approximate,
     while this port's neighbour search is exact. With the default, the two sides
     build their graphs from different neighbour tables and the `graphs` anchors
-    report a difference that belongs to annoy — 182 SNN edges on pbmc3k, 199,434
-    against the exact 199,616 — which reads as a truecell defect and cost a real
-    investigation once already.
+    report a difference that belongs to annoy — 182 SNN edges on pbmc3k before
+    #165 changed the variable features (199,434 against the exact 199,616; the
+    exact count is 198,616 since, the annoy one not re-measured) — which reads as
+    a truecell defect and cost a real investigation once already.
 
     This asserts the script text rather than running R, which CI has no Seurat
     for. It therefore proves only that the pin is present, not that Seurat

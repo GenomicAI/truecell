@@ -435,8 +435,9 @@ def find_spatially_variable_features(
 
     The ``moransi`` **statistic** matches R to ~1e-15 with the default weights.
     The **p-value** deliberately does not. R runs a 999-permutation test through
-    ``Rfast2::moranI``, which on a 248-gene panel returns just 14 distinct values
-    and ties 233 genes at its 1/1025 floor — it cannot separate the most spatially
+    ``Rfast2::moranI``, which on a 248-gene panel returns just 13-15 distinct
+    values (unseeded, so they vary run to run) and ties 230-235 genes at its
+    1/1025 floor — it cannot separate the most spatially
     variable gene from the two-hundredth. The normal-approximation p-value here is
     continuous, deterministic, and standard for Moran's I, so it is kept; matching
     R would cost information and gain nothing. ``weights="knn"`` changes the

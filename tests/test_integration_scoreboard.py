@@ -21,7 +21,7 @@ import _layout
 from tutorials.generate_integration_plots import scoreboard_bars
 
 BOARDS = {
-    # integration_vignette.md's table
+    # integration_vignette.md's table as it stood before #165 (layout input only)
     "vignette": pd.DataFrame({
         "method": ["uncorrected (PCA)", "harmony", "cca", "rpca"],
         "sil_batch": [0.1070, 0.0077, 0.0039, 0.0052],

@@ -623,7 +623,7 @@ for cid, n in sizes.items():
 """)
 
 md(r"""
-Nine groups, from 703 cells down to 14. **Clusters are numbered by size**, largest first —
+Nine groups, from 683 cells down to 14. **Clusters are numbered by size**, largest first —
 which is why the last two, cluster 7 with 32 cells and cluster 8 with 14, are the slivers.
 Hold on to them; small clusters are routinely the interesting ones, and both turn out to be
 genuine cell types rather than debris.
@@ -910,8 +910,9 @@ pbmc.idents = saved                       # put the names back
 
 md(r"""
 At 0.1 the dendritic cells are part of a 688-cell monocyte cluster, where `FCER1A` averages
-under 1. From 0.3 to 1.5 they are the same 32 cells every time, with `FCER1A` near 15 against
-at most 0.3 in any other cluster. **A group that holds together across the whole range of
+under 1. From 0.3 to 1.0 they are the same 32 cells every time; at 1.5 the `FCER1A` cluster
+grows to 36 cells. At every one of those four settings `FCER1A` is near 15 in that cluster
+against at most 0.3 in any other. **A group that holds together across the whole range of
 sensible resolutions is a population; a group that appears at one setting is a parameter
 choice.**
 
@@ -1193,8 +1194,8 @@ integrate_layers(obj, method="rpca", group_by="batch")     # faster, more conser
 ```
 
 → [Integration tutorial](https://genomicai.github.io/truecell/tutorials/integration_vignette/) —
-on the ifnb IFN-β benchmark, batch mixing lands within 0.001 of Seurat's for all three
-(Harmony 0.991, CCA 0.992, RPCA 0.917).
+on the ifnb IFN-β benchmark, batch mixing lands within 0.003 of Seurat's for all three
+(Harmony 0.991, CCA 0.992, RPCA 0.914).
 
 ### Reference mapping — annotate by borrowing labels
 

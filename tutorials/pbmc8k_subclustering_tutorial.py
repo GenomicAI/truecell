@@ -386,7 +386,7 @@ def report() -> None:
         return
 
     print("=" * 78)
-    print("truecell vs Seurat 6.0.1 — PBMC 8k, global clustering then T/NK subclustering")
+    print("truecell vs Seurat — PBMC 8k, global clustering then T/NK subclustering")
     print("=" * 78)
 
     pc = pd.read_csv(FIGURES / "py_cell_meta.csv", float_precision="round_trip").set_index("cell")

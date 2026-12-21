@@ -14,7 +14,7 @@ left is the test.
 What it found
 -------------
 Two defects, both fixed here. The numbers below are on the clusters the tutorial
-tests now, 703 and 480 cells, except where a passage says otherwise.
+tests now, 683 and 480 cells, except where a passage says otherwise.
 
 1. **``avg_log2FC`` put the pseudocount in the wrong place.** Seurat 5's
    ``log1pdata.mean.fxn`` is ``log2((sum(expm1(x)) + 1) / n)`` — one pseudocount
@@ -50,14 +50,15 @@ Added later: ``poisson``
 ------------------------
 The ninth test, and the other half of Seurat's ``GLMDETest`` — ``glm(family =
 "poisson")`` on the counts layer, Wald p-value off the group coefficient. It
-lands at **50/50 on the top 50**, ``avg_log2FC`` exact to 1.8e-15, p-value
+lands at **50/50 on the top 50**, ``avg_log2FC`` exact to 1.8e-15 (0 against
+Seurat 6.0.1), p-value
 Spearman **0.9999989** on genes detected above 5 %, and **zero** disagreements
 on which genes clear ``p_val_adj < 0.05``.
 
 **The residual is R's, and this is the third time that has been true here.**
 truecell's p-values sit within ~6 significant figures of Seurat's rather than
 being bit-identical, and the gap grows with significance (median |Δlog10 p|
-1.7e-6 below ``-log10 p = 2``, rising to 9.8e-5 above 150) — the signature of
+1.8e-6 below ``-log10 p = 2``, rising to 1.1e-4 above 150) — the signature of
 tail amplification, not of a wrong statistic. At z ≈ 37 a shift of 0.005 in z
 moves p by 20 %. Chasing it down on the earlier partition of 692 and 515 cells:
 on GPX1, R's default ``glm.control(epsilon = 1e-8)`` stops at **iteration 5**
@@ -69,10 +70,10 @@ genes at both tolerances closed 9/10 of the median gap (5.9e-5 → 6.6e-6) and
 two, so no "fix" was applied; see the Visium tutorial for the first instance of a
 difference being Seurat's.
 
-**Divergence on the gene set, and it is exact.** R returns 11,387 genes to
-truecell's 13,714. All **2,327** of the difference fail Seurat's
+**Divergence on the gene set, and it is exact.** R returns 11,357 genes to
+truecell's 13,714. All **2,357** of the difference fail Seurat's
 ``GLMDETest`` ``min.cells = 3``-in-*both*-groups gate, which flags them with a
-sentinel p-value of 2 and deletes the rows; 437 of those are not expressed at
+sentinel p-value of 2 and deletes the rows; 446 of those are not expressed at
 all. truecell returns them with ``p_val = 1`` instead — no evidence rather than
 no row — which keeps the frame's gene set the same across every ``test_use``.
 Verified gene-by-gene, not assumed: the two sets coincide exactly.
@@ -87,13 +88,14 @@ needed four of DESeq2's choices: the local dispersion trend, gene-wise
 dispersions kept out of the trend fit where the likelihood is flat, no Cook's
 refit, and the 0.5 floor on fitted means in the Wald standard error
 (``truecell/_deseq2.py``). Per cell here: **50/50** on the top 50,
-p-value Spearman **0.9999991** on genes detected above 5 %, and the same **712**
-genes at ``p_val_adj < 0.05``.
+p-value Spearman **0.9999984** on genes detected above 5 %, and 718 of Seurat's
+**720** genes at ``p_val_adj < 0.05``, none extra (the other two sit at
+0.049-0.051).
 
 Differences left standing, and why
 ----------------------------------
 * **``mast`` is a hand-rolled hurdle model**, not a call to the MAST package —
-  which is not installable as a Python dependency. Spearman 0.946 on p-values and
+  which is not installable as a Python dependency. Spearman 0.948 on p-values and
   the same top 50 genes.
 * **Seurat rounds ``myAUC`` to three decimals** inside ``DifferentialAUC``, so
   the ROC comparison is exact only to 5e-4. That is R's rounding, not a
@@ -194,7 +196,7 @@ BANDS: dict[str, Band] = {
          "Identical logistic-regression LRT; measured 1.0 to nine decimal places."),
         ("negbinom", 0.9999,
          "truecell fits glm.nb's own estimator, theta and coefficients by "
-         "maximum likelihood: 0.9999994. It read 0.9217, against a floor of "
+         "maximum likelihood: 0.9999996. It read 0.9217, against a floor of "
          "0.88, while it ran statsmodels' BFGS fit."),
         ("poisson", 0.9999,
          "Identical Poisson GLM Wald test; measured 0.9999989. The residual is "
@@ -204,7 +206,7 @@ BANDS: dict[str, Band] = {
         ("mast", 0.99,
          "truecell's hurdle model is hand-rolled rather than a call to the MAST "
          "package, so this is the closest a reimplementation gets: 0.9993."),
-        ("deseq2", 0.9999, "DESeq2's Wald test as DESeq2DETest runs it: 0.9999991."),
+        ("deseq2", 0.9999, "DESeq2's Wald test as DESeq2DETest runs it: 0.9999984."),
     )},
     "max |dlog2FC| (parity tests)": Band(
         0, LOG2FC_TOLERANCE,
@@ -300,7 +302,7 @@ def compare_adjusted_p(py: pd.DataFrame, r: pd.DataFrame, shared,
     side of 0.05, not whether the mantissas agree.
 
     One trap this deliberately reports around: Seurat clamps ``p_val_adj`` at 1,
-    and on this contrast **11,948 of 13,714 genes** land there in both tools under
+    and on this contrast **11,968 of 13,714 genes** land there in both tools under
     ``wilcox``. A bare "fraction identical" is therefore ~0.87 before any of the
     interesting genes are considered, and would read as agreement where it is
     mostly just the clamp. The unclamped subset is scored on its own line for

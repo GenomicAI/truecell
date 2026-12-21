@@ -19,12 +19,14 @@ Why this is the sharpest net in the series
 ------------------------------------------
 Almost nothing here is stochastic. Cell orders, layer names, matrix dimensions,
 key strings, non-zero counts and command names either match R exactly or they
-are wrong — 89 of the 91 anchors are compared with no tolerance at all. The
+are wrong — 82 of the 91 anchors are compared with no tolerance at all. The
 other tutorials have to argue about whether a 2 % gap is RNG or a bug; this one
-mostly does not have that conversation. The exceptions are the two anchors that
-read a PCA (``pca_stdev_head`` and ``abs_PC_1_sum``), where truecell's randomized
-SVD and Seurat's ``irlba`` differ in the fourth decimal; they are named
-explicitly in :data:`FLOAT_TOLERANCES` rather than covered by a blanket rule.
+mostly does not have that conversation. The other nine are floats compared at a
+relative tolerance: seven sums at 1e-6, and the two anchors that read a PCA
+(``pca_stdev_head`` and ``abs_PC_1_sum``), where truecell's ARPACK solver and
+Seurat's ``irlba`` could differ, at wider tolerances named explicitly in
+:data:`FLOAT_TOLERANCES` rather than covered by a blanket rule. On pbmc3k all
+nine now agree to the six decimals written.
 
 That matters because the object layer is where a defect is quietest. A broken
 ``run_pca`` shows up in a plot. A broken ``JoinLayers`` returns a matrix of
@@ -362,11 +364,12 @@ def ident_anchor(idents) -> dict:
 #: that almost everything in it is an exact comparison, and a general tolerance
 #: would quietly buy back all the sensitivity that makes it worth running.
 #:
-#: Both entries are the same cause — truecell's PCA uses a randomized SVD where
-#: Seurat's `RunPCA` uses `irlba`, and the two agree to about four decimals on
-#: this data. Neither is a property of the object model.
-#: Measured on pbmc3k: stdevs agree to ~4e-4 relative, and the summed absolute
-#: PC_1 to 1.1e-3 (15804.19 against 15822.31) — accumulated over 2,700 cells.
+#: Both entries are the same cause — truecell's PCA uses ARPACK (`svds`) where
+#: Seurat's `RunPCA` uses `irlba`, so the two need not agree bit for bit.
+#: Neither is a property of the object model.
+#: Measured on pbmc3k against Seurat 5.5.1 and 6.0.1: stdevs and the summed
+#: absolute PC_1 (15682.743308 on both sides) agree to the six decimals written,
+#: so neither tolerance is used today.
 #: PCA fidelity is T-dr's subject, not this tutorial's; what is checked exactly
 #: here is that `fetch_data` returns *the object's own* embedding column, which
 #: `fetch.pc1_matches_embeddings` pins with no tolerance at all.

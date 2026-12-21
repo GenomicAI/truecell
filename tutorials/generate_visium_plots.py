@@ -11,7 +11,8 @@ container working end to end — coordinates, scale factors and image agreeing
 well enough to land 2,695 spots on the tissue. 03 separates truecell's PCA from
 the feature selection feeding it.
 
-R-side numbers are constants read off a live Seurat 5.5.1 session, so these
+R-side numbers are constants read off a live Seurat 5.5.1 session (the radius is
+the same on 6.0.1), so these
 render without R installed. `Rscript tutorials/visium_verify.R` reproduces them.
 
 Usage
@@ -46,7 +47,14 @@ SEURAT_RADIUS = 89.47199235723474      # == spot_diameter_fullres
 NN_SPACING_PX = 137.0
 PITCH_UM = 100.0                        # fixed by the Visium slide
 REFERENCE_SPOT_UM = 65.0                # what 10x defines the field against
-# PCA stdev, max relative difference vs Seurat, from `--report`.
+# PCA stdev, max relative difference vs Seurat, from `--report` as first measured
+# (fec3832, 20 Jul 2026, Seurat 5.5.1) and kept as history: py_03 shows that July
+# state. Re-run at e2e2f8d, the commit just before #165, against the 21 Dec Seurat
+# 6.0.1 reference, own features still give 1.94e-3 but Seurat's features already
+# give 4.0e-15, so PCA_REL_SHARED is from the older code, not the pre-#165 one.
+# Since #165 both tools pick the same 2000 / 2000 features, the PCA stdev agrees
+# to 7.8e-15 (Seurat 6.0.1) and 3.2e-15 (5.5.1), and `--report` no longer runs
+# the shared-features PCA that PCA_REL_SHARED came from.
 PCA_REL_OWN = 0.00194
 PCA_REL_SHARED = 2.49e-05
 HVG_OVERLAP, HVG_TOTAL = 1995, 2000

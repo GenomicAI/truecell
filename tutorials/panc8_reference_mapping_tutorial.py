@@ -71,6 +71,7 @@ Usage
 Then, for the side-by-side numbers and figures:
 
     Rscript tutorials/panc8_reference_mapping_verify.R
+    python  tutorials/panc8_reference_mapping_tutorial.py --umap  # re-run: the concordance
     python  tutorials/generate_refmap_plots.py
 
 References
