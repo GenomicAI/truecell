@@ -281,7 +281,8 @@ def test_ruff_target_version_matches_the_floor():
 # tutorials write their intermediates into the directory they live in, so a
 # build run after a tutorial shipped BPCells stores and `.lazy` matrices --
 # 63 MB against a 0.24 MB wheel, from the same commit that otherwise produces
-# 0.5 MB. `.gitignore` does not help, because an sdist is not built from git.
+# 0.5 MB. `.gitignore` did not help: hatchling applies it, but its tutorial
+# patterns start at `tutorials/`, and the files arrived as `docs/tutorials/...`.
 #
 # This builds one and looks inside it. Asserting on the config instead would
 # pass just as happily against a broken artifact, which is the thing that
@@ -299,26 +300,39 @@ def test_the_sdist_carries_the_package_and_not_the_tutorial_data(tmp_path):
     tarballs = list(tmp_path.glob("*.tar.gz"))
     assert len(tarballs) == 1, f"expected one sdist, got {[t.name for t in tarballs]}"
 
+    # Names from every entry but directories, so a symlink is checked too (the
+    # sdist once carried docs/CHANGELOG.md and docs/ROADMAP.md as symlinks);
+    # sizes from the regular files.
     with tarfile.open(tarballs[0]) as tar:
-        members = [m for m in tar.getmembers() if m.isfile()]
-    names = ["/".join(m.name.split("/")[1:]) for m in members]
+        entries = [m for m in tar.getmembers() if not m.isdir()]
+    members = [m for m in entries if m.isfile()]
+    names = ["/".join(m.name.split("/")[1:]) for m in entries]
 
     assert any(n == "truecell/__init__.py" for n in names), "the package itself is missing"
     assert any(n.startswith("tests/") for n in names), "the tests are missing"
 
-    # The figures are the payload that ran away: 145 PNGs plus whatever the
-    # tutorials had most recently written next to them.
-    strays = [n for n in names if "/figures" in n or n.startswith("tutorials/")]
+    # Every entry must be one this test allows: the include list in
+    # pyproject.toml, mirrored here, plus PKG-INFO and .gitignore, which
+    # hatchling adds itself. The payload that ran away was the figures plus
+    # whatever the tutorials had last written next to them, and it came in as
+    # `docs/tutorials/...` (the symlink), never as `tutorials/...`, so a check
+    # for `tutorials/` alone could not fire.
+    top_level = {
+        "pyproject.toml", "README.md", "LICENSE", "CHANGELOG.md", "ROADMAP.md",
+        "PKG-INFO", ".gitignore",
+    }
+    strays = [n for n in names if not n.startswith(("truecell/", "tests/")) and n not in top_level]
     assert not strays, (
-        f"{len(strays)} tutorial file(s) in the sdist, e.g. {strays[:3]} — "
-        "the sdist include list has stopped covering them"
+        f"{len(strays)} file(s) in the sdist outside the files this test allows (the "
+        f"include list, mirrored here), e.g. {strays[:3]} — anchor the pattern that took "
+        "them with a leading `/`, or, if they are meant to ship, add them here too"
     )
 
-    # A ceiling, well below the 201 MB this test was written after. The sdist
-    # grows on purpose: each fix checked against R adds its reference data
-    # under tests/data (4.6 of the 7.4 MB on 20 Dec 2026), and 8 MB stopped
-    # fitting #232 and #234. Only the tutorial figures are caught by name
-    # above; other tutorial output is caught by this size alone.
+    # A ceiling, well below the 201 MB this test was written after; files
+    # outside the include list are caught by name above. The sdist grows on
+    # purpose: each fix checked against R adds its reference data under
+    # tests/data (4.6 of the 7.3 MB on 20 Dec 2026), and 8 MB stopped fitting
+    # #232 and #234.
     total = sum(m.size for m in members)
     assert total < 16 * 1024 * 1024, (
         f"sdist unpacks to {total / 1048576:.1f} MB; it was 201 MB when the "
