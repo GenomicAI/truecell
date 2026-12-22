@@ -358,6 +358,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`Assay5.set_layer_data` can replace a layer over some cells by one over every
+  cell** (#250), checked against SeuratObject 5.4.0's `LayerData<-`.
+  - Given no cell names it kept the old layer's cells, so for a layer from
+    `split_layers` a value over every cell was refused ("Layer 'counts.x' has 6
+    columns but 3 cell names were supplied"). It now takes every cell. The same goes
+    for a layer over some features, such as `scale.data`. A value that fits the old
+    layer still keeps its cells, where Seurat would label it with the assay's first
+    ones.
+  - A refused value removed the layer but left its cells listed. It now changes
+    nothing.
+  - A replaced layer keeps its place, as in Seurat. It moved to the end, so replacing
+    `counts` in an assay with `data` made `data` the default layer.
+  - `join_layers` takes the first layer's values for a cell that is in several of the
+    layers joined, as `JoinLayers` does; it took the last one's.
 - **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
   combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's
   `FindConservedMarkers`.

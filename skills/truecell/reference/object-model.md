@@ -98,6 +98,10 @@ a.rename_cells(new_names)            -> Assay5
 integration functions expect a split object. A split/join round trip preserves
 column order — that was a real defect once, and is now a pinned anchor.
 
+`set_layer_data` without names keeps the cells and features of the layer it replaces
+when the value fits them, and otherwise takes one spanning every cell or feature.
+Any other size raises `ValueError` and changes nothing.
+
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
 and by gene name over the scaled genes only. Prefer `Assay5`.

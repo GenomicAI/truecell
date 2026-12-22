@@ -164,12 +164,11 @@ class StdAssay(KeyMixin, ABC):
                 f"{len(lc)} cell names were supplied."
             )
 
+        feat_set = set(lf)
+        cell_set = set(lc)
         self.layers[name] = mat
         self._layer_features[name] = lf
         self._layer_cells[name] = lc
-
-        feat_set = set(lf)
-        cell_set = set(lc)
         self._features[name] = np.array(
             [f in feat_set for f in self._all_feature_names], dtype=bool
         )
@@ -264,14 +263,19 @@ class StdAssay(KeyMixin, ABC):
         ``feature_names`` / ``cell_names`` declare which features / cells the
         matrix spans, so a layer may legitimately cover only a subset (e.g.
         scale.data over the variable features). When replacing an existing
-        layer without supplying names, the previous span is reused.
+        layer without supplying names, the previous span is reused if the value
+        fits it; a value with a column per assay cell (or a row per assay
+        feature) spans them all, as in Seurat's ``LayerData<-``. Any other size
+        is refused, and a refused value leaves the assay as it was. The layer
+        keeps its place among the layers.
         """
         if layer in self.layers:
             if feature_names is None:
-                feature_names = self._layer_features.get(layer)
+                feature_names = _names_for(
+                    value.shape[0], self._layer_features.get(layer), self._all_feature_names)
             if cell_names is None:
-                cell_names = self._layer_cells.get(layer)
-            del self.layers[layer]
+                cell_names = _names_for(
+                    value.shape[1], self._layer_cells.get(layer), self._all_cell_names)
         self._add_layer(layer, value, feature_names=feature_names, cell_names=cell_names)
 
     # ------------------------------------------------------------------
@@ -371,10 +375,14 @@ class StdAssay(KeyMixin, ABC):
                         else np.hstack(mats))
 
             # Column j of `combined` belongs to concat_cells[j]; put them back
-            # into the assay's order.
+            # into the assay's order. A cell in several parts (one of them
+            # replaced by a layer over more cells) takes the first part's
+            # values, as in JoinLayers.
             concat_cells = [c for p in parts
                             for c in self._layer_cells.get(p, self._all_cell_names)]
-            position = {c: j for j, c in enumerate(concat_cells)}
+            position: dict[str, int] = {}
+            for j, c in enumerate(concat_cells):
+                position.setdefault(c, j)
             ordered = [c for c in self._all_cell_names if c in position]
             combined = combined[:, [position[c] for c in ordered]]
 
@@ -749,6 +757,15 @@ class StdAssay(KeyMixin, ABC):
             f"  Layers: {layer_names}\n"
             f"  Default layer: {self.default_layer!r}"
         )
+
+
+def _names_for(size: int, held: list[str] | None, every: list[str]) -> list[str]:
+    """The names of ``size`` unnamed rows or columns replacing a layer's: the ones
+    the layer ``held`` when they fit, else ``every`` one of the assay's, else
+    ``held`` again, for the error to name."""
+    if held is None or (len(held) != size and len(every) == size):
+        return every
+    return held
 
 
 def _rename_model_cells(model, mapping: dict):
