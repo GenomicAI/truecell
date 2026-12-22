@@ -301,7 +301,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   boundary as its default, so a FOV set to `segmentation` came back as `centroids`.
   Since #189 `merge` renames image cells when names repeat or `add_cell_ids` is
   given, so a merge did the same. SeuratObject 5.4.0's `RenameCells`, `subset` and
-  `merge` leave `DefaultBoundary` as it was; the new FOV now keeps it too (#249).
+  `merge` leave `DefaultBoundary` as it was; the new FOV now keeps it too, and so
+  does a `VisiumV2`, which also takes it from the FOV it is built from (#249).
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected

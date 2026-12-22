@@ -20,6 +20,7 @@ from truecell.anchors import _pair_weight_embedding
 from truecell.spatial.centroids import create_centroids
 from truecell.spatial.fov import FOV
 from truecell.spatial.segmentation import create_segmentation
+from truecell.spatial.visium import VisiumV2
 
 
 def _counts(n_genes, n_cells, seed):
@@ -375,3 +376,9 @@ def test_renaming_or_subsetting_a_fov_keeps_its_default_boundary():
     a.images["fov"] = fov
     assert a.merge(b, add_cell_ids=["x", "y"]).images["fov"].default_boundary() == "segmentation"
     assert a.merge(a).images["fov"].default_boundary() == "segmentation"
+    # A VisiumV2 wraps the FOV it is built from, and has no methods of its own in R.
+    visium = VisiumV2.from_fov(fov)
+    assert visium.default_boundary() == "segmentation"
+    assert visium.rename_cells([f"x_c{i}" for i in range(6)]).default_boundary() == "segmentation"
+    assert visium.subset(["c0", "c1"]).default_boundary() == "segmentation"
+    assert visium.crop((0.0, 2.0), (0.0, 2.0)).default_boundary() == "segmentation"
