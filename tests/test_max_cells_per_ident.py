@@ -49,6 +49,15 @@ def test_only_the_p_values_change(obj, test_use):
     assert not np.allclose(few.loc[full.index, "p_val"], full["p_val"])
 
 
+def test_deseq2_keeps_the_fold_change_too(obj):
+    pytest.importorskip("pydeseq2")
+    ask = {"test_use": "deseq2", "features": [f"g{i}" for i in range(40)]}
+    full = tc.find_markers(obj, "A", "B", **ask)
+    few = tc.find_markers(obj, "A", "B", max_cells_per_ident=25, **ask)
+    pd.testing.assert_frame_equal(few.loc[full.index, COLUMNS], full[COLUMNS])
+    assert not np.allclose(few.loc[full.index, "p_val"], full["p_val"])
+
+
 def test_roc_keeps_the_fold_change_too(obj):
     full = tc.find_markers(obj, "A", "B", test_use="roc")
     few = tc.find_markers(obj, "A", "B", test_use="roc", max_cells_per_ident=25)
