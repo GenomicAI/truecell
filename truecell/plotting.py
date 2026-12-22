@@ -1437,7 +1437,7 @@ def variable_feature_plot(
     plt = _mpl()
 
     assay_obj = _get_assay_obj(obj, assay)
-    feat_names = assay_obj._all_feature_names
+    feat_names = assay_obj.features()
     hvg_set = set(assay_obj.variable_features)
     top_labeled = assay_obj.variable_features[:n_label]
     is_hvg = np.array([f in hvg_set for f in feat_names])
@@ -1450,6 +1450,8 @@ def variable_feature_plot(
     # only thing on the figure that says which one you are looking at. Seurat
     # draws every value as it is, the most variable genes included (#211).
     md = getattr(assay_obj, "meta_data", None)
+    if md is None:
+        md = getattr(assay_obj, "meta_features", None)  # a v3 assay's
     stored = set(md.columns) if md is not None else set()
     use_sct = {"gmean", "residual_variance"} <= stored
     use_std_var = not use_sct and {"mean", "variance.standardized"} <= stored

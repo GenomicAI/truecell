@@ -653,7 +653,7 @@ def sctransform(
         counts = src.layers.get("counts")
         all_genes, layer_cells = src.features("counts"), src.cells("counts")
     else:
-        counts = src.counts
+        counts = src.counts if src.has_layer("counts") else None
         all_genes, layer_cells = src._feature_names, src._cell_names
     if counts is None:
         raise ValueError("SCTransform requires a counts layer.")

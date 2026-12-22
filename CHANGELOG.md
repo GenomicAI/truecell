@@ -358,6 +358,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A v3 assay made from `data` alone has no `counts`** (#265), as Seurat's
+  `CreateAssayObject(data = )`; it had zeros the size of `data`, which every function
+  took for counts.
+  - `find_variable_features` now uses `data` there, with Seurat's warning. The vst fit
+    on zeros stopped with "span is too small".
+  - Asking for the missing counts is an error. `normalize_data` replaced `data` with
+    zeros; Seurat empties it without a word.
+  - `merge` still gives such an assay zeros in `counts` next to one that has counts, as
+    Seurat does. One without `data` gets zeros too; the merge dropped the others' `data`.
+  - `diet_truecell(layers=...)` raises when a v3 assay has none of the layers asked for.
+- **`variable_feature_plot` and `hvf_info` work on a v3 assay** (#265). The first raised
+  `AttributeError`, the second `TypeError`: `find_variable_features` now stores its
+  statistics in a v3 assay's `meta_features`, as Seurat does, under the v5 names.
 - **Nothing run on `diet_truecell`'s copy changes its input** (#257), as with Seurat's
   `DietSeurat`. The two held the same reductions, graphs, neighbors, images, command
   log, identities, SCT model tables and nested `misc` and `tools` values. So
