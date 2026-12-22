@@ -356,6 +356,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `projected=False`, Seurat's `projected`, to draw the projected loadings
     (#281).
 
+- **BREAKING: `dim_heatmap` draws the genes `DimHeatmap` draws (#301).** It drew
+  the 10 highest- and 10 lowest-loading genes of every PC, whatever `balanced`
+  said, most positive at the top, and had no `nfeatures`. It now takes Seurat's
+  `nfeatures=30` and draws `top_features`' genes (Seurat's `TopFeatures`): 15 from
+  each end by default, the most negative at the top and the most positive at
+  the bottom, as `DimHeatmap` lays them out, so the default heatmap gains 10 rows
+  and is turned upside down. `balanced=False` now picks the genes too, the
+  `nfeatures` largest by magnitude. Seurat 6.0.1 draws only two genes there: it
+  reads `TopFeatures`' unbalanced vector as the balanced pair, `[[2]]` and
+  `[[1]]`. truecell draws them all, in the balanced order, and does not copy
+  that. Genes, their order and the cells equal Seurat 6.0.1's on synthetic data;
+  on PBMC 3k (`cells=500`) PCs 1 and 2 draw R's genes in R's order. New
+  arguments:
+  - `cells` also takes a list of cell names, drawn in that order in every
+    panel, or one such list per PC, as Seurat's `cells` does;
+  - `projected=False`, Seurat's `projected`, to rank the genes by the projected
+    loadings (#301).
+
 ### Fixed
 
 - **BREAKING: the ROC test's `avg_diff` is Seurat's (#180).** With `test_use="roc"`
@@ -452,6 +470,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     fitted it. Six cells with `init=4` or `5` now stop with either `kfunc`.
   - `init=1` runs, every cell then being the background, where truecell refused
     it ("Too few cells to cluster"). Six cells give six negatives, as in R.
+- **BREAKING: `multiseq_demux` follows Seurat's `MULTIseqDemux` rule for rule**
+  (#204). On the 39,842 barcodes of the hashing tutorial 2,125
+  calls differed (94.67 % agreement); now none does, against Seurat 5.5.1 and
+  6.0.1, nor with `autothresh=True` against 6.0.1. The docs blamed scipy's density
+  against R's `density()`, which Seurat does not call. Now, as in Seurat:
+  - The positive mode is the rightmost peak of a barcode's density, and the
+    background the tallest peak in the lower half of the span between the leftmost
+    and the rightmost. truecell took the two tallest peaks; with only the other
+    rules followed, 2,077 of the calls still differ.
+  - The density is `KernSmooth::bkde`'s, ported, not scipy's `gaussian_kde`.
+  - It is read between a barcode's 0.1 % and 99.9 % quantiles, not its minimum and
+    maximum, where a few outlying cells would be the rightmost peak.
+  - A cell exactly on a threshold is positive.
+  - One case has no stable answer in either tool: a cell far above all the others
+    leaves a stretch of zero density, where rounding noise can pass for the rightmost
+    peak. Calls can then differ from Seurat's, and Seurat's own change when its
+    cells are reordered.
+  - `MULTI_classification` names a doublet by its two highest barcodes
+    (`"BatchA_BatchD"`). It was a copy of `MULTI_ID`. Seurat gives some doublets
+    a wrong name: after a cell whose second-highest value is shared by several
+    barcodes, the second barcode is another cell's, and with `autoThresh` the names
+    are read from a matrix that has lost its negatives, so they are another cell's
+    or missing. That is 48 of the tutorial's 2,223 doublets, in the tutorial's cell
+    order, and 4,628 of 4,789 with `autoThresh`. truecell names each doublet by its
+    own.
 - **BREAKING: `variable_feature_plot` honours `log` and draws the most variable
   genes at their own value, as Seurat's `VariableFeaturePlot`** (#211). It set a
   linear x axis for vst and mvp statistics whatever `log` said, and cut the
