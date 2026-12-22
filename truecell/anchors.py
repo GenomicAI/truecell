@@ -46,6 +46,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from ._layers import in_order, layer_names, positions
 from .dimreduc import DimReduc
 
 REDUCTIONS = ("cca", "rpca")
@@ -406,6 +407,15 @@ def _filter_anchors(
 # ----------------------------------------------------------------------
 
 
+def _in_object_order(obj, layer: str, mat):
+    """``mat``, columns of ``layer``, in the object's cell order.
+
+    The anchors, the correction and the integrated assay all number cells so.
+    """
+    return in_order(mat, layer_names(obj.get_assay(), layer), cells=obj.cell_names(),
+                    what=f"Layer {layer!r} of assay {obj.active_assay!r}")
+
+
 def _anchor_feature_matrix(obj, features: list[str], layer: str) -> np.ndarray:
     """Scaled (features × cells) matrix for the shared anchor features.
 
@@ -426,18 +436,20 @@ def _anchor_feature_matrix(obj, features: list[str], layer: str) -> np.ndarray:
             f"{', ...' if len(missing) > 10 else ''}); the per-object matrices "
             f"would no longer describe the same genes row-for-row."
         )
-    return mat
+    return _in_object_order(obj, layer, mat)
 
 
 def _data_matrix(obj, features: list[str]) -> np.ndarray:
     """Log-normalized ``data`` (features × cells) for the given features.
 
     Uses ``layer_data`` so the rows come back in ``features`` order regardless
-    of how the assay stores its layer (a v5 layer may hold its own subset).
+    of how the assay stores its layer (a v5 layer may hold its own subset), and
+    the columns in the object's cell order.
     """
     import scipy.sparse as sp
 
-    mat = obj.get_assay().layer_data("data", features=list(features))
+    mat = _in_object_order(
+        obj, "data", obj.get_assay().layer_data("data", features=list(features)))
     if sp.issparse(mat):
         return mat.toarray().astype(float)
     return np.asarray(mat).astype(float)
@@ -478,7 +490,7 @@ def select_integration_features(
     """
     import copy
 
-    from .preprocessing import find_variable_features
+    from .preprocessing import _consensus_features, find_variable_features
 
     if assay is not None and len(assay) != len(objects):
         raise ValueError("Give one assay per object, or none.")
@@ -493,31 +505,7 @@ def select_integration_features(
         lists.append(variable)
         present.append(set(obj.assays[assay_name].features()))
 
-    counts: dict[str, int] = {}
-    for variable in lists:
-        for feature in variable:
-            counts[feature] = counts.get(feature, 0) + 1
-    # sort(table(var.features), decreasing = TRUE). table() puts names in collation
-    # order, and R's sort by count is stable, so a count keeps that order.
-    ranked = sorted(sorted(counts), key=lambda f: -counts[f])
-    ranked = [f for f in ranked if all(f in names for names in present)]
-    if not ranked:
-        return []
-    tie_val = counts[ranked[min(nfeatures, len(ranked)) - 1]]
-
-    positions = []
-    for variable in lists:
-        position: dict[str, int] = {}
-        for rank, feature in enumerate(variable, start=1):
-            position.setdefault(feature, rank)
-        positions.append(position)
-
-    def median_rank(feature: str) -> float:
-        return float(np.median([p[feature] for p in positions if feature in p]))
-
-    above = sorted((f for f in ranked if counts[f] > tie_val), key=median_rank)
-    tied = sorted((f for f in ranked if counts[f] == tie_val), key=median_rank)
-    return above + tied[: nfeatures - len(above)]
+    return _consensus_features(lists, present, nfeatures)
 
 
 _SCALE_HINT = (
@@ -1068,10 +1056,11 @@ def _pair_weight_embedding(
         merged = ref_obj.merge([query_obj], add_cell_ids=["ref", "query"])
     scale_data(merged, features=features)
     run_pca(merged, n_pcs=dims, features=features, reduction_name="_weights", seed=seed)
-    emb = merged.reductions["_weights"].cell_embeddings
     # By the reduction's own cells, which follow its layer, not the object (#291).
-    order = {c: i for i, c in enumerate(merged.reductions["_weights"].cells())}
-    return emb[[order[f"query_{c}"] for c in query_obj.cell_names()], :]
+    weights = merged.reductions["_weights"]
+    query = [f"query_{c}" for c in query_obj.cell_names()]
+    at = positions(weights.cells(), query, "The anchor weights' reduction")
+    return weights.cell_embeddings if at is None else weights.cell_embeddings[at, :]
 
 
 def _anchor_weights(

@@ -9,6 +9,7 @@ from typing import Optional, Union
 import numpy as np
 import scipy.sparse as sp
 
+from ._layers import by_cell_name, in_order
 from .dimreduc import DimReduc
 from .mixins.key_mixin import update_key
 
@@ -187,16 +188,11 @@ def _umap_from_graph(
     g = seurat.graphs[graph]
     mat = g.tocsr() if hasattr(g, "tocsr") else sp.csr_matrix(g)
     names = list(g.cells()) if hasattr(g, "cells") else seurat.cell_names()
-    position = {c: i for i, c in enumerate(names)}
-    known = set(seurat.cell_names())
-    foreign = [c for c in names if c not in known]
-    if foreign:
-        raise ValueError(f"Graph {graph!r} holds {len(foreign)} cells the object does "
-                         f"not have, e.g. {foreign[:3]}.")
-    cells = [c for c in seurat.cell_names() if c in position]
-    if cells != names:
-        order = np.array([position[c] for c in cells])
-        mat = mat[order][:, order]
+    # The graph's cells that the object has, in the object's order (#291).
+    at, cells = by_cell_name(names, seurat.cell_names(), f"Graph {graph!r}")
+    if at is not None:
+        mat = in_order(mat, (names, names), features=cells, cells=cells,
+                       what=f"Graph {graph!r}")
     # RunUMAP.Graph opens with `diag(x = object) <- 0`. An SNN graph carries a
     # diagonal of 1 (every cell shares its neighbourhood with itself), and a
     # self-edge is a zero-length attraction the layout cannot use.

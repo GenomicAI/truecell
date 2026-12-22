@@ -322,6 +322,12 @@ def _register_all() -> None:
     @rename_cells.register(Assay)
     def _rc_assay(x, new_names): return x.rename_cells(new_names)
 
+    @rename_cells.register(StdAssay)
+    def _rc_std(x, new_names): return x.rename_cells(new_names)
+
+    @rename_cells.register(SpatialImage)
+    def _rc_si(x, new_names): return x.rename_cells(new_names)
+
     @rename_cells.register(DimReduc)
     def _rc_dr(x, new_names): return x.rename_cells(new_names)
 
@@ -329,7 +335,8 @@ def _register_all() -> None:
     def _rc_n(x, new_names): return x.rename_cells(new_names)
 
     @rename_cells.register(Truecell)
-    def _rc_s(x, new_names): return x.rename_cells(new_names)
+    def _rc_s(x, new_names=None, add_cell_id=None):
+        return x.rename_cells(new_names, add_cell_id=add_cell_id)
 
     # --- add_meta_data ---
     @add_meta_data.register(Truecell)

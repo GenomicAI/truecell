@@ -28,20 +28,12 @@ def _rows_by_cell(seurat, reduction: str, function: str,
     functions that need every cell. A reduction with cells the object does not
     have stops.
     """
-    cells = list(seurat.reductions[reduction].cells())
+    from ._layers import by_cell_name
+
+    held = seurat.reductions[reduction].cells()
     object_cells = seurat.cell_names()
-    if cells == object_cells:
-        return np.arange(len(cells)), cells
-    position = {c: i for i, c in enumerate(cells)}
-    known = set(object_cells)
-    foreign = [c for c in cells if c not in known]
-    if foreign:
-        raise ValueError(
-            f"{function}: reduction {reduction!r} holds {len(foreign)} cells the "
-            f"object does not have, e.g. {foreign[:3]}. Its cells have to be named "
-            "as the object's are."
-        )
-    ordered = [c for c in object_cells if c in position]
+    at, ordered = by_cell_name(held, object_cells,
+                               f"{function}: reduction {reduction!r}")
     if len(ordered) < len(object_cells) and not some_cells:
         raise ValueError(
             f"{function} needs a reduction over every cell, but {reduction!r} holds "
@@ -49,7 +41,7 @@ def _rows_by_cell(seurat, reduction: str, function: str,
             f"the cells the reduction has: "
             f"obj.subset(cells=obj.reductions[{reduction!r}].cells())."
         )
-    return np.array([position[c] for c in ordered], dtype=int), ordered
+    return (np.arange(len(held)) if at is None else np.asarray(at, dtype=int)), ordered
 
 
 def _dims_columns(dims, n_dims: int, function: str) -> list[int]:
