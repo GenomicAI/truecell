@@ -114,3 +114,73 @@ def test_mapping_names_a_missing_gene_rather_than_a_missing_layer():
     obj.get_assay()._drop_layer("data")
     with pytest.raises(ValueError, match="normalize_data"):
         _data_rows(obj, ["g1"])
+
+
+@both
+def test_features_stops_for_a_layer_the_assay_does_not_have(use_v5):
+    assay = _object(use_v5).get_assay()
+    assert assay.features("scale.data") == ["g3", "g1"]
+    assert assay.features("data") == FEATURES
+    for read in (assay.features, assay.layer_data):
+        with pytest.raises(KeyError, match="Layer 'nope' not found"):
+            read("nope")
+
+
+def test_features_and_layer_data_agree_on_the_v3_spelling():
+    # "scale_data" is the v3 slot. The v5 layer is "scale.data" only, as in Seurat;
+    # features() used to answer with every gene.
+    v5, v3 = _object(True).get_assay(), _object(False).get_assay()
+    for read in (v5.features, v5.layer_data):
+        with pytest.raises(KeyError, match="'scale_data' not found.*'scale.data'"):
+            read("scale_data")
+    assert v3.features("scale_data") == ["g3", "g1"]
+
+
+@both
+def test_layers_lists_what_the_assay_holds(use_v5):
+    # Layers(assay) and Layers(object) in SeuratObject 5.4.0, for both classes.
+    obj = _object(use_v5)
+    for x in (obj, obj.get_assay()):
+        assert tc.generics.layers(x) == ["counts", "data", "scale.data"]
+        assert tc.generics.layers(x, pattern="^c") == ["counts"]
+    unscaled = tc.create_truecell_object(sp.csc_matrix(COUNTS), feature_names=FEATURES,
+                                         cell_names=CELLS, use_v5=use_v5)
+    assert "scale.data" not in tc.generics.layers(unscaled)
+
+
+# FetchData on the object above, SeuratObject 5.4.0; both classes give the same.
+
+@both
+def test_fetch_data_leaves_out_a_gene_the_layer_lacks(use_v5):
+    with pytest.warns(UserWarning, match=r"not found in .*'scale.data'.*: g2$"):
+        got = _object(use_v5).fetch_data(["g3", "g2"], layer="scale.data")
+    assert list(got.columns) == ["g3"]
+    assert got["g3"].tolist() == [3, 7, 11, 15, 19, 23]
+
+
+@both
+def test_fetch_data_leaves_out_a_name_found_nowhere(use_v5):
+    with pytest.warns(UserWarning, match="requested variables were not found.*: zz$") as seen:
+        got = _object(use_v5).fetch_data(["g1", "zz", "nCount_RNA"])
+    assert len(seen) == 1 and seen[0].filename == __file__
+    assert list(got.columns) == ["g1", "nCount_RNA"]
+    np.testing.assert_allclose(got["g1"], [0.1, 0.5, 0.9, 1.3, 1.7, 2.1])
+    with pytest.warns(UserWarning, match=r"z10 \(10 of 12 shown\)$"):
+        _object(use_v5).fetch_data(["g1", *(f"z{i}" for i in range(1, 13))])
+
+
+@both
+@pytest.mark.parametrize("asked, layer", [
+    (["zz", "yy"], None),
+    (["g2"], "scale.data"),
+    (["nCount_RNA", "g2"], "scale.data"),   # Seurat stops, though nCount_RNA is there
+])
+def test_fetch_data_stops_when_nothing_is_found(use_v5, asked, layer):
+    with pytest.raises(KeyError, match="None of the requested variables were found"):
+        _object(use_v5).fetch_data(asked, layer=layer)
+
+
+@both
+def test_fetch_data_with_every_name_present_does_not_warn(use_v5, recwarn):
+    assert list(_object(use_v5).fetch_data(["g2", "nCount_RNA"]).columns) == ["g2", "nCount_RNA"]
+    assert not recwarn.list

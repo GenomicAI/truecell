@@ -65,6 +65,11 @@ objects. Mixing them is the point:
 df = obj.fetch_data(["umap_1", "umap_2", "seurat_clusters", "MS4A1"])
 ```
 
+A name found nowhere, or a gene the layer lacks (`layer="scale.data"` holds only the
+scaled genes), is left out with a `UserWarning`, as in Seurat: check the columns.
+`KeyError` is raised when nothing asked for is found, or when the layer holds none of
+the genes asked for.
+
 A reduction may cover only some cells, as one run on an assay only some cells have
 does. `fetch_data` gives the other cells NaN; Seurat gives NA and then drops rows
 that are NA throughout, which `fetch_data` does not. A feature of an assay only
@@ -101,6 +106,10 @@ column order — that was a real defect once, and is now a pinned anchor.
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
 Any other size raises `ValueError` and changes nothing.
+
+`layer_data` raises `KeyError` for a cell or feature the layer lacks, and `layer_data`
+and `features` for a layer the assay lacks. `subset` leaves out names the assay lacks,
+as Seurat's does, and raises `KeyError` when it has none of them.
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
@@ -144,7 +153,7 @@ containers. The registered pairs that matter:
 | `cells` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Neighbor`, `SpatialImage`, `Truecell` |
 | `features` | `Assay`(`layer=`), `StdAssay`(`layer=`), `DimReduc`(`projected=`), `Truecell`(`assay=`) |
 | `layer_data` | `Assay`(`layer="data"`), `StdAssay`(`layer=None`, `cells=`, `features=`) |
-| `layers` | `StdAssay`(`pattern=`), `Truecell`(`assay=`, `pattern=`) |
+| `layers` | `Assay`(`pattern=`), `StdAssay`(`pattern=`), `Truecell`(`assay=`, `pattern=`) |
 | `split_layers` / `join_layers` | `StdAssay` |
 | `variable_features` | `Assay`, `StdAssay`, `Truecell`(`assay=`) |
 | `default_assay` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Truecell` |

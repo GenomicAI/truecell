@@ -319,6 +319,14 @@ class Truecell:
         cells: Optional[list[str]] = None,
         layer: Optional[str] = None,
     ) -> pd.DataFrame:
+        """Metadata columns, genes of the active assay and reduction columns, by
+        name, as one frame (Seurat's ``FetchData``).
+
+        A name found nowhere, or a gene ``layer`` does not hold (``scale.data``
+        has only the scaled genes), is left out with a warning, as in Seurat.
+        ``KeyError`` is raised when nothing asked for is found, or when genes were
+        asked for and the layer holds none of them.
+        """
         cells = cells or self.cell_names()
         assay = self.get_assay()
         all_features = set(assay.features())
@@ -332,12 +340,19 @@ class Truecell:
             if unknown:
                 raise KeyError(f"{len(unknown)} cell(s) not in the object: {unknown[:5]}")
         result = {}
+        missing = []
+        genes = [v for v in vars if v in all_features and v not in self.meta_data.columns]
+        read = (layer or self._fetch_layer(assay)) if genes else ""
+        in_layer = set(assay.features(read)) if genes else set()
 
         for v in vars:
             if v in self.meta_data.columns:
                 result[v] = self.meta_data.loc[cells, v]
             elif v in all_features:
-                result[v] = self._fetch_feature(assay, v, cells, layer)
+                if v in in_layer:
+                    result[v] = self._fetch_feature(assay, v, cells, read)
+                else:
+                    missing.append(v)
             elif v in self.reductions:
                 # Columns are named by the reduction's Key, as R's `Embeddings`
                 # names them — `PC_1`, not `pca_1`. That is what `Key()` is for,
@@ -351,12 +366,27 @@ class Truecell:
                 dr, dim = found
                 result[v] = _embedding_rows(dr, cells)[:, dim]
             else:
-                raise KeyError(f"Variable '{v}' not found in metadata, features, or reductions.")
+                missing.append(v)
 
+        if missing:
+            missing = list(dict.fromkeys(missing))
+            shown = ", ".join(missing[:10])
+            if len(missing) > 10:
+                shown += f" (10 of {len(missing)} shown)"
+            where = (f"the metadata, layer {read!r} of assay {self.active_assay!r} "
+                     f"or the reductions" if genes else
+                     f"the metadata, assay {self.active_assay!r} or the reductions")
+            # Seurat also stops when the layer holds none of the genes asked for,
+            # whatever else was found.
+            if not result or (genes and in_layer.isdisjoint(genes)):
+                raise KeyError(f"None of the requested variables were found in {where}: {shown}")
+            warnings.warn(
+                f"The following requested variables were not found in {where}: {shown}",
+                skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
         return pd.DataFrame(result, index=cells)
 
     def _fetch_feature(self, assay, feature: str, cells: list[str],
-                       layer: str | None) -> np.ndarray:
+                       layer: str) -> np.ndarray:
         """``feature``'s values in ``cells``, found in the layer by cell name.
 
         After ``merge`` an assay may hold only some of the object's cells, and a
@@ -365,7 +395,6 @@ class Truecell:
         """
         from .assay5 import Assay5
 
-        layer = layer or self._fetch_layer(assay)
         own = (assay.cells(layer) if isinstance(assay, Assay5) else assay.cells())
         held = set(own)
         have = [c for c in cells if c in held]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Optional, Union
 
 import numpy as np
@@ -158,7 +159,16 @@ class Assay(KeyMixin):
     def features(self, layer: Optional[str] = None) -> list[str]:
         if layer in ("scale_data", "scale.data"):
             return list(self._scaled_features)
+        if layer is not None:
+            self._get_layer(layer)  # stops for a layer this class does not have
         return list(self._feature_names)
+
+    def _filled_layers(self, pattern: str | None = None) -> list[str]:
+        """The layers that hold something, by Seurat's names, as ``Layers`` lists
+        them for a v3 assay; ``pattern`` is a regular expression, as for v5."""
+        slots = {"counts": self.counts, "data": self.data, "scale.data": self.scale_data}
+        return [name for name, mat in slots.items()
+                if not is_matrix_empty(mat) and (not pattern or re.search(pattern, name))]
 
     # ------------------------------------------------------------------
     # Layer accessors  (mirrors GetAssayData / SetAssayData / LayerData)

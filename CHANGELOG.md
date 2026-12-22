@@ -358,6 +358,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `fetch_data` leaves out a variable it cannot find, with a warning**, as
+  SeuratObject 5.4.0's `FetchData` does (#255). An unknown name among known ones
+  raised `KeyError`, and so did a gene the layer lacks (one of the unscaled genes
+  with `layer="scale.data"`; for a v5 assay, `ValueError`). It raises `KeyError` when
+  nothing asked for is found, and, like Seurat, when genes were asked for and the
+  layer holds none of them.
+- **`features` and `generics.layers` answer for the layers an assay has** (#255).
+  - **BREAKING:** `features(layer)` raises `KeyError` for a layer the assay lacks, as
+    `layer_data` does; it returned every gene. The scaled layer of an `Assay5` is
+    `"scale.data"`, not `"scale_data"`.
+  - `generics.layers` lists a v3 assay's layers (`counts`, `data`, `scale.data`, those
+    that are not empty), as `Layers` does. It gave `[]` for a v3 object and raised
+    `NotImplementedError` for a v3 `Assay`.
 - **BREAKING: both assay classes look cells and features up in linear time, and
   raise the same error for a missing one** (#255).
   - `Assay5.layer_data` scanned the names once per cell asked for, and so did the v3
