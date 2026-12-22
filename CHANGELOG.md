@@ -358,6 +358,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: both assay classes look cells and features up in linear time, and
+  raise the same error for a missing one** (#255).
+  - `Assay5.layer_data` scanned the names once per cell asked for, and so did the v3
+    `Assay.subset`. At 40,000 cells, reading one gene in every cell took 4.2 s and
+    now takes 6 ms.
+  - `Assay5.layer_data` raises `KeyError` with the names it could not find, as the v3
+    class does. It raised `ValueError: 'g0' is not in list`, so code that catches
+    `ValueError` for this must catch `KeyError`. Seurat's v5 `LayerData` leaves such
+    names out; truecell's result carries no names, so a row fewer would go unnoticed.
+  - The v3 `Assay.subset` leaves out a name the assay lacks, as SeuratObject 5.4.0
+    and `Assay5.subset` do; it raised `ValueError`. Both classes now raise `KeyError`
+    when every name asked for is missing, where `Assay5.subset` gave an empty assay.
+    `Truecell.subset(features=...)` follows; an unknown name in `cells` still raises.
 - **`Assay5.set_layer_data` can replace a layer over some cells by one over every
   cell** (#250), checked against SeuratObject 5.4.0's `LayerData<-`.
   - Given no cell names it kept the old layer's cells, so for a layer from

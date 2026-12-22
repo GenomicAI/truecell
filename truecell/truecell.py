@@ -617,6 +617,9 @@ class Truecell:
         identity in ``idents`` the object does not have raises ``KeyError`` too,
         as Seurat stops; it used to match no cells.
 
+        A name in ``features`` that no assay has is left out, as in Seurat;
+        ``KeyError`` is raised when that is all of them.
+
         A selection that leaves no cells — ``cells=[]``, ``idents=[]``, or cells
         none of which carry ``idents`` — raises ``ValueError("No cells found")``,
         as Seurat's ``subset`` stops; it used to return an object with no cells,
@@ -645,9 +648,13 @@ class Truecell:
         new_meta = self.meta_data.iloc[positions].copy()
         # An assay may hold only some of the object's cells, as after a merge,
         # and each has its own features: ask each for what it has. An assay that
-        # has none of the object's cells is misnamed, and a feature no assay has
-        # is a mistake; both are passed on, for the assay to refuse if it does.
-        known = {f for a in self.assays.values() for f in a.features()}
+        # has none of the object's cells is misnamed, and is passed them all to
+        # refuse. So is every assay when none of the features asked for exists; a
+        # feature no assay has is otherwise left out, as in Seurat.
+        if features is not None:
+            features = list(features)
+            known = {f for a in self.assays.values() for f in a.features()}
+            none_known = known.isdisjoint(features)
         new_assays = {}
         for name, a in self.assays.items():
             own_cells, own_features = set(a.cells()), set(a.features())
@@ -655,7 +662,7 @@ class Truecell:
             new_assays[name] = a.subset(
                 cells=cells if misnamed else [c for c in cells if c in own_cells],
                 features=None if features is None else
-                [f for f in features if f in own_features or f not in known],
+                [f for f in features if f in own_features or none_known],
             )
         new_ident = self._subset_idents(self._active_ident, positions)
         # A reduction, like an assay, may hold only some of the cells: one run on

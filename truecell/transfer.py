@@ -570,10 +570,14 @@ def _transfer_features(reference, query, anchor_features) -> list[str]:
 
 def _data_rows(obj, features: list[str]):
     """The ``data`` layer for ``features`` (features × cells), sparse if stored so."""
+    from .assay5 import Assay5
+
     assay = obj.get_assay()
     try:
         return assay.layer_data("data", features=list(features))
     except KeyError as e:
+        if not isinstance(assay, Assay5) or "data" in assay.layers:
+            raise  # a feature the layer lacks, which the message below is not about
         raise ValueError(
             "Reference mapping reads the 'data' layer of the reference and the "
             "query; run normalize_data() first."
