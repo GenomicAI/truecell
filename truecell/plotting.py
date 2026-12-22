@@ -384,7 +384,8 @@ def _get_assay_obj(obj, assay: Optional[str]):
     return obj.assays[assay or obj.active_assay]
 
 
-def _get_data_matrix(assay_obj, layer: Optional[str] = None):
+def _get_data_matrix(assay_obj, layer: Optional[str] = None,
+                     assay: str | None = None):
     """Return the gene-expression matrix (genes × cells) from an assay.
 
     ``data`` when no ``layer`` is named. A missing layer is an error: this used to
@@ -395,7 +396,7 @@ def _get_data_matrix(assay_obj, layer: Optional[str] = None):
     """
     from .assay5 import read_layer
 
-    return read_layer(assay_obj, layer, "This plot")[1]
+    return read_layer(assay_obj, layer, "This plot", assay)[1]
 
 
 def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
@@ -406,7 +407,9 @@ def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
     Seurat's ``VlnPlot``, and the ``FetchData`` default ``DotPlot`` and
     ``ImageFeaturePlot`` use, then warn and read ``scale.data`` if there is one
     (their search for "data" finds it), else ``counts``. Its other plots name
-    ``data``, and stop. Metadata columns are in no layer.
+    ``data`` and stop when neither is there, but with a ``scale.data`` they draw it
+    without a word; truecell's stop then too, a deliberate difference. Metadata
+    columns are in no layer.
     """
     from .aggregate import _seurat_layers
     from .assay5 import Assay5
@@ -427,12 +430,13 @@ def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
                "data layer is not found and counts layer is used.")
     else:
         return None        # `data`, or split layers, which stop and are named
-    warnings.warn(f"{why} Run normalize_data() for log-normalised values.",
+    warnings.warn(f"{why} Run normalize_data(obj, assay={assay or obj.active_assay!r}) for "
+                  "log-normalised values.",
                   RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
     return used
 
 
-def _resolve_layer(assay_obj, layer: Optional[str] = None):
+def _resolve_layer(assay_obj, layer: Optional[str] = None, assay: str | None = None):
     """Return ``(matrix, feature_names)`` for *layer*, rows and names aligned.
 
     ``scale_data(obj, features = [...])`` scales only a subset, leaving a
@@ -442,7 +446,7 @@ def _resolve_layer(assay_obj, layer: Optional[str] = None):
     """
     from .assay5 import Assay5
 
-    mat = _get_data_matrix(assay_obj, layer)
+    mat = _get_data_matrix(assay_obj, layer, assay)
     if isinstance(assay_obj, Assay5):
         for name, candidate in assay_obj.layers.items():
             if candidate is mat:
@@ -491,7 +495,7 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
         return obj.meta_data[feature].values.astype(float)
 
     assay_obj = _get_assay_obj(obj, assay)
-    mat, feat_names = _resolve_layer(assay_obj, layer)
+    mat, feat_names = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
 
     try:
         idx = feat_names.index(feature)
@@ -545,7 +549,7 @@ def _layer_holds(obj, assay: str | None, layer: str | None) -> np.ndarray:
     layer of it, may hold only some of the cells (#304).
     """
     assay_obj = _get_assay_obj(obj, assay)
-    mat, _ = _resolve_layer(assay_obj, layer)
+    mat, _ = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
     layer_cells = _layer_cell_names(assay_obj, mat)
     cells = obj.cell_names()
     if layer_cells == cells:
@@ -1482,7 +1486,7 @@ def variable_feature_plot(
     else:
         # Nothing stored: Seurat stops here. truecell draws the variance of the
         # data layer instead, with the log x axis it has always had by default.
-        mat = _get_data_matrix(assay_obj)
+        mat = _get_data_matrix(assay_obj, None, assay or obj.active_assay)
         if sp.issparse(mat):
             means = np.array(mat.mean(axis=1)).flatten()
             sq_means = np.array(mat.power(2).mean(axis=1)).flatten()
@@ -1716,7 +1720,7 @@ def dim_heatmap(
 
     n_top = 10
     assay_obj = _get_assay_obj(obj, None)
-    mat, scaled_feats = _resolve_layer(assay_obj, "scale.data")
+    mat, scaled_feats = _resolve_layer(assay_obj, "scale.data", obj.active_assay)
     scaled_row = {g: i for i, g in enumerate(scaled_feats)}
 
     # DimHeatmap's cells, highest score on the left, found in the layer by name

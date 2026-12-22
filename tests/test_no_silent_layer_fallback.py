@@ -70,7 +70,7 @@ def test_vst_on_a_v3_assay_with_no_counts_warns_and_uses_data_as_seurat():
 @pytest.mark.parametrize("method", ["dispersion", "mean.var.plot"])
 def test_dispersion_methods_with_no_data_stop(method):
     o = _obj(normalise=False)
-    with pytest.raises(ValueError, match=r"'data' layer.*run normalize_data\(\) first"):
+    with pytest.raises(ValueError, match=r"'data' layer.*run normalize_data\(.*\) first"):
         tc.find_variable_features(o, selection_method=method, nfeatures=30)
 
 
@@ -95,7 +95,7 @@ def test_run_pca_on_v3_reads_the_layer_it_is_given():
 @pytest.mark.parametrize("use_v5", [True, False])
 def test_do_heatmap_with_no_scale_data_stops(use_v5):
     o = _obj(use_v5=use_v5)
-    with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(\) first"):
+    with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(.*\) first"):
         tc.do_heatmap(o, features=["g1", "g2"])
     tc.do_heatmap(o, features=["g1", "g2"], layer="data")  # named on purpose: drawn
 
@@ -146,13 +146,13 @@ def _scaled_then_unscaled(o):
 ])
 def test_each_reduction_with_no_scale_data_stops_and_says_who(name, call):
     o = _scaled_then_unscaled(_obj())
-    with pytest.raises(ValueError, match=rf"^{name} needs the 'scale\.data' layer.*run scale_data\(\) first"):
+    with pytest.raises(ValueError, match=rf"^{name} needs the 'scale\.data' layer.*run scale_data\(.*\) first"):
         call(o)
 
 
 def test_dim_heatmap_with_no_scale_data_stops():
     o = _scaled_then_unscaled(_obj())
-    with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(\) first"):
+    with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(.*\) first"):
         tc.dim_heatmap(o, dims=[1, 2])
 
 

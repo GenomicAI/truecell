@@ -5,7 +5,8 @@ assays that hold only counts or only data:
 
 * AddModuleScore, CellCycleScoring, HTODemux and MULTIseqDemux stop.
 * FeaturePlot, RidgePlot, FeatureScatter and SpatialFeaturePlot name the ``data``
-  layer and stop: 'layer "data" is not found in the object'.
+  layer and stop: 'layer "data" is not found in the object'. With a scale.data they
+  draw it without a word, where truecell stops too, on purpose.
 * VlnPlot, DotPlot and ImageFeaturePlot warn and draw counts, or scale.data when
   the assay has one, because their search for "data" finds it.
 * CreateAssayObject(counts) copies counts to ``data``, so every one of them runs
@@ -13,6 +14,7 @@ assays that hold only counts or only data:
 """
 from __future__ import annotations
 
+import re
 import warnings
 
 import matplotlib
@@ -27,6 +29,7 @@ import scipy.sparse as sp
 
 import truecell as tc
 from truecell.dimreduc import DimReduc
+from truecell.lazy import LazyMatrix, open_lazy_matrix, write_lazy_matrix
 from truecell.plotting import _dot_plot_data
 from truecell.spatial.fov import create_fovs
 
@@ -106,7 +109,7 @@ def test_a_layer_the_assay_lacks_stops_and_is_named(use_v5, have, layer, name, c
     ("add_module_score", _score), ("cell_cycle_scoring", _phase),
 ])
 def test_scores_on_a_v5_assay_never_normalised_stop(name, call):
-    with pytest.raises(ValueError, match=rf"^{name} needs the 'data' layer.*run normalize_data\(\) first"):
+    with pytest.raises(ValueError, match=rf"^{name} needs the 'data' layer.*run normalize_data\(.*\) first"):
         call(_obj(("counts",)))
     call(_obj(("counts",)), layer="counts")     # named on purpose
 
@@ -255,7 +258,7 @@ WARN = {
 
 @pytest.mark.parametrize("name", STOP)
 def test_plots_that_name_data_stop_without_it(name):
-    with pytest.raises(ValueError, match=r"needs the 'data' layer.*run normalize_data\(\) first"):
+    with pytest.raises(ValueError, match=r"needs the 'data' layer.*run normalize_data\(.*\) first"):
         STOP[name](_obj(("counts",)), "g1")
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
@@ -311,3 +314,126 @@ def test_dot_plot_undoes_the_log_on_the_counts_it_falls_back_to():
 def test_variable_feature_plot_with_nothing_stored_and_no_data_stops():
     with pytest.raises(ValueError, match="needs the 'data' layer"):
         tc.variable_feature_plot(_obj(("counts",)))
+
+
+@pytest.mark.parametrize("name", STOP)
+def test_plots_that_name_data_do_not_draw_scale_data_either(name):
+    """A deliberate difference: Seurat's draw scale.data here without a word."""
+    o = _obj()
+    tc.scale_data(o, features=GENES)
+    del o.get_assay().layers["data"]
+    with pytest.raises(ValueError, match="needs the 'data' layer"):
+        STOP[name](o, "g1")
+
+
+# ---------------------------------------------------------------------------
+# The advice in the message
+# ---------------------------------------------------------------------------
+
+def _with_hto():
+    """RNA active and normalised, HTO as it was counted."""
+    o = _obj()
+    tags = _hto(normalise=False).assays["HTO"].layers["counts"][:, :90]
+    o.assays["HTO"] = tc.create_assay5_object(tags, feature_names=["h1", "h2", "h3"],
+                                              cell_names=CELLS, key="hto_")
+    return o
+
+
+def _follow(message, o):
+    """Run the calls a message tells the user to make, as they are written."""
+    calls = re.findall(r"(?:normalize_data|scale_data)\(obj, [^)]*\)", message)
+    calls += re.findall(r"obj\.assays\[.*\] = .*join_layers\(\)", message)
+    assert calls, message
+    for call in calls:
+        exec(call, {"obj": o, "normalize_data": tc.normalize_data,  # noqa: S102
+                    "scale_data": tc.scale_data})
+
+
+HTO_CALLS = {
+    "hto_demux": lambda o: tc.hto_demux(o, assay="HTO", normalize=False),
+    "multiseq_demux": lambda o: tc.multiseq_demux(o, assay="HTO", normalize=False),
+    "feature_plot": lambda o: tc.feature_plot(_embedded(o), ["h1"], assay="HTO"),
+    "ridge_plot": lambda o: tc.ridge_plot(o, ["h1"], assay="HTO"),
+    "scale_data": lambda o: tc.scale_data(o, assay="HTO"),
+    "add_module_score": lambda o: tc.add_module_score(o, [["h1"]], assay="HTO", ctrl=1, nbin=1),
+    "find_variable_features": lambda o: tc.find_variable_features(
+        o, assay="HTO", selection_method="dispersion", nfeatures=2),
+    "find_markers": lambda o: tc.find_markers(o, ident_1="A", ident_2="B", assay="HTO"),
+    "glm_pca": lambda o: tc.glm_pca(o, assay="HTO", layer="data", n_components=1,
+                                    features=["h1", "h2", "h3"], max_iter=2),
+}
+
+
+@pytest.mark.parametrize("name", HTO_CALLS)
+def test_following_the_message_works_for_an_assay_that_is_not_active(name):
+    """`run normalize_data() first` normalised RNA, and the same error came back."""
+    o = _with_hto()
+    with pytest.raises(ValueError) as stopped:
+        HTO_CALLS[name](o)
+    _follow(str(stopped.value), o)
+    HTO_CALLS[name](o)
+    assert o.active_assay == "RNA"
+
+
+@pytest.mark.parametrize("name", ["hto_demux", "multiseq_demux"])
+def test_the_demux_functions_offer_their_own_normalize(name):
+    o = _with_hto()
+    with pytest.raises(ValueError, match="pass normalize=True, or run normalize_data"):
+        HTO_CALLS[name](o)
+    getattr(tc, name)(o, assay="HTO", normalize=True)
+    slim = tc.diet_truecell(_hto(), layers=["data"])
+    with pytest.raises(ValueError, match="pass normalize=False"):
+        tc.multiseq_demux(slim)
+    tc.multiseq_demux(slim, normalize=False)
+
+
+@pytest.mark.parametrize("call", [
+    lambda o: tc.run_pca(o, assay="HTO", n_pcs=2, features=["h1", "h2", "h3"]),
+    lambda o: tc.run_ica(o, assay="HTO", nics=2, features=["h1", "h2", "h3"]),
+])
+def test_following_the_message_works_for_scale_data(call):
+    o = _with_hto()
+    tc.normalize_data(o, assay="HTO", normalization_method="CLR")
+    with pytest.raises(ValueError) as stopped:
+        call(o)
+    _follow(str(stopped.value), o)
+    call(o)
+
+
+def test_following_the_message_joins_split_layers():
+    o = _with_hto()
+    o.assays["HTO"] = o.assays["HTO"].split_layers(["x", "y"] * 45, layer="counts")
+    with pytest.raises(ValueError, match="in one piece.*is split into") as stopped:
+        tc.hto_demux(o, assay="HTO")
+    assert "raw counts" not in str(stopped.value)          # nothing to make, only to join
+    _follow(str(stopped.value), o)
+    tc.hto_demux(o, assay="HTO")
+
+
+# ---------------------------------------------------------------------------
+# On-disk counts
+# ---------------------------------------------------------------------------
+
+@V5
+def test_checking_for_a_layer_does_not_read_a_lazy_matrix(use_v5, tmp_path, monkeypatch):
+    """On a v3 assay np.asarray read the whole store to see if it was empty."""
+    o = _obj(("counts",), use_v5)
+    expected = _obj(use_v5=use_v5)
+    tc.percentage_feature_set(expected, "^g1", col_name="p")
+    write_lazy_matrix(sp.csc_matrix(o.get_assay().layer_data("counts")), tmp_path / "m")
+    lazy = open_lazy_matrix(tmp_path / "m")
+    if use_v5:
+        o.get_assay().layers["counts"] = lazy
+    else:
+        o.get_assay().counts = lazy
+
+    def whole(self, *args, **kwargs):
+        raise AssertionError("the whole matrix was read into memory")
+
+    for method in ("__array__", "toarray", "to_scipy"):
+        monkeypatch.setattr(LazyMatrix, method, whole)
+    tc.normalize_data(o)
+    tc.percentage_feature_set(o, "^g1", col_name="p")
+    np.testing.assert_allclose(o.get_assay().layer_data("data").toarray(),
+                               expected.get_assay().layer_data("data").toarray())
+    np.testing.assert_allclose(o.meta_data["p"], expected.meta_data["p"])

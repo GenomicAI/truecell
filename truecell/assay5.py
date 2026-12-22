@@ -26,29 +26,44 @@ from .mixins import KeyMixin
 #: what users write patterns against.
 _SPLIT_SEP = "."
 
-_LAYER_MAKERS = {"counts": "create the object from the raw counts",
-                 "data": "run normalize_data() first",
-                 "scale.data": "run scale_data() first"}
+_LAYER_MAKERS = {"data": "normalize_data", "scale.data": "scale_data"}
 
 
-def missing_layer_message(layer: str, present, needed_by: str) -> str:
+def missing_layer_message(layer: str, present, needed_by: str,
+                          assay: str | None = None, remedy: str | None = None) -> str:
     """Why ``needed_by`` stops: which layer it wanted, what the assay has, and
-    what makes the missing one. Split layers (``counts.x``) are named."""
+    what makes the missing one. Split layers (``counts.x``) are named.
+
+    ``assay`` is the assay's name in the object. The advice needs it: a call without
+    ``assay=`` works on the active assay, which may be another one. ``remedy``
+    replaces the advice where a function has a better one.
+    """
     present = list(present)
     name = "scale.data" if layer == "scale_data" else layer
+    if remedy is None and name in _LAYER_MAKERS:
+        maker = _LAYER_MAKERS[name]
+        remedy = (f"run {maker}(obj, assay={assay!r}) first" if assay is not None else
+                  f"run {maker}() first, with assay= if this is not the active assay")
+    elif remedy is None:
+        remedy = ("create the object from the raw counts" if name == "counts" else
+                  "pass layer= to choose one")
     msg = (f"{needed_by} needs the {name!r} layer, which this assay does not "
-           f"have (it has {present}); {_LAYER_MAKERS.get(name, 'pass layer= to choose one')}.")
+           f"have (it has {present}); {remedy}.")
     split = [p for p in present if p.startswith(name + ".")]
     if split:
-        msg += (f" Its {name!r} is split into {split}; join them first with "
-                f"obj.assays[name] = obj.assays[name].join_layers().")
+        at = "name" if assay is None else repr(assay)
+        msg = (f"{needed_by} needs the {name!r} layer in one piece. Its {name!r} is split "
+               f"into {split}; join them first with "
+               f"obj.assays[{at}] = obj.assays[{at}].join_layers().")
     return msg
 
 
-def read_layer(assay_obj, layer: str | None, needed_by: str):
+def read_layer(assay_obj, layer: str | None, needed_by: str,
+               assay: str | None = None, remedy: str | None = None):
     """``(name, matrix)`` of one layer of a v3 or v5 assay, ``data`` when none is
     named. A layer the assay lacks is a ``ValueError``
-    (:func:`missing_layer_message`), never another layer in its place (#289).
+    (:func:`missing_layer_message`, which takes ``assay`` and ``remedy``), never
+    another layer in its place (#289).
 
     ``scale_data`` and ``scale.data`` are the same layer. A v3 assay with
     ``counts`` and an empty ``data`` gives its counts as ``data``: Seurat's
@@ -71,7 +86,7 @@ def read_layer(assay_obj, layer: str | None, needed_by: str):
     if not layers:
         raise ValueError("No layers available.")
     if layer not in layers:
-        raise ValueError(missing_layer_message(layer, layers, needed_by))
+        raise ValueError(missing_layer_message(layer, layers, needed_by, assay, remedy))
     return layer, layers[layer]
 
 

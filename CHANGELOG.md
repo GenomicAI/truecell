@@ -373,16 +373,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `glm_pca` with no `counts` was fitted to `data`.
   - Plots with no `layer=` drew `counts` when there was no `data`, with a warning.
     `feature_plot`, `ridge_plot`, `feature_scatter` and `spatial_feature_plot` now
-    stop, as Seurat's do, and so does `variable_feature_plot` with no stored
-    statistics. `vln_plot`, `dot_plot` and `image_feature_plot` still warn, once and in
-    Seurat's words, and read `scale.data` if there is one, else `counts`. Split `data`
-    layers stop in every plot; `counts` was drawn in their place.
+    stop, as Seurat's do when there is no `scale.data` either; with one, Seurat's draw
+    it without a word, and truecell stops on purpose. `variable_feature_plot` with no
+    stored statistics stops too. `vln_plot`, `dot_plot` and `image_feature_plot` still
+    warn, once and in Seurat's words, and read `scale.data` if there is one, else
+    `counts`.
+  - Split `data` layers (`data.x`, `data.y`) stop with a message that says how to join
+    them; `counts` was scored or drawn in their place. Seurat scores and plots them as
+    they are.
   - On a v3 assay, `find_variable_features`, `scale_data` and
     `find_spatially_variable_features` read `data` for any layer name they did not
     know, and `normalize_data` with no `counts` replaced `data` by an empty matrix.
     On a v5 assay the preprocessing functions raised a bare `KeyError`; it is now
     this `ValueError`.
 
+  The message gives the call that makes the layer, with the assay's name in it
+  (`normalize_data(obj, assay="HTO")`): without it the call works on the active assay.
   Pass `layer="counts"` to score or draw raw counts on purpose. A v3 assay made from
   counts still runs as before, since Seurat's `CreateAssayObject` copies counts to
   `data`. `find_markers` (#181) and `average_expression` / `aggregate_expression`

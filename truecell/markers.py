@@ -1342,11 +1342,11 @@ def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str 
         elif name == "data" and _has_layer(assay_obj, "counts"):
             continue              # CreateAssayObject starts `data` as a copy of counts
         remedy = {
-            "data": " Run normalize_data() first. To compare the raw counts instead, "
+            "data": f" Run normalize_data(obj, assay={assay_name!r}) first. To compare the raw counts instead, "
                     "pass layer='counts' and fc_layer='counts'. If the counts layer "
                     "already holds log-normalised values, as an AnnData's X often does, "
                     "store them as the data layer with set_layer_data('data', ...).",
-            "scale.data": " Run scale_data() first.",
+            "scale.data": f" Run scale_data(obj, assay={assay_name!r}) first.",
         }.get(name, "")
         raise ValueError(f"Layer {name!r} is empty in assay {assay_name!r}.{remedy}")
 
@@ -1429,7 +1429,8 @@ def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int
     return [at[c] for c in cells]
 
 
-def _get_expression_matrix(assay_obj, layer: Optional[str], needed_by: str = "This call"):
+def _get_expression_matrix(assay_obj, layer: Optional[str], needed_by: str = "This call",
+                           assay: str | None = None):
     """Return (matrix features×cells, feature_names) of one layer.
 
     The names returned are the **layer's own**, not the assay's. Only
@@ -1440,11 +1441,12 @@ def _get_expression_matrix(assay_obj, layer: Optional[str], needed_by: str = "Th
     one, reachable through ``find_markers(layer=...)`` and the two aggregation
     functions.
     """
-    mat, feature_names, _ = _get_expression_layer(assay_obj, layer, needed_by)
+    mat, feature_names, _ = _get_expression_layer(assay_obj, layer, needed_by, assay)
     return mat, feature_names
 
 
-def _get_expression_layer(assay_obj, layer: str | None, needed_by: str = "This call"):
+def _get_expression_layer(assay_obj, layer: str | None, needed_by: str = "This call",
+                          assay: str | None = None):
     """:func:`_get_expression_matrix`, plus the layer's own cell names.
 
     For callers that find columns by cell. An object's ``cell_names()`` name its
@@ -1457,7 +1459,7 @@ def _get_expression_layer(assay_obj, layer: str | None, needed_by: str = "This c
     """
     from .assay5 import Assay5, read_layer
 
-    name, mat = read_layer(assay_obj, layer, needed_by)
+    name, mat = read_layer(assay_obj, layer, needed_by, assay)
     if isinstance(assay_obj, Assay5):
         features = assay_obj._layer_features.get(name, assay_obj._all_feature_names)
         cells = assay_obj._layer_cells.get(name, assay_obj._all_cell_names)
