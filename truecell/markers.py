@@ -361,71 +361,6 @@ def _poisson_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.n
     return 1.0 if not np.isfinite(p) else p
 
 
-def _mast_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
-    """MAST two-part hurdle likelihood-ratio test (Finak 2015; Seurat's 'MAST').
-
-    Fits a *discrete* logistic model of detection (``expr > 0``) and a
-    *continuous* Gaussian model of the log-expression among detected cells, each
-    as ``~ group (+ latent)``. Because the hurdle likelihood factorises into its
-    detection and magnitude parts, the combined LR statistic is the sum of the
-    two components' statistics tested on the sum of their degrees of freedom.
-    Components that carry no information (constant detection, or magnitude seen in
-    only one group) contribute 0 df and are dropped.
-    """
-    import statsmodels.api as sm
-    from scipy.stats import chi2
-
-    n = len(expr)
-    detect = (expr > 0).astype(float)
-
-    def _design(mask: np.ndarray, include_group: bool) -> np.ndarray:
-        cols = [np.ones(int(mask.sum()))]
-        if include_group:
-            cols.append(group[mask])
-        if latent is not None and latent.size:
-            cols.append(latent[mask])
-        return np.column_stack(cols)
-
-    stat = 0.0
-    df = 0
-
-    # ---- discrete component: logistic LRT on the group term ------------------
-    if 0.0 < detect.sum() < n:  # detection varies → group term is estimable
-        allmask = np.ones(n, dtype=bool)
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                full = sm.GLM(detect, _design(allmask, True),
-                              family=sm.families.Binomial()).fit()
-                red = sm.GLM(detect, _design(allmask, False),
-                             family=sm.families.Binomial()).fit()
-            d = red.deviance - full.deviance
-            if np.isfinite(d) and d > 0:
-                stat += d
-                df += 1
-        except Exception:
-            pass
-
-    # ---- continuous component: Gaussian LRT among detected cells -------------
-    pos = expr > 0
-    if pos.sum() >= 3 and np.unique(group[pos]).size > 1 and np.ptp(expr[pos]) > 0:
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                full = sm.OLS(expr[pos], _design(pos, True)).fit()
-                red = sm.OLS(expr[pos], _design(pos, False)).fit()
-            d = 2.0 * (full.llf - red.llf)
-            if np.isfinite(d) and d > 0:
-                stat += d
-                df += 1
-        except Exception:
-            pass
-
-    if df == 0:
-        return 1.0
-    return float(chi2.sf(stat, df=df))
-
-
 def _bimod_likelihood(x: np.ndarray, xmin: float = 0.0) -> float:
     """Log-likelihood of ``x`` under the McDavid 2013 bimodal model.
 
@@ -575,8 +510,12 @@ def find_markers(
                       'poisson' (Poisson GLM Wald test on counts — fast, but
                       anti-conservative on overdispersed UMI data; prefer
                       'negbinom'), 'mast' (MAST two-part hurdle LRT on
-                      log-normalized data), 'deseq2' (DESeq2 as Seurat runs it:
-                      size factors, local dispersion trend and Wald test on
+                      log-normalized data, with MAST's default priors; the one
+                      on the variances is estimated from all genes that pass
+                      the filters, so those move every p-value. On an SCT
+                      assay it is not comparable gene by gene with Seurat's,
+                      see Notes), 'deseq2' (DESeq2 as Seurat runs it: size
+                      factors, local dispersion trend and Wald test on
                       counts, every cell a replicate unless ``sample_col``
                       aggregates them; needs ``pip install truecell[deseq2]``),
                       or 'roc' (AUC classifier power).
@@ -638,6 +577,13 @@ def find_markers(
     which keeps the frame's gene set identical across every ``test_use`` and
     keeps ``p_val`` a p-value. The ``min_pct`` pre-filter already removes most
     such genes before either rule could fire.
+
+    **Divergence, 'mast' on an SCT assay.** A quarter of the genes tested there have one
+    repeated value, log(2), in every cell that has them. MAST lets rounding decide whether
+    such a gene shapes the variance prior that all genes share; here it never does. A gene
+    with hardly any spread can then have a far smaller p-value in Seurat (up to 58
+    decades on PBMC 3k), and a few genes change significance. Log-normalised data is not
+    affected.
 
     **Divergence, a tested layer without every gene.** ``scale.data`` usually
     holds only the variable features. Genes that pass the filters (computed
@@ -860,10 +806,10 @@ def find_markers(
             expr = np.concatenate([mat1[i, :], mat2[i, :]])
             p_vals[i] = _lr_pvalue(expr, group, latent)
     elif test_use == "mast":
-        group = np.concatenate([np.ones(n1), np.zeros(n2)])
-        for i in range(len(test_indices)):
-            expr = np.concatenate([mat1[i, :], mat2[i, :]])
-            p_vals[i] = _mast_pvalue(expr, group, latent)
+        # Every gene that passed the filters at once: they share a variance prior.
+        from ._mast import hurdle_pvalues
+
+        p_vals = hurdle_pvalues(mat1, mat2, latent)
     elif test_use in ("negbinom", "poisson"):
         # Seurat's two GLMDETest families. Both run on counts, which is the
         # tested layer for them (`_COUNT_TESTS`), so `mat1`/`mat2` are counts.

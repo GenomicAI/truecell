@@ -230,6 +230,13 @@ def test_the_committed_xenium_numbers_pass(tmp_path, monkeypatch, capsys):
     (lambda r: r.update(focal_nn_median=r["focal_nn_median"] * 1.001), "anchors that differ"),
     (lambda r: r["composition"]["OPC"].update(odds_ratio=2.2), "odds ratios"),
     (lambda r: r.update(n_clusters=30), "clusters, truecell - R"),
+    # A p-value of 3e-33, and a ratio near 0: both were held to an absolute difference
+    (lambda r: r["composition"]["OPC"].update(p=9e-5), "anchors that differ"),
+    (lambda r: r["composition"]["OPC"].update(p=r["composition"]["OPC"]["p"] * 1.001),
+     "anchors that differ"),
+    (lambda r: r["composition"]["OPC"].update(p=0.0), "anchors that differ"),
+    (lambda r: r["composition"]["Immune"].update(
+        log2_ratio=r["composition"]["Immune"]["log2_ratio"] * (1 + 5e-6)), "anchors that differ"),
 ])
 def test_a_wrong_xenium_number_exits_with_an_error(tmp_path, monkeypatch, capsys, change, number):
     module = _spatial(tmp_path, monkeypatch, change)
@@ -243,6 +250,8 @@ def test_a_wrong_xenium_number_exits_with_an_error(tmp_path, monkeypatch, capsys
     (lambda py, r: (py.iloc[1000:], r), "cells in the niche comparison"),
     (lambda py, r: (py.assign(OPC=py["OPC"].where(py.index > 50, 9)), r),
      "cells whose niche counts differ"),
+    (lambda py, r: (py.drop(columns="OPC"), r), "cells whose niche counts differ"),
+    (lambda py, r: (py, r.drop(columns="OPC")), "cells whose niche counts differ"),
     (lambda py, r: (py.assign(niches=py["Astrocyte"]), r), "niches, adjusted Rand index"),
 ])
 def test_wrong_xenium_niches_exit_with_an_error(tmp_path, monkeypatch, capsys, niches, number):
@@ -251,6 +260,60 @@ def test_wrong_xenium_niches_exit_with_an_error(tmp_path, monkeypatch, capsys, n
         module.main(["--report"])
     assert stop.value.code == 1
     assert re.search(rf"OUT  {re.escape(number)}", capsys.readouterr().out)
+
+
+def _out_of_core(tmp_path, monkeypatch, change=lambda py: None):
+    """The out-of-core comparison on made-up numbers, the same on both sides, that ``change``
+    can spoil in truecell's file."""
+    module = _module("lazy_bpcells_tutorial")
+    steps = {"normalize_head": [1.6, 2.2], "normalize_sum": 4.5e6, "scale_head": [-0.06, 0.4],
+             "scale_abs_sum": 1.2e7, "vst_mean_head": [0.003, 0.2],
+             "vst_variance_head": [0.004, 0.3], "vst_var_std_head": [0.9, 1.1],
+             "vst_selected_head": ["PPBP", "LYZ"]}
+    same = {"calcn.ncount_head": [2419, 4903], "calcn.nfeature_head": [779, 1352],
+            "markers.n_genes": 13714, "markers.wilcox_top10": ["BIN1"],
+            "store.nrow": 13714, "store.ncol": 2638, "store.nnz": 2238732}
+    r = {**{f"mem.{k}": v for k, v in steps.items()}, **same}
+    py = {**r, **{f"lazy.{k}": v for k, v in steps.items()}}
+    change(py)
+    (tmp_path / "py_anchors.json").write_text(json.dumps(py))
+    (tmp_path / "r_anchors.json").write_text(json.dumps(r))
+    for name in ("py_variable_features.txt", "r_variable_features_mem.txt",
+                 "r_variable_features.txt"):
+        (tmp_path / name).write_text("".join(f"g{i}\n" for i in range(2000)))
+    record_r_versions(tmp_path)
+    monkeypatch.setattr(module, "FIGURES", tmp_path)
+    return module
+
+
+_LAZY = [f"lazy.{k}" for k in (
+    "normalize_head", "normalize_sum", "scale_head", "scale_abs_sum", "vst_mean_head",
+    "vst_variance_head", "vst_var_std_head", "vst_selected_head")]
+
+
+def test_the_out_of_core_numbers_pass_when_they_are_seurat_s(tmp_path, monkeypatch):
+    _out_of_core(tmp_path, monkeypatch).main(["--report"])
+
+
+@pytest.mark.parametrize("change,number", [
+    (lambda py, key: py.pop(key), "anchors compared"),
+    (lambda py, key: py.update({key: 2 * np.asarray(py[key], dtype=float)
+                                if "selected" not in key else np.asarray(["LYZ", "PPBP"])}),
+     "anchors that differ"),
+], ids=["missing", "wrong"])
+@pytest.mark.parametrize("key", _LAZY)
+def test_an_out_of_core_number_is_not_replaced_by_the_in_memory_one(
+        tmp_path, monkeypatch, capsys, key, change, number):
+    """truecell's in-memory run stood in for each of them, so none was judged."""
+    def spoil(py):
+        change(py, key)
+        if key in py:
+            py[key] = py[key].tolist()
+    module = _out_of_core(tmp_path, monkeypatch, spoil)
+    with pytest.raises(SystemExit) as stop:
+        module.main(["--report"])
+    assert stop.value.code == 1
+    assert re.search(rf"OUT  {number}", capsys.readouterr().out)
 
 
 @pytest.mark.parametrize("change,compared,largest", [

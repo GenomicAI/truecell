@@ -151,6 +151,7 @@ the issue is fixed. The comparison is with Seurat 6.0.1.
 | `integrate_layers(method="harmony")` | Runs when there is only one batch, where Seurat stops | [#175](https://github.com/GenomicAI/truecell/issues/175) |
 | `find_markers`, `find_all_markers`, `find_conserved_markers` | A group of one or two cells is tested. Seurat stops, or leaves the cluster out | [#178](https://github.com/GenomicAI/truecell/issues/178) |
 | `find_markers(max_cells_per_ident=)` | The fold change and `pct.1` / `pct.2` come from the sampled cells. Seurat samples for the test only | [#177](https://github.com/GenomicAI/truecell/issues/177) |
+| `find_markers(latent_vars=)`, `find_all_markers`, `find_conserved_markers` | A categorical column whose categories are numbers is used as one number, without a warning, and a text column stops with an error. Seurat fits both as categories | [#382](https://github.com/GenomicAI/truecell/issues/382) |
 | `transfer_data`, `map_query` | A `refdata` matrix whose columns are not the reference's cells is used as it is. Seurat reorders it by name, or skips it with a warning | [#224](https://github.com/GenomicAI/truecell/issues/224) |
 | `fetch_data` | One feature that does not exist raises `KeyError`. Seurat warns and leaves it out | [#255](https://github.com/GenomicAI/truecell/issues/255) |
 
@@ -245,6 +246,34 @@ there, on purpose: a few equal values are no evidence of a difference. Between c
 0 and 1 of PBMC 3k it is two genes of 13,714. ZSCAN5A is in four cells of one group and
 two of the other, and those two have the same value; CTD-2201I18.1 is in two cells with
 the same value and in one. Seurat gives both p = 0 and truecell gives both p = 1.
+
+**`mast`'s p-values agree to about 1e-4, and depend on which genes are tested.** Seurat
+runs MAST with its defaults: each gene's variance is shrunk towards one estimated from
+every gene tested, and the logistic coefficients have a weak prior. truecell does the
+same, written from the published methods, MAST's help pages and its output, not its GPL
+source (#374). On PBMC 3k every p-value is within 5.2e-5 of Seurat's, relative; the rest
+comes from where MAST's optimiser stops. These cases can differ by more:
+
+- **SCT data: not comparable gene by gene.** A gene whose detected values are all equal has
+  no variance to learn from, and truecell leaves it out of the prior. MAST does so only when
+  the variance it computes is exactly 0, which depends on rounding. In log-normalised data
+  such genes are rare; on an SCT assay about 2,000 of the 8,000 genes tested hold one value,
+  log(2). They pull MAST's prior towards no variance at all, and genes with hardly any
+  spread then get far smaller p-values in Seurat. On PBMC 3k's SCT assay, each of 12
+  clusters against the rest with the default filters, the largest gap was over 15 decades
+  in 8 (RNFT1, cluster 10: 1e-76 in truecell, 6e-135 in Seurat) and 0.2 to 0.8 in the other
+  4. Up to 4 genes per cluster were significant in Seurat only. The typical gene differs by less
+  than 0.1 %. With those genes left out, the two agree to 4e-4 on cluster 10.
+- **Small units.** truecell's p-values do not depend on the unit of the data. Seurat's do when
+  the values are small: PBMC 3k's divided by 10 agree as before, but divided by 100 MAST's
+  optimiser stops at another prior, and p-values end up to 20 decades from truecell's.
+- **A few genes.** When the genes' variances are no more spread than chance makes them, the
+  prior has no finite best weight, and each tool returns the large number it stopped at. In
+  random panels of PBMC 3k's genes, a p-value differed by more than 1 % in 17 of 199 panels
+  of three genes and 5 of 199 of five or ten (37 % and 42 % at most), and in none of 80 of
+  thirty. In 2 panels of 480 MAST stopped with an error instead.
+- With one gene left to test, `FindMarkers` stops with an error and truecell gives its
+  p-value.
 
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,

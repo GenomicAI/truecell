@@ -87,9 +87,11 @@ p-value Spearman **0.9999984** on genes detected above 5 %, and 718 of Seurat's
 
 Differences left standing, and why
 ----------------------------------
-* **``mast`` is a hand-rolled hurdle model**, not a call to the MAST package —
-  which is not installable as a Python dependency. Spearman 0.948 on p-values and
-  the same top 50 genes.
+* **``mast``'s variance prior stops a little elsewhere.** The hurdle model is written
+  from the published methods (``truecell/_mast.py``), with the priors MAST uses by
+  default (#374). Every p-value is within 5.2e-5 of Seurat's, relative, because the two
+  optimisers stop at slightly different points. Without the priors it was a Spearman of
+  0.948, and 33 genes fell on the other side of an adjusted p of 0.05.
 * **Seurat rounds ``myAUC`` to three decimals** inside ``DifferentialAUC``, so
   the ROC comparison is exact only to 5e-4. That is R's rounding, not a
   divergence — worth stating, because it looks like one.
@@ -199,21 +201,19 @@ BANDS: dict[str, Band] = {
          ("The same starting means and stopping rule as R's glm (#235): "
          "0.99999999. It read "
          "0.9999989 while statsmodels' GLM, started and stopped by other rules, fitted it.")),
-        ("mast", 0.99,
-         ("truecell's hurdle model is hand-rolled rather than a call to the MAST "
-         "package, so this is the closest a reimplementation gets: 0.9993.")),
+        ("mast", 0.999999,
+         ("The hurdle model with MAST's default priors (#374): 0.9999999998. It read "
+         "0.9993 without them.")),
         ("deseq2", 0.9999, "DESeq2's Wald test as DESeq2DETest runs it: 0.9999984."),
     )},
     **{f"{t} differ at padj .05": Band(0, high, why, fmt=".0f") for t, high, why in (
         *((t, 0, ("Both tools put every gene on the same side of adjusted p = 0.05, on "
-                  "Seurat 5.5.1 and 6.0.1.")) for t in ("wilcox", "t", "LR", "negbinom", "poisson")),
+                  "Seurat 5.5.1 and 6.0.1."))
+          for t in ("wilcox", "t", "LR", "negbinom", "poisson", "mast")),
         ("bimod", 2, ("2 of 13,714 genes, on both Seurats, ZSCAN5A and CTD-2201I18.1. In one "
          "group the few cells with the gene all have the same value, a standard deviation of "
          "0, for which Seurat's likelihood is infinite and its p is 0; truecell gives 1, on purpose: see "
          "'What actually differs' in docs/fidelity.md.")),
-        ("mast", 45,
-         ("33 of 13,714 genes, on both Seurats, nearly all in under 5 % of the cells, where "
-          "the reimplemented hurdle model is furthest from MAST's.")),
         ("deseq2", 4, ("2 of 13,714 genes, on both Seurats, NMI and TWF2, whose adjusted p is "
          "0.0490 and 0.0495 in Seurat and 0.0511 and 0.0512 in truecell.")),
     )},
@@ -228,7 +228,7 @@ BANDS: dict[str, Band] = {
         ("LR", 13709, 13714, _UNDERFLOW + "13,711: S100A9, CST3 and FTL."),
         ("negbinom", 11357, 11357, _GLM),
         ("poisson", 11357, 11357, _GLM),
-        ("mast", 13711, 13714, _UNDERFLOW + "13,713: S100A6."),
+        ("mast", 13714, 13714, "Every gene: the six whose p is below 5e-324 are 0 in both."),
         ("deseq2", 13108, 13108, ("Every gene but the 606 without a p-value in Seurat (Cook's "
          "outliers and genes in neither group), where truecell's p is 1.")),
         ("roc", 13714, 13714, "Every gene."),
@@ -254,18 +254,18 @@ BANDS: dict[str, Band] = {
          ("Started and stopped as R's glm is (#235): 1.4e-11 "
          "in log10. statsmodels' GLM, started and stopped by other rules, was 0.062 decades "
          "away (15 %, NPC2).")),
+        ("mast", 1e-4,
+         ("2.2e-5 on both Seurats (5.2e-5 relative), and a median of 2.7e-7: MAST's optimiser "
+         "stops a little short of the best variance prior (#374). Without the priors it was 45 "
+         "decades for CTD-2201I18.1, a gene in three cells.")),
     )},
-    # Two tests whose p-values are close to Seurat's and not equal. A largest difference
-    # is one gene's, so the scale is judged by the slope and the level by the median.
+    # deseq2's p-values are close to Seurat's and not equal. A largest difference is one
+    # gene's, so the scale is judged by the slope and the level by the median.
     **{f"{t} slope of log10 p": Band(low, high, why, fmt=".5f") for t, low, high, why in (
-        ("mast", 0.998, 1.007, ("1.00237 on both Seurats, over the genes in more than 5 % of a "
-         "group. p to the power 0.99 gives 0.992.")),
         ("deseq2", 0.997, 1.002, ("0.99935 on both Seurats, over the genes in more than 5 % of "
          "a group. p to the power 0.99 gives 0.989.")),
     )},
     **{f"{t} median |log10 p ratio|": Band(0, high, why, fmt=".2e") for t, high, why in (
-        ("mast", 0.06, ("0.038, 9 % of p, on both Seurats, over the genes in more than 5 % of a "
-         "group: the hurdle model is a reimplementation of MAST's.")),
         ("deseq2", 3e-3, ("0.0012, 0.3 % of p, on both Seurats, over the same genes: pydeseq2's "
          "dispersions are not DESeq2's to the last digit.")),
     )},

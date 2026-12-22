@@ -50,7 +50,7 @@ with `avg_log2FC` agreeing to 1.8e-15.
 | `"LR"` | Logistic-regression LRT | You need covariates: pass `latent_vars=["percent.mt"]`. |
 | `"negbinom"` | Negative-binomial GLM Wald test **on counts**, fitted as `MASS::glm.nb` fits it, including where it stops short on rare genes | UMI counts directly, no normalization assumption. Slow. |
 | `"poisson"` | Poisson GLM Wald test **on counts** | Counts, when speed matters more than calibration. Anti-conservative on overdispersed UMIs — prefer `negbinom`. |
-| `"mast"` | MAST two-part hurdle LRT | The hurdle model — detection and magnitude tested jointly. Supports `latent_vars`. |
+| `"mast"` | MAST two-part hurdle LRT with MAST's default priors, as Seurat runs it | The hurdle model — detection and magnitude tested jointly. Supports `latent_vars`. The variance prior is estimated from the genes tested, so the filters and `features=` move its p-values. |
 | `"deseq2"` | DESeq2 as Seurat runs it, on counts | Reproducing a Seurat DESeq2 result (every cell a replicate), or sample-level inference with `sample_col=`. Needs `pip install truecell[deseq2]`. |
 | `"roc"` | AUC classifier power | Ranking markers by how well they separate, with no p-value at all. |
 
@@ -181,6 +181,26 @@ truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
 
 `latent_vars` is honoured by `LR`, `negbinom`, `poisson` and `mast` only —
 the same four as Seurat's `DEmethods_latent()`.
+
+**Give a batch column as 0/1 columns.** Seurat fits a category per level. truecell reads
+categories that are numbers as one number, without a warning, and stops on text
+([#382](https://github.com/GenomicAI/truecell/issues/382)). Until that is fixed, make a
+column for each level but the first and name those:
+
+```python
+import pandas as pd
+
+levels = pd.get_dummies(obj.meta_data["batch"], prefix="batch", drop_first=True, dtype=float)
+obj.add_meta_data(levels)
+truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
+                    test_use="LR", latent_vars=list(levels.columns))
+```
+
+**`mast` on an SCT assay is not comparable gene by gene with Seurat.** Many SCT genes have
+one repeated value, and MAST's rounding decides whether they shape the prior every gene
+shares; truecell leaves them out. Seurat's p-values for genes with hardly any spread can be
+tens of decades smaller. To compare with Seurat, run `mast` on the log-normalised RNA
+assay (`assay="RNA"`).
 
 **A deliberate MAST difference:** Seurat's `MASTDETest` fits `~ condition` alone
 and adds **no** cellular detection rate term. Leaving `latent_vars` empty is what
