@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import warnings
+from collections.abc import Mapping
 from typing import Any, Optional, Union, cast
 
 import numpy as np
@@ -9,6 +10,7 @@ import pandas as pd
 import scipy.sparse as sp
 from packaging.version import Version
 
+from ._utils import detached, names_from_mapping
 from .assay import Assay, create_assay_object
 from .assay5 import Assay5, create_assay5_object
 from .command import TruecellCommand
@@ -489,19 +491,56 @@ class Truecell:
     # Rename cells
     # ------------------------------------------------------------------
 
-    def rename_cells(self, new_names: list[str]) -> "Truecell":
-        """A copy with the cells renamed, ``new_names[i]`` for the i-th cell.
+    def rename_cells(
+        self,
+        new_names: list[str] | Mapping[str, str] | None = None,
+        add_cell_id: str | None = None,
+    ) -> "Truecell":
+        """A copy with the cells renamed.
 
-        Mirrors ``RenameCells(object, new.names = ...)``: every assay layer,
-        SCT model, graph, neighbour index, reduction and image takes the new
-        names, whichever of the cells it holds, and the identity levels keep
-        their order. Names must be unique and given, as Seurat requires;
-        numbers are taken as text, as R's ``as.character`` takes them.
+        Mirrors ``RenameCells(object, add.cell.id, new.names)``: every assay
+        layer, SCT model, graph, neighbour index, reduction and image takes the
+        new names, whichever of the cells it holds, and the identity levels keep
+        their order. The names that result must be unique and given, as Seurat
+        requires; numbers are taken as text, as R's ``as.character`` takes them.
+
+        The copy shares nothing that can be changed in place with this object,
+        except what cannot be copied: a :class:`~truecell.lazy.LazyMatrix` layer
+        (its store is read only) and a neighbour object's search index.
+
+        Parameters
+        ----------
+        new_names   : a list with ``new_names[i]`` for the i-th cell, or a
+                      mapping ``{old: new}`` that renames only the cells it
+                      names (R's named ``new.names``). A list as long as the
+                      active assay, when that assay holds only some of the
+                      cells, renames those, as in Seurat.
+        add_cell_id : a prefix for every name: ``"P"`` makes ``c1`` ``P_c1``.
+                      Give this or ``new_names``, not both.
         """
         old_names = self.cell_names()
-        new_names = list(new_names)
+        if new_names is None and add_cell_id is None:
+            raise ValueError("Give one of new_names and add_cell_id.")
+        if add_cell_id is not None:
+            if new_names is not None:
+                raise ValueError("Give only one of new_names and add_cell_id.")
+            if isinstance(add_cell_id, (list, tuple, np.ndarray, pd.Series)):
+                raise TypeError("add_cell_id is one prefix for every cell; use new_names "
+                                "to give cells different ones.")
+            new_names = [f"{add_cell_id}_{c}" for c in old_names]
+        elif isinstance(new_names, Mapping):
+            new_names = names_from_mapping(old_names, new_names)
+        else:
+            assert new_names is not None  # one of the two was given
+            new_names = list(new_names)
         if len(new_names) != len(old_names):
-            raise ValueError("new_names must match number of cells.")
+            active = self.assays[self.active_assay].cells()
+            if len(new_names) != len(active):
+                raise ValueError(
+                    f"new_names has {len(new_names)} names; it must have one for each of the "
+                    f"object's {len(old_names)} cells, or be a mapping of old names to new."
+                )
+            new_names = names_from_mapping(old_names, dict(zip(active, new_names)))
         missing = [i for i, n in enumerate(new_names) if n is None or (
             isinstance(n, float) and np.isnan(n))]
         if missing:
@@ -532,7 +571,7 @@ class Truecell:
             name: a.rename_cells(renamed(a.cells())) for name, a in self.assays.items()
         }
         new_graphs = {
-            name: Graph(g._matrix, renamed(g._cell_names), g.assay_used)
+            name: Graph(g._matrix.copy(), renamed(g._cell_names), g.assay_used)
             for name, g in self.graphs.items()
         }
         new_neighbors = {
@@ -561,10 +600,10 @@ class Truecell:
             reductions=new_reductions,
             images=new_images,
             project_name=self.project_name,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
             version=self.version,
-            commands=list(self.commands),
-            tools=dict(self.tools),
+            commands=detached(self.commands),
+            tools=detached(self.tools),
         )
 
     # ------------------------------------------------------------------

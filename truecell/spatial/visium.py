@@ -25,6 +25,7 @@ from typing import Optional, Union
 import numpy as np
 import pandas as pd
 
+from .._utils import detached
 from .centroids import Centroids
 from .fov import FOV
 from .molecules import Molecules
@@ -238,7 +239,10 @@ class VisiumV2(FOV):
         return float(self.scale_factors.spot) / 2.0
 
     def rename_cells(self, new_names: list[str]) -> "VisiumV2":
-        return self._with(super().rename_cells(new_names))
+        out = self._with(super().rename_cells(new_names))
+        out.image = detached(self.image)
+        out.scale_factors = detached(self.scale_factors)
+        return out
 
     def subset(self, cells: list[str]) -> "VisiumV2":
         return self._with(super().subset(cells))

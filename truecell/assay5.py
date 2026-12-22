@@ -4,6 +4,7 @@ import os
 import re
 import warnings
 from abc import ABC
+from collections.abc import Mapping
 from typing import Optional, Self, Union
 
 import numpy as np
@@ -13,6 +14,8 @@ import scipy.sparse as sp
 from ._sparse import as_dense
 from ._utils import (
     count_detected,
+    detached,
+    names_from_mapping,
     sanitize_feature_names,
     validate_cell_names,
     validate_feature_names,
@@ -516,17 +519,24 @@ class StdAssay(KeyMixin, ABC):
     # Cell renaming
     # ------------------------------------------------------------------
 
-    def rename_cells(self, new_names: list[str]) -> Self:
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> Self:
         """A copy with ``new_names[i]`` for the i-th cell, in every layer.
+
+        ``new_names`` may be a mapping ``{old: new}`` instead, which leaves the
+        cells it does not name as they are.
 
         Each layer keeps its own cell list (one may hold only some cells, in
         its own order), so each is renamed through the old-to-new mapping, and
-        so are the cell tables of the SCT models.
+        so are the cell tables of the SCT models. The copy shares nothing with
+        this assay but the store of a :class:`~truecell.lazy.LazyMatrix` layer.
         """
+        if isinstance(new_names, Mapping):
+            new_names = names_from_mapping(self._all_cell_names, new_names)
         if len(new_names) != len(self._all_cell_names):
             raise ValueError("new_names must match the number of cells.")
         mapping = dict(zip(self._all_cell_names, new_names))
         obj = self._copy()
+        obj.misc = detached(self.misc)
         obj._all_cell_names = list(new_names)
         obj._layer_cells = {
             layer: [mapping.get(c, c) for c in cells]

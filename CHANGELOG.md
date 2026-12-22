@@ -358,6 +358,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`rename_cells` renames in Seurat's other ways, and its copy is independent**
+  (#240), checked against SeuratObject 5.4.0's `RenameCells`.
+  - `rename_cells(add_cell_id="P")` prefixes every name (`P_c1`), and a mapping
+    `{old: new}` renames only the cells it names. A list as long as the active assay,
+    when that assay holds only some of the cells, renames those.
+  - `generics.rename_cells` works on an `Assay5` and on images (`FOV`, `VisiumV2`,
+    `Centroids`, `Segmentation`), where it raised `NotImplementedError`.
+  - An image makes repeated new names unique as R's `make.unique` does (`a`, `a.1`); it
+    kept them repeated. A `Truecell` object still refuses them.
+  - The renamed object shares nothing with its input that can be changed in place.
+    Graph matrices, a v3 assay's `counts` and `data`, SCT model tables, JackStraw
+    results, the tissue image and nested `misc` and `tools` values were the same
+    objects in both. Only a layer on disk and a neighbour search index stay shared.
 - **A layer computed from another keeps the right cell names** (#250). When a v5
   assay's layers held the cells in different orders, `normalize_data` (all three
   methods) stored the new values under the old `data` layer's order, so cells got each

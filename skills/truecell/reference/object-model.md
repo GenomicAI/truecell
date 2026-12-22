@@ -42,7 +42,7 @@ obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
 obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object
 obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; union of genes, assays, images (Seurat's merge)
-obj.rename_cells(new_names)          -> Truecell   # RenameCells(); NEW object, unique names
+obj.rename_cells(new_names=None, add_cell_id=None) -> Truecell   # RenameCells(); NEW object, unique names; a list, {old: new}, or a prefix
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
 obj.rename_idents(mapping)           -> Truecell           # RenameIdents()
@@ -90,7 +90,7 @@ a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
 a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
 a.cast_assay(to_sparse=True)         -> Assay5
-a.rename_cells(new_names)            -> Assay5
+a.rename_cells(new_names)            -> Assay5           # a list, or {old: new} for some cells
 ```
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into

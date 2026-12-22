@@ -5,6 +5,8 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from .._utils import detached
+from ..io import _make_unique
 from .base import SpatialImage
 from .centroids import Centroids
 
@@ -122,14 +124,14 @@ class Segmentation(SpatialImage):
         old_names = self.cells()
         if len(new_names) != len(old_names):
             raise ValueError("new_names length must match number of unique cells.")
-        mapping = dict(zip(old_names, new_names))
+        mapping = dict(zip(old_names, _make_unique(new_names)))  # as Seurat's RenameCells
         new_coords = self._coords.copy()
         new_coords["cell"] = new_coords["cell"].map(mapping)
         return Segmentation(
             coords=new_coords,
             assay=self.assay,
             key=self._key,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
         )
 
     def subset(self, cells: list[str]) -> "Segmentation":

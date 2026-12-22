@@ -4,6 +4,7 @@ from typing import Optional
 
 import pandas as pd
 
+from .._utils import detached
 from .base import SpatialImage
 
 
@@ -71,7 +72,8 @@ class Molecules(SpatialImage):
         mapping = dict(zip(old_names, new_names))
         new_coords = self._coords.copy()
         new_coords["cell"] = new_coords["cell"].map(mapping)
-        return Molecules(coords=new_coords, assay=self.assay, key=self._key, misc=dict(self.misc))
+        return Molecules(coords=new_coords, assay=self.assay, key=self._key,
+                         misc=detached(self.misc))
 
     def subset(self, cells: list[str]) -> "Molecules":
         if "cell" not in self._coords.columns:

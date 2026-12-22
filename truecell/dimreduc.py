@@ -5,6 +5,7 @@ from typing import Optional
 import numpy as np
 
 from ._sparse import empty_dense
+from ._utils import detached
 from .jackstraw import JackStrawData
 from .mixins import KeyMixin
 
@@ -169,8 +170,8 @@ class DimReduc(KeyMixin):
             assay_used=self.assay_used,
             global_=self.global_,
             stdev=self.stdev.copy(),
-            jackstraw=self.jackstraw,
-            misc=dict(self.misc),
+            jackstraw=detached(self.jackstraw),
+            misc=detached(self.misc),
             key=self._key,
         )
         return obj

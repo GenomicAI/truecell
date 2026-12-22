@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import copy
 import re
 import warnings
+from collections.abc import Mapping
 
 import numpy as np
 import scipy.sparse as sp
@@ -146,6 +148,43 @@ def intersect_names(a: list[str], b: list[str]) -> list[str]:
 
 def unique_names(names: list[str]) -> bool:
     return len(names) == len(set(names))
+
+
+def detached(value):
+    """An independent copy of ``value``: a change to one never shows in the other.
+
+    What R's copy on modify gives. Two things stay shared: a matrix on disk (a
+    :class:`~truecell.lazy.LazyMatrix` or a memory map), which would be read
+    into memory, and an object that cannot be copied, such as an open file or a
+    search index.
+    """
+    from .lazy import is_lazy
+
+    if is_lazy(value) or isinstance(value, np.memmap):
+        return value
+    if type(value) is dict:
+        return {k: detached(v) for k, v in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(detached(v) for v in value)
+    try:
+        return copy.deepcopy(value)
+    except Exception:  # noqa: BLE001 - whatever the object's own copy hooks raise
+        return value
+
+
+def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:
+    """``old_names`` with those in ``new_names`` (old name to new) replaced.
+
+    R's named ``new.names``. A name that is not among ``old_names`` raises, as
+    it stops Seurat.
+    """
+    mapping = {str(old): new for old, new in new_names.items()}
+    held = set(old_names)
+    unknown = [c for c in mapping if c not in held]
+    if unknown:
+        shown = ", ".join(unknown[:5]) + (", ..." if len(unknown) > 5 else "")
+        raise ValueError(f"new_names renames {len(unknown)} cell(s) not present ({shown}).")
+    return [mapping.get(c, c) for c in old_names]
 
 
 def validate_cell_names(names) -> list[str]:
