@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Optional, Union
 import numpy as np
 import pandas as pd
 
+from ._layers import in_order
 from ._utils import ident_sort_key
 
 if TYPE_CHECKING:
@@ -1473,7 +1474,8 @@ def variable_feature_plot(
     else:
         # Nothing stored: Seurat stops here. truecell draws the variance of the
         # data layer instead, with the log x axis it has always had by default.
-        mat = _get_data_matrix(assay_obj)
+        mat, held = _resolve_layer(assay_obj)
+        mat = in_order(mat, (held, []), features=feat_names)
         if sp.issparse(mat):
             means = np.array(mat.mean(axis=1)).flatten()
             sq_means = np.array(mat.power(2).mean(axis=1)).flatten()

@@ -274,7 +274,9 @@ def add_module_score(
     by_cell = _scores_by_cell(seurat, assay, layer_cells)
     matched = _match_programs(programs, labels, feat_names, search)
     feat_idx = {f: i for i, f in enumerate(feat_names)}
-    pool = list(pool) if pool is not None else list(feat_names)
+    # Every gene, in the assay's order: the draw of the controls depends on it.
+    pool = (list(pool) if pool is not None
+            else seurat.assays[assay or seurat.active_assay].features())
     pool = [g for g in pool if g in feat_idx]
 
     # Average expression per pooled gene, then equal-frequency bins.

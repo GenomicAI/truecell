@@ -46,6 +46,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from ._layers import in_order, layer_names
 from .dimreduc import DimReduc
 
 REDUCTIONS = ("cca", "rpca")
@@ -406,20 +407,13 @@ def _filter_anchors(
 # ----------------------------------------------------------------------
 
 
-def _in_assay_order(assay, layer: str, mat):
-    """``mat``, the columns of ``layer``, put in the assay's own cell order.
+def _in_object_order(obj, layer: str, mat):
+    """``mat``, columns of ``layer``, in the object's cell order.
 
-    Seurat's ``LayerData`` always gives them so. A v5 layer here may hold its
-    cells in another order, and the anchors, the correction and the integrated
-    assay all number cells by the assay's.
+    The anchors, the correction and the integrated assay all number cells so.
     """
-    from .reduction import _layer_cell_names
-
-    held, order = _layer_cell_names(assay, layer), assay.cells()
-    if held == order:
-        return mat
-    column = {c: i for i, c in enumerate(held)}
-    return mat[:, [column[c] for c in order if c in column]]
+    return in_order(mat, layer_names(obj.get_assay(), layer), cells=obj.cell_names(),
+                    what=f"Layer {layer!r} of assay {obj.active_assay!r}")
 
 
 def _anchor_feature_matrix(obj, features: list[str], layer: str) -> np.ndarray:
@@ -442,7 +436,7 @@ def _anchor_feature_matrix(obj, features: list[str], layer: str) -> np.ndarray:
             f"{', ...' if len(missing) > 10 else ''}); the per-object matrices "
             f"would no longer describe the same genes row-for-row."
         )
-    return _in_assay_order(assay, layer, mat)
+    return _in_object_order(obj, layer, mat)
 
 
 def _data_matrix(obj, features: list[str]) -> np.ndarray:
@@ -450,12 +444,12 @@ def _data_matrix(obj, features: list[str]) -> np.ndarray:
 
     Uses ``layer_data`` so the rows come back in ``features`` order regardless
     of how the assay stores its layer (a v5 layer may hold its own subset), and
-    the columns in the assay's cell order.
+    the columns in the object's cell order.
     """
     import scipy.sparse as sp
 
-    assay = obj.get_assay()
-    mat = _in_assay_order(assay, "data", assay.layer_data("data", features=list(features)))
+    mat = _in_object_order(
+        obj, "data", obj.get_assay().layer_data("data", features=list(features)))
     if sp.issparse(mat):
         return mat.toarray().astype(float)
     return np.asarray(mat).astype(float)

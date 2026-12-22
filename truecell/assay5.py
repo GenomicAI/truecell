@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import positions
 from ._sparse import as_dense
 from ._utils import (
     count_detected,
@@ -410,9 +411,13 @@ class StdAssay(KeyMixin, ABC):
         if len(f) != mat.shape[1]:
             raise ValueError("f must have one entry per cell.")
 
+        # `f` follows the assay's cells, as in Seurat, whatever the layer's order.
+        held = set(self.cells(layer))
+        order = positions(self.cells(layer), [c for c in self._all_cell_names if c in held],
+                          f"Layer {layer!r}")
         groups: dict[str, list[int]] = {}
         for i, g in enumerate(f):
-            groups.setdefault(str(g), []).append(i)
+            groups.setdefault(str(g), []).append(i if order is None else order[i])
 
         new_obj = self._copy()
         base_feats = list(new_obj._layer_features.get(layer, new_obj._all_feature_names))
@@ -701,6 +706,9 @@ class StdAssay(KeyMixin, ABC):
     def calc_n(self, stored_entries: bool | None = None) -> "pd.DataFrame":
         """nCount and nFeature per cell from the default layer.
 
+        The rows are the cells that layer holds, in the assay's order, as in
+        Seurat's ``.CalcN``.
+
         ``stored_entries`` is passed to :func:`truecell._utils.calc_n`: by
         default nFeature counts entries > 0 for an in-memory layer and stored
         entries for a :class:`~truecell.lazy.LazyMatrix`, as Seurat 6.0.1 does
@@ -716,10 +724,12 @@ class StdAssay(KeyMixin, ABC):
             )
         mat = self.layers[default]
         ncount, nfeature = _calc_n(mat, stored_entries=stored_entries)
-        return pd.DataFrame(
-            {"nCount": ncount, "nFeature": nfeature},
-            index=self._all_cell_names,
-        )
+        cells = self.cells(default)
+        out = pd.DataFrame({"nCount": ncount, "nFeature": nfeature}, index=cells)
+        if cells == self._all_cell_names:
+            return out
+        held = set(cells)
+        return out.loc[[c for c in self._all_cell_names if c in held]]
 
     # ------------------------------------------------------------------
     # Copy helper

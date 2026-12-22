@@ -371,6 +371,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Graph matrices, a v3 assay's `counts` and `data`, SCT model tables, JackStraw
     results, the tissue image and nested `misc` and `tools` values were the same
     objects in both. Only a layer on disk and a neighbour search index stay shared.
+- **Functions that read a layer find its cells and genes by name** (#250). With `counts`
+  or `data` stored in another order than the assay's, these gave cells or genes each
+  other's values: `percentage_feature_set`, `calc_n`, `find_variable_features`,
+  `hto_demux`, `multiseq_demux`, `leverage_score`, `sketch_data`, `project_data`,
+  `find_transfer_anchors`, `split_layers`, `as_anndata` and `variable_feature_plot` with
+  no statistics stored. `add_module_score` and `jack_straw` drew other random genes or
+  shuffles for the same seed.
+  - **`as_anndata` could mislabel genes in an ordinary object too.** `scale_data` stores
+    the variable features by rank, so with every gene variable (or all of them scaled in
+    another order) the `scale.data` layer and the PCA loadings went under the wrong
+    genes of `var`. A graph over the cells in another order is reordered as well.
+  - `calc_n` and `percentage_feature_set` accept a layer over some of the cells, as
+    Seurat does; `find_variable_features` one over some of the genes.
+  - `add_module_score(layer="scale.data")` draws its controls from the genes in the
+    assay's order, as Seurat does, so its scores move slightly.
 - **A layer computed from another keeps the right cell names** (#250). When a v5
   assay's layers held the cells in different orders, `normalize_data` (all three
   methods) stored the new values under the old `data` layer's order, so cells got each

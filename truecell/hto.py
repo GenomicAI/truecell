@@ -57,6 +57,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import in_order, layer_names
 from .preprocessing import _clr_normalize
 
 
@@ -249,11 +250,16 @@ def _hto_matrices(seurat, assay, normalize, margin):
     if counts is None:
         raise ValueError(f"Assay {assay!r} has no counts to demultiplex.")
 
-    counts = _dense(counts)
+    def ordered(mat, *layers):
+        layer = next((x for x in layers if x in getattr(assay_obj, "layers", ())), layers[0])
+        return in_order(_dense(mat), layer_names(assay_obj, layer), features=feats,
+                        cells=cells, what=f"Layer {layer!r} of assay {assay!r}")
+
+    counts = ordered(counts, "counts", "data")
     if normalize or data_layer is None:
         data = _clr_normalize(counts, margin=margin)
     else:
-        data = _dense(data_layer)
+        data = ordered(data_layer, "data")
     return counts, data, feats, cells
 
 

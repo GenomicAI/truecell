@@ -64,6 +64,7 @@ import scipy.sparse as sp
 from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
+from ._layers import in_order
 from .assay5 import Assay5
 from .preprocessing import _latent_design, _regress_out
 
@@ -660,10 +661,9 @@ def sctransform(
     counts = counts.tocsc() if sp.issparse(counts) else sp.csc_matrix(counts)
     # The layer's own cells, put in the object's order: its columns may be in
     # another order, or be some of the object's cells.
-    column = {c: i for i, c in enumerate(layer_cells)}
-    cell_names = [c for c in seurat.cell_names() if c in column]
-    if cell_names != layer_cells:
-        counts = counts[:, [column[c] for c in cell_names]]
+    held = set(layer_cells)
+    cell_names = [c for c in seurat.cell_names() if c in held]
+    counts = in_order(counts, (all_genes, layer_cells), cells=cell_names)
     G_all, N = counts.shape
     # The covariates are checked before the model is fitted, as SCTransform
     # checks them: a name not in the meta data stops it.
