@@ -86,7 +86,7 @@ FLOAT_TOLERANCES = {
     "mem.scale_head": 1e-12,
     # Accumulated rounding over every non-zero (2.2M and 36M terms). 7.0e-13 / 3.7e-12.
     "mem.normalize_sum": 1e-11,
-    "mem.scale_abs_sum": 1e-5,
+    "mem.scale_abs_sum": 1e-11,
     # `variance.standardized` is proportional to 1/variance.expected, and
     # variance.expected is `10^loess_fitted`. truecell fitted that loess directly
     # at every point, R's interpolates over a kd-tree, and the two differed by
@@ -340,10 +340,10 @@ def report_concordance(py_anchors=None, r_anchors=None):
 
     # R names its two runs bp./mem.; truecell's out-of-core run is `lazy.`, and
     # it is compared against R's in-memory series (see the module docstring).
-    remapped = dict(py_anchors)
-    for key, value in py_anchors.items():
-        if key.startswith("lazy."):
-            remapped.setdefault("mem." + key[len("lazy."):], value)
+    # truecell's own in-memory run, its `mem.`, is left out: it must not stand in for
+    # an out-of-core number that is missing, which makes the table shorter.
+    remapped = {("mem." + key[len("lazy."):] if key.startswith("lazy.") else key): value
+                for key, value in py_anchors.items() if not key.startswith("mem.")}
 
     matched, differed, reported = compare(remapped, r_anchors)
     total = len(matched) + len(differed)
