@@ -291,12 +291,22 @@ def _clr_normalize(counts, margin: int = 1):
 
 
 def _rc_normalize(counts, scale_factor: float = 10000.0):
-    """Relative counts: counts / total * scale_factor (no log)."""
+    """Relative counts: counts / total * scale_factor (no log).
+
+    Mirrors Seurat's ``RelativeCounts``, operation for operation:
+    ``x@x / rep.int(colSums(x), diff(x@p)) * scale.factor`` -- each stored value
+    divided by its cell's total, then multiplied by the scale factor. Scaling by
+    ``scale_factor / total`` instead rounds differently in the last bit, which is
+    enough to make or break ties and so move rank-test p-values (#237).
+    """
     if sp.issparse(counts):
-        cell_totals = np.array(counts.sum(axis=0)).flatten().astype(float)
+        normed = sp.csc_matrix(counts, dtype=float, copy=True)
+        normed.sum_duplicates()
+        cell_totals = np.asarray(normed.sum(axis=0)).ravel()
         cell_totals[cell_totals == 0] = 1.0
-        scaler = sp.diags(scale_factor / cell_totals)
-        return counts.dot(scaler).tocsc()
+        per_value = np.repeat(cell_totals, np.diff(normed.indptr))
+        normed.data = normed.data / per_value * scale_factor
+        return normed
     else:
         counts = np.asarray(counts, dtype=float)
         cell_totals = counts.sum(axis=0)

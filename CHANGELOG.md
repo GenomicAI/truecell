@@ -296,6 +296,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **RC normalisation is Seurat's `RelativeCounts` bit for bit** (#237).
+  `normalize_data(normalization_method="RC")` on sparse counts multiplied each value
+  by `scale_factor / total`; Seurat 6.0.1 divides by the cell's total first, then
+  multiplies by `scale.factor`. The two round differently in the last bit (about a
+  third of the stored values on the transfer bundle, by at most 3.4e-16 relative), which
+  made or broke ties: G044 had 314 distinct values over the Tc and Mono cells where
+  Seurat has 312, and its Wilcoxon p-value was 0.72 % off. truecell now divides
+  first, and its RC `data` is identical to Seurat's on the transfer bundle and on
+  synthetic counts, at scale factors 1e4, 1e6 and 3.7, from CSC, CSR or dense
+  counts. RC Wilcoxon p-values on the transfer bundle now agree with Seurat's to
+  1e-11. LogNormalize and CLR are unchanged.
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected
