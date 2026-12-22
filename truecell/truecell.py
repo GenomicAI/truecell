@@ -771,7 +771,9 @@ class Truecell:
         layers, variable features and feature metadata are kept. An SCTransform
         assay's ``scale.data`` keeps the genes any object scaled, if every object's
         model fitted them; an object that did not scale one gets its residuals
-        from its model and raw counts, as in Seurat. Images are
+        from its model and raw counts, as in Seurat. Those are not regressed on
+        ``vars_to_regress``, while the ones ``sctransform`` stored are; run
+        ``sctransform`` on the merged object if that matters. Images are
         kept; one whose name is taken gets the object's project name added
         (``"fov.B"``), as Seurat names it. Reductions and graphs are dropped,
         as Seurat's ``merge.dr = FALSE`` default drops them. The identities

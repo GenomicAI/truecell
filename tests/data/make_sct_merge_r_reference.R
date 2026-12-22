@@ -8,6 +8,8 @@
 # variance floor and stored residuals), so it checks the merge and not the fit.
 # "s3" lacks two genes the others scale; "v1" uses vst.flavor = "v1"; "clip" its own clip range;
 # "cut" is s1 after a subset that moves its median count, which the floor ignores.
+# The objects hold their genes in two different orders, neither alphabetical, since
+# the merged scale.data follows the merged assay's.
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -16,6 +18,8 @@ suppressPackageStartupMessages({
 args <- commandArgs(trailingOnly = FALSE)
 here <- dirname(normalizePath(sub("^--file=", "", args[grep("^--file=", args)])))
 x <- Read10X(file.path(here, "transfer"))
+set.seed(1)
+g <- sample(rownames(x)); h <- sample(rownames(x))   # two gene orders, neither by name
 fit <- function(genes, cells, project, ...) suppressMessages(suppressWarnings(
   SCTransform(CreateSeuratObject(x[genes, cells], project = project), variable.features.n = 20,
               min_cells = 1, verbose = FALSE, ...)))
@@ -23,9 +27,9 @@ residuals <- function(o) {
   v <- as.matrix(GetAssayData(o[["SCT"]], layer = "scale.data"))
   list(features = I(rownames(v)), values = unname(v))
 }
-s1 <- fit(1:90, 1:40, "S1"); s2 <- fit(1:90, 261:295, "S2"); s3 <- fit(setdiff(1:90, 69:70), 151:180, "S3")
-v1 <- fit(1:90, 1:40, "V1", vst.flavor = "v1"); w1 <- fit(1:90, 261:295, "W1", vst.flavor = "v1")
-clip <- fit(1:90, 1:40, "C", clip.range = c(-0.5, 1))
+s1 <- fit(g, 1:40, "S1"); s2 <- fit(h, 261:295, "S2"); s3 <- fit(setdiff(g, c("G069", "G070")), 151:180, "S3")
+v1 <- fit(g, 1:40, "V1", vst.flavor = "v1"); w1 <- fit(h, 261:295, "W1", vst.flavor = "v1")
+clip <- fit(g, 1:40, "C", clip.range = c(-0.5, 1))
 depth <- s1$nCount_RNA
 cut <- subset(s1, cells = names(sort(depth, decreasing = TRUE))[1:12])
 stopifnot(median(LayerData(cut[["RNA"]], "counts")@x) != median(LayerData(s1[["RNA"]], "counts")@x))

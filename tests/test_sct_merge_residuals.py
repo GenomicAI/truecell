@@ -111,6 +111,17 @@ def test_the_merge_has_seurats_genes_and_residuals(case, first, others):
     _check(_object(first).merge([_object(k) for k in others]), R[case])
 
 
+def test_scale_data_follows_the_merged_assays_gene_order():
+    """The genes were sorted by name, which the first reference could not show."""
+    want = R["two"]["features"]
+    assert want != sorted(want)
+    sct = _object("s1").merge(_object("s2")).assays["SCT"]
+    assert want == [g for g in sct.features() if g in want]
+    alone = _object("s1").assays["SCT"].merge(_object("s2").assays["SCT"])
+    kept = alone.features("scale.data")
+    assert kept == [g for g in alone.features() if g in kept] != sorted(kept)
+
+
 def test_the_reference_covers_genes_a_model_lacks():
     union = {g for k in ("s1", "s2", "s3") for g in R["objects"][k]["scale.data"]["features"]}
     lacking = union - set(R["objects"]["s3"]["fitted"])
@@ -217,7 +228,8 @@ def test_without_raw_counts_only_the_objects_own_genes_are_kept(spoil):
     with pytest.warns(UserWarning, match=r"object\(s\) \[1\] .*left out of scale\.data"):
         merged = s1.merge(_object("s2"))
     own = R["objects"]["s1"]["scale.data"]["features"]
-    assert merged.assays["SCT"].features("scale.data") == sorted(own)
+    assert merged.assays["SCT"].features("scale.data") == [
+        g for g in R["objects"]["s1"]["genes"] if g in own]
 
 
 def test_no_gene_in_every_model_leaves_no_scale_data():

@@ -1011,12 +1011,13 @@ def _sct_assays_to_merge(objects: list, name: str) -> list:
             f"Assay {name!r}: object(s) {without} of the merge do not hold the raw counts "
             f"and fitted model that residuals are computed from, so {len(lost)} gene(s) "
             "they did not scale are left out of scale.data. Merge before removing the "
-            "raw counts to keep them.",
+            "raw counts, or run sctransform again, to keep them.",
             skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
     if not shared:
         return assays
 
-    keep = sorted(shared)       # table()'s order, by code point as in Rscript
+    # In the merged assay's gene order, as Seurat's.
+    keep = [f for f in dict.fromkeys(f for a in assays for f in a.features()) if f in shared]
     out = []
     for assay, own, found in zip(assays, scaled, raws):
         old = [f for f in keep if f in own]

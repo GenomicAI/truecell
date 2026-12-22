@@ -378,10 +378,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING: merging SCTransform assays keeps the genes only some objects scaled
   (#248).** `merge` dropped them from `scale.data`. As Seurat 6.0.1's, it now gives an
   object the residuals of a gene it did not scale, from its own model, clip and raw
-  counts, and keeps every gene that all the models fitted. `scale.data` is in name
-  order, as there.
+  counts, and keeps every gene that all the models fitted. `scale.data` follows
+  the merged assay's gene order, as there.
+  - After `sctransform(vars_to_regress=...)` the added residuals are not regressed,
+    while the stored ones are. Seurat's merge does the same.
   - A model records its clip and variance floor for this. An object fitted before this
     version, or without its raw counts, has only the genes it scaled; a warning says so.
+    Running `sctransform` again records what is needed.
   - The raw counts are read from the assay the model names. Seurat looks only in one
     called `RNA`, so there a merge of objects fitted on `Spatial` loses these genes.
   - A merge of a merge works with `RNA` joined, where Seurat stops.
