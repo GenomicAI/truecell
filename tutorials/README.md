@@ -48,6 +48,13 @@ same runs on Linux x86-64.
 truecell's side was run again at d68daee, after the fixes for #302–#311, against the same
 6.0.1 output, and every comparison printed the same numbers.
 
+**`--report` checks these numbers.** Each script declares the range every number has to fall
+in (`BANDS`, with the reason for each) and exits with an error when one is outside it or
+missing. The numbers printed without a range are in `NOT_BANDED`, also with the reason.
+Tutorials 6 to 13 run the analysis and compare it with R's saved output in one go; for them
+`--report` makes that comparison required. For Tutorial 5 the script is
+`compare_xenium_anchors.py`.
+
 | # | Tutorial | Dataset | Key Concepts | Seurat 5.5.1 | Seurat 6.0.1 | Complexity |
 |---|----------|---------|--------------|--------------|--------------|-----------|
 | 1 | [PBMC 3k — Guided Clustering](pbmc3k_tutorial.md) | 3,000 PBMCs · 10x Genomics (2016) | QC · Normalization · HVG/VST · PCA · Louvain · UMAP · Markers. **Compared end to end**, both sides running their own pipeline from the same 10x bytes | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9); markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9); markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | Beginner |
@@ -461,7 +468,7 @@ data, exercising the spatial Seurat-parity layer end to end.
 ```bash
 python tutorials/generate_spatial_plots.py     # auto-downloads ~20 MB → figures_spatial/
 Rscript tutorials/xenium_spatial_verify.R      # R reference figures + r_reference.json
-python tutorials/compare_xenium_anchors.py     # prints the R-vs-Python parity table
+python tutorials/compare_xenium_anchors.py     # the R-vs-Python parity table; exits non-zero on a difference
 ```
 
 `figures_spatial/` is the one folder whose R numbers are in the repository. Its version
@@ -524,7 +531,7 @@ real-data check of the CLR-margin fix (#32) and the `clara` default (#34).
 ```bash
 python tutorials/pbmc_hashing_tutorial.py     # downloads ~34 MB, prints the report
 Rscript tutorials/pbmc_hashing_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python tutorials/pbmc_hashing_tutorial.py     # re-run → prints the R-vs-Python concordance
+python tutorials/pbmc_hashing_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python tutorials/generate_hashing_plots.py    # Truecell figures → figures_hashing/py_*.png
 ```
 
@@ -583,7 +590,7 @@ variable-feature basis.
 ```bash
 python tutorials/thp1_mixscape_tutorial.py    # downloads ~66 MB, writes HVGs, prints the report
 Rscript tutorials/thp1_mixscape_verify.R      # Seurat reference → r_calls.csv + r_*.png
-python tutorials/thp1_mixscape_tutorial.py    # re-run → prints the R-vs-Python concordance
+python tutorials/thp1_mixscape_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python tutorials/generate_mixscape_plots.py   # Truecell figures → figures_mixscape/py_*.png
 ```
 
@@ -646,7 +653,7 @@ counts and a shared variable-feature basis.
 Rscript tutorials/export_seuratdata.R ifnb        # one-time counts export (~394 MB pkg)
 python  tutorials/ifnb_integration_tutorial.py    # writes HVGs, prints the scoreboard
 Rscript tutorials/ifnb_integration_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/ifnb_integration_tutorial.py    # re-run → prints the R-vs-Python concordance
+python  tutorials/ifnb_integration_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python  tutorials/generate_integration_plots.py   # Truecell figures → figures_integration/py_*.png
 ```
 
@@ -716,7 +723,7 @@ isolate the transfer machinery from the integration path Tutorial 8 covers.
 Rscript tutorials/export_seuratdata.R panc8            # one-time counts export (~117 MB pkg)
 python  tutorials/panc8_reference_mapping_tutorial.py  # writes HVGs, prints accuracy + per-class recall
 Rscript tutorials/panc8_reference_mapping_verify.R     # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/panc8_reference_mapping_tutorial.py --umap  # re-run → the R-vs-Python concordance, map_query's included
+python  tutorials/panc8_reference_mapping_tutorial.py --report  # re-run → the R-vs-Python concordance, map_query's included
 python  tutorials/generate_refmap_plots.py             # Truecell figures → figures_refmap/py_*.png
 ```
 
@@ -798,7 +805,7 @@ for cell-cycle scoring). Reuses the Mixscape counts; only the raw RNA matters.
 ```bash
 python  tutorials/thp1_cellcycle_tutorial.py    # downloads ~66 MB (shared with Mixscape), writes gene lists
 Rscript tutorials/thp1_cellcycle_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/thp1_cellcycle_tutorial.py    # re-run → prints the R-vs-Python concordance
+python  tutorials/thp1_cellcycle_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python  tutorials/generate_cellcycle_plots.py   # Truecell figures → figures_cellcycle/py_*.png
 ```
 
@@ -852,7 +859,7 @@ real?** Same PBMC 3k object and HVG basis as Tutorial 1.
 ```bash
 python  tutorials/pbmc3k_dimreduc_tutorial.py   # downloads ~8 MB, writes the shared lists
 Rscript tutorials/pbmc3k_dimreduc_verify.R      # slow: 100 PCA refits, ~2 min
-python  tutorials/pbmc3k_dimreduc_tutorial.py   # re-run → the R-vs-Python comparison and bands
+python  tutorials/pbmc3k_dimreduc_tutorial.py --report  # re-run → the R-vs-Python comparison and bands
 python  tutorials/generate_dimreduc_plots.py    # figures + the side-by-side numbers
 ```
 
@@ -918,7 +925,7 @@ object from Tutorial 8.
 Rscript tutorials/export_seuratdata.R ifnb      # one-time counts export
 python  tutorials/ifnb_sketch_tutorial.py       # writes the shared lists
 Rscript tutorials/ifnb_sketch_verify.R          # ~3 min
-python  tutorials/ifnb_sketch_tutorial.py       # re-run → prints the R-vs-Python concordance
+python  tutorials/ifnb_sketch_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python  tutorials/generate_sketch_plots.py
 ```
 
@@ -985,7 +992,7 @@ Tutorial 1.
 ```bash
 python tutorials/pbmc3k_objects_tutorial.py     # downloads ~24 MB on first run
 Rscript tutorials/pbmc3k_objects_verify.R       # writes r_anchors.json
-python tutorials/pbmc3k_objects_tutorial.py     # now prints the side-by-side table
+python tutorials/pbmc3k_objects_tutorial.py --report  # now prints the side-by-side table
 python tutorials/generate_objects_plots.py      # figures
 ```
 

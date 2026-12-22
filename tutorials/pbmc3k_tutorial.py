@@ -49,6 +49,7 @@ from truecell.neighbors import find_neighbors
 from truecell.clustering import _res_label, find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_markers, find_all_markers
+from tutorials.bands import Band, enforce_bands, require_files, rounding
 from tutorials.r_versions import check_r_versions
 
 
@@ -153,6 +154,63 @@ CLUSTER_SEED_SPREAD = {
     "ARI at 0.5": (0.9175, 0.9812),
     "ARI at 0.8": (0.8973, 0.9679),
     "ARI at 1.2": (0.9017, 0.9676),
+}
+
+
+_TIE = ("One variable feature differs, an exact tie that the BLAS decides, and it is in "
+        "the PCA and all that follows. ")
+_SWEEP = ("Follows the clustering at resolution 0.5, which moves with its seed: over seeds "
+          "0-29 of find_clusters on this graph ")
+
+#: The published numbers, as ranges ``--report`` fails outside of. The sweeps give the
+#: same values against Seurat 5.5.1 and 6.0.1, whose clusters here are the same. They are
+#: Seurat's own spread too: find_clusters runs its optimiser and its random stream, and
+#: FindClusters on truecell's graph gives truecell's labels, cell for cell.
+BANDS: dict[str, Band] = {
+    "cells kept by one tool only": Band(0, 0, "QC is three thresholds on counts."),
+    "per-cell QC metrics, largest difference": rounding(
+        "nCount, nFeature and percent.mt", "5.3e-15"),
+    "VST statistics, largest relative difference": rounding(
+        "mean, variance, loess fit and standardized variance", "2.6e-13"),
+    "variable features shared, of 2,000": Band(
+        1999, 2000, "Two genes tie exactly for the last place, and which one is taken "
+        "depends on the BLAS: 1,999 here."),
+    "variable features, rank correlation": Band(
+        0.9999, 1, "Only genes tied to about 1e-12 swap ranks: 0.99999 here.", ".6f"),
+    "PCA, mean matched |r|": Band(
+        0.999, 1, _TIE + "0.99943 on both Seurats, and no seed in it.", ".6f"),
+    "PCA, lowest matched |r|": Band(
+        0.99, 1, _TIE + "0.99498 on both Seurats, and no seed in it.", ".6f"),
+    **{name: Band(low, high, "The lowest over seeds 0-29 of find_clusters is "
+                  f"{CLUSTER_SEED_SPREAD[name][0]}; the floor is below it. See CLUSTER_BANDS.")
+       for name, (low, high) in CLUSTER_BANDS.items()},
+    "clusters, truecell - R": Band(0, 0, _SWEEP + "there are always 9, as in Seurat."),
+    "best-match concordance": Band(0.95, 1, _SWEEP + "it is 0.969-0.993, median 0.985."),
+    "cells labelled the same": Band(0.95, 1, _SWEEP + "it is 0.969-0.993, median 0.985."),
+    "matched clusters labelled the same": Band(
+        9, 9, _SWEEP + "every one of the 9 gets Seurat's label."),
+    "marker rows, truecell - R": Band(
+        -75, 25, _SWEEP + "it is -51 to +2, median -18. The margin is half that width."),
+    "clusters with the same cells": Band(
+        3, 9, _SWEEP + "B, DC and Platelet hold the same cells in both tools every time."),
+    "marker genes that differ, same cells": Band(
+        0, 0, "Where a cluster holds the same cells, find_all_markers returns the same genes."),
+    "marker log2FC difference, same cells": rounding(
+        "fold changes over the same cells", "4.6e-14"),
+    "counts that differ": Band(0, 0, "Genes, cells and variable features, and the k "
+                               "neighbours of each cell: fixed by QC and the settings."),
+    "SNN edges, relative difference": Band(
+        0, 2e-3, _TIE + "1.0e-3 on both Seurats, and no seed in it.", ".1e"),
+    "SNN weights summed, relative difference": Band(
+        0, 5e-3, _TIE + "2.5e-3 on both Seurats, and no seed in it.", ".1e"),
+    "normalised data summed, relative difference": rounding("LogNormalize", "7.0e-13"),
+    "PC standard deviations, largest difference": Band(
+        0, 6e-3, _TIE + "3.1e-3 on both Seurats, and no seed in it.", ".1e"),
+}
+#: Printed by ``--report`` and not judged.
+NOT_BANDED = {
+    "top-10 marker overlaps": "read off marker lists whose length and log2FC have bands; "
+                              "for clusters that hold other cells they are other lists.",
 }
 
 
@@ -622,22 +680,27 @@ def write_anchors(pbmc, all_markers) -> None:
           "  then  python tutorials/pbmc3k_tutorial.py --report")
 
 
-def report() -> None:
-    """Compare the whole guided workflow against the R reference."""
+#: The anchors that are compared as a relative difference, and the band of each.
+RELATIVE = {"snn_nnz": "SNN edges, relative difference",
+            "snn_weight_sum": "SNN weights summed, relative difference",
+            "data_sum": "normalised data summed, relative difference"}
+
+
+def report() -> dict[str, float]:
+    """Compare the whole guided workflow against the R reference.
+
+    Returns the numbers :data:`BANDS` judges.
+    """
     import json
 
     from scipy.stats import pearsonr, spearmanr
 
     need = ["py_cell_meta.csv", "r_cell_meta.csv", "py_hvg.csv", "r_hvg.csv",
-            "py_markers.csv", "r_markers.csv", "py_anchors.json", "r_anchors.json"]
-    missing = [f for f in need if not (FIGURES / f).exists()]
-    if missing:
-        print(f"  missing {missing} — run the tutorial and then "
-              f"`Rscript tutorials/pbmc3k_verify.R`")
-        return
-
-    r_files = [f for f in (*need, "r_resolutions.csv") if f.startswith("r_")]
-    check_r_versions(FIGURES, [f for f in r_files if (FIGURES / f).exists()])
+            "py_markers.csv", "r_markers.csv", "py_anchors.json", "r_anchors.json",
+            "py_resolutions.csv", "r_resolutions.csv"]
+    require_files(FIGURES, need, "Run the tutorial and then "
+                  "`Rscript tutorials/pbmc3k_verify.R`.")
+    check_r_versions(FIGURES, [f for f in need if f.startswith("r_")])
 
     print("=" * 78)
     print("truecell vs Seurat — PBMC 3k guided clustering, end to end")
@@ -657,9 +720,13 @@ def report() -> None:
     p, r = pc.loc[cells], rc.loc[cells]
     print(f"\n  {'per-cell metric':<18}{'max|diff|':>14}")
     print(f"  {'-' * 32}")
+    worst = []
     for col in ("nCount_RNA", "nFeature_RNA", "percent.mt"):
         d = np.abs(p[col].to_numpy() - r[col].to_numpy()).max()
+        worst.append(d)
         print(f"  {col:<18}{d:>14.3e}")
+    seen = {"cells kept by one tool only": len(only_py) + len(only_r),
+            "per-cell QC metrics, largest difference": max(worst)}
 
     # ---- 2. the VST statistics and the 2,000 it selected -------------------
     ph = pd.read_csv(FIGURES / "py_hvg.csv", float_precision="round_trip").set_index("gene")
@@ -676,20 +743,25 @@ def report() -> None:
     # Relative as well as absolute, because these four live on wildly different
     # scales: an expected variance runs into the hundreds for an abundant gene,
     # so its absolute gap reads as enormous next to a mean's and says nothing.
+    worst = []
     for col in ("mean", "variance", "var.expected", "var.std"):
         a = ph.loc[genes, col].to_numpy()
         b = rh.loc[genes, col].to_numpy()
         d = np.abs(a - b)
         rel = d / np.maximum(np.abs(b), np.finfo(float).tiny)
+        worst.append(rel.max())
         print(f"  {col:<20}{d.max():>14.3e}{rel.max():>14.3e}")
     py_sel = set(ph.index[ph["hvg_rank"].notna()])
     r_sel = set(rh.index[rh["hvg_rank"].notna()])
     both = py_sel & r_sel
+    seen["VST statistics, largest relative difference"] = np.max(worst)
+    seen["variable features shared, of 2,000"] = len(both)
     print(f"    selected set  truecell {len(py_sel)}  R {len(r_sel)}  "
           f"shared {len(both)} ({len(both) / max(len(r_sel), 1):.4f})")
     if both:
         rr = spearmanr(ph.loc[sorted(both), "hvg_rank"],
                        rh.loc[sorted(both), "hvg_rank"]).statistic
+        seen["variable features, rank correlation"] = rr
         print(f"    rank agreement on the shared selection: spearman {rr:.4f}")
 
     # ---- 3. PCA, matched one-to-one because sign and order are arbitrary ---
@@ -699,6 +771,8 @@ def report() -> None:
     corr = np.abs(np.corrcoef(pe.T, re_.T)[:10, 10:])
     rows, cols = linear_sum_assignment(-corr)
     matched = corr[rows, cols]
+    seen["PCA, mean matched |r|"] = matched.mean()
+    seen["PCA, lowest matched |r|"] = matched.min()
     print("\n  PCA — the 10 dims the clustering runs on, matched on |r|")
     print(f"    mean |r| {matched.mean():.6f}   min |r| {matched.min():.6f}   "
           f"in order: {'yes' if list(rows) == list(cols) else 'NO — reordered'}")
@@ -707,38 +781,27 @@ def report() -> None:
     # A single resolution is one point on a curve users routinely scan. Scoring
     # only 0.5 leaves open whether agreement is a property of the port or of
     # that setting — so every resolution in RESOLUTION_SWEEP is scored here.
-    py_res_path, r_res_path = (FIGURES / "py_resolutions.csv",
-                               FIGURES / "r_resolutions.csv")
-    if py_res_path.exists() and r_res_path.exists():
-        pr = pd.read_csv(py_res_path, dtype=str).set_index("cell")
-        rr = pd.read_csv(r_res_path, dtype=str).set_index("cell")
-        shared_cells = pr.index.intersection(rr.index)
-        out_of_band: list[tuple] = []
-        print("\n  Resolution stability — the whole sweep, not just the one "
-              "the rest of this file uses")
-        print(f"    {'resolution':>11}{'truecell':>10}{'R':>5}{'ARI':>9}"
-              f"{'concordance':>13}")
-        print(f"    {'-' * 48}")
-        for res in sorted(RESOLUTION_SWEEP):
-            col = f"RNA_snn_res.{_res_label(res)}"
-            if col not in pr.columns or col not in rr.columns:
-                continue
-            mr = match_partitions(pr.loc[shared_cells, col],
-                                  rr.loc[shared_cells, col])
-            flag = "  <- the one used below" if res == RESOLUTION_SWEEP[-1] else ""
-            band = CLUSTER_BANDS.get(f"ARI at {res}")
-            if band and not (band[0] <= mr["ari"] <= band[1]):
-                flag = f"  OUT OF BAND [{band[0]}, {band[1]}]"
-                out_of_band.append((res, mr["ari"], band))
-            print(f"    {res:>11}{mr['n_a']:>10}{mr['n_b']:>5}"
-                  f"{mr['ari']:>9.4f}{mr['concordance']:>13.4f}{flag}")
-        if out_of_band:
-            print("\n    A clustering ARI outside its declared band is either a "
-                  "regression or a\n    band that was never re-measured — see "
-                  "CLUSTER_BANDS. Do not widen it\n    without saying why.")
+    pr = pd.read_csv(FIGURES / "py_resolutions.csv", dtype=str).set_index("cell")
+    rr = pd.read_csv(FIGURES / "r_resolutions.csv", dtype=str).set_index("cell")
+    shared_cells = pr.index.intersection(rr.index)
+    print("\n  Resolution stability — the whole sweep, not just the one "
+          "the rest of this file uses")
+    print(f"    {'resolution':>11}{'truecell':>10}{'R':>5}{'ARI':>9}{'concordance':>13}")
+    print(f"    {'-' * 48}")
+    for res in sorted(RESOLUTION_SWEEP):
+        col = f"RNA_snn_res.{_res_label(res)}"
+        if col not in pr.columns or col not in rr.columns:
+            continue
+        mr = match_partitions(pr.loc[shared_cells, col], rr.loc[shared_cells, col])
+        seen[f"ARI at {res}"] = mr["ari"]
+        flag = "  <- the one used below" if res == RESOLUTION_SWEEP[-1] else ""
+        print(f"    {res:>11}{mr['n_a']:>10}{mr['n_b']:>5}"
+              f"{mr['ari']:>9.4f}{mr['concordance']:>13.4f}{flag}")
 
     # ---- 4. clusters: match the partitions, then score ---------------------
     m = match_partitions(p["cluster"], r["cluster"])
+    seen["clusters, truecell - R"] = m["n_a"] - m["n_b"]
+    seen["best-match concordance"] = m["concordance"]
     print(f"\n  Clusters — truecell {m['n_a']}, R {m['n_b']}")
     print(f"    adjusted Rand index {m['ari']:.4f}   "
           f"best-match concordance {m['concordance']:.4f} "
@@ -778,6 +841,8 @@ def report() -> None:
     agree = sum(1 for a, b in m["mapping"].items()
                 if p.loc[p["cluster"].astype(str) == a, "celltype"].mode().iat[0]
                 == r.loc[r["cluster"].astype(str) == b, "celltype"].mode().iat[0])
+    seen["cells labelled the same"] = same.mean()
+    seen["matched clusters labelled the same"] = agree
     print(f"\n  Cell types — per-cell label concordance {same.mean():.4f} "
           f"({same.sum()}/{len(cells)}); "
           f"{agree}/{len(m['mapping'])} matched clusters carry the same label")
@@ -793,6 +858,7 @@ def report() -> None:
     rm = pd.read_csv(FIGURES / "r_markers.csv", float_precision="round_trip")
     pm["cluster"] = pm["cluster"].astype(str)
     rm["cluster"] = rm["cluster"].astype(str)
+    seen["marker rows, truecell - R"] = len(pm) - len(rm)
     print(f"\n  Markers — {len(pm)} rows truecell, {len(rm)} R "
           f"(only.pos, min.pct 0.25, logfc 0.25, return.thresh 0.01)")
     print("  Rows are per matched cluster pair. `top10 by p` is scored twice"
@@ -802,6 +868,7 @@ def report() -> None:
     print(f"\n    {'py→R':>8}{'R ties@p=0':>12}{'top10 by p':>12}"
           f"{'top10 by FC':>13}{'genes shared':>14}{'log2FC r':>10}{'max|Δ|':>10}")
     print(f"    {'-' * 79}")
+    same_cells, genes_differ, fc_worst = 0, 0, []
     for a, b in m["mapping"].items():
         pa = pm[pm["cluster"] == a].set_index("gene")
         rb = rm[rm["cluster"] == b].set_index("gene")
@@ -817,19 +884,31 @@ def report() -> None:
         else:
             rr, mx = "—", "—"
         denom = max(len(pa.index.union(rb.index)), 1)
+        if ((p["cluster"].astype(str) == a) == (r["cluster"].astype(str) == b)).all():
+            same_cells += 1
+            genes_differ += len(pa.index.symmetric_difference(rb.index))
+            fc_worst.append((pa["avg_log2FC"] - rb["avg_log2FC"]).abs().max())
         print(f"    {a + '→' + b:>8}{ties:>12}{len(top_p):>9}/10{len(top_f):>10}/10"
               f"{len(shared):>9}/{denom:<4}{rr:>10}{mx:>10}")
+
+    seen["clusters with the same cells"] = same_cells
+    if same_cells:
+        seen["marker genes that differ, same cells"] = genes_differ
+        seen["marker log2FC difference, same cells"] = np.max(fc_worst)
 
     # ---- 7. scalars ---------------------------------------------------------
     pa_ = json.loads((FIGURES / "py_anchors.json").read_text())
     ra_ = json.loads((FIGURES / "r_anchors.json").read_text())
     print(f"\n  {'anchor':<16}{'truecell':>22}{'R Seurat':>22}   verdict")
     print(f"  {'-' * 66}")
+    differ = 0
     for k in ("n_genes_raw", "n_cells_raw", "n_cells_qc", "n_hvg", "n_clusters",
               "n_markers", "knn_nnz", "snn_nnz", "snn_weight_sum", "data_sum"):
-        if k not in pa_ or k not in ra_:
-            continue
-        x, y = pa_[k], ra_[k]
+        x, y = pa_.get(k, np.nan), ra_.get(k, np.nan)
+        if k in RELATIVE:
+            seen[RELATIVE[k]] = abs(x - y) / max(abs(y), 1e-12)
+        elif k not in ("n_clusters", "n_markers"):      # judged above
+            differ += x != y                            # a missing one differs
         if isinstance(x, int) and isinstance(y, int):
             verdict = "MATCH" if x == y else f"differ by {x - y:+d}"
             xs, ys = str(x), str(y)
@@ -839,13 +918,16 @@ def report() -> None:
         print(f"  {k:<16}{xs:>22}{ys:>22}   {verdict}")
     sd = np.abs(np.array(pa_["pc_stdev"]) - np.array(ra_["pc_stdev"]))
     print(f"  {'pc_stdev[1:10]':<16}{'':>44}   max|Δ| {sd.max():.3e}")
+    seen["counts that differ"] = differ
+    seen["PC standard deviations, largest difference"] = sd.max()
+    return seen
 
 
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="PBMC 3k tutorial")
     parser.add_argument(
         "--data-dir",
@@ -853,10 +935,16 @@ if __name__ == "__main__":
         help="Directory for PBMC3k data (default: ~/.truecell_data/pbmc3k)",
     )
     parser.add_argument("--report", action="store_true",
-                        help="compare against the R reference and exit")
-    args = parser.parse_args()
+                        help="compare against the R reference and exit, with an error "
+                             "when a number is outside its band")
+    args = parser.parse_args(argv)
     if args.report:
-        report()
+        enforce_bands(BANDS, report(), "PBMC 3k against its declared bands",
+                      not_banded=NOT_BANDED)
     else:
         pbmc, all_markers = run_tutorial(data_dir=args.data_dir)
         write_anchors(pbmc, all_markers)
+
+
+if __name__ == "__main__":
+    main()

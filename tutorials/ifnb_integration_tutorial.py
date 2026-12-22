@@ -90,6 +90,7 @@ from truecell.integration import run_harmony, integrate_layers
 from truecell.neighbors import find_neighbors
 from truecell.clustering import find_clusters
 from truecell.umap import run_umap
+from tutorials.bands import REPORT_HELP, Band, enforce_bands
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_integration"
@@ -108,6 +109,47 @@ RESOLUTION = 0.5
 
 # The three integration reductions, each keyed for its clusters/umap/metrics.
 METHODS = ("harmony", "cca", "rpca")
+
+
+#: What the sweeps behind :data:`BANDS` found, over seeds 0-29 of find_clusters: against
+#: Seurat 5.5.1 and 6.0.1, the lowest and the highest.
+_TWO = (" Clustering has two near-equal answers here, one that splits CD14 Mono on batch and "
+        "one that does not, and the seed picks: Seurat's saved run and truecell's seed 0 "
+        "picked the same one.")
+
+
+def _bands(method: str, floor: float, ari: str, celltype: tuple, by_type: str,
+           mixing: tuple, by_batch: str, why: str) -> dict[str, Band]:
+    return {
+        f"{method}: clusters, ARI with Seurat": Band(floor, 1, f"{ari}.{why}", ".4f"),
+        f"{method}: ARI with the cell types, truecell - R": Band(
+            *celltype, f"{by_type}.{why}", ".4f"),
+        f"{method}: batch mixing, truecell - R": Band(*mixing, f"{by_batch}.{why}", ".4f"),
+    }
+
+
+#: The published numbers, as ranges ``--report`` fails outside of. Each is a sweep of the
+#: clustering's seed, 0-29, against both Seurats; for Harmony, of its own seed too, 0-20.
+#: The spread is Seurat's own as well: find_clusters is its optimiser.
+BANDS = {
+    **_bands("pca", 0.93, "0.954-0.981 over the seeds",
+             (-0.02, 0.03), "+0.001 to +0.008 over the seeds",
+             (-0.03, 0.10), "-0.008 to +0.070 over the seeds", ""),
+    **_bands("harmony", 0.73, "0.756-0.978 over the seeds; 4 of 50 runs are under 0.9",
+             (-0.24, 0.03), "-0.210 to +0.006 over the seeds",
+             (-0.24, 0.01), "-0.217 to +0.001 over the seeds", _TWO),
+    **_bands("cca", 0.88, "0.905-0.954 over the seeds",
+             (-0.01, 0.08), "+0.010 to +0.059 over the seeds",
+             (-0.005, 0.005), "-0.001 to +0.001 over the seeds", ""),
+    **_bands("rpca", 0.76, "0.786-0.964 over the seeds; 6 of 30 runs are under 0.9",
+             (-0.03, 0.22), "-0.004 to +0.196 over the seeds",
+             (-0.01, 0.10), "-0.003 to +0.075 over the seeds", _TWO),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "silhouettes": "of truecell's embedding alone; R writes none to compare them with.",
+}
 
 
 def section(title: str) -> None:
@@ -373,6 +415,18 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
     return out
 
 
+def measure_bands(concordance) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
+    out = {}
+    for method, c in (concordance or {}).items():
+        out[f"{method}: clusters, ARI with Seurat"] = c["ari_partitions"]
+        out[f"{method}: ARI with the cell types, truecell - R"] = (
+            c["py_ari_celltype"] - c["r_ari_celltype"])
+        out[f"{method}: batch mixing, truecell - R"] = (
+            c["py_batch_entropy"] - c["r_batch_entropy"])
+    return out
+
+
 def run_full(data_dir=None, verbose=True, methods=METHODS, do_umap=False):
     """Load, prep, run uncorrected + each integration method, score, compare to R."""
     t0 = time.time()
@@ -401,7 +455,7 @@ def run_full(data_dir=None, verbose=True, methods=METHODS, do_umap=False):
             print(f"  {m}: integrated + clustered ({time.time() - t1:.1f}s)")
 
     summary = summarize(obj, methods=methods, verbose=verbose)
-    report_concordance(obj, verbose=verbose)
+    summary["concordance"] = report_concordance(obj, verbose=verbose)
 
     if verbose:
         section("Summary")
@@ -409,12 +463,21 @@ def run_full(data_dir=None, verbose=True, methods=METHODS, do_umap=False):
     return obj, summary
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="ifnb Harmony/CCA/RPCA integration tutorial")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--methods", nargs="+", default=list(METHODS),
                         choices=list(METHODS), help="which integration methods to run")
     parser.add_argument("--umap", action="store_true",
                         help="also compute UMAP embeddings (needed only for figures)")
-    args = parser.parse_args()
-    run_full(data_dir=args.data_dir, methods=tuple(args.methods), do_umap=args.umap)
+    parser.add_argument("--report", action="store_true", help=REPORT_HELP)
+    args = parser.parse_args(argv)
+    _, summary = run_full(data_dir=args.data_dir, methods=tuple(args.methods),
+                          do_umap=args.umap)
+    enforce_bands(BANDS, measure_bands(summary["concordance"]),
+                  "Integration against its declared bands",
+                  not_banded=NOT_BANDED, required=args.report)
+
+
+if __name__ == "__main__":
+    main()

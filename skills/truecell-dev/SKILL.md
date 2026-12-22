@@ -172,14 +172,23 @@ cannot pose as a difference in the one under test.
 
 ### Bands
 
-`tutorials/bands.py` holds the numbers that legitimately move, as `Band` objects
-carrying a range **and the reason for it**. `--report` prints a verdict per band
-and exits non-zero outside one.
+Every tutorial script has a `BANDS` table, built from `tutorials/bands.py`: one `Band`, a
+range **and the reason for it**, per number it publishes. `--report` hands the measured
+numbers to `enforce_bands`, which prints a verdict per band and exits non-zero when one is
+outside its band or missing. A number printed without a band needs a line in the script's
+`NOT_BANDED`, with the reason. `tests/test_tutorial_bands.py` tries a value just outside
+every band of every script; when a published number changes, update
+`tests/data/tutorial_report_values.json` with it.
 
-Two rules, both load-bearing:
+Four rules, all load-bearing:
 
 - **A band on a number that moves came from a sweep, not one run.** The JackStraw
-  band is 60 seeds.
+  band is 60 seeds. Set the limit a little outside the sweep's extreme and quote the
+  sweep in the reason.
+- **A number no seed moves gets the narrowest band its cause allows**: one value for a
+  count, `rounding()` where only rounding is left, else the measured value and the cause.
+- **Never widen a band to make a run pass.** Find out why the number moved, sweep again,
+  and write the new sweep down.
 - **A missing measurement fails.** `Band.holds(nan)` is `False` — a measurement
   that quietly vanished is exactly how a stale reference goes unnoticed.
 

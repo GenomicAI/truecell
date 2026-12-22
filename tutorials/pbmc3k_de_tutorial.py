@@ -136,9 +136,7 @@ _ROOT = Path(__file__).parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from tutorials.bands import (
-    Band, check_bands, check_shared_groups, render_verdicts,
-)
+from tutorials.bands import Band, check_shared_groups, enforce_bands
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_de"
@@ -209,6 +207,15 @@ BANDS: dict[str, Band] = {
          "package, so this is the closest a reimplementation gets: 0.9993."),
         ("deseq2", 0.9999, "DESeq2's Wald test as DESeq2DETest runs it: 0.9999984."),
     )},
+    **{f"{t} differ at padj .05": Band(0, high, why, fmt=".0f") for t, high, why in (
+        *((t, 0, ("Both tools put every gene on the same side of adjusted p = 0.05, on "
+                  "Seurat 5.5.1 and 6.0.1.")) for t in ("wilcox", "t", "LR", "negbinom", "poisson")),
+        ("bimod", 4, "2 of 13,714 genes, on both Seurats, that sit on the threshold."),
+        ("mast", 45,
+         ("33 of 13,714 genes, on both Seurats: the reimplemented hurdle model's p-values "
+          "correlate at 0.9993, so genes near the threshold change sides.")),
+        ("deseq2", 4, "2 of 13,714 genes, on both Seurats, that sit on the threshold."),
+    )},
     "max |dlog2FC| (parity tests)": Band(
         0, LOG2FC_TOLERANCE,
         "avg_log2FC is arithmetic on the shared matrix with no statistics in "
@@ -221,6 +228,15 @@ BANDS: dict[str, Band] = {
         "Seurat rounds myAUC to three decimals inside DifferentialAUC, so this "
         "cannot be tighter than half a unit in the last place however correct "
         "both sides are.", fmt=".2e"),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "p spearman over every gene": "the tail is genes in almost no cell, where the generalised "
+    "linear models are ill-conditioned; the genes in over 5 % of a group have a band.",
+    "logFC rho, tau and top 50": "ranks of fold changes that are equal to 1e-12, which has a "
+    "band.",
+    "padj 6sf": "how many digits the two agree to; which genes pass the threshold has a band.",
 }
 
 
@@ -481,10 +497,6 @@ def report_concordance():
         rows.append({"test": test, **compare(py, r, test, exact)})
     table = pd.DataFrame(rows).set_index("test")
     _print_report(table)
-    verdicts = check_bands(BANDS, measure_bands(table))
-    table.attrs["band_verdicts"] = verdicts
-    table.attrs["bands_hold"] = render_verdicts(
-        verdicts, "Declared bands — every row of the parity table.")
     return table
 
 
@@ -503,6 +515,9 @@ def measure_bands(table: pd.DataFrame) -> dict[str, float]:
         if f"{test} rho>5%" in BANDS:
             measured[f"{test} rho>5%"] = table.loc[test].get(
                 "p_spearman_expressed", float("nan"))
+        if f"{test} differ at padj .05" in BANDS:
+            measured[f"{test} differ at padj .05"] = table.loc[test].get(
+                "padj_disagreements_at_0.05", float("nan"))
     # One band over every test: all of them report Seurat's fold change, deseq2
     # included. It was excluded by name while it reported a pseudobulk one.
     measured["max |dlog2FC| (parity tests)"] = float(
@@ -567,18 +582,16 @@ def _print_reader_facing(table: pd.DataFrame) -> None:
           "annotate clusters by hand.")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--report", action="store_true",
-                        help="compare against figures_de/r_<test>.csv")
-    args = parser.parse_args()
+                        help="compare against figures_de/r_<test>.csv and exit, with an error "
+                             "when a number is outside its band")
+    args = parser.parse_args(argv)
     if args.report:
-        table = report_concordance()
-        # Exit non-zero so `--report` can be used as a check rather than read as
-        # a table. A band that only prints is the situation this replaced.
-        if not table.attrs.get("bands_hold", True):
-            raise SystemExit(1)
+        enforce_bands(BANDS, measure_bands(report_concordance()),
+                      "The tests against their declared bands", not_banded=NOT_BANDED)
         return
     run_full(data_dir=args.data_dir)
     print(f"\n  Wrote {FIGURES}")

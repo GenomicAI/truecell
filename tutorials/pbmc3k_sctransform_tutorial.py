@@ -51,6 +51,7 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
+from tutorials.bands import Band, enforce_bands, require_files, rounding
 from tutorials.r_versions import check_r_versions
 
 
@@ -291,8 +292,56 @@ def write_anchors(sct, n_sct, n_std):
           "  then  python tutorials/pbmc3k_sctransform_tutorial.py --report")
 
 
-def report():
-    """Compare the two fitted models gene by gene."""
+_FIT = ("sctransform estimates theta on 2,000 genes it draws, and truecell's generator is not "
+        "R's. Over seeds 0-19 and 42 of sctransform: ")
+_CLIP = "A clip range is a formula of the number of cells, the same double on both sides."
+
+#: The published numbers, as ranges ``--report`` fails outside of. Both Seurats use
+#: sctransform 0.4.3 and write the same model.
+BANDS = {
+    "genes modelled by one tool only": Band(0, 0, "Every gene in five cells or more."),
+    "detection rate, largest difference": rounding("a share of the cells", "5.0e-16"),
+    "gmean, largest difference": rounding("a geometric mean", "1.2e-12"),
+    "log_umi, largest difference": rounding("log(10) for every gene", "1.6e-14"),
+    "theta, Spearman": Band(0.99998, 1, _FIT + "0.999992-0.999999.", ".6f"),
+    "theta, Pearson": Band(0.994, 1, _FIT + "0.9956-0.9991, median 0.9980.", ".4f"),
+    "intercept, Spearman": Band(0.9999, 1, _FIT + "0.999972-0.999994.", ".6f"),
+    "intercept, Pearson": Band(0.9998, 1, _FIT + "0.999871-0.999982.", ".6f"),
+    "residual variance, Spearman": Band(0.998, 1, _FIT + "0.9986-0.9999.", ".4f"),
+    "residual variance, Pearson": Band(0.9994, 1, _FIT + "0.9996-0.9999.", ".4f"),
+    "residual variance summed, relative difference": Band(
+        0, 0.022, _FIT + "0.003-0.017.", ".4f"),
+    "residual mean, Pearson": Band(0.991, 1, _FIT + "0.9926-0.9994.", ".4f"),
+    "Poisson genes, Jaccard": Band(1, 1, "The rule for them reads no random number.", ".4f"),
+    "variable features shared, of 3,000": Band(2895, 3000, _FIT + "2,913-2,979, median 2,950.", ".0f"),
+    "variable features shared, top 100": Band(96, 100, _FIT + "97-99.", ".0f"),
+    "variable features shared, top 500": Band(479, 500, _FIT + "483-497, median 493.", ".0f"),
+    "variable features shared, top 1000": Band(934, 1000, _FIT + "945-989, median 970.", ".0f"),
+    "SCT clusters, truecell - R": Band(
+        0, 1, "13 or 12, where Seurat finds 12, over seeds 0-29 of find_clusters and over "
+        "the seeds of sctransform."),
+    "LogNormalize clusters, truecell - R": Band(
+        0, 0, "Over seeds 0-29 of find_clusters there are always 11, as in Seurat."),
+    "clip ranges and counts that differ": Band(
+        0, 0, _CLIP + " The counts, of cells, genes, Poisson genes and variable features, "
+        "are fixed by the filters and the settings."),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "residual_mean, Spearman": "0.71-0.94 over the seeds, and it ranks numerical dust: most of "
+    "the genes have a residual mean near 1e-3 or below. Nothing reads the column.",
+    "theta, largest difference": "one gene decides it, 0.07-0.60 over the seeds; both "
+    "correlations have bands.",
+}
+
+#: What write_anchors records that no seed moves.
+_FIXED_ANCHORS = ("clip_sct_hi", "clip_sct_lo", "clip_vst_hi", "clip_vst_lo", "n_cells",
+                  "n_genes_modelled", "n_poisson_genes", "n_variable_features")
+
+
+def report() -> dict[str, float]:
+    """Compare the two fitted models gene by gene; returns what :data:`BANDS` judges."""
     import json
 
     from scipy.stats import pearsonr, spearmanr
@@ -300,12 +349,8 @@ def report():
     need = ["py_sct_model.csv", "r_sct_model.csv",
             "py_variable_features.txt", "r_variable_features.txt",
             "py_anchors.json", "r_anchors.json"]
-    missing = [f for f in need if not (FIGURES / f).exists()]
-    if missing:
-        print(f"  missing {missing} — run the tutorial and then "
-              f"`Rscript tutorials/pbmc3k_sctransform_verify.R`")
-        return
-
+    require_files(FIGURES, need, "Run the tutorial and then "
+                  "`Rscript tutorials/pbmc3k_sctransform_verify.R`.")
     check_r_versions(FIGURES, [f for f in need if f.startswith("r_")])
 
     # `keep_default_na=False` because gene symbols include literal "NA"-like
@@ -320,6 +365,7 @@ def report():
     py["gene"] = py["gene"].str.replace("_", "-", regex=False)
     py, r = py.set_index("gene"), r.set_index("gene")
     shared = py.index.intersection(r.index)
+    seen = {"genes modelled by one tool only": len(py.index.symmetric_difference(r.index))}
     py, r = py.loc[shared], r.loc[shared]
 
     print("=" * 74)
@@ -349,10 +395,19 @@ def report():
         if finite.sum() < 2 or _flat(a[finite]) or _flat(b[finite]):
             const = "constant" if finite.sum() >= 2 else "too few"
             print(f"  {col:<20}{const:>10}{'':>10}{max_diff:>12.3e}{note:>18}")
+            seen[f"{col}, largest difference"] = max_diff
             continue
         sp_ = spearmanr(a[finite], b[finite]).statistic
         pe_ = pearsonr(a[finite], b[finite]).statistic
         print(f"  {col:<20}{sp_:>10.4f}{pe_:>10.4f}{max_diff:>12.3e}{note:>18}")
+        name = {"detection_rate": "detection rate", "(Intercept)": "intercept"}.get(
+            col, col.replace("_", " "))
+        if col in ("detection_rate", "gmean"):
+            seen[f"{name}, largest difference"] = max_diff
+            continue
+        seen[f"{name}, Pearson"] = min(pe_, 1.0)
+        if col != "residual_mean":
+            seen[f"{name}, Spearman"] = min(sp_, 1.0)
 
     print("\n  residual_mean is the one column that does not track by rank, and"
           "\n  it is the one nothing downstream reads — Seurat records it but"
@@ -368,35 +423,57 @@ def report():
     union = len(poisson_py | poisson_r)
     print(f"\n  Poisson genes (theta = Inf): truecell {len(poisson_py)}  "
           f"R {len(poisson_r)}  Jaccard {inter / max(union, 1):.4f}")
+    seen["Poisson genes, Jaccard"] = inter / max(union, 1)
 
     py_vf = (FIGURES / "py_variable_features.txt").read_text().split()
     r_vf = (FIGURES / "r_variable_features.txt").read_text().split()
     print(f"\n  Variable features: {len(set(py_vf) & set(r_vf))}/{len(r_vf)} shared")
+    seen["variable features shared, of 3,000"] = len(set(py_vf) & set(r_vf))
     for n in (100, 500, 1000):
         overlap = len(set(py_vf[:n]) & set(r_vf[:n]))
         print(f"    top {n:<5} {overlap}/{n} ({100 * overlap / n:.1f}%)")
+        seen[f"variable features shared, top {n}"] = overlap
 
     pa = json.loads((FIGURES / "py_anchors.json").read_text())
     ra = json.loads((FIGURES / "r_anchors.json").read_text())
     print(f"\n  {'anchor':<26}{'truecell':>20}{'R Seurat':>20}   verdict")
     print(f"  {'-' * 70}")
+    verdicts = {}
     for k in sorted(set(pa) & set(ra)):
         a, b = pa[k], ra[k]
         same = (abs(a - b) <= 1e-9 * max(1.0, abs(b))
                 if isinstance(a, (int, float)) and isinstance(b, (int, float))
                 else a == b)
+        verdicts[k] = same
         print(f"  {k:<26}{a!s:>20}{b!s:>20}   {'MATCH' if same else 'differ'}")
 
+    # An anchor that one side did not write counts as one that differs.
+    seen["clip ranges and counts that differ"] = sum(
+        not verdicts.get(k, False) for k in _FIXED_ANCHORS)
+    for key, name in (("n_clusters_sct", "SCT"), ("n_clusters_std", "LogNormalize")):
+        if key in verdicts:
+            seen[f"{name} clusters, truecell - R"] = pa[key] - ra[key]
+    if "residual_variance_sum" in verdicts:
+        a, b = pa["residual_variance_sum"], ra["residual_variance_sum"]
+        seen["residual variance summed, relative difference"] = abs(a - b) / b
+    return seen
 
-if __name__ == "__main__":
+
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="PBMC 3k SCTransform tutorial")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--report", action="store_true",
-                        help="compare against the R reference and exit")
-    args = parser.parse_args()
+                        help="compare against the R reference and exit, with an error when a "
+                             "number is outside its band")
+    args = parser.parse_args(argv)
     if args.report:
-        report()
-    else:
-        sct, std, sct_anno, std_anno, _ = run_full(data_dir=args.data_dir)
-        write_anchors(sct, sct.meta_data["sct_clusters"].nunique(),
-                      std.meta_data["std_clusters"].nunique())
+        enforce_bands(BANDS, report(), "SCTransform against its declared bands",
+                      not_banded=NOT_BANDED)
+        return
+    sct, std, _sct_anno, _std_anno, _ = run_full(data_dir=args.data_dir)
+    write_anchors(sct, sct.meta_data["sct_clusters"].nunique(),
+                  std.meta_data["std_clusters"].nunique())
+
+
+if __name__ == "__main__":
+    main()

@@ -358,7 +358,10 @@ ica = obj.reductions["ica"].cell_embeddings
 </table>
 
 **Mean matched \|r\| = 0.9997**, worst matched pair 0.9984 — the two runs find the
-same subspace.
+same subspace. Seurat's `icafast` always starts from the same matrix and scikit-learn's
+`FastICA` from a random one, so the match depends on `seed`: over seeds 0-19 the mean is
+0.921 to 0.997 (median 0.984) and the worst pair 0.564 to 0.981. The tutorial's seed, 42,
+agrees better than any of them.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -424,7 +427,7 @@ value on this cell is the same number on both sides.
 ```bash
 python tutorials/pbmc3k_dimreduc_tutorial.py   # downloads ~8 MB, writes the shared lists
 Rscript tutorials/pbmc3k_dimreduc_verify.R     # slow: 100 PCA refits, ~2 min
-python tutorials/pbmc3k_dimreduc_tutorial.py   # re-run → the R-vs-Python comparison and bands
+python tutorials/pbmc3k_dimreduc_tutorial.py --report  # re-run → the R-vs-Python comparison and bands
 python tutorials/generate_dimreduc_plots.py    # figures + the side-by-side numbers
 ```
 

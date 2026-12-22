@@ -26,8 +26,10 @@ def _clean_table() -> pd.DataFrame:
     Re-measured once `find_clusters` ran Seurat's own optimiser, which changed the
     two clusters the tutorial tests to 703 and 480 cells, from 692 and 515, and
     again once `compare` read R's values from the hex tables: the fold-change
-    bound went from 6.22e-15, R's 15-digit CSV, to 1.78e-15.
+    bound went from 6.22e-15, R's 15-digit CSV, to 1.78e-15. The genes on the other side
+    of adjusted p = 0.05 were measured on 22 December 2026.
     """
+    differ = {"bimod": 2, "mast": 33, "deseq2": 2, "roc": np.nan}
     rows = {
         "wilcox":   (50, 1.000000, 1.78e-15, np.nan),
         "t":        (50, 1.000000, 1.78e-15, np.nan),
@@ -41,7 +43,8 @@ def _clean_table() -> pd.DataFrame:
     }
     return pd.DataFrame(
         [{"test": k, f"top{de.TOP_N}_overlap": v[0], "p_spearman_expressed": v[1],
-          "log2fc_max_abs_diff": v[2], "auc_max_abs_diff": v[3]}
+          "log2fc_max_abs_diff": v[2], "auc_max_abs_diff": v[3],
+          "padj_disagreements_at_0.05": differ.get(k, 0)}
          for k, v in rows.items()]).set_index("test")
 
 

@@ -358,6 +358,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every tutorial's `--report` can fail (part of #219).** Three of the scripts that compare
+  truecell with Seurat stopped when a number left its range. The others printed whatever
+  they measured and exited 0, also when R's output was not there.
+  - All 18 now declare a range for each number they publish (`BANDS`, 182 numbers), with
+    the reason for it, and exit with an error when one is outside its range or missing. A
+    number printed without a range is listed with the reason (`NOT_BANDED`).
+  - A range on a number that moves with a seed comes from a sweep: 20 to 50 runs, against
+    Seurat 5.5.1 and 6.0.1. truecell's published numbers did not change.
+  - The eight tutorials that run and compare in one go take `--report` too, which makes the
+    comparison with R required. Without it they still run before R has, but a number outside
+    its range is an error either way.
+  - The sweeps showed two published numbers that depend on the seed more than the text said.
+    The ICA components match Seurat's at a mean |r| of 0.921 to 0.997 over seeds 0-19, and
+    0.9997 at the tutorial's seed. Harmony's and RPCA's clusters have two near-equal answers.
 - **Every R reference says which Seurat it came from, and `--report` checks it (#218).** 17
   of the 18 `tutorials/*_verify.R` scripts recorded no version, and no `--report` stopped
   for one. Each now ends by writing `r_versions.json`: the versions of R, Seurat,

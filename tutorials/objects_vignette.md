@@ -481,7 +481,7 @@ tutorial was written — see [the two graph differences](#the-two-graph-differen
 ```bash
 python tutorials/pbmc3k_objects_tutorial.py     # downloads ~24 MB on first run
 Rscript tutorials/pbmc3k_objects_verify.R       # writes r_anchors.json
-python tutorials/pbmc3k_objects_tutorial.py     # now prints the side-by-side table
+python tutorials/pbmc3k_objects_tutorial.py --report  # now prints the side-by-side table
 python tutorials/generate_objects_plots.py      # figures
 ```
 

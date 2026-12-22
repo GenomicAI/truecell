@@ -103,6 +103,7 @@ from truecell.spatial import (
     find_spatially_variable_features,
     load_xenium,
 )
+from tutorials.bands import anchor_bands, enforce_bands, require_files
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_svf"
@@ -120,6 +121,16 @@ FLOAT_TOLERANCES = {
     "moransi.i_max": 1e-9,
     "moransi.i_min": 1e-9,
     "toy.auto_radius": 1e-12,
+}
+
+
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = anchor_bands(39, "Each is exact, or within the tolerance in FLOAT_TOLERANCES.")
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "the old kNN weighting against the fixed one": "truecell against its own former default; "
+    "Seurat has no such weighting.",
 }
 
 
@@ -367,13 +378,8 @@ def _print_summary(anchors: dict) -> None:
 
 def report_concordance() -> pd.DataFrame:
     py_path, r_path = FIGURES / "py_anchors.json", FIGURES / "r_anchors.json"
-    if not py_path.exists():
-        raise SystemExit("Run the tutorial first — py_anchors.json is missing.")
-    if not r_path.exists():
-        raise SystemExit(
-            "figures_svf/r_anchors.json is missing.\n"
-            "Run: Rscript tutorials/xenium_svf_verify.R"
-        )
+    require_files(FIGURES, [py_path.name, r_path.name],
+                  "Run the tutorial and then `Rscript tutorials/xenium_svf_verify.R`.")
     check_r_versions(FIGURES, [r_path.name])
     py = json.loads(py_path.read_text())
     r = json.loads(r_path.read_text())
@@ -383,6 +389,11 @@ def report_concordance() -> pd.DataFrame:
     table = compare_anchors(py, r)
     _print_report(table)
     return table
+
+
+def measure_bands(table: pd.DataFrame) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`compare_anchors`' table."""
+    return {"anchors compared": len(table), "anchors that differ": int((~table["match"]).sum())}
 
 
 def _print_report(table: pd.DataFrame) -> None:
@@ -400,14 +411,17 @@ def _print_report(table: pd.DataFrame) -> None:
         print(f"      r     : {row['r']}")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--report", action="store_true",
-                        help="compare against figures_svf/r_anchors.json")
-    args = parser.parse_args()
+                        help="compare against figures_svf/r_anchors.json and exit, with an "
+                             "error when a number is outside its band")
+    args = parser.parse_args(argv)
     if args.report:
-        report_concordance()
+        enforce_bands(BANDS, measure_bands(report_concordance()),
+                      "The spatial anchors against their declared bands",
+                      not_banded=NOT_BANDED)
         return
     run_full(data_dir=args.data_dir)
     print(f"\n  Wrote {FIGURES / 'py_anchors.json'}")

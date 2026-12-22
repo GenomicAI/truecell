@@ -511,6 +511,7 @@ if one falls outside:
 | p Spearman >5 %, `negbinom` | **≥ 0.9999** | glm.nb's own estimator: 0.9999996. It was 0.9217, and set at ≥ 0.88, while `negbinom` ran statsmodels' fit. |
 | p Spearman >5 %, `mast` | **≥ 0.99** | A hand-rolled hurdle model, not the MAST package: 0.9993. |
 | p Spearman >5 %, `deseq2` | **≥ 0.9999** | DESeq2's Wald test on the same cells: 0.9999984. |
+| genes on the other side of adjusted p = 0.05 | **= 0**; `bimod` and `deseq2` **≤ 4**, `mast` **≤ 45** | 2, 2 and 33 of 13,714, on both Seurats. |
 | max \|Δlog2FC\|, every test | **≤ 1e-12** | Arithmetic on the shared matrix, and every test, `deseq2` included, reports Seurat's fold change. |
 | max \|ΔAUC\|, `roc` | **≤ 5e-4** | Half a unit in Seurat's third decimal. Measured exactly 5e-4 once the subtraction's last few ULPs are rounded off, i.e. on the boundary. |
 

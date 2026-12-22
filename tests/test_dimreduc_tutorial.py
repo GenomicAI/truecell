@@ -363,6 +363,11 @@ def _write_fake_r_reference(obj, scores, js, dest):
     pd.DataFrame(emp, index=list(obj.reductions["pca"].features()),
                  columns=[f"PC{i + 1}" for i in range(emp.shape[1])]).rename_axis(
         "feature").to_csv(dest / "r_jackstraw_p.csv")
+    for name in ("ica", "tsne"):
+        emb = obj.reductions[name].cell_embeddings
+        pd.DataFrame(emb, index=obj.cell_names(),
+                     columns=[f"{name}_{i + 1}" for i in range(emb.shape[1])]).rename_axis(
+            "cell").to_csv(dest / f"r_{name}.csv")
     record_r_versions(dest)
 
 

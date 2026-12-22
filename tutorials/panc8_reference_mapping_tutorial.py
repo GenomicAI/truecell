@@ -104,6 +104,7 @@ from truecell.reduction import run_pca
 from truecell.umap import run_umap
 from truecell.transfer import find_transfer_anchors, transfer_data
 from truecell.mapping import map_query
+from tutorials.bands import REPORT_HELP, Band, enforce_bands
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_refmap"
@@ -126,6 +127,43 @@ N_PCS = 30
 K_ANCHOR = 5
 K_FILTER = None
 K_WEIGHT = 50
+
+
+_NO_SEED = "No random number in either tool, and the same against both Seurats: "
+
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = {
+    "transfer anchors": Band(
+        2550, 2760, "2,654, in both Seurats' logs too. Near-tied neighbours break differently "
+        "on another BLAS: from the Mac to x86-64 Linux an anchor count has moved by up to 4 %."),
+    "cells labelled the same": Band(
+        0.998, 1, _NO_SEED + "2,393 of 2,394. The floor allows four more.", ".4f"),
+    "accuracy, truecell - R": Band(
+        -0.002, 0.002, _NO_SEED + "one cell, 4e-4.", ".1e"),
+    "mean prediction score, truecell - R": Band(
+        -1e-3, 1e-3, _NO_SEED + "-1.9e-4.", ".1e"),
+    "ref.pca, largest difference": Band(
+        0, 1e-6, "6.8e-8 against Seurat 6.0.1, on values up to 84.", ".1e"),
+    "cells placed from the same reference cells": Band(
+        0.999, 1, "All 2,394 against Seurat 6.0.1. The floor allows two.", ".4f"),
+    "same type around the cell in the UMAP": Band(
+        0.99, 1, "Two UMAP programs lay out two maps: 0.9954-0.9975 over seeds 0-9 and 42 of "
+        "the reference's UMAP, against both Seurats.", ".4f"),
+}
+#: Seurat 5.5.1's MapQuery gives another ref.pca than 6.0.1's, whose code truecell follows.
+BANDS_BY_SEURAT = {"5.5.1": {
+    **BANDS,
+    "ref.pca, largest difference": Band(
+        0, 0.1, "0.082 against Seurat 5.5.1, on values up to 84.", ".1e"),
+    "cells placed from the same reference cells": Band(
+        0.998, 1, "2,392 of 2,394 against Seurat 5.5.1. The floor allows two more.", ".4f"),
+}}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "recall by cell type": "truecell's alone, and nine of the thirteen types have under 200 "
+    "cells; the labels are compared with Seurat's cell by cell.",
+}
 
 
 def section(title: str) -> None:
@@ -367,7 +405,7 @@ def report_concordance(query, predictions, r_calls_path=None, verbose=True) -> d
                   "`Rscript tutorials/panc8_reference_mapping_verify.R` first.")
         return None
 
-    check_r_versions(path.parent, [path.name], verbose=verbose)
+    versions = check_r_versions(path.parent, [path.name], verbose=verbose)
     r = pd.read_csv(path, float_precision="round_trip").set_index("cell")
     cells = query.cell_names()
     r = r.reindex(cells)
@@ -381,6 +419,7 @@ def report_concordance(query, predictions, r_calls_path=None, verbose=True) -> d
         "concordance": label_concordance(py_pred, r_pred),
         "py_mean_score": float(predictions["prediction.score.max"].reindex(cells).mean()),
         "r_mean_score": float(np.nanmean(r["R_score_max"].to_numpy())),
+        "seurat": versions["Seurat"],
     }
 
     if verbose:
@@ -469,6 +508,23 @@ def report_map_query(reference, query, figures=None, verbose=True) -> dict | Non
     return out
 
 
+def measure_bands(summary) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`run_full`'s summary."""
+    labels, mapped = summary["concordance"], summary["map_query"]
+    out = {}
+    if labels:
+        out["transfer anchors"] = summary["n_anchors"]
+        out["cells labelled the same"] = labels["concordance"]
+        out["accuracy, truecell - R"] = labels["py_accuracy"] - labels["r_accuracy"]
+        out["mean prediction score, truecell - R"] = (
+            labels["py_mean_score"] - labels["r_mean_score"])
+    if mapped:
+        out["ref.pca, largest difference"] = mapped["ref_pca_max_diff"]
+        out["cells placed from the same reference cells"] = mapped["same_neighbours"]
+        out["same type around the cell in the UMAP"] = mapped["same_type_around"]
+    return out
+
+
 def run_full(data_dir=None, verbose=True, do_umap=False,
              reference_tech=REFERENCE_TECH, query_tech=QUERY_TECH):
     """Load, split, prep reference + query, transfer labels, score, compare to R."""
@@ -497,9 +553,9 @@ def run_full(data_dir=None, verbose=True, do_umap=False,
               f"transferred ({time.time() - t1:.1f}s)")
 
     summary = summarize(reference, query, anchors, predictions, verbose=verbose)
-    report_concordance(query, predictions, verbose=verbose)
-    if do_umap:
-        report_map_query(reference, query, verbose=verbose)
+    summary["concordance"] = report_concordance(query, predictions, verbose=verbose)
+    summary["map_query"] = (report_map_query(reference, query, verbose=verbose)
+                            if do_umap else None)
 
     if verbose:
         section("Summary")
@@ -507,14 +563,24 @@ def run_full(data_dir=None, verbose=True, do_umap=False,
     return reference, query, anchors, predictions, summary
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(
         description="panc8 reference-mapping (label transfer) tutorial")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--reference-tech", default=REFERENCE_TECH)
     parser.add_argument("--query-tech", default=QUERY_TECH)
     parser.add_argument("--umap", action="store_true",
-                        help="also project the query into the reference UMAP (figures)")
-    args = parser.parse_args()
-    run_full(data_dir=args.data_dir, do_umap=args.umap,
-             reference_tech=args.reference_tech, query_tech=args.query_tech)
+                        help="also project the query into the reference UMAP (figures); "
+                             "--report does")
+    parser.add_argument("--report", action="store_true", help=REPORT_HELP)
+    args = parser.parse_args(argv)
+    *_, summary = run_full(data_dir=args.data_dir, do_umap=args.umap or args.report,
+                           reference_tech=args.reference_tech, query_tech=args.query_tech)
+    seurat = (summary["concordance"] or {}).get("seurat")
+    enforce_bands(BANDS_BY_SEURAT.get(seurat, BANDS), measure_bands(summary),
+                  "Reference mapping against its declared bands",
+                  not_banded=NOT_BANDED, required=args.report)
+
+
+if __name__ == "__main__":
+    main()

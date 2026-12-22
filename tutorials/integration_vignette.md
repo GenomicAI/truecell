@@ -238,6 +238,13 @@ included, changes any number in this tutorial.
 The uncorrected baseline, which neither tool is meant to get right, agrees at
 ARI 0.9775 / 0.9794.
 
+**The table is one seed.** Clustering has two near-equal answers on Harmony's and RPCA's
+embeddings, one that splits CD14 Mono on batch and one that does not. Seurat's saved run
+and truecell's default seeds picked the same one. Over seeds 0-29 of `find_clusters`, RPCA
+picks the other in six runs, and its ARI with Seurat is then 0.79. Over Harmony's own seeds
+1-20 it happens four times (0.76-0.77). CCA stays at 0.905-0.954. The ranges `--report`
+checks, `BANDS` in `ifnb_integration_tutorial.py`, cover both answers.
+
 **RPCA took four bugs to get here, in two rounds.** The first two were caught
 by an earlier pass of this tutorial and are described in
 [the anchor-internals vignette](anchors_vignette.md): a crash on unequal batch
@@ -379,7 +386,7 @@ none of this moved its numbers; it fires on smaller or sparser graphs.
 Rscript tutorials/export_seuratdata.R ifnb        # one-time counts export (~394 MB SeuratData pkg)
 python  tutorials/ifnb_integration_tutorial.py    # writes HVGs, prints the scoreboard
 Rscript tutorials/ifnb_integration_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/ifnb_integration_tutorial.py    # re-run: now prints the R-vs-Python concordance
+python  tutorials/ifnb_integration_tutorial.py --report  # re-run: now prints the R-vs-Python concordance
 python  tutorials/generate_integration_plots.py   # Truecell figures → figures_integration/py_*.png
 ```
 

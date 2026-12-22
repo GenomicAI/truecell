@@ -236,11 +236,17 @@ around 22 of 50 here" — and prose does not fail a build. A regression landing
 inside the expected spread read as normal variation.
 
 `tutorials/bands.py` replaces those caveats with `Band` objects carrying a range
-**and the reason for it**. `--report` prints a verdict per band and exits
-non-zero outside one. Two rules make them worth having:
+**and the reason for it**. Every tutorial declares one for each number it publishes, and
+its `--report` prints a verdict per band and exits non-zero outside one. A number that is
+printed without a band is in the script's `NOT_BANDED` table, with the reason. Three rules
+make them worth having:
 
 - **A band on a number that moves came from a sweep, not from one run.** The
-  JackStraw band is 60 seeds.
+  JackStraw band is 60 seeds. The band ends a little outside the sweep, and its reason
+  quotes the sweep.
+- **A number no seed moves gets the narrowest band its cause allows**: a single value for a
+  count, 1e-11 where only rounding is left, and otherwise the measured value with the cause
+  of the difference.
 - **A missing measurement fails.** `Band.holds(nan)` is `False`, because a
   measurement that quietly vanished is exactly how a stale reference goes
   unnoticed.
@@ -250,6 +256,11 @@ non-zero outside one. Two rules make them worth having:
 | JackStraw PC cutoff | \|truecell − R\| ≤ 5 | R's `JackRandom` seeds each replicate from its loop index, so R's reference is one fixed draw (14). With those seeds offset 60 ways, R keeps 10/13/14/15/16 PCs for 1/5/19/30/5 runs. truecell over 60 seeds keeps them for 2/9/16/29/4 (Mann-Whitney p = 0.46). Both reach a gap of 4 from the reference, and the band adds one PC. |
 | The eight DE p-value tests | exactly 50 | One dropped gene is a regression. All eight gave 50 of 50 both before and after `find_clusters` began running Seurat's optimiser, which moved cells between the two clusters. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the earlier 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
 | `roc` max ∆AUC | ≤ 5e-4 | Half a unit in Seurat's third decimal. Measured 5.0e-4 (0.0005000000000000004) against both Seurat 5.5.1 and 6.0.1 — bands are inclusive by design, and this one sits on its boundary. |
+| PBMC 3k clusters, ARI | ≥ 0.85 to ≥ 0.91, by resolution | Louvain's seed. The floor sits below the lowest of seeds 0-29; see `CLUSTER_BANDS`. |
+| Harmony clusters, ARI | ≥ 0.73 | Clustering has two near-equal answers on Harmony's embedding, one that splits CD14 Mono on batch and one that does not. 46 of 50 runs, over Harmony's seeds and `find_clusters`', are at 0.959-0.978, and four are at 0.76-0.77. RPCA has the same two (≥ 0.76; six of 30 runs are under 0.9). |
+| Module scores, Pearson | ≥ 0.996 to ≥ 0.999 | The control genes are drawn at random. truecell is as far from Seurat (0.9972-0.9975 for the S score over 31 seeds) as Seurat is from itself (0.9971-0.9975 over 20). |
+| SCTransform's theta, Pearson | ≥ 0.994 | sctransform fits 2,000 genes it draws: 0.9956-0.9991 over 21 seeds. |
+| ICA components, mean matched \|r\| | ≥ 0.90 | `FastICA` starts from a random matrix: 0.921-0.9997 over 20 seeds. The published 0.9997 is the tutorial's seed, the best of them. |
 
 `max |Δlog2FC|` is one band over every test, `deseq2` included: all of them
 report Seurat's fold change on the same matrix, so all of them agree to 1.8e-15 against Seurat 5.5.1 and exactly against 6.0.1,

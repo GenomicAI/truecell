@@ -1,6 +1,12 @@
 """Declared bands for the numbers that move, and the handoff check they rest on.
 
-Two numbers in the R-comparison suite are expected to differ from Seurat's, and
+Every tutorial that compares itself with Seurat declares a ``BANDS`` table: the range
+each published number has to fall in. ``--report`` hands the numbers it measured to
+:func:`enforce_bands`, which exits with an error when one is outside its band or missing.
+A number that is printed and has no band is in the tutorial's ``NOT_BANDED`` table, with
+the reason.
+
+It began with two numbers that are expected to differ from Seurat's, and
 both were recorded as prose. `deseq2`'s overlap with Seurat's top 50 genes is a
 *divergence measurement* — truecell tests pseudobulk samples where `DESeq2DETest`
 tests cells — and JackStraw's PC cutoff moves with the seed, because R's
@@ -32,7 +38,8 @@ import numpy as np
 
 __all__ = [
     "Band", "Verdict", "StaleReferenceError",
-    "check_bands", "render_verdicts",
+    "ROUNDING_TOL", "rounding", "anchor_bands", "check_bands", "render_verdicts",
+    "REPORT_HELP", "require_files", "enforce_bands",
     "PCT_ROUNDING_TOL", "check_shared_groups", "check_same_cells",
     "check_same_features",
 ]
@@ -99,6 +106,33 @@ class Band:
         return f"[{self.low:{self.fmt}}, {self.high:{self.fmt}}]"
 
 
+#: What rounding alone may put between two implementations of the same arithmetic. The
+#: tutorials' widest is 2.7e-12, relative (PBMC 8k's SNN weights, summed), and the same
+#: number on an Apple M5 Pro and on x86-64 Linux has differed by up to 2.4e-12.
+ROUNDING_TOL = 1e-11
+
+
+def rounding(what: str, measured: str) -> Band:
+    """The band for a difference that is floating-point rounding and nothing else."""
+    return Band(0.0, ROUNDING_TOL,
+                f"{what}: the same arithmetic on both sides, so only rounding is left "
+                f"(at most {measured} on Seurat 5.5.1 and 6.0.1). More than that is a "
+                f"different computation.", ".1e")
+
+
+def anchor_bands(total: int, why: str) -> dict[str, Band]:
+    """The bands of a table of anchors, each compared exactly or to its own tolerance.
+
+    The count has a band because an anchor that one side no longer writes is not a
+    difference: the table is only shorter.
+    """
+    return {
+        "anchors compared": Band(total, total, f"There are {total}, on Seurat 5.5.1 and "
+                                 "6.0.1. Fewer means that one side did not write one.", ".0f"),
+        "anchors that differ": Band(0, 0, why, ".0f"),
+    }
+
+
 @dataclass(frozen=True)
 class Verdict:
     """One measurement judged against its band."""
@@ -141,6 +175,45 @@ def render_verdicts(verdicts: Sequence[Verdict], title: str,
         for v in failed:
             print(f"{indent}  {v.name}: {v.band.why}")
     return not failed
+
+
+#: ``--report`` in the tutorials that run and compare in one go.
+REPORT_HELP = ("require the comparison with R: exit with an error when a number is outside "
+               "its declared band, or missing")
+
+
+def require_files(folder, names: Iterable[str], how: str) -> None:
+    """Exit with an error when a file the comparison reads is not in ``folder``.
+
+    A report that says "missing" and returns has compared nothing and passed.
+    """
+    missing = [name for name in names if not (folder / name).exists()]
+    if missing:
+        raise SystemExit(f"{folder.name}/ has no {', '.join(missing)}. {how}")
+
+
+def enforce_bands(bands: dict[str, Band], measured: dict[str, float], title: str, *,
+                  not_banded: dict[str, str] | None = None, required: bool = True) -> None:
+    """Print a verdict for every band and exit with status 1 when one does not hold.
+
+    With ``required``, as under ``--report``, a band without a measurement fails too.
+    Without it only what was measured is judged: a tutorial run before its R script has
+    nothing to compare yet. ``measured`` may hold only numbers with an entry in ``bands``
+    or in ``not_banded``, which gives the reason a printed number has no band, so a new
+    number cannot be published without a decision about it.
+    """
+    not_banded = not_banded or {}
+    unknown = sorted(set(measured) - set(bands) - set(not_banded))
+    if unknown:
+        raise ValueError(f"no band, and no reason for having none: {', '.join(unknown)}")
+    judged = bands if required else {k: b for k, b in bands.items() if k in measured}
+    holds = render_verdicts(check_bands(judged, measured), title)
+    if judged and not_banded:
+        print("\n  Without a band:")
+        for name, why in not_banded.items():
+            print(f"    {name}: {why}")
+    if not holds:
+        raise SystemExit(1)
 
 
 # ---------------------------------------------------------------------------

@@ -66,6 +66,7 @@ from truecell.lazy import (  # noqa: E402
     open_lazy_matrix,
     write_lazy_matrix,
 )
+from tutorials.bands import Band, anchor_bands, enforce_bands, require_files
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_lazy"
@@ -116,6 +117,24 @@ REPORTED_ONLY = (
     "selfcheck.hvg_overlap",
     "selfcheck.scale_max_diff",
 )
+
+
+_HVG = ("Seurat's two runs disagree by one gene of 2,000, because its BPCells run computes in "
+        "single precision. The two genes tie for the last place, and which one truecell takes "
+        "depends on the BLAS.")
+
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = {
+    **anchor_bands(15, "Each is exact, or within the tolerance in FLOAT_TOLERANCES."),
+    "variable features shared with Seurat in memory": Band(1999, 2000, _HVG, ".0f"),
+    "variable features shared with Seurat on BPCells": Band(1999, 2000, _HVG, ".0f"),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "the anchors in REPORTED_ONLY": "sizes and settings of two designs that differ on purpose, "
+    "and each tool's own out-of-core run against its own in-memory one.",
+}
 
 
 # ----------------------------------------------------------------------
@@ -311,13 +330,12 @@ def compare(py_anchors, r_anchors):
 
 
 def report_concordance(py_anchors=None, r_anchors=None):
-    py_anchors = py_anchors or json.loads((FIGURES / "py_anchors.json").read_text())
     r_path = FIGURES / "r_anchors.json"
-    if not r_path.exists():
-        raise SystemExit("figures_lazy/r_anchors.json missing — run "
-                         "`Rscript tutorials/lazy_bpcells_verify.R` first.")
-    read = (r_path.name, "r_variable_features_mem.txt", "r_variable_features.txt")
-    check_r_versions(FIGURES, [f for f in read if (FIGURES / f).exists()])
+    read = [r_path.name, "r_variable_features_mem.txt", "r_variable_features.txt"]
+    require_files(FIGURES, ["py_anchors.json", "py_variable_features.txt", *read],
+                  "Run the tutorial and then `Rscript tutorials/lazy_bpcells_verify.R`.")
+    check_r_versions(FIGURES, read)
+    py_anchors = py_anchors or json.loads((FIGURES / "py_anchors.json").read_text())
     r_anchors = r_anchors or json.loads(r_path.read_text())
 
     # R names its two runs bp./mem.; truecell's out-of-core run is `lazy.`, and
@@ -342,18 +360,14 @@ def report_concordance(py_anchors=None, r_anchors=None):
     # does not (`selfcheck.hvg_overlap`), so the in-memory set is the one
     # truecell's double-precision path should reproduce.
     py_hvg_path = FIGURES / "py_variable_features.txt"
-    overlap = None
+    overlap = {}
     for label, name in (("in-memory", "r_variable_features_mem.txt"),
                         ("BPCells", "r_variable_features.txt")):
-        r_hvg_path = FIGURES / name
-        if not (r_hvg_path.exists() and py_hvg_path.exists()):
-            continue
-        r_hvg = {ln.strip() for ln in r_hvg_path.read_text().splitlines() if ln.strip()}
+        r_hvg = {ln.strip() for ln in (FIGURES / name).read_text().splitlines() if ln.strip()}
         py_hvg = {ln.strip().replace("_", "-")
                   for ln in py_hvg_path.read_text().splitlines() if ln.strip()}
         shared = len(py_hvg & r_hvg)
-        if label == "in-memory":
-            overlap = shared
+        overlap[label] = shared
         print(f"\n  variable features selected out of core: "
               f"{shared}/{len(r_hvg)} shared with Seurat's {label} run")
 
@@ -377,6 +391,17 @@ def report_concordance(py_anchors=None, r_anchors=None):
     for name, py, r in reported:
         print(f"  {name:<38} truecell {_cell(py):<26} Seurat {_cell(r)}")
     return matched, differed, reported, overlap
+
+
+def measure_bands(result) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
+    matched, differed, _, overlap = result
+    return {
+        "anchors compared": len(matched) + len(differed),
+        "anchors that differ": len(differed),
+        "variable features shared with Seurat in memory": overlap["in-memory"],
+        "variable features shared with Seurat on BPCells": overlap["BPCells"],
+    }
 
 
 # ----------------------------------------------------------------------
@@ -432,13 +457,19 @@ def run_full(data_dir=None, verbose=True):
     return obj_mem, obj_lazy, anchors
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="out-of-core side-by-side")
     parser.add_argument("--report", action="store_true",
-                        help="compare against the R anchors")
+                        help="compare against the R anchors and exit, with an error when a "
+                             "number is outside its band")
     parser.add_argument("--data-dir", default=None)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.report:
-        report_concordance()
-    else:
-        run_full(data_dir=args.data_dir)
+        enforce_bands(BANDS, measure_bands(report_concordance()),
+                      "Out of core against its declared bands", not_banded=NOT_BANDED)
+        return
+    run_full(data_dir=args.data_dir)
+
+
+if __name__ == "__main__":
+    main()
