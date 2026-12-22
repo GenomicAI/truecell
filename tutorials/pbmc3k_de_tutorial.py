@@ -209,7 +209,8 @@ BANDS: dict[str, Band] = {
                   "Seurat 5.5.1 and 6.0.1.")) for t in ("wilcox", "t", "LR", "negbinom", "poisson")),
         ("bimod", 2, ("2 of 13,714 genes, on both Seurats, ZSCAN5A and CTD-2201I18.1. In one "
          "group the few cells with the gene all have the same value, a standard deviation of "
-         "0, for which Seurat's likelihood is infinite and its p is 0; truecell takes 1.")),
+         "0, for which Seurat's likelihood is infinite and its p is 0; truecell gives 1, on purpose: see "
+         "'What actually differs' in docs/fidelity.md.")),
         ("mast", 45,
          ("33 of 13,714 genes, on both Seurats, nearly all in under 5 % of the cells, where "
           "the reimplemented hurdle model is furthest from MAST's.")),

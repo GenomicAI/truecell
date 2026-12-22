@@ -218,6 +218,19 @@ to the group, is left out in both tools. On genes with no counts in one group R'
 check can miss a repeated column, and Seurat's p-value is then 0, or 1 to 12 digits, or
 the gene is dropped; truecell gives the p-value of the model without that column.
 
+**`bimod` can give p = 1 where Seurat gives 0 or NaN, on a gene whose detected values
+are all equal in a group.** The test fits a normal distribution to the values of the
+cells that have the gene. If those are all the same, their standard deviation is 0 and
+Seurat's likelihood is infinite. `FindMarkers` then reports a p-value of exactly 0, or
+NaN when the two groups share that one value. truecell uses a standard deviation of 1
+there, on purpose: a few equal values are no evidence of a difference. Between clusters
+0 and 1 of PBMC 3k it is two genes of 13,714. ZSCAN5A is in four cells of one group and
+two of the other, and those two have the same value; CTD-2201I18.1 is in two cells with
+the same value and in one. Seurat gives both p = 0 and truecell gives both p = 1.
+truecell recognises the case by a computed standard deviation of exactly 0. With three
+or more equal values, rounding can leave about 1e-16 instead, and its p-value is then
+close to 0 as well.
+
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,
 the rate two NumPy seeds agree with each other, and the continuous scores
