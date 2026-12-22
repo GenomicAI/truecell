@@ -502,6 +502,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `integrate_layers(method="harmony")` raises `ValueError` when every cell is
+  in one batch**, as `"cca"` and `"rpca"` do and Seurat 6.0.1's `IntegrateLayers` does for
+  every method (#175). It ran, and stored a "corrected" reduction that corrected
+  nothing. With several `group_by` columns one of them must vary. `run_harmony` called
+  directly is unchanged.
 - **BREAKING: `find_markers(latent_vars=)` fits text and categorical covariates as factors,
   as Seurat does (#382).** Categories that are numbers, and text of digits only, were fitted
   as one number without a warning, so batches 1, 2 and 3 got a straight line instead of an

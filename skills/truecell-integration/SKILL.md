@@ -248,6 +248,7 @@ biology; cell-type ARI alone is maximised by not integrating at all.
 |---|---|
 | Integration "does nothing" | Downstream `find_neighbors` / `run_umap` still on `reduction="pca"`. |
 | `TypeError` / missing batch | `group_by=` omitted — required for all three `integrate_layers` methods. |
+| `< 2 levels; nothing to integrate` | Every cell is in one batch of `group_by`. All three methods stop, as Seurat's do. |
 | Anchor finding crashes or is empty | No shared variable features, or `scale=False` with objects scaled on different genes (the warning names the features each pair leaves out). |
 | Cell types merge that shouldn't | CCA over-correcting; try `rpca`, or reduce `k_anchor`. |
 | Query cells confidently mislabelled | A type missing from the reference. Check `prediction.score.max`. |
