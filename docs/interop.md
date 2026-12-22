@@ -41,6 +41,9 @@ names, as `create_truecell_object` does: `S1_AAAC` gives `S1`, and plain barcode
 the project name. `obs` without an `orig.ident` column gets one the same way. Pass
 `names_field=` and `names_delim=` for names laid out differently.
 
+Scanpy's clusters stay in `meta_data`. To find markers for them, make them the
+identities first: `obj.idents = obj.meta_data["leiden"]`.
+
 An AnnData layer is as wide as `var`, so a layer with fewer features than the assay
 stays behind, and `as_anndata` warns and names it. That is `scale.data` after
 `scale_data()`'s default, which scales only the variable features. To keep it, scale
