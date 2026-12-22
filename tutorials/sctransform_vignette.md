@@ -335,8 +335,9 @@ FFT, R's FFT rounds differently from NumPy's, and genes whose weights agree to
 the last bits then change places. On the first 2,500 cells of PBMC 8k, 95 of the
 2,000 genes differ from R's: theta is up to 5.9 % off, and 2,999 of the 3,000
 variable features are shared, in another order. The computer matters as well:
-where its FFT rounds the other way, 90 genes differ on this dataset, and theta
-moves by up to 1.2 %.
+where its FFT rounds the other way, 90 genes differ on this dataset, theta
+moves by up to 1.2 %, the intercept by 0.06 %, the residual variance by 0.65 % and
+`residual_mean` by 0.010, and `--report` fails.
 
 > **The corrected counts were too high until #363.** v2's minimum variance was left
 > out when residuals were turned back into counts, so 9,050 of the 12,572 genes had

@@ -51,7 +51,14 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
-from tutorials.bands import Band, compared, enforce_bands, require_files, rounding
+from tutorials.bands import (
+    ROUNDING_TOL,
+    Band,
+    compared,
+    enforce_bands,
+    require_files,
+    rounding,
+)
 from tutorials.r_versions import check_r_versions
 
 
@@ -296,7 +303,7 @@ def write_anchors(sct, n_sct, n_std):
 
 _FIT = ("Both sides fit the same 2,000 genes and stop by the same rules (at most {} on Seurat "
         "5.5.1 and 6.0.1). R's FFT and NumPy's can round the weights of the draw differently: "
-        "on such a computer 90 of the 2,000 differ, theta moves by up to 1.2 % and this fails.")
+        "on such a computer 90 of the 2,000 differ, {} and this fails.")
 _CLIP = "A clip range is a formula of the number of cells, the same double on both sides."
 
 #: The published numbers, as ranges ``--report`` fails outside of. Both Seurats use
@@ -310,18 +317,22 @@ BANDS = {
     "detection rate, largest difference": rounding("a share of the cells", "5.0e-16"),
     "gmean, largest difference": rounding("a geometric mean", "4.6e-14"),
     "log_umi, largest difference": rounding("log(10) for every gene", "1.6e-14"),
-    "theta, largest relative difference": Band(0, 1e-9, _FIT.format("4.5e-11"), ".1e"),
-    "intercept, largest relative difference": rounding("a smoothed GLM intercept", "6.5e-14"),
+    "theta, largest relative difference": Band(
+        0, 1e-9, _FIT.format("4.5e-11", "theta moves by up to 1.2 %"), ".1e"),
+    "intercept, largest relative difference": Band(
+        0, ROUNDING_TOL, _FIT.format("6.5e-14", "the intercept moves by up to 0.06 %"), ".1e"),
     "residual variance, largest relative difference": Band(
-        0, 1e-9, _FIT.format("9.8e-12"), ".1e"),
-    "residual mean, largest difference": rounding("a mean of residuals", "7.8e-13"),
+        0, 1e-9, _FIT.format("9.8e-12", "the residual variance moves by up to 0.65 %"),
+        ".1e"),
+    "residual mean, largest difference": Band(
+        0, ROUNDING_TOL, _FIT.format("7.8e-13", "the residual mean moves by up to 0.010"), ".1e"),
     "Poisson genes, Jaccard": Band(1, 1, "The rule for them reads no random number.", ".4f"),
     "variable features in R's place, of 3,000": Band(
         3000, 3000, "The same genes in the same order, by the residual variance above.", ".0f"),
     "sum of the corrected counts, truecell - R": Band(
-        0, 0, "Whole numbers, and every entry is R's.", ".0f"),
+        0, 0, "Whole numbers, and every entry is R's as long as the 2,000 genes are.", ".0f"),
     "corrected counts above 0, truecell - R": Band(
-        0, 0, "Whole numbers, and every entry is R's.", ".0f"),
+        0, 0, "Whole numbers, and every entry is R's as long as the 2,000 genes are.", ".0f"),
     "SCT clusters, truecell - R": Band(
         0, 0, "Over seeds 0-29 of find_clusters there are always 12, as in Seurat."),
     "LogNormalize clusters, truecell - R": Band(
@@ -448,7 +459,7 @@ def report() -> dict[str, float]:
     verdicts = {}
     for k in sorted(set(pa) & set(ra)):
         a, b = pa[k], ra[k]
-        same = (abs(a - b) <= 1e-9 * max(1.0, abs(b))
+        same = (abs(a - b) <= 1e-9 * abs(b)
                 if isinstance(a, (int, float)) and isinstance(b, (int, float))
                 else a == b)
         verdicts[k] = same

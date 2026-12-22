@@ -502,6 +502,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     seven. The best of five is 0.942-0.964, and the page gives it beside seed 0's.
   - The spatially variable genes tutorial compares Moran's I of all 248 genes, not only the
     top ten: 1.6e-14 apart at most.
+  - The out-of-core tutorial judges the out-of-core run. truecell's in-memory numbers stood
+    in for it.
+  - The Xenium comparison judges log10 of the p-values, which were held to an absolute 1e-4,
+    and fails when one tool's niche table lacks a cell type.
 - **BREAKING: `rename_idents` orders the identities as Seurat 6.0.1's `RenameIdents`
   does (#364).** The new names come first, in the order given, then the identities not
   renamed, in the order they had. truecell sorted them as text, so clusters 0, 1, 2 and

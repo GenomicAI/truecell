@@ -142,7 +142,8 @@ BANDS = {
              "0.973-0.979 at 2, 4, 6, 7, 8 and 10. At 1, 3, 5 and 9 Harmony's embedding itself "
              "gives the other answer at every clustering seed, 0.758-0.777: a change that "
              "lands there fails here, and is to be looked at. RPCA's clusters would score "
-             "0.77 and CCA's 0.94.",
+             "0.77 and CCA's 0.94. Not every wrong setting shows in clusters: sigma=0.3 in place "
+             "of 0.1 passes, at 0.974, and no other tutorial compares Harmony with Seurat's.",
              (-0.01, 0.02), "+0.002 to +0.007", (-0.01, 0.01), "-0.001 to +0.001"),
     **_bands("cca", 0.90,
              "The best of five seeds is 0.909-0.917; one seed, 0.904-0.917. Harmony's clusters "
@@ -150,7 +151,9 @@ BANDS = {
              (-0.01, 0.07), "+0.053 to +0.057", (-0.01, 0.01), "0.000 to +0.001"),
     **_bands("rpca", 0.93,
              "The best of five seeds is 0.942-0.964; one seed, 0.785-0.964, with 7 of 30 seeds "
-             "under 0.80. Harmony's clusters would score 0.76.",
+             "under 0.80. Harmony's clusters would score 0.76. The best of five hides a small "
+             "error in the anchors: k_score=10 (0.947) and sd_weight=5 (0.944-0.948) pass here, "
+             "and anchors_tutorial, which compares the anchors themselves, catches both.",
              (-0.01, 0.02), "0.000 to +0.007", (-0.01, 0.01), "-0.003 to -0.001"),
 }
 #: Printed and not judged.
