@@ -306,6 +306,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `variable_feature_plot` honours `log` and draws the most variable
+  genes at their own value, as Seurat's `VariableFeaturePlot`** (#211). It set a
+  linear x axis for vst and mvp statistics whatever `log` said, and cut the
+  standardized variance at its 99.5 % quantile: on PBMC 3k 69 genes, the ten it
+  labels among them, were drawn at 2.9 though they reach 11.3. Seurat 6.0.1 draws
+  every value and resolves `log = NULL` to a log10 x axis for vst and SCT
+  statistics, a linear one for mvp and disp.
+  `tutorials/figures/03_variable_features.png` is redrawn and now has the log axis
+  of the vignette's figure; `tools/compare_defaults.py` no longer lists `log`. Now:
+  - `log` defaults to `None`, Seurat's choice; `True` or `False` is used as given.
+  - `log` scales the x axis only, as `scale_x_log10()` does, and the x label stays
+    "Average Expression" either way.
+  - An SCT assay draws `residual_variance` against `gmean` ("Residual Variance",
+    "Geometric Mean of Expression"), as Seurat does; it used to fall through to the
+    variance of the data layer.
+  - With no statistics stored, where Seurat stops, truecell still draws the
+    variance of the data layer, on a log x axis by default as before, but now on
+    a linear y axis labelled "Dispersion".
+
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected

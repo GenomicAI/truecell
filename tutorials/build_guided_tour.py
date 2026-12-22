@@ -481,8 +481,8 @@ show(variable_feature_plot(pbmc, label=True, n_label=10, repel=True, figsize=(9,
 """)
 
 md(r"""
-Every dot is a gene: mean expression across, variability up. The black cloud is the
-expected trend; the coloured points broke away from it.
+Every dot is a gene: mean expression across (log scale), variability up. The grey
+cloud is the expected trend; the red points broke away from it.
 
 **The top of that list is already telling you the answer.** `PPBP` and `PF4` are platelet
 genes. `LYZ` and `S100A9` are myeloid. `GNLY` is a cytotoxic granule protein. Before any
