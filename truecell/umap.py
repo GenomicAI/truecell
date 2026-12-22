@@ -83,9 +83,8 @@ def run_umap(
     is not symmetrized), from a spectral start, and the embedding is centred,
     each coordinate's mean taken off. One deliberate difference: Seurat passes
     ``n.epochs %||% 0``. In the installed umap-learn 0.5.12, 0 epochs means no
-    optimisation, only the spectral start rescaled to a 10 × 10 box; older
-    versions chose a number of epochs themselves. truecell optimises for 200
-    epochs unless given ``n_epochs``; ``n_epochs=0`` gives Seurat's layout.
+    optimisation, only the spectral start rescaled to a 10 × 10 box. truecell
+    optimises for 200 epochs unless given ``n_epochs``; ``n_epochs=0`` gives Seurat's layout.
     (Seurat 6.0.1's own call does not run on umap-learn 0.5.12, which does not
     accept its ``approx_pow``.)
 

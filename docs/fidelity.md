@@ -154,8 +154,7 @@ as it does for `clara`.
 **`run_umap(graph=)` optimises the layout; Seurat's `RunUMAP.Graph` does
 not.** It passes `n.epochs %||% 0` to umap-learn. In the installed umap-learn
 0.5.12, 0 epochs means no optimisation, so Seurat's layout is the spectral
-start, rescaled to a 10 × 10 box; older versions chose a number of epochs
-themselves. truecell optimises for 200 epochs unless given
+start, rescaled to a 10 × 10 box. truecell optimises for 200 epochs unless given
 `n_epochs`; `run_umap(graph=..., n_epochs=0)` gives Seurat's layout, the same
 call to umap-learn's `simplicial_set_embedding` as Seurat's, then centred as
 Seurat centres it (#274). Seurat 6.0.1's own call does not run on umap-learn

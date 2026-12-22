@@ -156,8 +156,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layout moves. A graph with no edges raises a clear error, where umap-learn
   failed on a zero-size array. New `n_epochs`, Seurat's `n.epochs`:
   `n_epochs=0` gives Seurat's layout: in the installed umap-learn 0.5.12, 0
-  epochs means no optimisation, so it is the spectral start alone (older
-  versions chose a number of epochs themselves). It was checked by calling
+  epochs means no optimisation, so it is the spectral start alone. It was checked by calling
   umap-learn's `simplicial_set_embedding` with Seurat's arguments from Python,
   since Seurat 6.0.1's own call does not run on umap-learn 0.5.12. The default stays an optimised layout of
   200 epochs, a deliberate difference written up in the fidelity page. In
