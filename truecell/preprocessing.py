@@ -79,12 +79,22 @@ def _get_layer(assay_obj, layer: Optional[str]):
             return assay_obj.data
 
 
-def _set_layer(assay_obj, layer: str, value, features: Optional[list[str]] = None) -> None:
-    """Store a data matrix in an assay."""
+def _set_layer(assay_obj, layer: str, value, features: Optional[list[str]] = None,
+               like: str | None = None) -> None:
+    """Store a data matrix in an assay.
+
+    ``like`` names the layer ``value`` was computed from, whose cells and
+    features (in its own order) then name the new layer's. Without them a layer
+    that already exists keeps its old names, which may be in another order.
+    """
     from .assay5 import Assay5
 
     if isinstance(assay_obj, Assay5):
-        assay_obj.set_layer_data(layer, value, feature_names=features)
+        cells = None
+        if like is not None:
+            cells = assay_obj.cells(like)
+            features = assay_obj.features(like) if features is None else features
+        assay_obj.set_layer_data(layer, value, cell_names=cells, feature_names=features)
     elif layer == "counts":
         assay_obj.counts = value
     elif layer in ("scale_data", "scale.data"):
@@ -187,7 +197,7 @@ def normalize_data(
     else:
         raise ValueError(f"Unknown normalization_method: {normalization_method!r}")
 
-    _set_layer(assay_obj, "data", normed)
+    _set_layer(assay_obj, "data", normed, like="counts")
     log_truecell_command(
         seurat, "NormalizeData", assay=assay or seurat.active_assay,
         params={"normalization_method": normalization_method,
@@ -1010,12 +1020,11 @@ def scale_data(
 
     from .assay5 import Assay5
 
-    if isinstance(assay_obj, Assay5):
-        all_features = assay_obj._all_feature_names
-        feat_idx_map = {f: i for i, f in enumerate(all_features)}
-    else:
-        all_features = assay_obj._feature_names
-        feat_idx_map = {f: i for i, f in enumerate(all_features)}
+    # The rows of `layer`, which on a v5 assay may hold some of the assay's
+    # features, or all of them in another order.
+    all_features = (assay_obj.features(layer) if isinstance(assay_obj, Assay5)
+                    else assay_obj._feature_names)
+    feat_idx_map = {f: i for i, f in enumerate(all_features)}
 
     # Select features to scale
     if features is None:
@@ -1047,10 +1056,9 @@ def scale_data(
     sub = _scale_rows(sub, do_center=do_center, do_scale=do_scale, scale_max=scale_max)
 
     # Store scaled data
-    scaled_sparse = sp.csc_matrix(sub)
     if isinstance(assay_obj, Assay5):
         # Add/replace scale.data layer; update internal cell/feature maps
-        assay_obj.set_layer_data("scale.data", scaled_sparse, feature_names=features_present)
+        _set_layer(assay_obj, "scale.data", sp.csc_matrix(sub), features_present, like=layer)
         # Store which features are scaled (needed for PCA)
         assay_obj._scaled_features = features_present
     else:

@@ -106,6 +106,8 @@ column order — that was a real defect once, and is now a pinned anchor.
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
 Any other size raises `ValueError` and changes nothing.
+Pass `cell_names=` when the value's columns come from another layer, whose order may
+differ: `normalize_data`, `scale_data` and `sctransform` do.
 
 `layer_data` raises `KeyError` for a cell or feature the layer lacks, and `layer_data`
 and `features` for a layer the assay lacks. `subset` leaves out names the assay lacks,
