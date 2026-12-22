@@ -209,15 +209,17 @@ find_multi_modal_neighbors(seurat, reduction_list=("pca", "apca"), dims_list=Non
 find_markers(seurat, ident_1, ident_2=None, assay=None, layer=None, test_use="wilcox",
              only_pos=False, min_pct=0.01, logfc_threshold=0.1, features=None,
              latent_vars=None, sample_col=None, max_cells_per_ident=None,
-             random_seed=1, fc_layer="data", recorrect_umi=True) -> pd.DataFrame
+             random_seed=1, fc_layer="data", recorrect_umi=True,
+             min_cells_group=3) -> pd.DataFrame
 find_all_markers(seurat, assay=None, layer=None, test_use="wilcox", only_pos=False,
                  min_pct=0.01, logfc_threshold=0.1, sample_col=None,
                  max_cells_per_ident=None, random_seed=1, return_thresh=0.01,
-                 fc_layer="data", recorrect_umi=True) -> pd.DataFrame
+                 fc_layer="data", recorrect_umi=True, min_cells_group=3) -> pd.DataFrame
 find_conserved_markers(seurat, ident_1, grouping_var, ident_2=None, assay=None,
                        layer=None, test_use="wilcox", only_pos=False, min_pct=0.01,
                        logfc_threshold=0.1, features=None, fc_layer="data",
-                       meta_method="minimump", recorrect_umi=True) -> pd.DataFrame
+                       meta_method="minimump", recorrect_umi=True,
+                       min_cells_group=3) -> pd.DataFrame
 aggregate_expression(seurat, group_by="ident", assays=None, features=None,
                      layer="counts", return_object=False,
                      normalization_method="LogNormalize", scale_factor=10000.0)

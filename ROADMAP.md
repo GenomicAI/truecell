@@ -91,15 +91,15 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 378 Seurat arguments, many of which exist under another
-name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
+same-named parameter for 375 Seurat arguments, many of which exist under another
+name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.diff.pct` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
 
 ### M0 leftovers
 
-- **Seurat 5.6 and 6.0 fixes with no recorded result:** `IntegrateLayers` on fewer
-  than two layers (#175), `PercentageFeatureSet`'s layer fix,
+- **Seurat 5.6 and 6.0 fixes with no recorded result:** `PercentageFeatureSet`'s
+  layer fix,
   `FindSpatiallyVariableFeatures`'s `nfeatures`, SCT `variable.features.rv.th`,
   `GetResidual` with several models, the SCT query variance floor, and per-feature
   `RunMarkVario`.

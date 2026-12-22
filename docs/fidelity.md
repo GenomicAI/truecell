@@ -143,15 +143,8 @@ flatters the port, that is a reason to look harder, not to keep it.
 
 ## Known differences still open { #known-differences }
 
-These are defects or gaps, not choices. Each has an issue, and leaves this list when
-the issue is fixed. The comparison is with Seurat 6.0.1.
-
-| Where | What differs | Issue |
-|---|---|---|
-| `integrate_layers(method="harmony")` | Runs when there is only one batch, where Seurat stops | [#175](https://github.com/GenomicAI/truecell/issues/175) |
-| `find_markers`, `find_all_markers`, `find_conserved_markers` | A group of one or two cells is tested. Seurat stops, or leaves the cluster out | [#178](https://github.com/GenomicAI/truecell/issues/178) |
-| `find_markers(max_cells_per_ident=)` | The fold change and `pct.1` / `pct.2` come from the sampled cells. Seurat samples for the test only | [#177](https://github.com/GenomicAI/truecell/issues/177) |
-| `transfer_data`, `map_query` | A `refdata` matrix whose columns are not the reference's cells is used as it is. Seurat reorders it by name, or skips it with a warning | [#224](https://github.com/GenomicAI/truecell/issues/224) |
+Defects and gaps, as opposed to choices, are listed here while their issue is open. The
+comparison is with Seurat 6.0.1. None is open now.
 
 Arguments of Seurat's that a ported function does not take are in
 [`tests/data/seurat_arguments_not_ported.json`](https://github.com/GenomicAI/truecell/blob/main/tests/data/seurat_arguments_not_ported.json),
