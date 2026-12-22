@@ -1493,7 +1493,8 @@ run_harmony(pbmc, group_by="batch")             # stores reductions["harmony"]
 run_umap(pbmc, reduction="harmony", dims=range(30))
 
 # --- CCA/RPCA anchors: a list of per-batch objects → a corrected assay -------
-anchors = find_integration_anchors([ref, query], reduction="cca")   # or "rpca"
+# reduction="rpca" also works; it reads each object's own run_pca() result
+anchors = find_integration_anchors([ref, query], reduction="cca")
 merged = integrate_data(anchors)                # active assay is now "integrated"
 scale_data(merged)
 run_pca(merged)                                 # clusters by cell type, not batch

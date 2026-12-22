@@ -259,7 +259,8 @@ def _pca_loadings(mat: np.ndarray, dims: int, seed: int = 42) -> np.ndarray:
     reciprocal space and a different anchor. Exact SVD matches irlba to 1.0000
     on every PC, which takes RPCA anchor recall from 45% to full agreement.
     ``seed`` is accepted for signature compatibility but unused: the SVD is
-    deterministic.
+    deterministic. ``find_transfer_anchors`` uses this; reciprocal PCA reads each
+    object's own ``pca``, which ``run_pca`` computes to the same accuracy.
 
     Seurat's ``RunPCA`` runs irlba on ``t(scale.data)`` without re-centring
     (scale.data is already gene-centred), so this does the same.
@@ -625,6 +626,40 @@ def _rescaled_feature_matrix(obj, features: list[str]) -> np.ndarray:
     return _scale_rows(_data_matrix(obj, features))
 
 
+def _own_pca(obj, index: int, dims: int) -> tuple[np.ndarray, pd.DataFrame]:
+    """``(cells × PCs, features × PCs)`` of the object's ``pca``, cells in its order."""
+    if "pca" not in obj.reductions:
+        raise KeyError(
+            f"Object {index} has no 'pca' reduction, which reduction=\"rpca\" projects the "
+            "other objects into. Run run_pca() on every object first."
+        )
+    dr = obj.reductions["pca"]
+    emb = np.asarray(dr.cell_embeddings, dtype=float)
+    loadings, names = dr.feature_loadings, dr.features()
+    if loadings is None or not len(names) or len(names) != len(loadings):
+        raise ValueError(f"Object {index}'s 'pca' has no gene loadings to project with.")
+    if len(obj.cell_names()) <= dims:
+        raise ValueError(
+            f"Object {index} has {len(obj.cell_names())} cells, too few for dims={dims}: "
+            "reduction=\"rpca\" needs more cells than dimensions in every object."
+        )
+    if emb.shape[1] < dims:
+        raise ValueError(
+            f"Object {index}'s 'pca' has {emb.shape[1]} components, fewer than dims={dims}."
+        )
+    cells = obj.cell_names()
+    if list(dr.cells()) != cells:
+        row = {c: i for i, c in enumerate(dr.cells())}
+        missing = [c for c in cells if c not in row]
+        if missing:
+            raise ValueError(
+                f"Object {index}'s 'pca' lacks {len(missing)} of its cells "
+                f"(first: {missing[0]!r})."
+            )
+        emb = emb[[row[c] for c in cells]]
+    return emb, pd.DataFrame(np.asarray(loadings, dtype=float), index=names)
+
+
 # ----------------------------------------------------------------------
 # Public API
 # ----------------------------------------------------------------------
@@ -657,15 +692,22 @@ def find_integration_anchors(
     SCTransform assay is refused here. Seurat integrates one with
     ``normalization.method = "SCT"``: ``PrepSCTIntegration``, then the anchors
     and their filter on the Pearson residuals. truecell does not offer that
-    route. ``scale=False`` runs on such an assay, but it is not Seurat's SCT
-    route: the anchor filter reads ``data``, where Seurat's reads the residuals.
+    route. ``scale=False`` runs on such an assay, but ``"cca"`` is then not
+    Seurat's SCT route: the anchor filter reads ``data``, where Seurat's reads the
+    residuals. ``"rpca"`` has no filter, and gives Seurat's anchors if
+    ``scale.data`` holds what ``PrepSCTIntegration`` leaves there.
 
-    With ``scale=False`` the anchors are built from ``layer`` as it is: each
-    pair on the anchor features both of its objects hold there, as in Seurat,
+    With ``scale=False`` the anchors are built from ``layer`` as it is: with
+    ``"cca"``, each pair on the anchor features both of its objects hold there, as in Seurat,
     with a warning that names the features some pair leaves out.
 
-    ``reduction="rpca"`` computes each object's PCA on the anchor features
-    itself, where Seurat projects with each object's own ``pca`` (#230).
+    ``reduction="rpca"`` uses each object's own ``pca`` reduction, as Seurat does:
+    run ``run_pca`` on every object first. Each object is projected into the
+    other's PCA by multiplying its scaled values by the other's loadings, on the
+    anchor features in both sets of loadings (with ``scale=False``, those the
+    object also has in ``layer``). ``run_pca`` uses the variable features unless
+    told otherwise, so a PCA on the anchor features (``scale_data`` and
+    ``run_pca`` with ``features=``) uses more of them.
 
     Parameters
     ----------
@@ -676,10 +718,11 @@ def find_integration_anchors(
                       :func:`select_integration_features`. 2000 by default, as
                       Seurat's ``anchor.features``; ``None`` means the default.
     reduction       : ``"cca"`` or ``"rpca"``.
-    dims            : number of shared dimensions to use.
+    dims            : number of shared dimensions to use. With ``"rpca"``, every
+                      object's ``pca`` needs at least that many components.
     k_anchor        : neighbours for the mutual-nearest-neighbour search.
     k_filter        : neighbourhood size for the feature-space anchor filter
-                      (set to 0 or None to skip filtering).
+                      (set to 0 or None to skip filtering). CCA only.
     k_score         : neighbourhood size for anchor scoring.
     reference       : index of the reference dataset in ``objects``.
     layer           : with ``scale=False``, the layer to draw the scaled
@@ -722,7 +765,11 @@ def find_integration_anchors(
                 "scale.data as it is (not Seurat's SCT route)."
             )
     features = _integration_features(objects, anchor_features)
-    if scale:
+    pcas: list[tuple[np.ndarray, pd.DataFrame]] = []
+    pair_features: dict[int, list[str]] = {}
+    if reduction == "rpca":
+        pcas = [_own_pca(obj, i, dims) for i, obj in enumerate(objects)]
+    elif scale:
         pair_features = {d: features for d in range(len(objects)) if d != reference}
     else:
         pair_features = _pair_features(objects, features, reference, layer)
@@ -737,24 +784,46 @@ def find_integration_anchors(
                           else _anchor_feature_matrix(obj, feats, layer))
         return cache[key]
 
+    def held(index: int, feats: list[str]) -> list[str]:
+        """Those of ``feats`` the object has a scaled row for."""
+        if scale:
+            return feats
+        from .reduction import _layer_feature_names
+
+        present = set(_layer_feature_names(objects[index].get_assay(), layer,
+                                           "find_integration_anchors"))
+        return [f for f in feats if f in present]
+
+    def project(index: int, feats: list[str], loadings: pd.DataFrame) -> np.ndarray:
+        """``ProjectSVD``: the object's scaled ``feats`` times another's loadings."""
+        rows = held(index, feats)
+        if not rows:
+            raise ValueError(
+                f"None of the {len(features)} anchor features is both scaled in object "
+                f"{index} and in the 'pca' loadings of both objects of the pair."
+            )
+        return scaled(index, rows).T @ loadings.loc[rows].to_numpy()
+
     # Both reductions start from each object's scaled anchor features (rescaled
     # here with scale=True, its scale.data with scale=False). CCA standardizes
-    # them per cell inside _cca; reciprocal PCA runs straight on them (Seurat's
-    # per-object RunPCA never column-normalizes for pca-based reductions).
+    # them per cell inside _cca; reciprocal PCA multiplies them by the other
+    # object's PCA loadings.
     rows = []
     weight_embeddings: dict[int, np.ndarray] = {}
     n_ref = len(objects[reference].cell_names())
-    used_dims = min(dims, n_ref - 1, min(len(f) for f in pair_features.values()))
+    if reduction == "rpca":
+        used_dims = dims
+    else:
+        used_dims = min(dims, n_ref - 1, min(len(f) for f in pair_features.values()))
 
     for d in range(len(objects)):
         if d == reference:
             continue
-        pair_feats = pair_features[d]
-        ref_raw = scaled(reference, pair_feats)
-        query_raw = scaled(d, pair_feats)
-        used = min(dims, n_ref - 1, len(pair_feats), query_raw.shape[1] - 1)
-
         if reduction == "cca":
+            pair_feats = pair_features[d]
+            ref_raw = scaled(reference, pair_feats)
+            query_raw = scaled(d, pair_feats)
+            used = min(dims, n_ref - 1, len(pair_feats), query_raw.shape[1] - 1)
             # CheckFeatures: RunCCA drops anchor features that are constant in
             # either object before standardizing, so the CCA and its loadings
             # live on this subset.
@@ -765,33 +834,27 @@ def find_integration_anchors(
             filter_feats = [pair_feats[keep[t]] for t in _top_dim_features(loadings)]
             weight_emb = emb_query
         else:  # rpca — reciprocal PCA projections (Seurat's ReciprocalProject)
-            # The reciprocal spaces below are only as good as these loadings,
-            # and reciprocal PCA standardizes each dimension before the
-            # neighbour search (see _pca_loadings), so the trailing PCs have to
-            # be right, not just the leading ones. Feeding this the exact SVD
-            # loadings takes RPCA anchor agreement with Seurat from 45% to full.
-            load_ref = _pca_loadings(ref_raw, used, seed=seed)
-            load_query = _pca_loadings(query_raw, used, seed=seed)
-            ref_in_ref = ref_raw.T @ load_ref        # ref cells, ref PCA
-            query_in_ref = query_raw.T @ load_ref     # query projected into ref PCA
-            ref_in_query = ref_raw.T @ load_query     # ref projected into query PCA
-            query_in_query = query_raw.T @ load_query  # query cells, query PCA
+            emb_ref, load_ref = pcas[reference]
+            emb_query, load_query = pcas[d]
             # Each object in its own unnormalized PCA — Seurat's plain "pca"
             # reduction, which is what the within-dataset neighbour tables use.
-            own_ref, own_query = ref_in_ref, query_in_query
+            own_ref, own_query = emb_ref[:, :dims], emb_query[:, :dims]
 
             # Seurat forms each reciprocal space as the stacked [ref; query] and,
             # with l2.norm=TRUE (its default), standardizes every dimension by its
             # SD over the whole stack before L2-normalizing each cell. Skipping
             # that let PC1's dominant variance swamp the neighbour search, so the
             # mutual pairs were wrong — RPCA under-integrated ifnb 4x (batch-mix
-            # 0.22 vs Seurat's 0.91). Normalize each space, then split it back
-            # into its ref/query halves for the reciprocal MNN.
-            n_ref_cells = ref_in_ref.shape[0]
-            ref_space = _standardize_and_l2(np.vstack([ref_in_ref, query_in_ref]))
-            query_space = _standardize_and_l2(np.vstack([ref_in_query, query_in_query]))
-            ref_in_ref, query_in_ref = ref_space[:n_ref_cells], ref_space[n_ref_cells:]
-            ref_in_query, query_in_query = query_space[:n_ref_cells], query_space[n_ref_cells:]
+            # 0.22 vs Seurat's 0.91). ReciprocalProject is not told `dims`, so a
+            # cell's length is over every PC the object has; only then are the
+            # leading `dims` taken.
+            shared = [f for f in features if f in load_ref.index and f in load_query.index]
+            ref_space = _standardize_and_l2(np.vstack(
+                [emb_ref, project(d, shared, load_ref)]))[:, :dims]
+            query_space = _standardize_and_l2(np.vstack(
+                [project(reference, shared, load_query), emb_query]))[:, :dims]
+            ref_in_ref, query_in_ref = ref_space[:n_ref], ref_space[n_ref:]
+            ref_in_query, query_in_query = query_space[:n_ref], query_space[n_ref:]
 
             # Reciprocal search: find B(query)-neighbours of A(ref) in the query's
             # PCA space, and A-neighbours of B in the ref's space. The four

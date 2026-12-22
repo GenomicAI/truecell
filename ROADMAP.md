@@ -298,8 +298,10 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   and `scale=False` runs each pair on the features both objects scaled. Both
   match Seurat 6.0.1's anchors on three batches with different variable
   features, for v5 and v3 assays (`tests/test_integration_anchors_vs_seurat.py`).
-  Reciprocal PCA still computes each object's PCA itself, where Seurat uses
-  each object's own `pca` (#230).
+- **Reciprocal PCA (#230):** `reduction="rpca"` projects with each object's own
+  `pca`, as Seurat does, and `integrate_layers(method="rpca")` runs one per batch
+  on the anchor features, as `RPCAIntegration` does. Both match Seurat 6.0.1's
+  anchors and scores (`tests/test_rpca_anchors_vs_seurat.py`).
 - **RPCA (found in T6, `integration_vignette.md`):** the `reduction="rpca"` path had
   two real defects the synthetic tests missed, **both now fixed** — a crash on
   unequal batch sizes (fixed in #41) and a 4× under-integration (batch-mix 0.222 →

@@ -376,6 +376,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_integration_anchors(reduction="rpca")` projects with each object's
+  own `pca`, as Seurat 6.0.1 does** (#230). It ran a PCA of its own on the anchor
+  features, whatever `pca` the objects had. On the planted batches in
+  `tests/data/integration`, each with a 20-component PCA on its own variable features,
+  Seurat finds 405 anchors with exact neighbours, and truecell found 13 of them. It now
+  finds all 405, with the same scores.
+  - Each object is multiplied into the other's PCA on the anchor features in both sets
+    of loadings, and each cell's length is taken over every component before the first
+    `dims` are used, as `ReciprocalProject` does.
+  - An object without a `pca` is now an error that names it, as are a `pca` with fewer
+    components than `dims` and an object with no more cells than `dims`. Seurat stops on
+    each too. Run `scale_data` and `run_pca` on every object first; with
+    `features=` the anchor features and `n_pcs=dims`, the anchors are the ones truecell
+    gave before.
+  - `integrate_layers(method="rpca")` runs that PCA on each batch itself, as
+    `RPCAIntegration` does, so its results do not change (the ifnb embedding is
+    identical). It now stops where a batch has too few cells, or there are too few
+    anchor features, for `dims`; it used fewer dimensions without saying so.
+  - `tests/test_rpca_anchors_vs_seurat.py` compares anchors and scores with Seurat 6.0.1
+    for five kinds of `pca`, with `scale` on and off, and the `IntegrateLayers`
+    embedding. The anchors tutorial runs the PCA its R side already ran; its numbers
+    are the same against Seurat 5.5.1 and 6.0.1.
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's
@@ -1418,9 +1440,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     rpca. The warning about features some batch has not scaled (cca only now)
     says to scale the object on them, and every warning from inside points at
     the caller's line (passing `scale=True` there is an error, as in R).
-  - Not changed: with `reduction="rpca"`, truecell computes each object's PCA
-    on the anchor features itself, where Seurat projects with each object's
-    own `pca` (#230).
 
   `tests/test_integration_anchors_vs_seurat.py` compares the anchors on three
   planted batches that each scaled only their own 100 variable features (58 of
