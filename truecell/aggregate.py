@@ -179,7 +179,7 @@ def _layer_parts(seurat, name, layer, needed_by, back_transform):
             warnings.warn(f"The {layer} layer for the {name} assay is empty. Skipping assay.",
                           UserWarning, stacklevel=4)
             return None
-        data, features, cells = _get_expression_layer(assay_obj, layer, needed_by)
+        data, features, cells = _get_expression_layer(assay_obj, layer, needed_by, name)
         return [(data, list(features), list(cells), back_transform and layer == "data")]
 
     key = "scale.data" if layer in ("scale_data", "scale.data") else layer
@@ -199,7 +199,7 @@ def _layer_parts(seurat, name, layer, needed_by, back_transform):
             why = (" Seurat's AverageExpression averages split 'data' layers without "
                    "undoing the log1p, so its numbers are not the joined layer's.")
         if why is not None:
-            raise ValueError(missing_layer_message(key, list(assay_obj.layers), needed_by)
+            raise ValueError(missing_layer_message(key, list(assay_obj.layers), needed_by, name)
                              + why)
     parts = []
     for n in found:

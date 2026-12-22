@@ -124,7 +124,7 @@ def glm_pca(
 
     features = _default_features(assay_obj, features)
     Y, cells = _counts_for(assay_obj, features, layer,
-                           partial(_get_expression_layer, needed_by="glm_pca"))
+                           partial(_get_expression_layer, needed_by="glm_pca", assay=assay_name))
 
     n_genes, n_cells = Y.shape
     n_components = min(n_components, min(n_genes, n_cells) - 1)

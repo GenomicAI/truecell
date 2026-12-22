@@ -28,8 +28,8 @@ def _assay_data(seurat, assay: Optional[str], layer: str, needed_by: str):
     """
     from .markers import _get_expression_layer
 
-    return _get_expression_layer(
-        seurat.assays[assay or seurat.active_assay], layer, needed_by)
+    name = assay or seurat.active_assay
+    return _get_expression_layer(seurat.assays[name], layer, needed_by, name)
 
 
 def _scores_by_cell(seurat, assay: str | None, layer_cells: list[str]):

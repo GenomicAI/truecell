@@ -246,12 +246,17 @@ def _hto_matrices(seurat, assay, normalize, margin, needed_by, need_counts=True)
         cells = list(assay_obj._cell_names)
 
     counts = None
+    without_counts = "pass normalize=False to use the data layer as it is"
     if need_counts or normalize:
-        counts = _dense(read_layer(assay_obj, "counts", needed_by)[1])
+        counts = _dense(read_layer(assay_obj, "counts", needed_by, assay,
+                                   None if need_counts else without_counts)[1])
     if normalize:
         data = _clr_normalize(counts, margin=margin)
     else:
-        data = _dense(read_layer(assay_obj, "data", needed_by)[1])
+        data = _dense(read_layer(
+            assay_obj, "data", needed_by, assay,
+            f"pass normalize=True, or run normalize_data(obj, assay={assay!r}, "
+            "normalization_method='CLR') first")[1])
     return counts, data, feats, cells
 
 
