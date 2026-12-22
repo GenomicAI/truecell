@@ -54,8 +54,8 @@ truecell's side was run again at d68daee, after the fixes for #302–#311, again
 | 2 | [PBMC 8k — Advanced Subclustering](advanced_pbmc8k_subclustering.md) | 8,400 PBMCs · GRCh38 · 10x Genomics | All of Tutorial 1 + subclustering, hierarchical cell-type gating, T/NK annotation. **Both stages compared by barcode**: both stages match Seurat cell for cell | same 7,475 cells after QC; global clusters **ARI 1.0000**, global PC stdev 4.6e-14; T/NK compartment **Jaccard 1.0000** (all 4,635 cells); subclusters **ARI 1.0000** | same 7,475 cells after QC; global clusters **ARI 1.0000**, global PC stdev 9.1e-14; T/NK compartment **Jaccard 1.0000** (all 4,635 cells); subclusters **ARI 1.0000** | Intermediate |
 | 3 | [CBMC CITE-seq — Multimodal](multimodal_citeseq.md) | 8,600 CBMCs · RNA + 13 surface proteins | Multi-assay objects · CLR normalization · Protein feature plots · RNA-protein comparison · WNN joint clustering. **Compared per protein and per cell**. Settled the long-open progenitor question — it was a labelling difference, not a WNN one | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | Advanced |
 | 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes | `detection_rate`/`gmean` to 5.0e-16 · 1.2e-12; intercept and theta **Spearman 1.0000**; the 3,848 non-overdispersed genes the same set; residual variance 0.9986; 2,913/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | `detection_rate`/`gmean` to 5.0e-16 · 1.2e-12; intercept and theta **Spearman 1.0000**; the 3,848 non-overdispersed genes the same set; residual variance 0.9986; 2,913/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | Advanced |
-| 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters / niches 19 / 6 v 20 / 6 (stochastic) | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters / niches 19 / 6 v 20 / 6 (stochastic) | Spatial |
-| 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` 94.67 % | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` 94.67 % | Advanced |
+| 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters 19 v 20, niches ARI 0.9991 (stochastic) | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters 19 v 20, niches ARI 0.9991 (stochastic) | Spatial |
+| 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | Advanced |
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` | Mixscape calls **100 %** per cell; LDA 99.99 % (2 cells, where Seurat 5.5.1 and 6.0.1 themselves differ); KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Mixscape calls **100 %** per cell; LDA **100 %**; KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Advanced |
 | 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch, and now that `find_clusters` runs Seurat's own optimiser RPCA's clusters include that split | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.990, CCA **0.992** / 0.991, RPCA **0.914** / 0.917; cluster ARI with Seurat 0.9755 · 0.9128 · 0.9457 (Harmony · CCA · RPCA) | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.991, CCA **0.992** / 0.991, RPCA **0.914** / 0.916; cluster ARI with Seurat 0.9744 · 0.9065 · 0.9486 (Harmony · CCA · RPCA) | Advanced |
 | 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap`, with exact neighbours | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within 8e-2, 2,392 of 2,394 cells placed from the same 30 reference cells (the gap is Seurat 5.5.1 against 6.0.1) | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within **7e-8**, **2,394 of 2,394** cells placed from the same 30 reference cells | Advanced |
@@ -486,8 +486,8 @@ python tutorials/compare_xenium_anchors.py     # prints the R-vs-Python parity t
 **Accuracy vs R:** every deterministic anchor matches **to 8 significant
 figures** — cell counts, all cell-type counts, nearest-neighbour distances, local
 density, and the composition test (log2 ratios, Fisher p, BH padj, χ² p).
-Clustering / UMAP / niche layout are stochastic and agree in structure only, the
-same caveat as the other tutorials.
+Clustering and UMAP are stochastic and agree in structure only, the same caveat as
+the other tutorials. The niches agree with an adjusted Rand index of 0.9991.
 
 **Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
 
@@ -498,7 +498,8 @@ same caveat as the other tutorials.
 | Vascular NN median · mean (µm) | 24.073884 · 30.561227, match | 24.073884 · 30.561227, match |
 | Vascular local density mean | 0.18106764, match | 0.18106764, match |
 | Composition log2 ratio · Fisher p · BH padj (×8), χ² p | all match; χ² p 1.138165e-163 | all match; χ² p 1.138165e-163 |
-| Clusters / niches, truecell v R (stochastic) | 19 / 6 v 20 / 6 | 19 / 6 v 20 / 6 |
+| Clusters, truecell v R (stochastic) | 19 v 20 | 19 v 20 |
+| Cells with identical niche counts · adjusted Rand index of the 6 niches (22 Dec 2026, #207) | 36,406 of 36,419 · 0.9991 | 36,406 of 36,419 · 0.9991 |
 
 Seurat 5.5.1 and 6.0.1 write a byte-identical `r_reference.json`, so these figures hold for both.
 
@@ -543,21 +544,22 @@ python tutorials/generate_hashing_plots.py    # Truecell figures → figures_has
 
 **Accuracy vs R** (call-for-call on identical input, 39,842 cells).
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026;
+run again with the MULTIseqDemux fix of #204, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
 | `HTODemux` global class & sample assignment | **99.81 %** (77 cells differ) | **99.81 %** (77 cells differ) |
-| `MULTIseqDemux` call (`MULTI_ID`) | **94.67 %** | **94.67 %** |
+| `MULTIseqDemux` call (`MULTI_ID`) | **100 %** | **100 %** |
 
 Seurat 5.5.1 and 6.0.1 write a byte-identical `r_calls.csv`, so these figures hold for both.
 
 HTODemux reproduces Seurat almost exactly — the 0.2 % residual is most likely
 R's `clara` rounding differently on arm64 than on x86_64, the build truecell
-follows (100.00 % on the Linux x86-64 run above). MULTIseqDemux's larger gap is a genuine method-level
-difference in the KDE step (scipy `gaussian_kde` vs R `density()` — bandwidth
-*and* grid, not a single knob), documented rather than smoothed over. Because
-these are raw unfiltered barcodes, the Negative rate is high (~42 %) and the
+follows (100.00 % on the Linux x86-64 run above). MULTIseqDemux gives the same call
+for every cell since #204; it read 94.67 % while truecell took a barcode's two tallest
+density peaks as its modes, where Seurat takes the rightmost as the positive one.
+Because these are raw unfiltered barcodes, the Negative rate is high (~42 %) and the
 totals do **not** match the vignette's pre-filtered PBMC headline — by design.
 
 ---
@@ -1782,11 +1784,12 @@ as a second opinion:
 from truecell import multiseq_demux
 
 # Same "HTO" assay of barcode counts. For each barcode a Gaussian KDE exposes its
-# background and positive modes; the cutoff sits a fraction `quantile` between them.
+# background and positive modes (the tallest low peak and the rightmost peak); the
+# cutoff sits a fraction `quantile` between them.
 multiseq_demux(obj, assay="HTO", quantile=0.7)     # 0.7 is the Seurat default
 
 obj.meta_data["MULTI_ID"]                          # barcode name / "Doublet" / "Negative"
-obj.meta_data["MULTI_classification"]              # a character copy of MULTI_ID
+obj.meta_data["MULTI_classification"]              # the same, a doublet named "TagA_TagB"
 obj.misc["multiseq_demux"]["HTO"]["thresholds"]    # learned per-barcode cutoffs
 
 # Don't want to guess `quantile`? Let it sweep for the value that maximises the
@@ -1889,8 +1892,8 @@ would have had without mixscape at all. For a screen spanning several cell types
 `split_by="celltype"` facets it.
 
 `mixscape_heatmap` (Seurat's `MixscapeHeatmap`) then shows the genes underneath
-that score — the DE genes between two classes, with every cell ordered by its
-knockout probability:
+that score — the DE genes between two classes, each class one block of cells
+ordered by their knockout probability:
 
 ```python
 fig = mixscape_heatmap(obj, ident_1="NT", ident_2="IFNGR2 KO",
@@ -1919,18 +1922,19 @@ Two multi-sample DE helpers (mirroring Seurat's `AggregateExpression` and
 ```python
 from truecell import aggregate_expression, find_conserved_markers
 
-# Pseudobulk: sum raw counts per (cell type × donor) → features × groups DataFrame.
+# Pseudobulk: sum raw counts per (cell type × donor) → features × groups DataFrame
+# (a dict of them, one per assay, when the object has several; assays= picks).
 # Pass return_object=True to get a Truecell object with one "cell" per group instead
 # (the standard input for pyDESeq2-style sample-level testing).
 pb = aggregate_expression(obj, group_by=["cell_type", "donor"])
 
 # Conserved markers: genes up in cluster "B" in *every* condition. Runs FindMarkers
-# per level of grouping_var, keeps genes significant in all, and combines their
-# p-values with Fisher's method (the `combined_p_val` column; `max_pval` is the
-# worst single-condition p-value).
+# per level of grouping_var, keeps genes that pass its filters in all, and combines
+# their p-values as Seurat does (the `minimump_p_val` column; `max_pval` is the
+# worst single-condition p-value). meta_method="sumlog" is Fisher's method.
 cons = find_conserved_markers(obj, ident_1="B", grouping_var="condition",
                               only_pos=True)
-cons.head()   # per-condition stats + max_pval + combined_p_val, sorted by combined_p_val
+cons.head()   # per-condition stats + max_pval + minimump_p_val, sorted by minimump_p_val
 ```
 
 `find_markers(test_use="deseq2")` is Seurat's `DESeq2DETest`: every cell is a
@@ -1977,8 +1981,8 @@ de.head()   # p_val (DESeq2's Wald test) / avg_log2FC / pct.1 / pct.2 / p_val_ad
 | `FNN::get.knn` (nearest same-type) | `nearest_neighbor_distance(obj, group_by, reference)` |
 | *(hand-rolled neighbourhood counts)* | `local_neighborhood(obj, group_by, reference, k)` |
 | `BuildNicheAssay(obj, fov, group.by, niches.k)` | `build_niche_assay(obj, group_by, k, niches)` |
-| `FindSpatiallyVariableFeatures(obj, method="moransi")` | `find_spatially_variable_features(obj, k=10)` — Moran's I |
-| `FindSpatiallyVariableFeatures(obj, method="markvariogram", r.metric=5)` | `find_spatially_variable_features(obj, method="markvariogram", r_metric=5)` — `r_metric` is in cell spacings, not pixels |
+| `FindSpatiallyVariableFeatures(obj, method="moransi")` | `find_spatially_variable_features(obj, method="moransi")` |
+| `FindSpatiallyVariableFeatures(obj, method="markvariogram", r.metric=5)` | `find_spatially_variable_features(obj, r_metric=5)` — the default method in both |
 | *(hand-rolled Fisher + `p.adjust`)* | `composition_test(obj, group_by, split_by)` |
 | `GetImage(obj[["slice1"]])` | `obj.images["slice1"].get_image()` — the Visium H&E image |
 | `ScaleFactors(obj[["slice1"]])` | `obj.images["slice1"].scale_factors` |
@@ -2033,7 +2037,8 @@ Spots are drawn at their **true diameter** (from `spot_diameter_fullres`), not a
 fixed-size points, so they stay registered against the tissue at any zoom.
 `pt_size_factor=` (default 1.6, as in Seurat) scales them; `crop=False` shows the
 whole slide instead of zooming to the spots; `resolution="lowres"` draws the
-smaller PNG.
+smaller PNG. `spatial_feature_plot` also takes `min_cutoff=` / `max_cutoff=`, a number or
+a quantile such as `"q95"`; left out, the colour scale spans the feature's own range.
 
 Neither function needs an image to work. Plot an object loaded with `image=False`
 and you get a plain scatter of the same spots — useful for Xenium/CosMx, or for a
@@ -2048,10 +2053,10 @@ how strongly their expression is organised in space. Both of R's methods are her
 from truecell import find_spatially_variable_features
 
 # Moran's I — is this gene autocorrelated at all? Comes with a p-value.
-svf = find_spatially_variable_features(obj, k=10)
+svf = find_spatially_variable_features(obj, method="moransi")
 svf.head()          # moransi, moransi_pval, moransi_padj, moransi_rank
 
-# Mark variogram — how much of the gene's variance has decayed by distance r?
+# Mark variogram, the default — how much of the gene's variance has decayed by distance r?
 mv = find_spatially_variable_features(obj, method="markvariogram", r_metric=5)
 mv.head()           # markvariogram, markvariogram_rank
 
@@ -2060,20 +2065,21 @@ fig = spatial_feature_plot(obj, mv.index[0])   # the most spatially variable gen
 
 Both return a table sorted so that **rank 1 is the most spatially variable**, and
 both also write their columns into the assay's feature metadata, the way
-`find_variable_features` does. On a large panel, pass `features=` to score only the
-variable genes — the mark variogram is the heavier of the two.
+`find_variable_features` does. They score one image, the assay's first unless `image=`
+names another, so call them once per section. On a large panel, pass `features=` to score only the
+variable genes.
 
 The two statistics ask different questions. Moran's I gives one number for the
-whole slide and a p-value with it. The mark variogram is read *at a distance*:
+whole slide and a p-value with it; genes are ranked by its magnitude, as a negative I
+(neighbours that differ) is spatial structure too. The mark variogram is read *at a distance*:
 `markvariogram` is the average squared expression difference between cells about
 `r_metric` apart, divided by the gene's own variance. So **≈ 1 means no spatial
 structure** (two cells that far apart differ as much as any two cells picked at
 random) and **below 1 means they still resemble each other**. There is no p-value —
 the variogram has no closed-form null, and R does not offer one either.
 
-> **`r_metric` is not in R's units.** R passes `r.metric` straight through to
-> `spatstat` in raw coordinate units, so the same script answers differently on a
-> slide measured in pixels and one in microns. Here `r_metric` is measured in
-> nearest-neighbour spacings, so the default of 5 means *"five cells apart"* on any
-> slide. Widen `bandwidth=` (also in spacings) if the tissue is sparse and too few
-> cell pairs land near `r_metric` to average over.
+> **`r_metric` is in the units of the coordinates,** as Seurat's `r.metric` is, so the
+> same script reads a different distance on a slide measured in pixels and one in
+> microns. The default of 5 is closer than neighbouring cells or spots usually are, and
+> compares each with those next to it. To ask about cells further apart, pass the distance, such as
+> five times the spot spacing.

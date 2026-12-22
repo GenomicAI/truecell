@@ -188,9 +188,9 @@ def main(data_dir=None):
     # 3. Variable features
     _save(variable_features(pbmc), "03_variable_features.png")
 
-    # 4. PCA loadings — viz_dim_loadings matches R's VizDimLoadings (bar charts)
-    _save(viz_dim_loadings(pbmc, reduction="pca", dims=[1, 2], n_features=15,
-                           figsize=(10, 6)), "04_pca_loadings.png")
+    # 4. PCA loadings — viz_dim_loadings draws R's VizDimLoadings genes (as bars)
+    _save(viz_dim_loadings(pbmc, reduction="pca", dims=[1, 2], figsize=(10, 6)),
+          "04_pca_loadings.png")
 
     # 5. PCA dimplot — no labels to match R's DimPlot(pbmc, reduction="pca")
     _save(dim_plot(pbmc, reduction="pca", label=False,

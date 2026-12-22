@@ -126,12 +126,15 @@ type can reach p < 0.05, which the function warns about.
 
 ```python
 truecell.build_niche_assay(obj, group_by="cell_type", k=20, niches=4,
-                         assay_name="niche", cluster=True, seed=0)
+                         assay_name="niche", cluster=True, seed=0,
+                         cluster_name="niches")
+obj.active_assay = "Xenium"     # build_niche_assay leaves the niche assay active, as Seurat does
 fig = truecell.image_dim_plot(obj, group_by="niches")
 ```
 
-Each cell is described by the composition of its `k` nearest neighbours; those
-profiles are clustered into `niches` tissue neighbourhoods. `k` sets the spatial
+Each cell is described by how many of its `k` nearest cells, **itself included**, are of
+each type; the counts are scaled per type and clustered into `niches` tissue
+neighbourhoods, numbered from 1. A cell without a label is counted in no type. `k` sets the spatial
 scale — a small `k` finds tight micro-environments, a large one finds regions.
 Sweep it rather than accepting the default; `niches` likewise.
 
@@ -145,19 +148,30 @@ svf = truecell.find_spatially_variable_features(
 top = svf.head(20)          # rank 1 is the most spatially structured
 ```
 
+**Name the method.** Left out, it is `"markvariogram"`, as in Seurat, not Moran's I.
+
 It reads `scale.data` by default, as Seurat does, so run `scale_data` over those
 features first, or pass `layer="data"` to rank log-normalized values. Moran's I
 is the same on both except where scaling clipped a value at 10.
+
+It scores **one image**: the assay's first unless `image=` names another, as in
+Seurat, so call it once per section. `image=[...]` pools images in one coordinate
+frame, which is right only for fields of view of a single section. Moran's I is ranked
+by its magnitude, so a gene that alternates between neighbouring cells (negative I)
+ranks high too; read the sign before calling a gene clustered.
 
 **`weights="inverse_square"` is the default and reproduces R exactly** — 1/d²
 between every pair of cells, row-standardised. It is O(n²). `weights="knn"` is an
 approximation trading that for O(nk); reach for it only when the slide is too
 large to wait on, and say which you used.
 
-`method="markvariogram"` is the alternative. Its `r_metric=5.0` is **in units of
-the median nearest-neighbour spacing** — the default means "five cells apart" —
-and `bandwidth` is the half-width of the band around it. Widen `bandwidth` on a
-sparse slide where the band catches too few pairs.
+`method="markvariogram"` gives Seurat's values and ranks, and is the faster of the two on
+a large slide; it has no p-value. On a regular grid of spots with the default `r_metric`,
+rounding noise in R can move a value slightly (5.5e-4 on 1,050 spots, two genes swapped). Lower is more structured, and about 1 is none. Its
+`r_metric=5.0` is **in the units of the coordinates**, as Seurat's `r.metric` is: 5 µm on
+Xenium, 5 full-resolution pixels on Visium, closer than neighbours usually are, so the
+default compares each cell with those next to it. For a larger scale pass a distance, such
+as `5 * spacing`.
 
 Pass `features=` (the variable features are a good default) — running on a full
 panel is much slower and rarely tells you more.
@@ -178,6 +192,11 @@ fig = truecell.spatial_feature_plot(obj, feature="Hpca", image_alpha=1.0, crop=T
 
 `flip_y=True` is the default because image coordinates run top-down; flip it back
 if your slide comes out mirrored against the source viewer.
+
+Both feature plots take `min_cutoff` / `max_cutoff`, a number or a quantile such as
+`"q95"`; left out, the colour scale spans the feature's own range, not from 0. With
+several images each panel has its own colour bar. `image_feature_plot` scales each image
+to its own cells; `spatial_feature_plot` shares the maximum but not the minimum.
 
 Use `image_*` for imaging-based platforms (Xenium/CosMx/MERSCOPE) and
 `spatial_*` for Visium, where there is a tissue image to draw under the spots.

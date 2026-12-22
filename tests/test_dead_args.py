@@ -248,3 +248,156 @@ def test_stitch_matrix_is_removed():
 
     assert not hasattr(_sparse, "stitch_matrix")
     assert not hasattr(generics, "stitch_matrix")
+
+
+# ---------------------------------------------------------------------------
+# seed handed to helpers that ignore it (#214)
+# ---------------------------------------------------------------------------
+
+def _load_tool():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "tools" / "find_dead_args.py"
+    spec = importlib.util.spec_from_file_location("find_dead_args", path)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
+def _dead(findings):
+    return {(f["func"], f["param"]): f["passed_to"] for f in findings}
+
+
+_HAND_OFFS = '''
+def _helper(x, seed=42):
+    return x
+
+
+def _reader(x, seed=42):
+    return x + seed
+
+
+def _middle(x, seed):
+    return _helper(x, seed)
+
+
+def _twice(x, seed=42):
+    return x
+
+
+def by_position(x, seed=42):
+    return _helper(x, seed)
+
+
+def by_keyword(x, seed=42):
+    return _helper(x, seed=seed)
+
+
+def two_levels(x, seed=42):
+    return _middle(x, seed)
+
+
+def one_reader_among_them(x, seed=42):
+    return _helper(x, seed) + _reader(x, seed)
+
+
+def read_here_too(x, seed=42):
+    print(seed)
+    return _helper(x, seed)
+
+
+def through_an_attribute(x, seed=42):
+    import mod
+    return mod._helper(x, seed)
+
+
+def to_a_name_defined_twice(x, seed=42):
+    return _twice(x, seed)
+
+
+def after_a_star(x, args, seed=42):
+    return _helper(*args, seed)
+'''
+
+
+def test_find_dead_args_follows_a_parameter_into_helpers(tmp_path):
+    """The sweep missed `find_neighbors(seed)`: it was read, but only to be handed
+    to `_build_knn`, which never read it. A parameter that only reaches helpers
+    that ignore it is as dead as one never read, through any number of helpers.
+    """
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "mod.py").write_text(_HAND_OFFS)
+    (pkg / "other.py").write_text("def _twice(x, seed=42):\n    return x\n")
+
+    dead = _dead(_load_tool().scan(pkg))
+
+    assert dead[("_helper", "seed")] == []
+    assert dead[("by_position", "seed")] == ["_helper(seed)"]
+    assert dead[("by_keyword", "seed")] == ["_helper(seed)"]
+    assert dead[("_middle", "seed")] == ["_helper(seed)"]
+    assert dead[("two_levels", "seed")] == ["_middle(seed)"]
+    # Any real read keeps it alive: in the function, or in one of the helpers.
+    # A helper reached through an attribute, defined twice, or at a position a
+    # `*args` hides cannot be resolved, so the hand-off counts as a read.
+    for func in ("_reader", "one_reader_among_them", "read_here_too",
+                 "through_an_attribute", "to_a_name_defined_twice", "after_a_star"):
+        assert (func, "seed") not in dead, func
+    assert ("by_position", "x") not in dead
+
+
+def test_find_dead_args_reports_the_seeds_that_do_nothing():
+    """The four public functions of #214, each through the helper it hands `seed` to.
+
+    `find_transfer_anchors` never read it at all, and was the one already reported.
+    """
+    dead = _dead(_load_tool().scan())
+
+    # Which private helper each one reaches is left out on purpose, so that
+    # renaming a helper does not fail an unrelated change.
+    for func in ("find_neighbors", "find_integration_anchors",
+                 "find_multi_modal_neighbors", "find_transfer_anchors"):
+        assert (func, "seed") in dead, func
+    # integrate_data's seed reaches run_pca, which uses it.
+    assert ("integrate_data", "seed") not in dead
+
+
+def _toy(n_cells=120, n_genes=300, prefix="c", seed=0):
+    import pandas as pd
+
+    rng = np.random.default_rng(seed)
+    kind = np.arange(n_cells) % 3
+    mean = np.random.default_rng(1).gamma(0.6, 1.2, n_genes) + 0.05
+    mean = mean[:, None] * np.where(np.arange(n_genes)[:, None] // 40 == kind, 4.0, 1.0)
+    obj = create_truecell_object(
+        sp.csc_matrix(rng.poisson(mean).astype(float)),
+        feature_names=[f"g{i}" for i in range(n_genes)],
+        cell_names=[f"{prefix}{i}" for i in range(n_cells)])
+    obj.meta_data["type"] = np.array(["A", "B", "C"])[kind]
+    obj.idents = pd.Categorical(obj.meta_data["type"])
+    tc.normalize_data(obj)
+    tc.find_variable_features(obj, nfeatures=150)
+    tc.scale_data(obj)
+    tc.run_pca(obj, n_pcs=15)
+    return obj
+
+
+def test_seed_has_no_effect_where_the_docstrings_say_so():
+    """What the docstrings now say: every seed gives the same result."""
+    obj = _toy()
+    graphs = []
+    for seed in (1, 2):
+        tc.find_neighbors(obj, dims=range(10), seed=seed)
+        graphs.append(obj.graphs["RNA_snn"].toarray())
+    assert np.array_equal(graphs[0], graphs[1])
+
+    ref, query = _toy(prefix="r", seed=3), _toy(prefix="q", seed=4)
+    for reduction in ("cca", "rpca"):
+        a, b = (tc.find_integration_anchors(
+            [ref, query], anchor_features=100, reduction=reduction, dims=10,
+            k_filter=50, k_score=20, seed=seed).anchors for seed in (1, 2))
+        assert len(a) and a.equals(b), reduction
+    a, b = (tc.find_transfer_anchors(ref, query, dims=10, k_score=20, seed=seed).anchors
+            for seed in (1, 2))
+    assert len(a) and a.equals(b)

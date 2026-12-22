@@ -941,7 +941,40 @@ def _set_quantile(cutoff, values: np.ndarray) -> float | None:
         if expressed.size == 0:
             return None
         return float(np.percentile(expressed, int(cutoff[1:])))
-    return float(cutoff)
+    cutoff = float(cutoff)
+    return None if np.isnan(cutoff) else cutoff          # R's NA cutoff clips nothing
+
+
+def _clip_to_cutoffs(values, min_cutoff, max_cutoff) -> np.ndarray:
+    """Values clipped to Seurat's ``min.cutoff`` / ``max.cutoff``, the lower one first.
+
+    Quantiles are taken over ``values``. A value the cutoffs leave infinite
+    becomes NaN, which has no place on the colour scale.
+    """
+    values = np.asarray(values, dtype=float)
+    finite = values[np.isfinite(values)]
+    lo = None if min_cutoff is None else _set_quantile(min_cutoff, finite)
+    hi = None if max_cutoff is None else _set_quantile(max_cutoff, finite)
+    if lo is not None:
+        if hi is None and finite.size:
+            # Seurat then clips to the maximum, so a lower cutoff above every
+            # value leaves the maximum, not the cutoff.
+            lo = min(lo, float(finite.max()))
+        values = np.maximum(values, lo)
+    if hi is not None:
+        values = np.minimum(values, hi)
+    return np.where(np.isfinite(values), values, np.nan)
+
+
+def _colour_limits(lo: float, hi: float) -> tuple[float, float]:
+    """The scale's limits, widened when they are equal so that the value is drawn in
+    the middle colour, where ggplot draws a value on a scale with no range."""
+    return (lo, hi) if hi > lo else (lo - 1.0, lo + 1.0)
+
+
+def _cmap_with_na(cmap):
+    """The colormap, with ggplot's ``na.value`` (grey50) for a NaN."""
+    return _mpl().get_cmap(cmap).with_extremes(bad="#7F7F7F")
 
 
 def feature_plot(
@@ -1373,7 +1406,7 @@ def feature_scatter(
 def variable_feature_plot(
     obj,
     assay: Optional[str] = None,
-    log: bool = True,
+    log: bool | None = None,
     label: bool = True,
     n_label: int = 10,
     figsize: tuple = (9, 5),
@@ -1386,7 +1419,9 @@ def variable_feature_plot(
 
     Parameters
     ----------
-    log     : use log10 axes
+    log     : draw the x axis (the average expression) on a log10 scale; the y
+              axis stays linear, as in Seurat. ``None`` (default) takes Seurat's
+              choice: log for vst and SCT statistics, linear for mvp and disp.
     label   : annotate the top *n_label* HVGs by name
     n_label : number of top HVGs to label
     raster  : draw the points as a raster layer instead of vector paths.
@@ -1406,32 +1441,38 @@ def variable_feature_plot(
     top_labeled = assay_obj.variable_features[:n_label]
     is_hvg = np.array([f in hvg_set for f in feat_names])
 
-    # Prefer the statistics find_variable_features stored, whichever method
-    # ran. `VariableFeaturePlot` picks its y axis off the column names the same
-    # way: `variance.standardized` for vst, `mvp.dispersion` for the dispersion
-    # methods -- and the axis label is the only thing on the figure that says
-    # which one you are looking at.
+    # Prefer the statistics find_variable_features (or sctransform) stored,
+    # whichever method ran. `VariableFeaturePlot` picks its axes off the HVFInfo
+    # columns the same way: `variance.standardized` for vst, the raw
+    # `mvp.dispersion` (not the scaled one the cutoff tests) for mvp and disp,
+    # `residual_variance` against `gmean` for SCT -- and the axis label is the
+    # only thing on the figure that says which one you are looking at. Seurat
+    # draws every value as it is, the most variable genes included (#211).
     md = getattr(assay_obj, "meta_data", None)
     stored = set(md.columns) if md is not None else set()
-    use_std_var = {"mean", "variance.standardized"} <= stored
-    use_mvp = not use_std_var and {"mvp.mean", "mvp.dispersion"} <= stored
+    use_sct = {"gmean", "residual_variance"} <= stored
+    use_std_var = not use_sct and {"mean", "variance.standardized"} <= stored
+    use_mvp = not (use_sct or use_std_var) and {"mvp.mean", "mvp.dispersion"} <= stored
 
-    if md is not None and use_std_var:
+    x_label = "Average Expression"
+    if md is not None and use_sct:
+        means = md["gmean"].values
+        y_vals = md["residual_variance"].values
+        x_label = "Geometric Mean of Expression"
+        y_label = "Residual Variance"
+    elif md is not None and use_std_var:
         means = md["mean"].values
         y_vals = md["variance.standardized"].values
         y_label = "Standardized Variance"
-        # clip extreme standardized values for readability
-        y_vals = np.clip(y_vals, 0, np.percentile(y_vals[y_vals > 0], 99.5))
-        log = False  # standardized variance on linear scale matches R
     elif md is not None and use_mvp:
-        # Seurat plots columns 1 and 2 of the mvp HVFInfo -- the mean and the
-        # *raw* dispersion, not the scaled one that the cutoff tests -- and
-        # leaves `log` off, both axes already being logarithms.
+        # Both columns are already logarithms (Seurat's ExpMean and
+        # LogVMR), so Seurat's NULL leaves the axis linear.
         means = md["mvp.mean"].values
         y_vals = md["mvp.dispersion"].values
         y_label = "Dispersion"
-        log = False
     else:
+        # Nothing stored: Seurat stops here. truecell draws the variance of the
+        # data layer instead, with the log x axis it has always had by default.
         mat = _get_data_matrix(assay_obj)
         if sp.issparse(mat):
             means = np.array(mat.mean(axis=1)).flatten()
@@ -1441,7 +1482,11 @@ def variable_feature_plot(
             means = d.mean(axis=1)
             sq_means = (d ** 2).mean(axis=1)
         y_vals = sq_means - means ** 2
-        y_label = "Dispersion (log)" if log else "Dispersion"
+        y_label = "Dispersion"
+    if log is None:
+        # Seurat: `log %||% any(c("variance.standardized", "residual_variance")
+        # %in% colnames(hvf.info))`.
+        log = not use_mvp
 
     rast = _should_raster(raster, len(feat_names))
     fig, ax = plt.subplots(figsize=figsize)
@@ -1471,12 +1516,10 @@ def variable_feature_plot(
                 ax.annotate(gene, xy, fontsize=_fs("tiny"), xytext=(3, 3),
                             textcoords="offset points", color="#333333")
 
-    if log and not use_std_var:
+    if log:
+        # `scale_x_log10()`: the x axis only.
         ax.set_xscale("log")
-        ax.set_yscale("log")
-        ax.set_xlabel("Average Expression (log)")
-    else:
-        ax.set_xlabel("Average Expression")
+    ax.set_xlabel(x_label)
 
     ax.set_ylabel(y_label)
     ax.set_title(f"Highly Variable Features  ({len(hvg_set):,} selected)",
@@ -1512,46 +1555,69 @@ def viz_dim_loadings(
     obj,
     reduction: str = "pca",
     dims: Union[int, list[int], tuple[int, ...]] = (1, 2, 3, 4, 5),
-    n_features: int = 15,
+    n_features: int = 30,
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
+    balanced: bool = False,
+    projected: bool = False,
 ) -> "Figure":
-    """Horizontal bar charts of top positive and negative loading genes per PC.
+    """Horizontal bar charts of the top loading genes per PC.
 
-    Mirrors R's ``VizDimLoadings(pbmc, dims = 1:2, reduction = "pca")``.
+    Mirrors R's ``VizDimLoadings(pbmc, dims = 1:2, reduction = "pca")``: each
+    panel draws the genes ``TopFeatures(reduction, dim, nfeatures, projected,
+    balanced)`` picks, in its order from the bottom of the y axis up. Bars are
+    coloured by sign; Seurat draws one blue point per gene.
 
     Parameters
     ----------
     dims       : PC indices (1-based) to visualise; PCs 1 to 5 by default, as
                  Seurat's ``dims = 1:5``
-    n_features : number of top genes to show per direction (positive + negative)
+    n_features : number of genes per PC, Seurat's ``nfeatures = 30``. Unbalanced,
+                 the ``n_features`` largest by magnitude, whatever their sign,
+                 most negative at the bottom. Balanced, ``round(n_features / 2)``
+                 from each end: the most positive at the bottom, falling to the
+                 smallest positive taken, then the most negative up to the least
+                 negative taken, as Seurat lays them out.
+    balanced   : take half the genes from each end of the loading, as Seurat's
+                 ``balanced = TRUE``; ``n_features=30, balanced=True`` is the 15
+                 most positive and 15 most negative genes, truecell's earlier
+                 default choice, in Seurat's order.
+    projected  : draw the projected loadings, as Seurat's ``projected = TRUE``.
     """
+    from .object_helpers import top_features
+
     plt = _mpl()
     if isinstance(dims, int):
         dims = [dims]
     dr = obj.reductions[reduction]
-    loadings = dr.feature_loadings
+    loadings = np.asarray(dr.loadings(projected=projected))
+    names = dr.features(projected=projected)
+    if loadings.size == 0 or not names:
+        raise ValueError(f"The reduction {reduction!r} has no "
+                         f"{'projected ' if projected else ''}loadings.")
     dims_0 = _pc_columns(dims, loadings.shape[1], "viz_dim_loadings")
-    feat_names = list(dr._feature_names) if hasattr(dr, "_feature_names") else []
+    row_of = {name: i for i, name in enumerate(names)}
+
+    picked = []
+    for dim in dims:
+        top = top_features(dr, dim=int(dim), nfeatures=n_features,
+                           projected=projected, balanced=balanced)
+        # VizDimLoadings unlists TopFeatures: balanced is positive then negative.
+        picked.append(top["positive"] + top["negative"] if isinstance(top, dict) else top)
+    n_rows = max(len(genes) for genes in picked)
 
     nrow, nc = _subplot_grid(len(dims), ncol)
     if figsize is None:
-        figsize = (nc * 4.5, nrow * max(4, n_features * 0.35))
+        figsize = (nc * 4.5, nrow * max(4, n_rows * 0.175))
 
     fig, axes = plt.subplots(nrow, nc, figsize=figsize, squeeze=False,
                              layout="constrained")
     axes_flat = axes.flatten()
 
-    for plot_i, (dim, d0) in enumerate(zip(dims, dims_0)):
+    for plot_i, (dim, d0, genes) in enumerate(zip(dims, dims_0, picked)):
         ax = axes_flat[plot_i]
-        col = loadings[:, d0]
-
-        top_pos_idx = np.argsort(col)[::-1][:n_features]
-        top_neg_idx = np.argsort(col)[:n_features]
-        # Combine: negatives at top (sorted most negative first), positives below
-        idx = np.concatenate([top_pos_idx[::-1], top_neg_idx[::-1]])
-        genes = [feat_names[i] if i < len(feat_names) else f"gene_{i}" for i in idx]
-        vals  = col[idx]
+        # The first gene is ggplot's first factor level, at the bottom of the axis.
+        vals = loadings[[row_of[g] for g in genes], d0]
         colors = ["#F8766D" if v > 0 else "#00BFC4" for v in vals]
 
         y_pos = np.arange(len(genes))
@@ -1561,7 +1627,7 @@ def viz_dim_loadings(
         # and its floor both scale with the theme rather than pinning to 9 and 6.
         ax.set_yticklabels(
             genes,
-            fontsize=max(_fs("label") * 0.67, _fs("label") - n_features // 10),
+            fontsize=max(_fs("label") * 0.67, _fs("label") - len(genes) // 20),
         )
         ax.axvline(0, color="#333333", linewidth=0.8)
         ax.set_xlabel("Loading score")
@@ -1610,62 +1676,101 @@ def dim_heatmap(
     obj,
     reduction: str = "pca",
     dims: Union[int, list[int]] = 1,
-    cells: int | None = None,
+    cells: int | list | None = None,
     balanced: bool = True,
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
+    nfeatures: int = 30,
+    projected: bool = False,
 ) -> "Figure":
-    """Heatmap of gene loadings for selected principal components.
+    """Heatmap of the top loading genes of each PC against its cells' scaled data.
 
-    Shows cells in order of their score, highest on the left, against the top
-    loading genes for each PC — mirrors R's ``DimHeatmap(pbmc, dims = 1:6)``.
+    Mirrors R's ``DimHeatmap(pbmc, dims = 1:6)``. The genes are
+    ``TopFeatures(reduction, dim, nfeatures, projected, balanced)``, the most
+    negative loading at the top and the most positive at the bottom, as Seurat
+    draws them. The cells are ``TopCells``': balanced, highest score on the left;
+    unbalanced, lowest score on the left.
+
+    Seurat 6.0.1 draws only two genes with ``balanced = FALSE``: DimHeatmap reads
+    the unbalanced ``TopFeatures`` vector as the balanced pair, taking its
+    ``[[2]]`` and ``[[1]]``, its first two genes. truecell draws all
+    ``nfeatures`` genes, ordered as when balanced, most negative at the top.
 
     Parameters
     ----------
-    dims     : PC index (1-based int) or list of indices
-    cells    : how many cells to show per PC, picked the way DimHeatmap picks
-               them. ``None`` (the default) shows every cell, as Seurat does; the
-               PBMC 3k vignette passes 500.
-    balanced : if True, take equal numbers from both extremes of the PC score
+    dims      : PC index (1-based int) or list of indices
+    cells     : the cells to show. A number picks that many per PC the way
+                DimHeatmap picks them; ``None`` (the default) shows every cell, as
+                Seurat does, and the PBMC 3k vignette passes 500. A list of cell
+                names shows those cells, in that order, in every panel; a list of
+                such lists, one per PC, as Seurat's ``cells`` list, shows each
+                panel its own.
+    balanced  : take as many genes, and cells, from each end of the loading and
+                the score, ``round(n / 2)``; otherwise the largest by magnitude.
+    nfeatures : how many genes per PC, Seurat's ``nfeatures = 30``. Balanced, the
+                15 most positive and 15 most negative.
+    projected : rank the genes by the projected loadings, as Seurat's
+                ``projected = TRUE``; the heatmap still draws ``scale.data``.
+
     """
     import scipy.sparse as sp
+
+    from .object_helpers import top_features
     plt = _mpl()
 
     if isinstance(dims, int):
         dims = [dims]
     dr = obj.reductions[reduction]
     emb = dr.cell_embeddings
-    loadings = dr.feature_loadings
+    loadings = np.asarray(dr.loadings(projected=projected))
+    feat_names = dr.features(projected=projected)
+    if loadings.size == 0 or not feat_names:
+        raise ValueError(f"The reduction {reduction!r} has no "
+                         f"{'projected ' if projected else ''}loadings.")
     dims_0 = _pc_columns(dims, emb.shape[1], "dim_heatmap")
-    feat_names = dr._feature_names if hasattr(dr, "_feature_names") else []
 
-    n_top = 10
     assay_obj = _get_assay_obj(obj, None)
     mat, scaled_feats = _resolve_layer(assay_obj, "scale.data")
     scaled_row = {g: i for i, g in enumerate(scaled_feats)}
 
-    # DimHeatmap's cells, highest score on the left, found in the layer by name
-    # as Seurat's TopCells and FetchData find them. A reduction need not hold
-    # the layer's cells in the layer's order: one run on an assay that only
-    # some cells have holds fewer.
+    # DimHeatmap's cells, found in the layer by name as Seurat's TopCells and
+    # FetchData find them. A reduction need not hold the layer's cells in the
+    # layer's order: one run on an assay that only some cells have holds fewer.
     column_of = {c: i for i, c in enumerate(_layer_cell_names(assay_obj, mat))}
     row_cells = dr.cells()
-    n_cells = emb.shape[0] if cells is None else cells
+    by_number = False
+    if cells is None or isinstance(cells, (int, float, np.integer, np.floating)):
+        by_number = True
+        n_cells = emb.shape[0] if cells is None else int(cells)
+        named = [[row_cells[i] for i in _dim_heatmap_cells(emb[:, d0], n_cells, balanced)]
+                 for d0 in dims_0]
+    elif isinstance(cells, str):
+        raise TypeError("cells takes a number of cells or a list of cell names, not "
+                        "one name; pass [name].")
+    else:
+        cells = list(cells)
+        if cells and all(isinstance(c, str) for c in cells):
+            named = [cells] * len(dims)
+        elif len(cells) == len(dims) and all(
+                not isinstance(c, str) and hasattr(c, "__iter__") for c in cells):
+            named = [list(c) for c in cells]
+        else:
+            raise TypeError(f"cells takes a number, a list of cell names, or one list "
+                            f"of names per PC ({len(dims)} here).")
     picked = []
-    for d0 in dims_0:
-        names = [row_cells[i] for i in _dim_heatmap_cells(emb[:, d0], n_cells, balanced)]
+    for names in named:
         lacking = [c for c in names if c not in column_of]
         if lacking:
+            whose = f"reduction {reduction!r} ranks" if by_number else "named"
             raise ValueError(
-                f"dim_heatmap: {len(lacking)} of the cells reduction {reduction!r} "
-                f"ranks are not in the default assay's 'scale.data' layer, e.g. "
-                f"{lacking[:3]}."
+                f"dim_heatmap: {len(lacking)} of the cells {whose} are not in the "
+                f"default assay's 'scale.data' layer, e.g. {lacking[:3]}."
             )
         picked.append([column_of[c] for c in names])
 
     nrow, nc = _subplot_grid(len(dims), ncol)
     if figsize is None:
-        figsize = (nc * 5, nrow * 5)
+        figsize = (nc * 5, nrow * max(5, nfeatures * 0.17))
 
     fig, axes = plt.subplots(nrow, nc, figsize=figsize, squeeze=False)
     axes_flat = axes.flatten()
@@ -1673,29 +1778,24 @@ def dim_heatmap(
     for plot_i, (dim, d0) in enumerate(zip(dims, dims_0)):
         ax = axes_flat[plot_i]
         scores = emb[:, d0]
-        col_loads = loadings[:, d0]
 
         # `n_half` is where the high end meets the low end, for the separator below.
         sel_cells = picked[plot_i]
-        n_half = round(min(n_cells, len(scores)) / 2)
+        n_half = round(min(n_cells, len(scores)) / 2) if by_number else 0
 
-        # Select top-loading genes
-        top_genes_idx = np.concatenate([
-            np.argsort(col_loads)[::-1][:n_top],
-            np.argsort(col_loads)[:n_top]
-        ])
-        top_genes_idx = np.unique(top_genes_idx)
-        top_genes_idx = top_genes_idx[np.argsort(col_loads[top_genes_idx])[::-1]]
+        # TopFeatures' genes, top row first. DimHeatmap's factor levels are the
+        # positive genes then the negative ones reversed, the first at the bottom,
+        # so from the top: the negative genes, then the positive ones reversed.
+        # Unbalanced, TopFeatures' ascending order reads the same way.
+        top = top_features(dr, dim=int(dim), nfeatures=nfeatures, projected=projected,
+                           balanced=balanced)
+        genes = top["negative"] + top["positive"][::-1] if isinstance(top, dict) else top
 
         # Build expression matrix: top genes × selected cells. A gene's row is its
         # place in scale.data's own feature list, which is narrower than the assay's.
         rows = []
         gene_labels = []
-        for gi in top_genes_idx:
-            if gi < len(feat_names):
-                gname = feat_names[gi]
-            else:
-                continue
+        for gname in genes:
             if gname in scaled_row:
                 row = mat[scaled_row[gname], :]
                 row = np.asarray(row.todense()).flatten() if sp.issparse(row) else np.asarray(row).flatten()
@@ -1714,7 +1814,7 @@ def dim_heatmap(
         ax.set_yticks(range(len(gene_labels)))
         ax.set_yticklabels(gene_labels, fontsize=_fs("tiny"))
         ax.set_xticks([])
-        if balanced:
+        if balanced and by_number:
             ax.axvline(n_half - 0.5, color="white", linewidth=1.5)
         ax.set_title(f"PC {dim}", fontsize=_fs("title"))
         plt.colorbar(im, ax=ax, shrink=0.6, label="Scaled expr.")
@@ -1757,15 +1857,22 @@ def do_heatmap(
                genes that were scaled, the variable ones by default. If none is
                left, it raises ``ValueError``.
     group_by : column used to sort and colour cells (default: active idents). A
-               categorical column is ordered by its categories, as R orders a factor's levels.
+               categorical column is ordered by its categories, as R orders a
+               factor's levels, and coloured over all of them, drawn or not, as
+               Seurat colours a factor; any other column is coloured over the
+               values of the cells drawn. Only groups with cells drawn are
+               labelled: Seurat also labels an empty level when more than 400
+               cells are drawn, over the blank gap its separator leaves there,
+               and not with fewer.
     layer    : which data layer to use (default: "scale.data")
     label    : annotate cluster boundaries with group names
-    cells    : restrict to these cells *and* show them in this exact order,
-               rather than the default group-sorted order. Mirrors R's ``cells``
-               argument; :func:`mixscape_heatmap` uses it to order cells by
-               knockout probability. Every one must be in ``layer``. By default
-               the assay's cells are drawn, as in R: after a merge, an assay may
-               hold only some of the object's cells.
+    cells    : restrict to these cells. They are sorted by group, stably, as
+               Seurat's ``DoHeatmap`` sorts them: each group is one block, and
+               within it the cells keep the order given. :func:`mixscape_heatmap`
+               passes them by knockout probability, so each class is ordered by
+               probability inside its block. Every one must be in ``layer``. By
+               default the assay's cells are drawn, as in R: after a merge, an
+               assay may hold only some of the object's cells.
     disp_min, disp_max : the values are clipped to these, and the colour scale
                spans what is left, as in Seurat. ``disp_max`` defaults to 2.5 for
                ``scale.data`` and 6 for any other layer, Seurat's defaults. With
@@ -1808,9 +1915,8 @@ def do_heatmap(
             stacklevel=2,
         )
 
-    groups = _get_groups(obj, group_by)
-    unique = _group_levels(obj, group_by, groups)
-    colors = palette or _palette(len(unique))
+    # A missing group is one group, "nan": as NaN, no two of its cells are equal.
+    groups = np.array(["nan" if pd.isna(g) else str(g) for g in _get_groups(obj, group_by)])
     at = {c: i for i, c in enumerate(obj.cell_names())}
 
     if cells is None:
@@ -1821,15 +1927,38 @@ def do_heatmap(
                 f"Assay {assay_name!r} has cells the object does not: "
                 f"{strangers[:5]}. Create the assay with the object's cell_names."
             )
-        # Stable, as R's sort of the groups is: within a group, the cells keep
-        # their order in the assay.
-        order = np.argsort([unique.index(groups[at[c]]) for c in shown], kind="stable")
-        shown = [shown[i] for i in order]
     else:
         shown = list(cells)
         missing = [c for c in shown if c not in at]
         if missing:
             raise KeyError(f"Cells not in object: {missing[:5]}")
+    # The groups and their colours, as DoHeatmap makes `group.use` a factor of the
+    # drawn cells' values: a factor keeps every level, drawn or not, and the
+    # colours run over all of them; any other column has the values drawn (#293).
+    drawn = groups[np.array([at[c] for c in shown], dtype=int)]
+    values = obj.idents if group_by is None else obj.meta_data[group_by]
+    if isinstance(values, pd.Categorical):
+        declared = values.categories
+    elif isinstance(values.dtype, pd.CategoricalDtype):
+        declared = values.cat.categories
+    else:
+        declared = None
+    if declared is not None:
+        everything = np.array(sorted({str(c) for c in declared} | set(drawn)))
+        unique = _group_levels(obj, group_by, everything)
+    else:
+        unique = _group_levels(obj, group_by, drawn)
+    # One colour a group. A longer palette gives its first ones, and a shorter one is
+    # filled up from ggplot's, as DoHeatmap does with group.colors.
+    colors = list(palette or [])[:len(unique)]
+    colors += _palette(len(unique))[len(colors):]
+
+    # DoHeatmap orders the cells by `names(sort(group.use))`, and R's sort of a
+    # factor is stable: each group is one block, and within it the cells keep
+    # their order, the assay's or the one given in `cells` (#292). It is the same
+    # order every call; nothing is drawn at random.
+    order = np.argsort([unique.index(groups[at[c]]) for c in shown], kind="stable")
+    shown = [shown[i] for i in order]
     absent = [c for c in shown if c not in column]
     if absent:
         # R stops here too, with "subscript out of bounds".
@@ -1854,7 +1983,8 @@ def do_heatmap(
     vmin, vmax = float(np.nanmin(matrix)), float(np.nanmax(matrix))
 
     if figsize is None:
-        figsize = (max(10, len(groups) / 200), min(14, max(4, len(features) * 0.28)))
+        # Wide enough for the cells drawn, not the object's (#293).
+        figsize = (max(10, len(shown) / 200), min(14, max(4, len(features) * 0.28)))
 
     fig, axes = plt.subplots(
         2, 1, figsize=figsize,
@@ -1881,27 +2011,21 @@ def do_heatmap(
     )
     axes[1].set_xticks([])
 
-    # Cluster boundary lines + labels inside the colour bar row.
-    # Walk contiguous runs rather than whole groups: with the default sort each
-    # group is one run, but an explicit `cells` order (e.g. by knockout
-    # probability) interleaves them, and a run-based pass labels both correctly.
+    # Cluster boundary lines + labels inside the colour bar row; the cells are
+    # sorted by group, so each group is one run.
     if label:
         boundaries = [0] + [
             i for i in range(1, len(sorted_groups))
             if sorted_groups[i] != sorted_groups[i - 1]
         ] + [len(sorted_groups)]
-        # Interleaved orders produce many short runs; label only the ones wide
-        # enough to read, so the colour bar does not fill with overlapping text.
-        min_run = 0 if cells is None else max(1, len(sorted_groups) // 50)
         for start, end in zip(boundaries[:-1], boundaries[1:]):
             # Separator lines in both the colour bar and the heatmap
             axes[0].axvline(start - 0.5, color="white", linewidth=1.2)
             axes[1].axvline(start - 0.5, color="white", linewidth=0.8)
-            if end - start >= min_run:
-                # Labels sit inside axes[0] (the colour bar) — y=0.5 centres vertically
-                axes[0].text((start + end) / 2, 0.5, sorted_groups[start],
-                             ha="center", va="center",
-                             fontsize=_fs("tiny"), color="white", fontweight="bold")
+            # Labels sit inside axes[0] (the colour bar) — y=0.5 centres vertically
+            axes[0].text((start + end) / 2, 0.5, sorted_groups[start],
+                         ha="center", va="center",
+                         fontsize=_fs("tiny"), color="white", fontweight="bold")
 
     plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01, label="Expression")
     axes[1].set_xlabel("Cells (sorted by cluster)")
@@ -2321,12 +2445,32 @@ def image_feature_plot(
     flip_y: bool = True,
     figsize: Optional[tuple] = None,
     raster: Optional[bool] = None,
+    min_cutoff: float | str | None = None,
+    max_cutoff: float | str | None = None,
 ) -> "Figure":
     """Plot cell centroids in physical space, coloured by a feature's expression.
 
-    Matplotlib equivalent of Seurat's ``ImageFeaturePlot``. One panel per image.
-    raster   : draw the points as a raster layer instead of vector paths.
-               ``None`` (default) rasterises above 100,000 points.
+    Matplotlib equivalent of Seurat's ``ImageFeaturePlot``. One panel per image,
+    each with its own colour scale, as in Seurat (``scale = "feature"``): it spans
+    the values of that image's cells once clipped to the cutoffs, so the same
+    colour can mean different values in two panels.
+
+    A cell whose value is NaN is left out, with Seurat's warning. An image whose
+    cells all have one value, once clipped, gets Seurat's "All cells have the same
+    value" warning; as in Seurat it is drawn in the bottom colour when that value
+    is 0 and in the middle one otherwise. An infinite value no cutoff clips is
+    drawn dark grey and left out of the scale.
+
+    Parameters
+    ----------
+    raster     : draw the points as a raster layer instead of vector paths.
+                 ``None`` (default) rasterises above 100,000 points.
+    min_cutoff : values below this are drawn in the bottom colour. A number, or a
+                 quantile such as ``"q05"``, taken over every cell of the object
+                 that expresses the feature (values above zero). Default: the
+                 feature's minimum, not 0.
+    max_cutoff : values above this are drawn in the top colour; a number or a
+                 quantile. Default: the feature's maximum.
     """
     plt = _mpl()
     coords = obj.get_tissue_coordinates(image)
@@ -2334,32 +2478,55 @@ def image_feature_plot(
         raise ValueError("Object has no spatial coordinates to plot.")
 
     expr = _get_expression(obj, feature, assay, layer)
-    expr_by_cell = dict(zip(obj.cell_names(), expr))
-    coords = coords.assign(val=coords["cell"].map(expr_by_cell).astype(float))
+    # Seurat's ImageFeaturePlot (#278): the cutoffs come from every cell of the
+    # object, the limits of the scale from the clipped values of each image.
+    expr = np.asarray(expr, dtype=float)
+    missing = np.isnan(expr)
+    if missing.all():
+        raise ValueError(f"No cells left to plot: {feature!r} is missing in every cell.")
+    if missing.any():
+        warnings.warn(f"Removing {int(missing.sum())} cells missing data for vars requested",
+                      UserWarning, stacklevel=2)
+    clipped = _clip_to_cutoffs(expr, min_cutoff, max_cutoff)
+    drawn = {c: v for c, v, m in zip(obj.cell_names(), clipped, missing) if not m}
 
     images = list(dict.fromkeys(coords["image"]))
+    coords = coords[coords["cell"].isin(drawn)]
+    coords = coords.assign(val=coords["cell"].map(drawn).astype(float))
     nrow, ncol = _subplot_grid(len(images), ncol)
     if figsize is None:
         figsize = (5 * ncol, 4.5 * nrow)
     fig, axes = plt.subplots(nrow, ncol, figsize=figsize, squeeze=False)
     axes_flat = axes.ravel()
-    vmax = float(np.nanmax(coords["val"])) if len(coords) else 1.0
+    colours = _cmap_with_na(cmap)
 
-    sc = None
     for ax, img in zip(axes_flat, images):
         d = coords[coords["image"] == img]
-        sc = ax.scatter(d["x"], d["y"], s=size, c=d["val"], cmap=cmap,
-                        vmin=0, vmax=vmax, linewidths=0,
+        values = d["val"].to_numpy(dtype=float)
+        finite = values[np.isfinite(values)]
+        lo, hi = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 0.0)
+        vmin, vmax = _colour_limits(lo, hi)
+        if finite.size and lo == hi:
+            warnings.warn(f"All cells have the same value ({lo:.15g}) of \u201c{feature}\u201d",
+                          UserWarning, stacklevel=2)
+            if lo == 0:
+                # Seurat gives a constant 0 a scale of its first colour alone, and
+                # here, unlike in FeaturePlot, nothing replaces it. (Where another
+                # cell of the image is missing, Seurat counts the NA as a second
+                # value: no warning, and the middle colour. That is not copied.)
+                vmin, vmax = 0.0, 1.0
+        sc = ax.scatter(d["x"], d["y"], s=size, c=values, cmap=colours,
+                        vmin=vmin, vmax=vmax, linewidths=0, plotnonfinite=True,
                         rasterized=_should_raster(raster, len(coords)))
         ax.set_title(str(img), fontsize=_fs("label"), fontweight="bold")
         ax.set_aspect("equal")
         ax.axis("off")
         if flip_y:
             ax.invert_yaxis()
+        if finite.size:
+            fig.colorbar(sc, ax=[ax], shrink=0.5, label=feature)
     for ax in axes_flat[len(images):]:
         ax.axis("off")
-    if sc is not None:
-        fig.colorbar(sc, ax=axes_flat.tolist(), shrink=0.5, label=feature)
     return fig
 
 
@@ -2561,36 +2728,69 @@ def spatial_feature_plot(
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
     raster: Optional[bool] = None,
+    min_cutoff: float | str | None = None,
+    max_cutoff: float | str | None = None,
 ) -> "Figure":
     """Plot spots on the tissue image, coloured by a feature's expression.
 
     Matplotlib equivalent of Seurat's ``SpatialFeaturePlot``. Behaves exactly
     like :func:`spatial_dim_plot` — same tissue background, same true-to-scale
     spots, same fallback when no image is stored — but colours the spots by a
-    continuous value on a shared scale across panels.
-    raster   : draw the points as a raster layer instead of vector paths.
-               ``None`` (default) rasterises above 100,000 points.
+    continuous value.
+
+    As in Seurat (``keep.scale = "feature"``), the values are clipped to the
+    cutoffs, and each panel's colour scale runs from the lowest value of its own
+    spots to the highest value of all the spots drawn.
+
+    A panel whose spots all have the highest value, such as one of a feature with a
+    single value, 0 included, is drawn in the middle colour, as in Seurat. A spot
+    whose value is NaN, or infinite with no cutoff to clip it, is drawn dark grey
+    and left out of the scale.
+
+    Parameters
+    ----------
+    raster     : draw the points as a raster layer instead of vector paths.
+                 ``None`` (default) rasterises above 100,000 points.
+    min_cutoff : values below this are drawn in the bottom colour. A number, or a
+                 quantile such as ``"q05"``, taken over the spots drawn that express
+                 the feature (values above zero). Default: the feature's minimum,
+                 not 0.
+    max_cutoff : values above this are drawn in the top colour; a number or a
+                 quantile. Default: the feature's maximum.
     """
     plt = _mpl()
     fovs = _resolve_fovs(obj, image)
 
     expr = _get_expression(obj, feature, assay, layer)
-    expr_by_cell = dict(zip(obj.cell_names(), expr))
+    expr_by_cell = dict(zip(obj.cell_names(), np.asarray(expr, dtype=float)))
 
     panels = {}
     for name, fov in fovs.items():
         coords, radius, img = _spatial_panel(fov, resolution)
-        coords = coords.assign(val=[expr_by_cell.get(c, np.nan) for c in coords.index])
-        coords = coords[coords["val"].notna()]
+        coords = coords[coords.index.isin(expr_by_cell)]
         if not coords.empty:
             panels[name] = (coords, radius, img)
     if not panels:
         raise ValueError("No spots left to plot: the images share no cells with the object.")
 
-    vals = np.concatenate([c["val"].to_numpy(dtype=float) for c, _, _ in panels.values()])
-    vmax = float(np.nanmax(vals)) if vals.size else 1.0
-    if not np.isfinite(vmax) or vmax <= 0:
-        vmax = 1.0
+    # Seurat's SpatialPlot (#278): cutoffs, and the top of the scale, from every spot
+    # drawn; the bottom of the scale from each panel.
+    spots = list(dict.fromkeys(c for coords, _, _ in panels.values() for c in coords.index))
+    values = np.array([expr_by_cell[c] for c in spots])
+    clipped = _clip_to_cutoffs(values, min_cutoff, max_cutoff)
+    clipped_by_cell = dict(zip(spots, clipped))
+    finite = clipped[np.isfinite(clipped)]
+    top = float(finite.max()) if finite.size else 0.0
+    before = values[np.isfinite(values)]
+    if finite.size and finite.min() == top and before.size and before.min() < before.max():
+        # Seurat says nothing here, but one colour for a feature that varies should
+        # not go unexplained.
+        warnings.warn(
+            f"spatial_feature_plot: min_cutoff={min_cutoff!r} and max_cutoff={max_cutoff!r} "
+            f"clip every value of {feature!r} to {top:.3g}, so all spots have one colour.",
+            UserWarning, stacklevel=2,
+        )
+    colours = _cmap_with_na(cmap)
 
     nrow, ncol = _subplot_grid(len(panels), ncol)
     if figsize is None:
@@ -2598,20 +2798,22 @@ def spatial_feature_plot(
     fig, axes = plt.subplots(nrow, ncol, figsize=figsize, squeeze=False)
     axes_flat = axes.ravel()
 
-    mappable = None
     for ax, (name, (coords, radius, img)) in zip(axes_flat, panels.items()):
         if img is not None:
             ax.imshow(img, alpha=image_alpha)
-        v = coords["val"].to_numpy(dtype=float)
+        v = np.array([clipped_by_cell[c] for c in coords.index])
+        in_scale = v[np.isfinite(v)]
+        vmin, vmax = _colour_limits(float(in_scale.min()) if in_scale.size else top, top)
         coll = _spot_collection(ax, coords, radius, pt_size_factor)
         if coll is None:
-            mappable = ax.scatter(coords["x"], coords["y"], s=size, c=v, cmap=cmap,
+            mappable = ax.scatter(coords["x"], coords["y"], s=size, c=v, cmap=colours,
                                   rasterized=_should_raster(raster, len(coords)),
-                                  vmin=0, vmax=vmax, alpha=alpha, linewidths=0)
+                                  vmin=vmin, vmax=vmax, alpha=alpha, linewidths=0,
+                                  plotnonfinite=True)
         else:
             coll.set_array(v)
-            coll.set_cmap(cmap)
-            coll.set_clim(0, vmax)
+            coll.set_cmap(colours)
+            coll.set_clim(vmin, vmax)
             coll.set_alpha(alpha)
             ax.add_collection(coll)
             mappable = coll
@@ -2619,11 +2821,11 @@ def spatial_feature_plot(
         ax.set_title(str(name), fontsize=_fs("label"), fontweight="bold")
         ax.set_aspect("equal")
         ax.axis("off")
+        if in_scale.size:
+            fig.colorbar(mappable, ax=[ax], shrink=0.5, label=feature)
     for ax in axes_flat[len(panels):]:
         ax.axis("off")
 
-    if mappable is not None:
-        fig.colorbar(mappable, ax=axes_flat.tolist(), shrink=0.5, label=feature)
     return fig
 
 
@@ -2849,10 +3051,11 @@ def mixscape_heatmap(
     Mirrors ``MixscapeHeatmap(object, ident.1 = "NT", ident.2 = "IFNGR2 KO",
     balanced = TRUE, max.genes = 20)``. Where :func:`plot_perturb_score` shows the
     one-dimensional score mixscape split on, this shows the genes underneath it:
-    the DE genes between the two classes, with every cell ordered left-to-right by
-    its knockout posterior. Read together with the class colour bar, a clean
-    screen shows the expression block turning on in step with the probability —
-    the escapers at the low-probability end still looking like control.
+    the DE genes between the two classes, each class one block, as
+    :func:`do_heatmap` sorts the cells by group, and its cells ordered
+    left-to-right by their knockout posterior within it. A clean screen shows the
+    expression block turning on in step with the probability, the escapers at the
+    low-probability end of a class still looking like control.
 
     ``ident_1`` / ``ident_2`` are ``mixscape_class`` levels (e.g. ``"NT"``,
     ``"IFNGR2 KO"``, ``"IFNGR2 NP"``), which :func:`run_mixscape` also leaves as
@@ -2865,8 +3068,9 @@ def mixscape_heatmap(
                        fold change; otherwise only up-regulated ones.
     max_genes        : cap on DE genes per direction.
     max_cells_group  : downsample each class to this many cells.
-    order_by_prob    : order cells by ``<mixscape_class>_p_<type>``, highest first.
-                       If False, cells are shuffled (as R does).
+    order_by_prob    : order each class's cells by ``<mixscape_class>_p_<type>``,
+                       highest first. If False, they are shuffled within each
+                       class (as R does).
     mixscape_class   : metadata column of mixscape classifications; also names the
                        posterior column read for the ordering.
     prtb_type        : perturbation label used by :func:`run_mixscape` (``"KO"``).
@@ -2941,6 +3145,12 @@ def mixscape_heatmap(
                 lvl_cells = list(rng.choice(lvl_cells, max_cells_group, replace=False))
             picked += lvl_cells
         sub = sub.subset(cells=picked)
+
+    # The classes are the identities in R, and its subset drops the ones left without
+    # a cell, so they take no colour.
+    klass_column = sub.meta_data[mixscape_class]
+    if isinstance(klass_column.dtype, pd.CategoricalDtype):
+        sub.meta_data[mixscape_class] = klass_column.cat.remove_unused_categories()
 
     scale_data(sub, features=marker_list, assay=assay)
 

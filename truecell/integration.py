@@ -145,6 +145,10 @@ def integrate_layers(
                      ``IntegrateLayers(assay = ...)``, CCA and RPCA find their
                      anchors in this assay, whichever assay is active; the
                      object's active assay is left as it was.
+    **kwargs       : passed to ``run_harmony`` (Harmony) or to
+                     ``find_integration_anchors`` (CCA, RPCA). ``seed`` changes
+                     the result only with Harmony: the anchor methods are
+                     exact, as in Seurat, whose ``IntegrateLayers`` takes no seed.
     """
     method = method.lower()
     new_reduction = new_reduction or method
