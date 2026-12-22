@@ -673,7 +673,8 @@ def find_markers(
                       ``fc_layer`` does not hold are left out; Seurat stops.
     latent_vars     : covariates for the 'LR', 'negbinom', 'poisson' and 'mast'
                       models — the same four Seurat's ``DEmethods_latent()``
-                      names for its ``latent.vars``: metadata columns, or genes
+                      names for its ``latent.vars``, and like Seurat the other
+                      tests ignore it with a warning. Metadata columns, or genes
                       and components (``"PC_1"``), as Seurat's ``FetchData``
                       finds them. Text and categorical columns are fitted as in
                       R, one effect per level. Numbers, logicals and dates are
@@ -699,7 +700,13 @@ def find_markers(
                       cell's replicate (donor / sample); counts are summed per
                       replicate before the test. ``None`` (default) tests every
                       cell as a replicate, as Seurat's ``DESeq2DETest`` does.
-                      Ignored by the other tests.
+                      Ignored by the other tests. The table then also has
+                      ``p_val_adj_bh`` (see Returns). To compare conditions, subset
+                      to one cell type first: over all cells, a change in cell
+                      proportions looks like one in expression. Leave ``only_pos`` off and
+                      drop the negative genes afterwards: with it, DESeq2 scales
+                      the samples on the rising genes alone, as in Seurat, and
+                      misses real changes.
     max_cells_per_ident : test on at most this many cells of each group, drawn at
                       random with ``random_seed`` (Seurat's
                       ``max.cells.per.ident``, and the cells it draws). Only the
@@ -718,6 +725,12 @@ def find_markers(
     DataFrame with columns p_val, avg_log2FC (avg_diff with
     ``fc_layer="scale.data"``), pct.1, pct.2, p_val_adj, in
     Seurat's order: by p_val, ties to the larger |pct.1 - pct.2|.
+    ``p_val_adj`` is Seurat's Bonferroni correction over every gene in the layer.
+    With ``sample_col``, 'deseq2' adds ``p_val_adj_bh``, the Benjamini-Hochberg
+    correction over the genes tested, which limits the share of false genes among
+    those called and finds more of the real changes. It is computed as DESeq2's
+    ``padj`` with ``independentFiltering = FALSE``; a gene DESeq2 gives no p-value
+    has 1. ``min_pct`` and ``features`` change it, since they change what is tested.
     For 'roc': columns myAUC, avg_diff, power, avg_log2FC, pct.1, pct.2, by
     power and then myAUC, both descending, with no p-value — matching Seurat.
     ``avg_diff`` is Seurat's: the difference between the groups' natural
@@ -763,6 +776,12 @@ def find_markers(
     names only genes the layer holds.
     """
     _check_test_use(test_use)
+    if latent_vars and test_use not in _LATENT_TESTS:       # Seurat's PerformDE warns too
+        warnings.warn(
+            f"latent_vars is only used by the tests {', '.join(map(repr, _LATENT_TESTS))}. "
+            f"{test_use!r} ignores it: these results are not adjusted for it.",
+            UserWarning, stacklevel=2,
+        )
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
@@ -951,9 +970,11 @@ def find_markers(
         order = np.lexsort((-roc_res["myAUC"].to_numpy(float), -roc_res["power"].to_numpy(float)))
         return roc_res.iloc[order]
 
+    by_sample = test_use == "deseq2" and sample_col is not None
     if len(test_indices) == 0:
         return pd.DataFrame(
             columns=["p_val", fc_col, "pct.1", "pct.2", "p_val_adj"]
+            + (["p_val_adj_bh"] if by_sample else [])
         )
 
     # ---- p-value-based tests -------------------------------------------------
@@ -1003,10 +1024,11 @@ def find_markers(
     elif test_use == "deseq2":
         # `data` is the counts layer (`_COUNT_TESTS`), its columns already
         # found by name.
-        p_vals = _deseq2_pvalues(
+        raw_p = _deseq2_pvalues(
             seurat, data, idx_1 + idx_2, cells_1, cells_2, sample_col,
             feature_names, test_indices,
         )
+        p_vals = np.where(np.isnan(raw_p), 1.0, raw_p)
     else:
         raise ValueError(
             f"Unsupported test_use: {test_use!r}. Use 'wilcox', 't', 'bimod', "
@@ -1027,6 +1049,8 @@ def find_markers(
         },
         index=tested_names,
     )
+    if by_sample:
+        results["p_val_adj_bh"] = _benjamini_hochberg(raw_p)
 
     if only_pos:
         results = results[results[fc_col] > 0]
@@ -1077,7 +1101,8 @@ def find_all_markers(
     When the layer or the SCT models stop :func:`find_markers` (a missing ``data``
     layer, a merge without ``prep_sct_find_markers``), no cluster is tested: the
     table is empty and the warnings give the reason, as in Seurat.
-    ``recorrect_umi`` is as in :func:`find_markers`.
+    ``recorrect_umi`` is as in :func:`find_markers`. So is ``sample_col``: with
+    'deseq2' the table also has ``p_val_adj_bh``, corrected within each cluster.
 
     A ``test_use`` truecell does not have stops before any cluster is tested.
     A cluster with fewer than ``min_cells_group`` cells, or with fewer than that
@@ -1153,10 +1178,13 @@ def find_all_markers(
             not_tested.append((cluster, str(e)))
 
     fc_col = "avg_diff" if _is_scale_layer(fc_layer) else "avg_log2FC"
+    adjusted = ["p_val_adj"]
+    if test_use == "deseq2" and sample_col is not None:
+        adjusted.append("p_val_adj_bh")
     if not all_results:
         _warn_not_tested(not_tested, empty=True)
         return pd.DataFrame(
-            columns=["p_val", fc_col, "pct.1", "pct.2", "p_val_adj", "cluster", "gene"]
+            columns=["p_val", fc_col, "pct.1", "pct.2", *adjusted, "cluster", "gene"]
         )
 
     # Clusters in the order visited, each already in Seurat's row order from
@@ -1177,7 +1205,7 @@ def find_all_markers(
         cols = ["cluster", "gene", "myAUC", "avg_diff", "power", "avg_log2FC",
                 "pct.1", "pct.2"]
         return combined[[c for c in cols if c in combined.columns]]
-    return combined[["cluster", "gene", "p_val", fc_col, "pct.1", "pct.2", "p_val_adj"]]
+    return combined[["cluster", "gene", "p_val", fc_col, "pct.1", "pct.2", *adjusted]]
 
 
 def _warn_not_tested(not_tested: list[tuple[str, str]], empty: bool) -> None:
@@ -1469,7 +1497,8 @@ def _deseq2_pvalues(
     same way. Either way the test is :func:`truecell._deseq2.wald_pvalues`: DESeq2's
     size factors, local dispersion trend and Wald test, with no outlier refit. A
     gene R would give an NA p-value, a Cook's outlier or a gene with no counts,
-    gets 1 here, as every other test in this function gives a gene it cannot test.
+    is NaN here. :func:`find_markers` reports it as 1, as it does every gene it
+    cannot test.
 
     ``counts_mat`` is the counts layer :func:`find_markers` tests, and
     ``columns`` its columns for ``cells_1`` then ``cells_2``, found by name there.
@@ -1516,8 +1545,19 @@ def _deseq2_pvalues(
             )
         counts = pd.DataFrame(summed, index=[f"{g}::{s}" for g, s in profiles], columns=genes)
 
-    p = _deseq2.wald_pvalues(counts, group1).to_numpy(dtype=float)
-    return np.where(np.isnan(p), 1.0, p)
+    return _deseq2.wald_pvalues(counts, group1).to_numpy(dtype=float)
+
+
+def _benjamini_hochberg(p: np.ndarray) -> np.ndarray:
+    """R's ``p.adjust(p, "BH")``: a NaN is not counted as a test. It comes back as 1,
+    as :func:`find_markers` reports its p-value."""
+    from scipy.stats import false_discovery_control
+
+    out = np.ones(len(p))
+    tested = ~np.isnan(p)
+    if tested.any():
+        out[tested] = false_discovery_control(p[tested], method="bh")
+    return out
 
 
 # ------------------------------------------------------------------

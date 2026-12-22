@@ -53,6 +53,9 @@ dds <- estimateSizeFactors(dds)
 dds <- estimateDispersions(dds, fitType = "local", quiet = TRUE)
 dds <- nbinomWaldTest(dds, quiet = TRUE)
 res <- results(dds, contrast = c("group", "Group1", "Group2"), alpha = 0.05)
+# DESeq2's padj on every gene tested: Benjamini-Hochberg without its filter on the mean.
+res_bh <- results(dds, contrast = c("group", "Group1", "Group2"), alpha = 0.05,
+                  independentFiltering = FALSE)
 mc <- mcols(dds)
 
 # The local trend: DESeq2's own fit (locfit's default tree interpolation), and the
@@ -99,7 +102,8 @@ ref <- list(
     disp_fit = mc$dispFit, trend_default = { x <- rep(NA_real_, length(feats)); x[nz] <- trend_default; x },
     trend_direct = { x <- rep(NA_real_, length(feats)); x[nz] <- trend_direct; x },
     disp_map = mc$dispMAP, dispersion = mc$dispersion, disp_outlier = mc$dispOutlier,
-    max_cooks = mc$maxCooks, log2_fold_change = res$log2FoldChange, pvalue = res$pvalue))
+    max_cooks = mc$maxCooks, log2_fold_change = res$log2FoldChange, pvalue = res$pvalue,
+    padj_bh = res_bh$padj))
 # ---- A low-count matrix ------------------------------------------------------
 # nbinomWaldTest floors each fitted mean at minmu = 0.5 before weighting it, so the
 # standard error of a gene with small means depends on that floor. The first matrix

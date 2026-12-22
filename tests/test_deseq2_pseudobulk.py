@@ -7,7 +7,7 @@ import scipy.sparse as sp
 
 pytest.importorskip("pydeseq2")
 
-from truecell import create_truecell_object, find_markers  # noqa: E402
+from truecell import create_truecell_object, find_all_markers, find_markers  # noqa: E402
 from truecell.preprocessing import normalize_data  # noqa: E402
 
 
@@ -44,7 +44,8 @@ def test_deseq2_recovers_planted_de_genes(pseudobulk_obj):
             sample_col="donor", min_pct=0.0, logfc_threshold=0.0,
         )
 
-    assert list(res.columns) == ["p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj"]
+    assert list(res.columns) == ["p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj",
+                                 "p_val_adj_bh"]
     # gene-0 is up in A -> positive LFC and significant.
     assert res.loc["gene-0", "avg_log2FC"] > 0
     assert res.loc["gene-0", "p_val_adj"] < 0.05
@@ -90,3 +91,84 @@ def test_deseq2_warns_on_too_few_replicates(pseudobulk_obj):
                 sample_col="donor", min_pct=0.0, logfc_threshold=0.0,
             )
     assert len(res) > 0
+
+
+def test_find_all_markers_keeps_the_sample_level_column(pseudobulk_obj):
+    """#426: per cluster, before `return_thresh`, and in a table with no rows too."""
+    ask = {"test_use": "deseq2", "sample_col": "donor", "min_pct": 0.0}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        table = find_all_markers(pseudobulk_obj, **ask)
+        one = find_markers(pseudobulk_obj, "A", **ask)
+        empty = find_all_markers(pseudobulk_obj, min_cells_group=1000, **ask)
+        no_gene = find_markers(pseudobulk_obj, "A", features=[], **ask)
+    assert list(table.columns) == list(empty.columns)[-2:] + list(empty.columns)[:-2]
+    assert table.columns[-1] == "p_val_adj_bh" and empty.empty
+    in_a = table[table["cluster"] == "A"]["p_val_adj_bh"]
+    assert len(in_a) and in_a.equals(one["p_val_adj_bh"][in_a.index])
+    assert list(no_gene.columns) == list(one.columns)
+
+
+@pytest.mark.parametrize("test_use", ["wilcox", "t", "bimod", "roc", "deseq2"])
+def test_a_test_that_ignores_latent_vars_says_so(pseudobulk_obj, test_use):
+    """#426: Seurat warns that 'latent.vars' is only used for four tests."""
+    ask = {"test_use": test_use, "min_pct": 0.0}
+    if test_use == "deseq2":
+        ask["sample_col"] = "donor"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        want = find_markers(pseudobulk_obj, "A", "B", **ask)
+    with pytest.warns(UserWarning, match=f"latent_vars is only used .*{test_use!r} ignores it"):
+        got = find_markers(pseudobulk_obj, "A", "B", latent_vars="nCount_RNA", **ask)
+    assert got.equals(want)
+
+
+def test_a_test_that_uses_latent_vars_does_not_warn_about_them(pseudobulk_obj):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for test_use in ("LR", "negbinom", "poisson", "mast"):
+            find_markers(pseudobulk_obj, "A", "B", test_use=test_use, latent_vars="nCount_RNA")
+        find_markers(pseudobulk_obj, "A", "B", test_use="wilcox")
+    assert not [w for w in caught if "latent_vars" in str(w.message)]
+
+
+def test_benjamini_hochberg_finds_more_of_the_real_changes():
+    """The figures in the changelog and the skill (#426): four donors per group, 150 of
+    1,500 genes changed 1.7- to 4-fold, biological dispersion 0.1, over four draws."""
+    donors, genes, changed = 4, 1500, 150
+    found = {"p_val_adj": [], "p_val_adj_bh": []}
+    false = {"p_val_adj": [], "p_val_adj_bh": []}
+    rising = {"all genes": [], "only_pos": []}
+    for seed in range(4):
+        rng = np.random.default_rng(seed)
+        mean = np.exp(rng.normal(3.5, 1.2, genes))
+        lfc = np.zeros(genes)
+        lfc[:changed] = rng.choice([-1, 1], changed) * rng.uniform(0.8, 2, changed)
+        profiles = []
+        for d in range(2 * donors):
+            mu = mean * rng.uniform(0.7, 1.4) * 2.0 ** (lfc * (d < donors))
+            profiles.append(rng.poisson(mu * rng.gamma(1 / 0.1, 0.1, genes)))
+        obj = create_truecell_object(
+            counts=sp.csc_matrix(np.column_stack(profiles).astype(float)),
+            feature_names=[f"g{i}" for i in range(genes)],
+            cell_names=[f"d{d}" for d in range(2 * donors)],
+        )
+        obj.idents = ["A"] * donors + ["B"] * donors
+        obj.meta_data["donor"] = obj.cell_names()
+        normalize_data(obj)
+        res = find_markers(obj, "A", "B", test_use="deseq2", sample_col="donor")
+        real = np.array([int(g[1:]) < changed for g in res.index])
+        for column, shares in found.items():
+            called = (res[column] < 0.05).to_numpy()
+            shares.append((called & real).sum() / changed)
+            false[column].append((called & ~real).sum() / max(called.sum(), 1))
+        up = [f"g{i}" for i in np.flatnonzero(lfc > 0)]
+        res_up = find_markers(obj, "A", "B", test_use="deseq2", sample_col="donor", only_pos=True)
+        for name, table in (("all genes", res), ("only_pos", res_up)):
+            rising[name].append((table["p_val_adj_bh"].reindex(up) < 0.05).mean())
+    assert np.mean(found["p_val_adj"]) == pytest.approx(0.36, abs=0.02)
+    assert np.mean(found["p_val_adj_bh"]) == pytest.approx(0.65, abs=0.02)
+    assert np.mean(false["p_val_adj_bh"]) == pytest.approx(0.07, abs=0.02)
+    # `only_pos` takes the size factors from the rising genes, as Seurat's filter does.
+    assert np.mean(rising["all genes"]) == pytest.approx(0.70, abs=0.05)
+    assert np.mean(rising["only_pos"]) == pytest.approx(0.40, abs=0.05)
