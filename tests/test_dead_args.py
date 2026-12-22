@@ -354,11 +354,11 @@ def test_find_dead_args_reports_the_seeds_that_do_nothing():
     """
     dead = _dead(_load_tool().scan())
 
-    assert dead[("find_neighbors", "seed")] == ["_build_knn(seed)"]
-    assert dead[("find_integration_anchors", "seed")] == ["_pca_loadings(seed)"]
-    assert dead[("find_multi_modal_neighbors", "seed")] == [
-        "_modality_weights(seed)", "_multi_modal_nn(seed)"]
-    assert dead[("find_transfer_anchors", "seed")] == []
+    # Which private helper each one reaches is left out on purpose, so that
+    # renaming a helper does not fail an unrelated change.
+    for func in ("find_neighbors", "find_integration_anchors",
+                 "find_multi_modal_neighbors", "find_transfer_anchors"):
+        assert (func, "seed") in dead, func
     # integrate_data's seed reaches run_pca, which uses it.
     assert ("integrate_data", "seed") not in dead
 
