@@ -212,6 +212,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The tutorials publish exact-search comparisons beside the default ones (#408).**
+  Seurat's default neighbour search is approximate and truecell's is exact. With both
+  exact, truecell's CCA and RPCA clusters on ifnb are Seurat 6.0.1's, cell for cell, and
+  so are the CITE-seq RNA clusters and labels once both start from the same variable genes.
+  `cbmc_citeseq_verify.R` takes `CBMC_EXACT_NN=1`, `pbmc3k_tutorial.py` and
+  `cbmc_citeseq_tutorial.py` take `--seurat-genes`, and `anchors_verify.R` makes the
+  search inside `IntegrateData` exact too. The cell-cycle, JackStraw and sketch pages
+  are measured again after #407, and `--report` holds them to it.
+- **BREAKING: each reduction has its own key, and so has a sketched assay (#406).**
+  `fetch_data("PC_1")`
+  finds a column by its key and read the first match, so of two reductions with one
+  key only the first could be read. As in Seurat, a reduction whose key is taken gets
+  one made from its name, with a warning: a second Harmony run stored as `h2` has the
+  columns `h2_1`, `h2_2`. `project_data` gives `pca.full` the key `pcafull_` and
+  `ref.umap` the key `refumap_`, which were `PC_` and `refUMAP_`, and `sketch_data`
+  gives the sketched assay `sketch_`, which was `rna_`.
+- **BREAKING: truecell draws the cells and genes Seurat draws (#407).** Where Seurat
+  calls R's `sample()` after a `set.seed`, truecell used NumPy's generator, and its
+  results differed by the luck of the draw. It now uses R's generator with Seurat's
+  seeds, as `sctransform` already did.
+  - `add_module_score` and `cell_cycle_scoring`: the same control genes, from the same
+    expression bins, and in every part of a split layer. On the THP-1 tutorial all
+    20,729 cells have Seurat's phase; it was 96.0 %.
+  - `jack_straw`: the same permutations. `seed` is now an offset, 0 by default, because
+    Seurat seeds replicate `i` with `i`. On PBMC 3k both tools keep 14 PCs; truecell
+    kept 13.
+  - `leverage_score` on many cells and `sketch_data`: the same projection and the same
+    cells as Seurat 6.0.1, all 2,000 of the ifnb tutorial's sketch. 5.5.1 drew in
+    another order, so it gives other scores and cells.
+  - `find_markers` and `find_all_markers` with `max_cells_per_ident`: the same cells.
+  - `leverage_score` scores the genes in the assay's order, as Seurat does, whatever
+    the order of `features`. With a gene that does not vary it leaves such genes out
+    and warns; it stopped with `LinAlgError: singular matrix`.
 - **BREAKING: `run_umap(graph=)` lays out the graph as Seurat's `RunUMAP.Graph`
   does (#274).** The graph is laid out as given, where truecell laid out
   `max(G, Gᵀ)`, so an asymmetric graph such as `RNA_nn` gives another layout; a
@@ -502,6 +535,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A reference cell without a label is of no class (#405).** `transfer_data` and
+  `map_query` made a cell type called `nan` of such cells, with its own score column,
+  and predicted query cells to be it. Their anchors now add no score to any class, as
+  in Seurat, so a query cell's scores sum to less than 1 where some of its anchors
+  have no label. `project_data` leaves such sketch cells out of its vote too; Seurat
+  stops there. A reference with no labels at all raises `ValueError`.
+- **CCA, RPCA and sketching work when only some cells have the assay (#404).** After a
+  `merge` with an object that lacks it, `integrate_layers` stopped for `cca` and
+  `rpca`, and `leverage_score` and `sketch_data` stopped too. The assay's cells are now
+  integrated and sketched, as in Seurat: the new reduction holds them alone, and the
+  others have no leverage score.
+  - `sketch_data(assay=)` renames the assay it sketched. It renamed the active one.
+  - A cell without a `group_by` value stops all three methods with a message that says
+    so, in place of a `TypeError` or "No cells found".
+- **`meta_data` indexed by integer cell labels is attached (#402).**
+  `create_truecell_object` turns a counts frame's integer column names into text, but
+  matched `meta_data`'s integer index as it was, found no cell and left every column
+  out with a warning. The index is now read as text too.
+- **`run_mixscape` works on a subset (#400).** After a subset that drops some of a
+  guide's cells it stopped with a bare `KeyError` when a DE gene was missing from the
+  signature, because the neighbours it is computed from named cells no longer there.
+  The cells left keep their neighbours, and get the values they have in the whole
+  object, as in Seurat. If a control cell they need is gone, or the cells were
+  renamed, the error says to run `calc_perturb_sig` again.
+- **A subset's records are its own (#399).** `subset` copied `misc` and `tools` one
+  level deep, so `calc_perturb_sig` or `hto_demux` on a subset changed what the object
+  it came from had stored, and a later `run_mixscape` there used the subset's
+  neighbours without a word. They are now copied whole, the assays' `misc` included,
+  as `rename_cells` and `diet_truecell` copy them.
+- **`fetch_data` reads v3 assays with an empty slot (#397).** After
+  `diet_truecell(layers="counts")` it stopped with "Layer 'data' is empty in this
+  assay"; the counts now stand for the empty `data`, as in truecell's other readers
+  and in Seurat, where a v3 `data` starts as the counts. And a gene only another v3
+  assay has, one without the layer asked for, is reported as not found, as Seurat
+  reports it. It stopped the whole call.
+- **BREAKING: `subset` drops an assay that has none of the cells kept (#396).** It
+  stayed, with no cells, and the steps after stopped or warned from inside NumPy.
+  It now goes, with Seurat's warning, "ADT assay doesn't leave any cells, so it is
+  removed". When it is the active assay `subset` stops and asks for another, as
+  Seurat does. `split_object` follows.
+- **A split layer with one part left is read as the layer (#398).** Splitting by sample
+  and subsetting to one leaves `counts.a` and `data.a`. `find_markers`,
+  `find_conserved_markers`, `sctransform`, `do_heatmap`, `leverage_score` and
+  `layer_data("data")` stopped and asked for `join_layers()`, `find_all_markers`
+  returned an empty table, and `generics.get_assay_data` stopped once there was a
+  `scale.data` layer. All now read the one part, as in Seurat, if it has every cell of
+  the assay. With two parts or more they stop as before.
+  - `prep_sct_find_markers` reads split raw counts together, as Seurat joins them.
+  - `do_heatmap`'s advice on split layers names the assay.
+- **BREAKING: a layer set whole again after a split is the one `join_layers`, `merge`,
+  `as_anndata` and `calc_n` read (#394).** The parts it was split into stand beside it,
+  and those four read the parts: corrected counts stored with `set_layer_data` were
+  replaced by the old ones. `fetch_data` and `normalize_data` already read the new layer,
+  and Seurat's `JoinLayers` keeps it.
+- **`as_anndata` never writes an X of zeros (#394).** It now joins the parts an assay was
+  built with (`counts.a`, `counts.b`), as `join_layers` does, and stops when no layer
+  covers every feature and cell. Both gave an empty X, with a warning about other things.
+- **`aggregate_expression(return_object=True, normalization_method=None)` returns a `data`
+  layer (#401).** It holds the raw sums, as documented. The object had none, so
+  `find_markers` on it stopped.
+- **BREAKING: `aggregate_expression` and `average_expression` keep two groups apart when
+  their names come out the same (#395).** A level's `_` is written `-`, so `a_b` and `a-b`
+  are both named `a-b`. All their cells went into the last column of that name and the
+  first was 0, or NaN for the average. Each group now has its own column, as in Seurat.
+  With `return_object=True` such names stop with a message, as Seurat stops.
+- **BREAKING: p-values below 2.2e-308 are given, as in Seurat, instead of 0 (#403).**
+  SciPy's normal, chi-squared and t tails stop at the smallest normal double; R's go on
+  to about 5e-324. The `wilcox`, `t`, `LR`, `bimod` and `mast` tests, JackStraw's test
+  and Moran's I now follow R there. PBMC 3k's FCN1 in cluster 1 has p = 7.766e-319 in
+  both tools; it was 0. A p-value above 1e-300 is unchanged to the last digit.
 - **BREAKING: `fetch_data` leaves out a variable it cannot find, with a warning**, as
   SeuratObject 5.4.0's `FetchData` does (#255). An unknown name among known ones
   raised `KeyError`, and so did a gene the layer lacks (one of the unscaled genes

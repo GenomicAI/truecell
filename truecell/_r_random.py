@@ -1,7 +1,8 @@
 """R's random draws, for the places where Seurat's answer depends on which ones it got.
 
-SCTransform estimates its model on a random sample of cells and genes, so matching
-Seurat means drawing the same ones. :class:`RRandom` is R's default generator and its
+SCTransform estimates its model on a random sample of cells and genes, module scores
+have random control genes, JackStraw permutes and a sketch is a draw of cells, so
+matching Seurat means drawing the same ones. :class:`RRandom` is R's default generator and its
 ``sample()``; :func:`density_at` is the kernel density that weights the genes.
 
 Sources: Matsumoto & Nishimura (1998), *ACM TOMACS* 8:3-30, for the Mersenne Twister;
@@ -18,9 +19,11 @@ _WORD = 2 ** 32
 
 
 class RRandom:
-    """The stream R gives after ``set.seed(seed)``."""
+    """The stream R gives after ``set.seed(seed)``, or with ``None`` another each time."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int | None) -> None:
+        if seed is None:
+            seed = int(np.random.default_rng().integers(_WORD))
         # A linear congruential generator fills the Mersenne Twister's 624 words, after
         # 50 warm-up steps and one word that stands for the position in the block.
         word = int(seed) % _WORD
@@ -39,6 +42,18 @@ class RRandom:
         word = int(self._twister.random_raw())
         return word / _WORD if word else 0.5 / (_WORD - 1)
 
+    def uniforms(self, size: int) -> np.ndarray:
+        """``runif(size)``."""
+        words = self._twister.random_raw(size).astype(float)
+        return np.where(words > 0, words / _WORD, 0.5 / (_WORD - 1))
+
+    def normals(self, size: int) -> np.ndarray:
+        """``rnorm(size)``: the normal quantile of a uniform of 27 + 32 bits, two draws."""
+        from scipy.special import ndtri
+
+        draws = self.uniforms(2 * size).reshape(size, 2)
+        return ndtri((np.floor(draws[:, 0] * 2 ** 27) + draws[:, 1]) / 2 ** 27)
+
     def index(self, n: int) -> int:
         """An integer in ``[0, n)``, all equally likely: random bits, redrawn when too large."""
         bits = (n - 1).bit_length()
@@ -49,6 +64,30 @@ class RRandom:
             value &= (1 << bits) - 1
             if value < n:
                 return value
+
+    def indices(self, n: int, size: int) -> np.ndarray:
+        """``sample(n, size, replace = TRUE) - 1``: :meth:`index`, ``size`` times."""
+        bits = (n - 1).bit_length()
+        pieces = bits // 16 + 1
+        out = np.empty(0, dtype=np.int64)
+        while len(out) < size:
+            wanted = size - len(out)     # never more accepted than wanted: no draw is wasted
+            draws = np.floor(self.uniforms(wanted * pieces) * 65536).astype(np.int64)
+            value = np.zeros(wanted, dtype=np.int64)
+            for piece in draws.reshape(wanted, pieces).T:
+                value = (value << 16) + piece
+            value &= (1 << bits) - 1
+            out = np.concatenate([out, value[value < n]])
+        return out
+
+    def choices(self, prob, size: int) -> np.ndarray:
+        """``sample(length(prob), size, replace = TRUE, prob = prob) - 1``, for a short
+        ``prob``: R takes another way with more than 200."""
+        p = np.asarray(prob, dtype=float)
+        p = p / p.sum()
+        order = _decreasing_order(p)
+        edges = np.add.accumulate(p[order])[:-1]
+        return order[np.searchsorted(edges, self.uniforms(size), side="left")]
 
     def sample(self, n: int, size: int) -> np.ndarray:
         """``sample(n, size) - 1``: ``size`` of ``0..n-1`` without replacement."""
@@ -64,14 +103,25 @@ class RRandom:
     def sample_prob(self, prob, size: int) -> np.ndarray:
         """``sample(length(prob), size, prob = prob) - 1``, without replacement."""
         p = np.asarray(prob, dtype=float)
+        if np.count_nonzero(p > 0) < size:
+            raise ValueError(f"too few positive probabilities: {np.count_nonzero(p > 0)} "
+                             f"for a sample of {size}")
         p = p / np.add.accumulate(p[p > 0])[-1]
         order = _decreasing_order(p)
         p = p[order]
         left, total = p.size, 1.0
         picked = np.empty(size, dtype=np.intp)
-        for i in range(size):
-            target = total * self.uniform()
-            j = min(int(np.searchsorted(np.add.accumulate(p[:left]), target)), left - 1)
+        block = 4096
+        for i, u in enumerate(self.uniforms(size).tolist()):
+            target, mass, j = total * u, 0.0, left - 1
+            for start in range(0, left, block):      # the likely ones come first
+                part = p[start:min(start + block, left)].copy()
+                part[0] += mass
+                sums = np.add.accumulate(part)
+                if sums[-1] >= target:
+                    j = start + int(np.searchsorted(sums, target))
+                    break
+                mass = sums[-1]
             picked[i] = order[j]
             total -= p[j]
             p[j:left - 1] = p[j + 1:left].copy()

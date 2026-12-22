@@ -76,6 +76,7 @@ from .assay5 import (
     Assay5,
     _is_sct_assay,
     missing_layer_message,
+    one_part,
     read_joined,
     split_parts,
 )
@@ -896,9 +897,10 @@ def sctransform(
     # is what accepts all three, so keep `issparse` as the discriminator below.
     counts: Any
     if isinstance(src, Assay5):
-        counts = src.layers.get("counts")
+        name = one_part(src, "counts") or "counts"
+        counts = src.layers.get(name)
         all_genes, layer_cells = ([], []) if counts is None else (
-            src.features("counts"), src.cells("counts"))
+            src.features(name), src.cells(name))
     else:
         counts = src.counts if src.has_layer("counts") else None
         all_genes, layer_cells = src._feature_names, src._cell_names
@@ -1412,19 +1414,22 @@ def prep_sct_find_markers(
     src = seurat.assays[umi_assay]
     # `: Any` for the same reason the fit path above declares it — the layer may
     # be dense, sparse or an on-disk LazyMatrix, and `issparse` is what picks.
-    raw: Any = (src.layers.get("counts") if isinstance(src, Assay5)
-                else src.counts if src.has_layer("counts") else None)
+    # Split raw counts are read together: Seurat joins them (#398).
+    raw: Any
+    if split_parts(src, "counts"):
+        raw, raw_genes, raw_cells = read_joined(src, "counts", "prep_sct_find_markers", umi_assay)
+    elif isinstance(src, Assay5):
+        raw = src.layers.get("counts")
+        raw_genes, raw_cells = ([], []) if raw is None else (
+            src.features("counts"), src.cells("counts"))
+    else:
+        raw = src.counts if src.has_layer("counts") else None
+        raw_genes, raw_cells = src._feature_names, src._cell_names
     if raw is None:
-        if split_parts(src, "counts"):
-            raise ValueError(missing_layer_message("counts", src.layers, "prep_sct_find_markers",
-                                                   umi_assay))
         raise ValueError(f"assay {umi_assay!r} has no counts layer.")
     raw = raw.tocsc() if sp.issparse(raw) else sp.csc_matrix(raw)
-    raw_genes = (src.features("counts") if isinstance(src, Assay5)
-                 else src._feature_names)
     raw_gene_pos = {g: i for i, g in enumerate(raw_genes)}
-    raw_cell_pos = {c: i for i, c in enumerate(
-        src.cells("counts") if isinstance(src, Assay5) else src._cell_names)}
+    raw_cell_pos = {c: i for i, c in enumerate(raw_cells)}
 
     all_genes = sct.features()
     all_cells = sct.cells()

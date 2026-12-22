@@ -17,13 +17,10 @@ t-SNE, WNN and the embedding plots stop on it, as Seurat's `RunTSNE` does, and a
 for the object cut down to its cells: `obj.subset(cells=obj.reductions["apca"].cells())`.
 
 `jack_straw` is the permutation test for how many PCs to keep. It is worth
-reading its docstring before trusting the number: R's `JackRandom` seeds each
-replicate from its loop index and is therefore deterministic, while this one
-seeds from its `seed` argument and moves. R's fixed answer is still one draw:
-with its seeds offset 60 ways on PBMC 3k, R keeps 10–16 PCs with mode 15, and
-truecell over 60 seeds has the same spread and mode. How far one run may sit
-from R's reference is asserted as a band, not described in prose — see
-[Fidelity](../fidelity.md#bands).
+reading its docstring before trusting the number. R's `JackRandom` seeds replicate
+`i` with `i`, and `seed=0`, the default, does the same and gives R's p-values. That
+answer is still one draw: with the seeds offset 60 ways on PBMC 3k, R keeps 10–16
+PCs with mode 15, and truecell has the same spread and mode.
 
 ## Linear
 

@@ -5,10 +5,12 @@
 # cells and anchor features the Python side wrote, and records the anchors
 # themselves — the pairs and their scores — rather than a downstream clustering.
 #
-# nn.method = "rann" gives exact nearest neighbours. Seurat's default is annoy,
+# Every neighbour search is exact, as truecell's are. Seurat's default is annoy,
 # which is approximate: re-running the same data with annoy moves ~0.3% of the
 # anchors, and that noise would otherwise be indistinguishable from a real
-# disagreement with truecell.
+# disagreement with truecell. FindIntegrationAnchors takes nn.method = "rann", but
+# IntegrateData has no such argument and searched with annoy for its weights, so the
+# helper both call is replaced.
 #
 # Run order:
 #   Rscript tutorials/export_seuratdata.R ifnb    # one-time counts export
@@ -22,6 +24,9 @@ suppressPackageStartupMessages({
 })
 set.seed(42)
 options(future.globals.maxSize = 3 * 1024^3)
+nn_helper <- Seurat:::NNHelper
+assignInNamespace("NNHelper", function(..., method) nn_helper(..., method = "rann"),
+                  "Seurat")
 
 .args   <- commandArgs(trailingOnly = FALSE)
 .script <- sub("^--file=", "", .args[grep("^--file=", .args)])

@@ -182,9 +182,10 @@ Not bugs; do not "fix" them, and do not report them as regressions. (Differences
 - **Variable-feature selection ties at the boundary.** 1,999 of 2,000 genes
   shared on PBMC 3k; the other is an exact tie at rank 2,000 (HEMGN and GINS2
   have identical counts), broken by R at its last bit.
-- **Anything with an RNG differs by its RNG and only by that.**
-  `add_module_score` draws control genes at random (96.0 % phase concordance,
-  Pearson ≥ 0.997 on the scores); `jack_straw` permutes.
+- **UMAP, t-SNE and Harmony start from their own random numbers.** Where Seurat
+  itself calls `sample()`, truecell draws what Seurat 6.0.1 draws with the same seed:
+  `add_module_score`, `cell_cycle_scoring`, `jack_straw`, `sctransform`,
+  `leverage_score`, `sketch_data` and `max_cells_per_ident`.
 - **truecell's neighbour search is exact; Seurat's default `annoy` is approximate.**
   When comparing, pass `nn.method = "rann"` on the R side.
 

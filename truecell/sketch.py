@@ -55,6 +55,7 @@ against the full dataset costs precisely what sketching is for.
 """
 from __future__ import annotations
 
+import copy
 import warnings
 from collections.abc import Hashable
 from typing import Optional, Union
@@ -64,8 +65,10 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
+from ._r_random import RRandom
 from ._utils import ident_name, ident_names
-from .dimreduc import DimReduc
+from .dimreduc import DimReduc, store_reduction
+from .mixins.key_mixin import update_key
 from .reduction import _default_features, _get_scaled_data, _layer_feature_names
 
 
@@ -117,7 +120,8 @@ def leverage_score(
     Returns
     -------
     numpy.ndarray
-        One leverage score per cell, in ``obj.cell_names()`` order.
+        One leverage score per cell, in ``obj.cell_names()`` order; NaN for a cell the
+        assay lacks, as after a ``merge``.
     """
     assay_name = assay or obj.active_assay
     assay_obj = obj.assays[assay_name]
@@ -125,17 +129,33 @@ def leverage_score(
 
     # (n_features × n_cells), left sparse when it already is: sketching exists to
     # keep large data cheap, and densifying here would give that away up front.
+    everyone, held = obj.cell_names(), set(assay_obj.cells())
+    cells = [c for c in everyone if c in held]
     A = in_order(_leverage_matrix(assay_obj, feats, layer, assay_name),
                  layer_names(assay_obj, layer),
-                 cells=obj.cell_names(), what=f"Layer {layer!r} of assay {assay_name!r}")
+                 cells=cells, what=f"Layer {layer!r} of assay {assay_name!r}")
     n_cells = A.shape[1]
-
     if n_cells < nsketch * 1.5:
         scores = _leverage_exact(A)
     else:
-        rng = np.random.default_rng(seed)
-        scores = _leverage_sketched(A, nsketch, ndims or n_cells, eps, rng)
+        try:
+            scores = _leverage_sketched(A, nsketch, ndims or n_cells, eps, seed)
+        except np.linalg.LinAlgError:
+            # Seurat's second try: without the genes that do not vary.
+            varies = np.flatnonzero(_row_ranges(A) > 0)
+            if len(varies) == A.shape[0]:
+                raise
+            warnings.warn(
+                f"leverage_score: {A.shape[0] - len(varies)} of the {A.shape[0]} genes do "
+                "not vary among the cells and are left out.",
+                stacklevel=2,
+            )
+            scores = _leverage_sketched(A[varies, :], nsketch, ndims or n_cells, eps, seed)
 
+    if len(cells) < len(everyone):
+        some = scores
+        scores = np.full(len(everyone), np.nan)
+        scores[[c in held for c in everyone]] = some
     if var_name is not None:
         obj.meta_data[var_name] = scores
     return scores
@@ -193,9 +213,13 @@ def sketch_data(
             f"Unknown sketch method {method!r}; expected 'LeverageScore' or 'Uniform'."
         )
 
-    n = len(obj)
+    # Only the cells the assay has can be drawn, as in Seurat.
+    source = assay or obj.active_assay
+    cell_names = obj.assays[source].cells()
+    row = {c: i for i, c in enumerate(obj.cell_names())}
+    n = len(cell_names)
     if method == "Uniform":
-        scores = np.ones(n)
+        scores = np.ones(len(obj))
         if var_name is not None:
             obj.meta_data[var_name] = scores
     else:
@@ -205,24 +229,24 @@ def sketch_data(
         )
 
     k = min(ncells, n)
-    total = float(scores.sum())
-    probs = scores / total if total > 0 else np.full(n, 1.0 / n)
-
-    rng = np.random.default_rng(seed + 1)
-    idx = np.sort(rng.choice(n, size=k, replace=False, p=probs))
-    cell_names = obj.cell_names()
+    scores = scores[[row[c] for c in cell_names]]
+    probs = scores if scores.sum() > 0 else np.ones(n)
+    idx = np.arange(n) if n < ncells else np.sort(RRandom(seed).sample_prob(probs, k))
     cells = [cell_names[i] for i in idx]
 
-    sketched = obj.subset(cells=cells)
+    view = copy.copy(obj)
+    view.active_assay = source      # the assay sketched is the one renamed below
+    sketched = view.subset(cells=cells)
     if sketched_assay and sketched_assay != sketched.active_assay:
         src = sketched.active_assay
         sketched.assays[sketched_assay] = sketched.assays.pop(src)
+        sketched.assays[sketched_assay].key = update_key(sketched_assay)
         sketched.active_assay = sketched_assay
     sketched.misc["sketch"] = {
         "method": method,
         "ncells": k,
         "from_cells": n,
-        "source_assay": obj.active_assay,
+        "source_assay": source,
         "leverage_var": var_name,
     }
     return sketched
@@ -450,32 +474,32 @@ def project_data(
         )
 
     # Every step has run: only now is ``full`` changed.
-    key = getattr(sketch_pca, "_key", "PC_") or "PC_"
     loadings = np.asarray(sketch_pca.feature_loadings)
-    full.reductions[full_reduction] = DimReduc(
+    store_reduction(full, full_reduction, DimReduc(
         cell_embeddings=full_pca,
         cell_names=full.cell_names(),
         feature_loadings=loadings[:, dims] if loadings.shape[0] else None,
         feature_names=list(sketch_pca.features(projected=False)),
         assay_used=full.active_assay,
-        key=key,
+        key=update_key(full_reduction),
         misc={"projected_from": reduction, "sketch_reduction": reduction,
               "dims": dims},
-    )
+    ))
     for column, values in labels.items():
         full.meta_data[column] = values
     if coords is not None:
-        dim_names = [f"refUMAP_{i + 1}" for i in range(coords.shape[1])]
-        full.reductions[full_umap_reduction] = DimReduc(
+        umap_key = update_key(full_umap_reduction)
+        dim_names = [f"{umap_key}{i + 1}" for i in range(coords.shape[1])]
+        store_reduction(full, full_umap_reduction, DimReduc(
             cell_embeddings=coords,
             cell_names=full.cell_names(),
             feature_names=dim_names,
             assay_used=full.active_assay,
-            key="refUMAP_",
+            key=umap_key,
             misc={"projected_from": umap_reduction, "reference_reduction": reduction,
                   "reference_dims": dims, "query_reduction": full_reduction,
                   "neighbors": idx, "neighbor_distances": dist},
-        )
+        ))
 
     return full
 
@@ -493,8 +517,10 @@ _EXACT_NDIMS = 50
 
 def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | None = None):
     """The ``(features × cells)`` matrix to score, sparse if the layer is sparse."""
-    from .assay5 import Assay5, read_layer
+    from .assay5 import Assay5, one_part, read_layer
     from .reduction import _select_features
+
+    layer = one_part(assay_obj, layer) or layer
 
     # Which names label the layer's rows is `_layer_feature_names`'s business —
     # only `scale.data` holds a subset, and this function used to carry its own
@@ -514,25 +540,38 @@ def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | No
             _get_scaled_data(assay_obj, features, layer, "leverage_score", assay), dtype=float)
 
     idx, _ = _select_features(stored, features, layer, action="score")
+    # In the assay's order, each once, whatever order they were given in. Seurat
+    # reads them so, and the sketched scores depend on it: the projection draws one
+    # row of numbers per gene.
+    place = {name: i for i, name in enumerate(assay_obj.features())}
+    idx = sorted(set(idx), key=lambda i: place[stored[i]])
     if sp.issparse(mat):
         return sp.csr_matrix(mat)[idx, :].astype(float)
     return np.asarray(mat, dtype=float)[idx, :]
 
 
-def _count_sketch(n: int, nsketch: int, rng: np.random.Generator) -> sp.csr_matrix:
+def _row_ranges(A) -> np.ndarray:
+    """How far apart each gene's lowest and highest values are."""
+    low, high = (np.asarray(f(axis=1).todense() if sp.issparse(A) else f(axis=1)).ravel()
+                 for f in (A.min, A.max))
+    return high - low
+
+
+def _count_sketch(n: int, nsketch: int, seed: int) -> sp.csr_matrix:
     """A CountSketch subspace embedding — an ``nsketch × n`` sparse sign matrix.
 
     Each of the ``n`` columns has exactly one non-zero, a random ``±1`` in a random
     row, so ``S @ A`` hashes the cells into ``nsketch`` signed buckets in a single
-    pass over the data's non-zeros. Mirrors Seurat's ``CountSketch``.
+    pass over the data's non-zeros. Mirrors Seurat's ``CountSketch``, draws included.
     """
-    rows = rng.integers(0, nsketch, size=n)
-    signs = rng.choice(np.array([-1.0, 1.0]), size=n)
+    rng = RRandom(seed)
+    rows = rng.indices(nsketch, n)
+    signs = np.array([-1.0, 1.0])[rng.indices(2, n)]
     cols = np.arange(n)
     return sp.csr_matrix((signs, (rows, cols)), shape=(nsketch, n))
 
 
-def _jl_embed(nrow: int, ncol: int, eps: float, rng: np.random.Generator) -> np.ndarray:
+def _jl_embed(nrow: int, ncol: int, eps: float, seed: int) -> np.ndarray:
     """Seurat's ``JLEmbed`` — Li's sparse Johnson–Lindenstrauss projection.
 
     ``eps`` first *replaces* the requested width with the JL bound
@@ -546,7 +585,8 @@ def _jl_embed(nrow: int, ncol: int, eps: float, rng: np.random.Generator) -> np.
     ncol = int(np.floor(4.0 * np.log(ncol) / ((eps ** 2) / 2.0 - (eps ** 3) / 3.0)))
     s = int(np.ceil(np.sqrt(ncol)))
     probs = [1.0 / (2 * s), 1.0 - 1.0 / s, 1.0 / (2 * s)]
-    return rng.choice(np.array([-1.0, 0.0, 1.0]), size=(nrow, ncol), p=probs)
+    drawn = RRandom(seed).choices(probs, nrow * ncol) - 1.0
+    return drawn.reshape((nrow, ncol), order="F")
 
 
 def _leverage_exact(A) -> np.ndarray:
@@ -577,7 +617,7 @@ def _leverage_exact(A) -> np.ndarray:
 
 
 def _leverage_sketched(A, nsketch: int, ndims: int, eps: float,
-                       rng: np.random.Generator) -> np.ndarray:
+                       seed: int) -> np.ndarray:
     """Leverage via CountSketch → QR → JL, Seurat's large-data branch.
 
     ``S A ᵀ`` is a small subspace embedding of the cells-by-features matrix, so its
@@ -601,7 +641,7 @@ def _leverage_sketched(A, nsketch: int, ndims: int, eps: float,
             f"{n_cells} cells. Sketching needs many more cells than features."
         )
     if nsketch < 1.1 * n_features:
-        bumped = int(np.ceil(1.1 * n_features))
+        bumped = int(1.1 * n_features)
         warnings.warn(
             f"nsketch ({nsketch}) is too close to the number of features "
             f"({n_features}); raising it to {bumped}.",
@@ -611,14 +651,15 @@ def _leverage_sketched(A, nsketch: int, ndims: int, eps: float,
     nsketch = min(nsketch, ndims)
 
     At = A.T                                            # (cells × features)
-    sa = _count_sketch(At.shape[0], nsketch, rng) @ At  # (nsketch × features)
+    sa = _count_sketch(At.shape[0], nsketch, seed) @ At  # (nsketch × features)
     sa = np.asarray(sa.todense() if sp.issparse(sa) else sa, dtype=float)
 
     # mode="r" returns the R factor alone; asarray pins that for the type checker,
-    # which types np.linalg.qr by its multi-mode signature.
+    # which types np.linalg.qr by its multi-mode signature. LAPACK gives R the signs R's own
+    # `qr` does, and they matter: each multiplies one row of the projection below.
     r = np.asarray(np.linalg.qr(sa, mode="r"))
 
-    jl = _jl_embed(r.shape[1], ndims, eps, rng)
+    jl = _jl_embed(r.shape[1], ndims, eps, seed)
     # solve_triangular(R, JL) is R⁻¹ @ JL without ever forming the inverse.
     from scipy.linalg import solve_triangular
 
@@ -856,15 +897,22 @@ def _vote(sketch, columns, weights, neighbours) -> dict:
     out: dict = {}
     n = weights.shape[0]
     for out_col, src_col in columns:
-        labels = ident_names(sketch_meta.loc[sketch.cell_names(), src_col])
+        values = sketch_meta.loc[sketch.cell_names(), src_col]
+        # A sketch cell without a label votes for nothing. Seurat stops on one.
+        known = values.notna().to_numpy()
+        if not known.any():
+            raise ValueError(f"No sketch cell has a value in {src_col!r}.")
+        labels = ident_names(values[known])
         classes = sorted(set(labels))
         index = {c: i for i, c in enumerate(classes)}
-        code = np.array([index[x] for x in labels])
+        code = np.zeros(len(values), dtype=int)
+        code[known] = [index[x] for x in labels]
+        weights_known = weights * known[neighbours]
 
         # Weighted vote: sum each neighbour's weight into its label's column.
         scores = np.zeros((n, len(classes)))
         for j in range(neighbours.shape[1]):
-            np.add.at(scores, (np.arange(n), code[neighbours[:, j]]), weights[:, j])
+            np.add.at(scores, (np.arange(n), code[neighbours[:, j]]), weights_known[:, j])
 
         predicted = np.asarray(classes, dtype=object)[scores.argmax(axis=1)]
         source = sketch_meta[src_col]

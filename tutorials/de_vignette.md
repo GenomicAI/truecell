@@ -545,7 +545,7 @@ if one falls outside:
 | genes on the other side of adjusted p = 0.05 | **= 0**; `bimod` **≤ 2**, `deseq2` **≤ 4** | 2 and 2 of 13,714, on both Seurats. |
 | genes truecell tested | **= 13,714** in every test | Every gene. A gene that is gone, or has no p-value, is left out of every row above. |
 | genes compared, `wilcox`, `roc`, `mast`; `t`; `deseq2`; `negbinom`, `poisson` | **= 13,714**; **= 13,268**; **= 13,108**; **= 11,357** | The genes to which Seurat gives a p-value. |
-| genes compared, `bimod`; `LR` | **13,707**; **13,709** to 13,714 | 13,709 and 13,711: a p near 1e-308 is 0 in one tool and not in the other, and in `bimod` two genes have p = 0 in Seurat and 1 in truecell (see `BANDS`). |
+| genes compared, `bimod`; `LR` | **= 13,712**; **= 13,714** | Every gene, but in `bimod` two have p = 0 in Seurat and 1 in truecell (see `BANDS`). It was 13,709 and 13,711 until #403, when p-values near 1e-308 were 0 in one tool only. |
 | max \|Δlog2FC\|, every test | **≤ 1e-12** | Arithmetic on the shared matrix, and every test, `deseq2` included, reports Seurat's fold change. |
 | max \|ΔAUC\|, `roc` | **≤ 5e-4** | Half a unit in Seurat's third decimal. Measured exactly 5e-4 once the subtraction's last few ULPs are rounded off, i.e. on the boundary. |
 

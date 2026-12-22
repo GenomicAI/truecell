@@ -9,9 +9,9 @@ import warnings
 from typing import Optional, Sequence, Union
 
 import numpy as np
-import pandas as pd
 import scipy.sparse as sp
 
+from ._r_random import RRandom
 from .lazy import is_lazy
 
 
@@ -201,10 +201,25 @@ def _match_programs(programs, labels, feat_names, search: bool) -> list[list[str
 # AddModuleScore  (mirrors R AddModuleScore())
 # ---------------------------------------------------------------------------
 
+def _equal_count_bins(values: np.ndarray, nbin: int) -> np.ndarray:
+    """The bin, from 0, of each of ``values``, as ggplot2's ``cut_number`` with
+    ``right = FALSE`` makes them: a value at a break belongs to the bin above it. Breaks
+    that repeat, where ``cut_number`` stops, are used once.
+    """
+    ordered = np.sort(values)
+    at = (len(values) - 1) * np.arange(nbin + 1) / nbin          # quantile(type = 7)
+    low = np.floor(at + 4 * np.finfo(float).eps).astype(int)
+    share = at - low
+    share[np.abs(share) < 4 * np.finfo(float).eps] = 0
+    high = np.minimum(low + 1, len(values) - 1)
+    breaks = np.unique(np.where(share == 0, ordered[low],
+                                (1 - share) * ordered[low] + share * ordered[high]))
+    return np.minimum(np.searchsorted(breaks, values, side="right"), max(len(breaks) - 1, 1)) - 1
+
+
 def _program_scores(mat, feat_names: list[str], programs, labels, pool, nbin: int,
-                    ctrl: int, seed: int, search: bool) -> list[np.ndarray]:
+                    ctrl: int, rng: RRandom, search: bool) -> list[np.ndarray]:
     """Each program's score in the cells of one layer, or one part of a split one."""
-    rng = np.random.default_rng(seed)
     matched = _match_programs(programs, labels, feat_names, search)
     feat_idx = {f: i for i, f in enumerate(feat_names)}
     pool = [g for g in pool if g in feat_idx]
@@ -215,13 +230,16 @@ def _program_scores(mat, feat_names: list[str], programs, labels, pool, nbin: in
         data_avg = np.asarray(mat[pool_rows, :].mean(axis=1)).flatten()
     else:
         data_avg = np.asarray(mat)[pool_rows, :].mean(axis=1)
-    # Tiny jitter breaks ties so qcut can form `nbin` equal-frequency bins.
-    jitter = rng.standard_normal(len(data_avg)) / 1e30
-    bins = pd.qcut(data_avg + jitter, q=min(nbin, len(pool)), labels=False, duplicates="drop")
-    gene_to_bin = {g: int(b) for g, b in zip(pool, bins)}
+    by_average = np.argsort(data_avg, kind="stable")
+    # Seurat's rnorm()/1e30 breaks ties, though only among averages of 0.
+    bins = _equal_count_bins(data_avg[by_average] + rng.normals(len(pool)) / 1e30,
+                             min(nbin, len(pool)))
+    # A bin's genes are in the order of their averages, which is what a draw counts in.
+    gene_to_bin: dict[str, int] = {}
     bin_to_genes: dict[int, list[str]] = {}
-    for gene_name, bin_idx in gene_to_bin.items():
-        bin_to_genes.setdefault(bin_idx, []).append(gene_name)
+    for i, b in zip(by_average.tolist(), bins.tolist()):
+        gene_to_bin[pool[i]] = b
+        bin_to_genes.setdefault(b, []).append(pool[i])
 
     n_cells = mat.shape[1]
     scored = []
@@ -242,8 +260,8 @@ def _program_scores(mat, feat_names: list[str], programs, labels, pool, nbin: in
             if not candidates:
                 continue
             size = min(ctrl, len(candidates))
-            picked = rng.choice(candidates, size=size, replace=False)
-            ctrl_genes.update(dict.fromkeys(picked.tolist()))
+            picked = rng.sample(len(candidates), size)
+            ctrl_genes.update(dict.fromkeys(candidates[i] for i in picked.tolist()))
 
         feat_scores = _mean_over_rows(mat, [feat_idx[g] for g in used])
         if ctrl_genes:
@@ -263,7 +281,7 @@ def add_module_score(
     name: str = "Cluster",
     assay: Optional[str] = None,
     layer: str = "data",
-    seed: int = 1,
+    seed: int | None = 1,
     search: bool = False,
 ) -> "object":
     """Score one or more gene programs per cell.
@@ -285,7 +303,8 @@ def add_module_score(
     other cell gets NaN, as Seurat gives it ``NA`` (#304).
 
     The parts of a split layer (``data.x``, ``data.y``) are scored one at a time, each
-    with its own bins and controls and the same seed, as in Seurat.
+    with its own bins and controls, as in Seurat: the draws of one part go on where the
+    last part's stopped.
 
     A ``layer`` the assay lacks raises ``ValueError``, as Seurat stops: run
     ``normalize_data`` first, or pass ``layer="counts"`` to score raw counts.
@@ -298,7 +317,8 @@ def add_module_score(
     ctrl     : control genes sampled per program gene (Seurat default 100).
     name     : metadata column prefix; programs become ``{name}1``, ``{name}2`` …
                (or the dict keys when ``features`` is a dict).
-    seed     : RNG seed for control-gene sampling.
+    seed     : seed of the control genes' draw. The same seed draws Seurat's genes, and
+               ``None`` (Seurat's ``NULL``) others each time.
     search   : if True, resolve program genes not found verbatim by a
                case/punctuation-insensitive match (local ``UpdateSymbolList``).
 
@@ -322,8 +342,9 @@ def add_module_score(
     # Every gene, in the assay's order: the draw of the controls depends on it.
     pool = (list(pool) if pool is not None
             else seurat.assays[assay or seurat.active_assay].features())
+    rng = RRandom(seed)       # one stream for every part: Seurat seeds once
     # Every part before any column is written: one that cannot be scored stops here.
-    scored = [_program_scores(mat, names, programs, labels, pool, nbin, ctrl, seed, search)
+    scored = [_program_scores(mat, names, programs, labels, pool, nbin, ctrl, rng, search)
               for mat, names, _ in layers]
     for label, parts in zip(labels, zip(*scored)):
         scores = np.concatenate(parts) if len(parts) > 1 else parts[0]
@@ -403,7 +424,7 @@ def cell_cycle_scoring(
     set_ident: bool = False,
     nbin: int = 24,
     ctrl: int | None = None,
-    seed: int = 1,
+    seed: int | None = 1,
 ) -> "object":
     """Score S and G2/M phases and assign a discrete phase per cell.
 

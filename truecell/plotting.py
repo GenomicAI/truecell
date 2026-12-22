@@ -1918,7 +1918,7 @@ def do_heatmap(
     plt = _mpl()
 
     assay_obj = _get_assay_obj(obj, assay)
-    mat, all_feats = _resolve_layer(assay_obj, layer)
+    mat, all_feats = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
     # Columns are found by name: the layer need not hold the object's cells, or
     # hold them in the object's order.
     column = {c: i for i, c in enumerate(_layer_cell_names(assay_obj, mat))}

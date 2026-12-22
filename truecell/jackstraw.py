@@ -4,6 +4,8 @@ from typing import Optional
 
 import numpy as np
 
+from ._r_random import RRandom
+
 
 class JackStrawData:
     """Stores JackStraw permutation test results for a DimReduc.
@@ -114,7 +116,7 @@ def _prop_test(x1: float, x2: float, n1: float, n2: float) -> float:
     values on pbmc3k to nine significant figures across the full range
     (1e-143 to 1.0).
     """
-    from scipy.stats import chi2
+    from ._tails import chi2_upper
 
     x = np.array([x1, x2], dtype=float)
     n = np.array([n1, n2], dtype=float)
@@ -129,7 +131,7 @@ def _prop_test(x1: float, x2: float, n1: float, n2: float) -> float:
     observed = np.column_stack([x, n - x])
     expected = np.column_stack([n * p, n * (1.0 - p)])
     stat = np.sum((np.abs(observed - expected) - yates) ** 2 / expected)
-    return float(chi2.sf(stat, 1))
+    return float(chi2_upper(stat, 1))
 
 
 def jack_straw(
@@ -139,7 +141,7 @@ def jack_straw(
     num_replicate: int = 100,
     prop_freq: float = 0.01,
     layer: str = "scale.data",
-    seed: int = 42,
+    seed: int | None = 0,
 ) -> "JackStrawData":
     """Permutation test for the significance of PCA dimensions.
 
@@ -170,7 +172,10 @@ def jack_straw(
     num_replicate  : permutation replicates (Seurat default 100)
     prop_freq      : fraction of features permuted per replicate (default 0.01)
     layer          : scaled layer feeding the reduction
-    seed           : RNG seed
+    seed           : replicate ``i``, counting from 1, draws as R does after
+                     ``set.seed(seed + i)``. Seurat's seeds are ``1:num.replicate``,
+                     and it has no argument for them: 0 gives its answer. ``None`` permutes
+                     differently each time.
     """
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
@@ -200,15 +205,21 @@ def jack_straw(
         raise ValueError(
             f"prop_freq={prop_freq} selects {n_perm} of only {n_features} features")
 
-    rng = np.random.default_rng(seed)
+    if seed is None:
+        seed = int(np.random.default_rng().integers(2 ** 31))
     null_chunks = []
-    for _ in range(num_replicate):
-        idx = rng.choice(n_features, size=n_perm, replace=False)
+    for replicate in range(1, num_replicate + 1):
+        rng = RRandom(seed + replicate)
+        idx = rng.sample(n_features, int(n_features * prop_freq))
+        if len(idx) < 3:
+            idx = rng.sample(n_features, 3)
         # Scramble in place and restore afterwards: copying the whole matrix per
         # replicate would dominate the runtime on a real object.
         saved = X[idx, :].copy()
-        for r in idx:
-            X[r, :] = rng.permutation(X[r, :])
+        # MatrixRowShuffle: each row in the order of as many uniform draws.
+        order = np.argsort(rng.uniforms(n_perm * n_cells).reshape(n_perm, n_cells),
+                           axis=1, kind="stable")
+        X[idx, :] = np.take_along_axis(saved, order, axis=1)
         refit = _refit_loadings(X, ndims, seed)
         null_chunks.append(np.abs(refit[idx, :]))                  # n_perm × ndims
         X[idx, :] = saved

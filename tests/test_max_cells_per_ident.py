@@ -14,6 +14,7 @@ import scipy.sparse as sp
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import truecell as tc
+from truecell._r_random import RRandom
 
 N = 240
 COLUMNS = ["avg_log2FC", "pct.1", "pct.2"]
@@ -37,7 +38,7 @@ def obj():
 def _drawn(obj, ident, rng, n):
     """The cells find_markers draws from ``ident``: one draw per group, group 1 first."""
     cells = [c for c, i in zip(obj.cell_names(), obj.idents) if i == ident]
-    return [cells[i] for i in rng.choice(len(cells), n, replace=False)]
+    return [cells[i] for i in rng.sample(len(cells), n)]
 
 
 @pytest.mark.parametrize("test_use", ["wilcox", "t", "bimod", "LR", "negbinom", "poisson", "mast"])
@@ -70,7 +71,7 @@ def test_roc_keeps_the_fold_change_too(obj):
     {"test_use": "LR", "latent_vars": ["depth"]}])
 def test_the_p_values_are_those_of_the_cells_drawn(obj, kwargs):
     """Testing the drawn cells alone, without the filters, gives the same p-values."""
-    rng = np.random.default_rng(1)
+    rng = RRandom(1)
     cells = _drawn(obj, "A", rng, 25) + _drawn(obj, "B", rng, 25)
     want = tc.find_markers(obj.subset(cells=cells), "A", "B",
                            min_pct=0, logfc_threshold=0, **kwargs)["p_val"]

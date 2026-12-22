@@ -374,7 +374,7 @@ class Assay(KeyMixin):
             assay_orig=self.assay_orig,
             var_features=new_var,
             meta_features=new_meta,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
             key=self._key,
         )
 

@@ -25,15 +25,11 @@ Why this tutorial exists
 ------------------------
 ``add_module_score`` / ``cell_cycle_scoring`` landed with only synthetic
 fixtures. This is the first time they meet a real dataset with a Seurat
-reference. The wrinkle worth stating up front: both functions **sample control
-genes at random** (binned by expression), and NumPy's RNG is not R's — so on
-identical counts and identical gene lists the per-cell *scores* will not be
-byte-identical. They will, however, correlate extremely tightly (the algorithm is
-the same; only the control draw differs), and the discrete ``Phase`` — a
-thresholding of those scores — is robust to the small score wobble. So the
-comparison targets are **per-cell Phase concordance** and **score correlation**,
-not exact score equality — the same "faithful port, RNG-driven residual" story as
-``clara`` (hashing) and the KDE step (MULTI-seq).
+reference. Both functions **sample control genes at random** (binned by
+expression). truecell draws with R's generator, seeded as Seurat seeds it (#407),
+so on the same counts and gene lists it takes the same control genes, and the
+scores agree to rounding. Until #407 it drew with NumPy's, and 96 % of cells got
+the same phase.
 
 Note on the data and the R comparison
 -------------------------------------
@@ -42,8 +38,7 @@ out gene-list drift as a source of divergence — the Python run writes the exac
 S / G2M / module gene symbols it resolved against the assay to
 ``figures_cellcycle/*.txt``. The R script builds its S and G2M lists from
 Seurat's own ``cc.genes.updated.2019`` and stops unless they are those, and it
-reads the module list back. So the only thing
-left to differ is the control-gene RNG. The dataset also ships Papalexi's own
+reads the module list back. The dataset also ships Papalexi's own
 published ``Phase`` (from their Seurat run); we keep it as ``published_Phase`` for
 a bonus external sanity check, but the controlled comparison is truecell vs a fresh
 R ``CellCycleScoring`` on identical input.
@@ -126,27 +121,25 @@ MULTI_NAME = "Multi"
 EXACT_TOLERANCE = 1e-11
 
 
-def _moves(floor: float, measured: str, seurat: str) -> Band:
-    return Band(floor, 1, "The control genes are drawn at random and each tool has its own "
-                f"generator. Over seeds 0-30 of truecell, against Seurat's seed 1: {measured}. "
-                f"Seurat's own seeds 2-21 against its seed 1: {seurat}.", ".4f")
+def _same(what: str, digits: str = ".6f") -> Band:
+    return Band(0.999999, 1, "truecell draws the control genes Seurat draws (#407), so only the "
+                f"order of summation is left: {what} on both Seurats.", digits)
 
 
 #: The published numbers, as ranges ``--report`` fails outside of. Seurat 5.5.1 and 6.0.1
-#: write the same scores. truecell is as far from Seurat as Seurat is from itself.
+#: write the same scores.
 BANDS = {
     "cells compared": compared(20729, "Every cell, with a phase and every score in both"),
-    "cells in the same phase": _moves(0.95, "0.9562-0.9599", "0.9558-0.9610"),
-    "S score, Pearson": _moves(0.996, "0.9972-0.9975", "0.9971-0.9975"),
-    "S score, Spearman": _moves(0.970, "0.9745-0.9777", "0.9736-0.9771"),
-    "G2M score, Pearson": _moves(0.998, "0.9990-0.9991", "0.9989-0.9991"),
-    "G2M score, Spearman": _moves(0.970, "0.9745-0.9781", "0.9753-0.9783"),
-    "interferon score, Pearson": _moves(0.999, "0.9995-0.9996", "0.9995-0.9996"),
-    "interferon score, Spearman": _moves(0.998, "0.9991-0.9993", "0.9992-0.9994"),
-    "three programs at once, S, Pearson": _moves(0.996, "0.9969-0.9973", "0.9970-0.9972"),
-    "three programs at once, G2M, Pearson": _moves(0.998, "0.9989-0.9990", "0.9988-0.9990"),
-    "three programs at once, interferon, Pearson": _moves(
-        0.997, "0.9981-0.9987", "0.9982-0.9987"),
+    "cells in the same phase": Band(1, 1, "Every cell: see the scores."),
+    "S score, Pearson": _same("1.000000"),
+    "S score, Spearman": _same("1.000000"),
+    "G2M score, Pearson": _same("1.000000"),
+    "G2M score, Spearman": _same("1.000000"),
+    "interferon score, Pearson": _same("1.000000"),
+    "interferon score, Spearman": _same("1.000000"),
+    "three programs at once, S, Pearson": _same("1.000000"),
+    "three programs at once, G2M, Pearson": _same("1.000000"),
+    "three programs at once, interferon, Pearson": _same("1.000000"),
     "three programs at once, columns in order": Band(
         1, 1, "Each column is its own program's: a swap leaves the correlations high."),
     "score with every gene a control, largest difference": Band(
@@ -167,8 +160,7 @@ def phase_concordance(a, b) -> float:
     """Fraction of cells assigned the same discrete phase by two tools.
 
     The headline cell-cycle metric — like Mixscape's class concordance, it is a
-    per-cell agreement over a discretised call, robust to the small score wobble
-    the control-gene RNG introduces. Order-sensitive.
+    per-cell agreement over a discretised call. Order-sensitive.
     """
     a = np.asarray(a)
     b = np.asarray(b)
@@ -180,10 +172,8 @@ def phase_concordance(a, b) -> float:
 def score_correlation(a, b) -> dict:
     """Pearson and Spearman correlation between two per-cell score vectors.
 
-    Because both tools compute the *same* module-score algorithm and differ only
-    in the random control set, the continuous scores should correlate almost
-    perfectly even though they are not identical — this is the number that shows
-    the port is faithful. Returns ``{"pearson": .., "spearman": ..}``.
+    Both tools run the same algorithm on the same control genes, so both are 1 to
+    rounding. Returns ``{"pearson": .., "spearman": ..}``.
     """
     a = np.asarray(a, dtype=float)
     b = np.asarray(b, dtype=float)
@@ -224,8 +214,7 @@ def resolved_genes(obj, genes, assay: str = "RNA") -> list[str]:
 
     Both cell_cycle_scoring and add_module_score drop program genes the assay
     lacks, with a warning naming them; writing out exactly what survived lets
-    the R run score the identical gene set, so the comparison isolates the
-    control-gene RNG.
+    the R run score the identical gene set.
     """
     present = set(obj.assays[assay].features())
     return [g for g in genes if g in present]
@@ -275,11 +264,10 @@ def run_scoring(obj, seed=1):
     cell_cycle_scoring(obj, s_features=s_genes, g2m_features=g2m_genes, seed=seed)
     add_module_score(obj, features={IFN_NAME: ifn_genes}, seed=seed)
 
-    # The same program with the RNG taken out — see the note in the R script.
+    # The same program with no draw in it — see the note in the R script.
     # `nbin=1` puts every gene in one bin and `ctrl=pool` draws all of it, so the
-    # control set is forced and only its summation order is random. That turns a
-    # correlation into an equality: this is the one comparison here that tests
-    # the *algorithm* rather than the algorithm plus two different RNGs.
+    # control set is forced and only its summation order is random. This checks
+    # the scoring apart from the draw.
     n_features = len(obj.assays["RNA"].features())
     add_module_score(obj, features={EXACT_NAME: ifn_genes},
                      nbin=1, ctrl=n_features, seed=seed)
@@ -403,9 +391,6 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         print("    " + board.to_string(index=False).replace("\n", "\n    "))
         print(f"\n  Per-cell Phase concordance: {out['phase_concordance']:.4f} "
               f"({int(out['phase_concordance'] * len(cells))}/{len(cells)} cells).")
-        print("  pearson/spearman: score agreement — high despite the control-gene")
-        print("                    RNG differing between NumPy and R (scores are not")
-        print("                    expected to be identical, only to track).")
 
         if "multi" in out:
             print(f"\n  Three programs from one call (nbin=12, ctrl=40) — "
@@ -416,13 +401,11 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
             print(f"    column order preserved: {out['multi_not_transposed']}")
 
         if "exact" in out:
-            print(f"\n  With the RNG removed (nbin=1, ctrl=pool — the control set "
+            print(f"\n  With no draw left (nbin=1, ctrl=pool — the control set "
                   f"is forced,\n  so only summation order varies): max |Δ| = "
                   f"{out['exact']['max_abs_diff']:.3e} over "
                   f"{out['exact']['n_cells']} cells")
             print(f"  within {EXACT_TOLERANCE:.0e}: {out['exact']['within_tolerance']}")
-            print("  This is the one line here that tests the algorithm rather than")
-            print("  the algorithm plus two different random number generators.")
     return out
 
 

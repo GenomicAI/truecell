@@ -51,7 +51,8 @@ def _groups(seurat, group_by: list[str]):
       not start with a letter (or a ``.`` and a non-digit) gets a ``"g"`` in front,
       each with Seurat's message.
 
-    Returns each kept cell's group (a Series indexed by cell), the groups in
+    Returns each kept cell's group (a Series of positions in the groups, indexed by
+    cell), the groups in
     Seurat's order and the grouping columns kept.
     """
     cells = seurat.cell_names()
@@ -90,7 +91,7 @@ def _groups(seurat, group_by: list[str]):
         # Seurat names this group "all" too, though the name is lost on the way out.
         warnings.warn("All grouping variables have 1 value only. Computing across all cells.",
                       UserWarning, stacklevel=3)
-        return pd.Series("all", index=kept_cells), ["all"], kept
+        return pd.Series(0, index=kept_cells), ["all"], kept
 
     codes = np.stack([pd.Categorical(text[col], categories=levels[col]).codes for col in kept],
                      axis=1)
@@ -105,8 +106,8 @@ def _groups(seurat, group_by: list[str]):
         warnings.warn(f"First group.by variable `{kept[0]}` starts with a number, appending "
                       "`g` to ensure valid variable names", UserWarning, stacklevel=3)
         names = [name if valid.match(name) else "g" + name for name in names]
-    name_of = dict(zip(combos, names))
-    labels = pd.Series([name_of[tuple(row)] for row in codes.tolist()], index=kept_cells)
+    number = {combo: i for i, combo in enumerate(combos)}
+    labels = pd.Series([number[tuple(row)] for row in codes.tolist()], index=kept_cells)
     return labels, names, kept
 
 
@@ -267,9 +268,9 @@ def _summed(seurat, name, layer, features, labels, groups, needed_by,
     # value is in none), and the groups they make, in Seurat's order.
     group_of = labels.to_dict()
     assay_labels = [group_of[c] for c in assay_cells if c in group_of]
-    held = set(assay_labels)
-    groups = [g for g in groups if g in held]
-    group_index = {g: j for j, g in enumerate(groups)}
+    held = sorted(set(assay_labels))
+    groups = [groups[g] for g in held]
+    group_index = {g: j for j, g in enumerate(held)}
     sizes = np.bincount([group_index[g] for g in assay_labels], minlength=len(groups))
 
     summed = np.zeros((len(feature_names), len(groups)))
@@ -334,7 +335,8 @@ def aggregate_expression(
                     assays are requested.
     normalization_method : how to fill the returned object's ``data`` layer when
                     ``return_object=True``. ``"LogNormalize"`` (Seurat's default)
-                    or ``None`` to leave ``data`` as the raw sums.
+                    or ``None`` to leave ``data`` as the raw sums. (Seurat
+                    6.0.1 log-normalizes when given ``NULL`` too.)
     scale_factor  : the scale factor for that normalization (Seurat: 10000).
 
     Notes
@@ -394,9 +396,11 @@ def aggregate_expression(
 
     if return_object:
         obj = _to_truecell(seurat, agg_frames, groups, group_cols, "Aggregate")
-        if normalization_method is not None:
-            from .preprocessing import normalize_data
-            for name in assay_names:
+        from .preprocessing import _set_layer, normalize_data
+        for name in assay_names:
+            if normalization_method is None:
+                _set_layer(obj.assays[name], "data", obj.assays[name].layer_data("counts").copy())
+            else:
                 normalize_data(obj, assay=name,
                                normalization_method=normalization_method,
                                scale_factor=scale_factor)
@@ -521,6 +525,13 @@ def _to_truecell(seurat, agg_frames, groups, group_cols, project):
     """
     from .truecell import create_truecell_object
 
+    repeated = sorted({g for g in groups if groups.count(g) > 1})
+    if repeated:
+        raise ValueError(
+            f"More than one group is named {', '.join(map(repr, repeated))}, once '_' in a level "
+            "is written '-' and the levels are joined, and an object's cells need names of their "
+            "own. Rename the levels, or leave return_object=False."
+        )
     held = set().union(*(frame.columns for frame in agg_frames.values()))
     groups = [g for g in groups if g in held]
     fields = pd.DataFrame([g.split("_") for g in groups], index=groups,

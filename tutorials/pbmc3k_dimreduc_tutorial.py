@@ -52,13 +52,11 @@ The comparison that matters is the one an analyst acts on — the **set of PCs
 kept** — so that is the headline, with the per-feature p-values underneath it to
 show where any residual difference comes from.
 
-What remains is permutation scatter, not a defect. R fixes each replicate's seed
-to its loop index, so ``JackStraw`` there returns the same answer on every run;
-truecell seeds from its ``seed`` argument. That makes R's reference one draw, not
-R's answer: offsetting its seeds 60 ways, R keeps 10 to 16 PCs with mode 15.
-Truecell over 60 seeds keeps the same 10 to 16 with mode 15, and the two
-distributions agree (Mann-Whitney p = 0.46). :data:`BANDS` asserts how far a
-single run may sit from R's reference draw.
+R fixes each replicate's seed to its loop index, so ``JackStraw`` there returns the
+same answer on every run. truecell makes R's draws with R's seeds (#407), so it
+permutes the same genes the same way, and all 20 scores agree to 2e-13. Until then
+it drew with NumPy and kept 13 PCs against R's 14; what a draw alone can move is in
+the vignette.
 
 ICA and t-SNE need a different yardstick. Independent components are defined
 only up to sign and order, and t-SNE coordinates are not comparable across
@@ -149,26 +147,9 @@ TSNE_DIMS = 10               # t-SNE runs on PC 1..10, as in the Seurat vignette
 KNN_K = 30                   # neighbourhood size for the structure comparisons
 
 # --- Declared bands --------------------------------------------------------
-# The JackStraw cutoff genuinely moves with the seed, and used to be described
-# in prose: "R's deterministic 13 sits at the bottom of truecell's spread". Prose
-# does not fail, so a regression that landed on 15 read the same as a good run
-# that landed on 15. These bands come from two 60-seed sweeps, one per tool.
-# R's JackRandom seeds replicate x from x, so R was swept by offsetting that seed
-# to x + 1000k (k = 1..60); k = 0 reproduces the reference exactly.
-#
-#   PCs kept        10  11  12  13  14  15  16
-#   R  (k = 1..60)   1   .   .   5  19  30   5
-#   truecell (1..60) 2   .   .   9  16  29   4     Mann-Whitney p = 0.46
-#
-# Against the reference's 14, both tools reach a gap of 4 (one seed at 10 in R,
-# two in truecell), and Jaccard against R's significant set is at worst 0.765 in
-# both (median 0.875). The bands add a margin of one PC and of 0.065.
-#
-# The previous sweep, before the 2026-12 refit fix, kept 13 on 31 of 60 seeds
-# against R's 15 on 30, and its keep distribution differed from R's at p = 1e-8.
-# Its *gap* still peaked at 4, so these bands could not have caught that defect.
-# The guard is test_jackstraw_refit_is_run_pcas_estimator. The bands only state
-# how far one run may scatter from the R reference.
+# JackStraw's permutations are R's (#407), so its bands are single values. Until then
+# they came from two 60-seed sweeps, one per tool, which the vignette keeps: a draw
+# alone moves the cutoff between 10 and 16 PCs.
 BANDS = {
     "cells_compared": compared(
         2700, "Every cell, with a value in each of R's PCA, ICA and t-SNE"),
@@ -176,20 +157,9 @@ BANDS = {
     "features_compared": compared(2000, "Every variable feature, with a p-value on every PC"),
     "ica_components_compared": compared(20, "Every component"),
     "jackstraw_keep_gap": Band(
-        0, 5,
-        "|truecell - R| over the PC cutoff. R's JackRandom seeds each replicate "
-        "from its loop index, so the reference is one fixed draw (14). Swept "
-        "over 60 seed offsets, R itself spans 10-16 with mode 15, and truecell "
-        "spans the same 10-16 with mode 15 (Mann-Whitney p = 0.46). Both reach "
-        "a gap of 4 from the reference. The band adds one PC of margin."),
+        0, 0, "|truecell - R| over the PC cutoff, 14 in both: the same permutations (#407)."),
     "significant_agreement": Band(
-        0.70, 1.0,
-        "Jaccard between the two tools' significant-PC sets: 0.765 worst and "
-        "0.875 median over 60 seeds, the same for truecell and for R's own "
-        "seed-offset sweep. The floor adds 0.065 of margin. R's reference set "
-        "includes a stray post-cutoff PC (19), so this number moves with R's "
-        "noise tail as well as truecell's. The *cutoff* is what the band above "
-        "pins."),
+        1, 1, "Jaccard between the two tools' significant-PC sets, PCs 1-14 and 19 in both."),
     "pca_basis_aligned_through": Band(
         14, JS_DIMS,
         "Step 0's precondition, not a result. The per-PC JackStraw comparison "
@@ -203,9 +173,10 @@ BANDS = {
         "aligned_through is for; a lower median means the two runs did not start "
         "from the same matrix.", ".7g"),
     "feature_p_spearman_min": Band(
-        0.98, 1.0,
+        0.99999, 1.0,
         "The lowest, over 20 PCs, rank correlation of the features' empirical p-values. "
-        "0.988-0.996 over seeds 0-19 of jack_straw; the reference is R's one draw."),
+        "38,417 of the 40,000 are the same; the others are on PCs 17-20, at most 0.002 apart, "
+        "where irlba stops short of the exact SVD.", ".7g"),
     "ica_mean_abs_r": Band(
         0.999999, 1.0,
         "run_ica takes the same steps as Seurat's icafast, from the same start (#270), so no "
@@ -232,8 +203,8 @@ BANDS = {
 
 #: Printed and not judged.
 NOT_BANDED = {
-    "the score of each PC": "a permutation p-value of one draw on each side; what is read "
-    "off it, which PCs are significant and how many to keep, has bands.",
+    "the score of each PC": "what is read off it, which PCs are significant and how many to "
+    "keep, has bands.",
 }
 
 
@@ -506,7 +477,7 @@ def prep(obj, n_hvg=N_HVG, n_pcs=N_PCS, out_dir=None):
 
 
 def run_jackstraw(obj, dims=JS_DIMS, num_replicate=JS_REPLICATES,
-                  prop_freq=JS_PROP_FREQ, seed=42):
+                  prop_freq=JS_PROP_FREQ, seed=0):
     """The permutation test, then the per-PC aggregation. Returns (js, scores)."""
     js = jack_straw(obj, reduction="pca", dims=dims,
                     num_replicate=num_replicate, prop_freq=prop_freq, seed=seed)
@@ -707,8 +678,8 @@ def _print_concordance(out, summary) -> None:
                   f"min {fs.min():.4f}, median {np.median(fs):.4f}")
             print("  py_n_sig_features vs r_n_sig_features is the like-for-like")
             print("  column — it is computed the same way from either tool's")
-            print("  p-value matrix, so it separates a null difference (these")
-            print("  differ) from an aggregation difference (only the scores do).")
+            print("  p-value matrix, so it separates a difference in the null from one")
+            print("  in the aggregation, which moves only the scores.")
 
     rows = []
     if "ica" in out:
@@ -751,7 +722,7 @@ def run_full(data_dir=None, verbose=True, seed=42,
         print("  HVG list written to figures_dimreduc/ for the R reference")
 
     t1 = time.time()
-    js, scores = run_jackstraw(obj, num_replicate=num_replicate, seed=seed)
+    js, scores = run_jackstraw(obj, num_replicate=num_replicate)
     if verbose:
         print(f"  JackStraw: {num_replicate} replicates x {JS_DIMS} dims "
               f"({time.time() - t1:.1f}s)")

@@ -53,8 +53,11 @@ def _new_ident(value: Any) -> str | None:
 
 def _features_in(assay, layer: str) -> set[str]:
     """The features ``layer`` holds; a split layer holds what any of its parts does."""
+    from .assay import Assay
     from .assay5 import split_parts
 
+    if isinstance(assay, Assay) and not assay.has_layer(layer):
+        return set()
     return {f for part in split_parts(assay, layer) or [layer] for f in assay.features(part)}
 
 
@@ -454,8 +457,10 @@ class Truecell:
         result = {}
         missing = []
         genes = [v for v in vars if v in all_features and v not in self.meta_data.columns]
-        read = (layer or self._fetch_layer(assay)) if genes else ""
+        read = self._fetch_layer(assay, layer) if genes else ""
         in_layer = _features_in(assay, read) if genes else set()
+        if genes and not in_layer:
+            raise KeyError(f"Layer {read!r} is empty in this assay ({self.active_assay!r}).")
         if genes and in_layer.isdisjoint(genes):
             # Seurat stops here whatever else was found.
             raise KeyError(f"None of the requested variables were found in layer {read!r} of "
@@ -467,7 +472,7 @@ class Truecell:
             other = self.assays[name]
             if feature not in own_features.setdefault(name, set(other.features())):
                 return None
-            source = layer or self._fetch_layer(other)
+            source = self._fetch_layer(other, layer)
             if (name, source) not in held:
                 try:
                     held[name, source] = _features_in(other, source)
@@ -584,8 +589,8 @@ class Truecell:
         return out
 
     @staticmethod
-    def _fetch_layer(assay) -> str:
-        """Which layer an unqualified ``fetch_data`` should read.
+    def _fetch_layer(assay, layer: str | None = None) -> str:
+        """Which layer ``fetch_data`` should read: ``layer``, or without one the following.
 
         ``data`` — normalized expression — which is what R's ``FetchData``
         defaults to and what every vignette's output shows. Leaving this to the
@@ -596,8 +601,15 @@ class Truecell:
         When there is no ``data`` layer, whole or split, R falls back to ``counts`` and warns.
         The warning is the point: the fallback is easy to miss otherwise.
         """
+        from .assay import Assay
         from .assay5 import split_parts
 
+        if isinstance(assay, Assay) and layer in (None, "data"):
+            # A v3 assay's `data` starts as its counts, so they are what an empty one
+            # stands for, without a warning (#289).
+            return "counts" if not assay.has_layer("data") and assay.has_layer("counts") else "data"
+        if layer is not None:
+            return layer
         available = assay.layers_list() if hasattr(assay, "layers_list") else ["data"]
         if "data" in available or split_parts(assay, "data"):
             return "data"
@@ -825,7 +837,9 @@ class Truecell:
         ``nCount`` with another cell's counts and Moran's I with another cell's
         coordinates.
 
-        An image that none of the kept cells is on is dropped, as in Seurat.
+        An image that none of the kept cells is on is dropped, as in Seurat. So is
+        an assay that has none of them, with a warning; if it is the active assay,
+        ``ValueError`` is raised.
 
         Identities are carried by cell name, keep their level order, and drop the
         levels no retained cell carries (``Idents(x, drop = TRUE)``).
@@ -877,6 +891,13 @@ class Truecell:
         for name, a in self.assays.items():
             own_cells, own_features = set(a.cells()), set(a.features())
             misnamed = bool(own_cells) and own_cells.isdisjoint(index)
+            if own_cells and not misnamed and own_cells.isdisjoint(cells):
+                if name == self.active_assay:
+                    raise ValueError(
+                        f"No cells left in the default assay, {name!r}: please change the "
+                        "default assay (active_assay)")
+                _warn_user(f"{name} assay doesn't leave any cells, so it is removed")
+                continue
             new_assays[name] = a.subset(
                 cells=cells if misnamed else [c for c in cells if c in own_cells],
                 features=None if features is None else
@@ -919,10 +940,10 @@ class Truecell:
             reductions=new_reductions,
             images=new_images,
             project_name=self.project_name,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
             version=self.version,
             commands=list(self.commands),
-            tools=dict(self.tools),
+            tools=detached(self.tools),
         )
 
     # ------------------------------------------------------------------
@@ -1297,6 +1318,9 @@ def _add_supplied_meta(base_meta: pd.DataFrame, meta_data: pd.DataFrame) -> None
     """Add ``create_truecell_object``'s ``meta_data`` to ``base_meta``, by cell name."""
     if not len(meta_data.columns):
         return
+    if not all(isinstance(name, str) for name in meta_data.index):
+        # Cell names are text, also those read off a counts frame's integer columns.
+        meta_data = meta_data.set_axis([str(name) for name in meta_data.index], axis=0)
     named = base_meta.index.isin(meta_data.index)
     if not named.any():
         warnings.warn(

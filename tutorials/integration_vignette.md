@@ -247,12 +247,26 @@ and the CCA and RPCA rows with them (RPCA's cell-type ARI at seed 0 from 0.728 t
 The uncorrected baseline, which neither tool is meant to get right, agrees at
 ARI 0.9775 / 0.9794.
 
-**With exact neighbours in Seurat too, CCA and RPCA agree at ARI 1.0000 on
-Seurat 6.0.1.** The table uses Seurat's default approximate search; run the verify
-script with `IFNB_EXACT_NN=1` for exact ones. On 5.5.1, whose corrected embeddings
-differ from 6.0.1's, that gives 0.9884 for CCA and 0.7885 for RPCA. RPCA's clusters
-are unstable at this resolution: ten random seeds of Seurat 6.0.1's `FindClusters`
-on one graph agree with each other at 0.79 to 0.996.
+**With exact neighbours in Seurat too, truecell's CCA and RPCA clusters are Seurat
+6.0.1's, cell for cell.** The table above uses Seurat's default search, `annoy`, which is
+approximate; truecell's is exact. Running the verify script with `IFNB_EXACT_NN=1` makes
+Seurat's exact:
+
+| exact search on both sides | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---:|---:|
+| **CCA**: ARI(py,R), seed 0 · best of seeds 0-4 | 0.9884 · 0.9919 | **1.0000** · **1.0000** |
+| **CCA**: ARI→type, py / R | 0.9204 / 0.9184 | 0.9220 / 0.9220 |
+| **CCA**: mix, py / R | 0.9915 / 0.9915 | 0.9916 / 0.9916 |
+| **RPCA**: ARI(py,R), seed 0 · best of seeds 0-4 | 0.7885 · 0.8047 | **1.0000** · **1.0000** |
+| **RPCA**: ARI→type, py / R | 0.7306 / 0.9232 | 0.7369 / 0.7369 |
+| **RPCA**: mix, py / R | 0.9143 / 0.9913 | 0.9152 / 0.9152 |
+
+So the CCA gap above, 0.911 to 0.917, is Seurat's approximate search: on 6.0.1 its own
+clusters agree with its exact ones at 0.909. RPCA on 5.5.1 is another matter. Its corrected
+embedding differs from 6.0.1's, and at this resolution that is enough to pick the other of
+the two near-equal clusterings described next: Seurat 5.5.1 with exact search agrees with
+Seurat 5.5.1 with its default search at only 0.788. Ten random seeds of Seurat 6.0.1's
+`FindClusters` on one graph agree with each other at 0.79 to 0.996.
 
 **Why the best of five seeds.** Clustering has two near-equal answers on RPCA's embedding,
 one that splits CD14 Mono on batch and one that does not. Seurat's saved run and truecell's

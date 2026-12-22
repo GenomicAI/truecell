@@ -269,7 +269,15 @@ def top_markers_per_cluster(all_markers, n: int = 3) -> dict:
 # Main tutorial
 # ---------------------------------------------------------------------------
 
-def run_tutorial(data_dir: str | None = None) -> None:
+def seurat_genes() -> list[str]:
+    """The variable genes ``pbmc3k_verify.R`` recorded, most variable first."""
+    check_r_versions(FIGURES, ["r_hvg.csv"], verbose=False)
+    table = pd.read_csv(FIGURES / "r_hvg.csv", float_precision="round_trip")
+    table = table.dropna(subset="hvg_rank")
+    return table.sort_values("hvg_rank")["gene"].tolist()
+
+
+def run_tutorial(data_dir: str | None = None, variable_genes: list[str] | None = None) -> None:
     t0_total = time.time()
 
     # -----------------------------------------------------------------------
@@ -349,6 +357,9 @@ def run_tutorial(data_dir: str | None = None) -> None:
     # -----------------------------------------------------------------------
     t0 = time.time()
     find_variable_features(pbmc, selection_method="vst", nfeatures=2000)
+    if variable_genes is not None:
+        print("  replaced by Seurat's variable genes")
+        pbmc.assays["RNA"].variable_features = variable_genes
     hvg = pbmc.assays["RNA"].variable_features
     top10 = hvg[:10]
     print(f"  {len(hvg)} variable features selected  ({time.time() - t0:.1f}s)")
@@ -965,12 +976,16 @@ def main(argv=None) -> None:
     parser.add_argument("--report", action="store_true",
                         help="compare against the R reference and exit, with an error "
                              "when a number is outside its band")
+    parser.add_argument("--seurat-genes", action="store_true",
+                        help="cluster on the variable genes Seurat chose (r_hvg.csv), "
+                             "which separates what follows from a tie broken the other way")
     args = parser.parse_args(argv)
     if args.report:
         enforce_bands(BANDS, report(), "PBMC 3k against its declared bands",
                       not_banded=NOT_BANDED)
     else:
-        pbmc, all_markers = run_tutorial(data_dir=args.data_dir)
+        pbmc, all_markers = run_tutorial(
+            data_dir=args.data_dir, variable_genes=seurat_genes() if args.seurat_genes else None)
         write_anchors(pbmc, all_markers)
 
 

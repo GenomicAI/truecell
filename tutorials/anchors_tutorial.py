@@ -72,9 +72,10 @@ def _bands(reduction: str, total: tuple, floor: float, found: str, score: str, s
         f"{reduction}: anchor scores the same": Band(
             0.95, 1, "To 1e-9, on the shared anchors. One anchor more or less moves the "
             f"scores of its neighbours. {same}", ".3f"),
-        f"{reduction}: mean correction, relative difference": Band(0, 2e-3, moved, ".1e"),
+        f"{reduction}: mean correction, relative difference": Band(0, 5e-4, moved, ".1e"),
         f"{reduction}: values corrected, difference": Band(
-            0, 2e-3, "The share of values the integration moves; 4e-4 at most.", ".1e"),
+            0, 5e-4, "The share of values the integration moves: 0 on Seurat 6.0.1, and 2.5e-4 "
+            "at most on 5.5.1.", ".1e"),
     }
 
 
@@ -83,10 +84,10 @@ BANDS = {
     **_bands("cca", (2785, 2865), 0.998, "All 2,859 on Seurat 6.0.1 and 2,856 of 2,860 on 5.5.1; before 2.0.0, "
              "2,811 of 2,814 on the Mac and 2,791 of 2,792 on x86-64 Linux.",
              "1.00000 on Seurat 6.0.1 and 0.99986 on 5.5.1.",
-             "1.000 on Seurat 6.0.1 and 0.975 on 5.5.1.", "2.3e-4 on both Seurats."),
+             "1.000 on Seurat 6.0.1 and 0.975 on 5.5.1.", "4.3e-10 on Seurat 6.0.1 and 5.1e-5 on 5.5.1."),
     **_bands("rpca", (654, 654), 1, "All 654 on both Seurats, and all of them on x86-64 Linux too.",
              "1.00000 on Seurat 6.0.1 and 0.99997 on 5.5.1.",
-             "1.000 on Seurat 6.0.1 and 0.995 on 5.5.1.", "5.0e-4 on both Seurats."),
+             "1.000 on Seurat 6.0.1 and 0.995 on 5.5.1.", "7.4e-11 on Seurat 6.0.1 and 5.2e-6 on 5.5.1."),
 }
 
 

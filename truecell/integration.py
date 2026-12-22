@@ -5,13 +5,14 @@ IntegrateLayers() dispatch API.
 """
 from __future__ import annotations
 
+import copy
 import warnings
 from typing import Optional, Union
 
 import numpy as np
 import pandas as pd
 
-from .dimreduc import DimReduc
+from .dimreduc import DimReduc, store_reduction
 
 
 def run_harmony(
@@ -88,6 +89,7 @@ def run_harmony(
             f"group_by column(s) {missing} not found in meta_data."
         )
     meta = seurat.meta_data.loc[cells, group_vars]
+    _check_labelled(meta)
 
     n_cells = embeddings.shape[0]
 
@@ -111,13 +113,13 @@ def run_harmony(
 
     dim_names = [f"{reduction_key}{i + 1}" for i in range(corrected.shape[1])]
 
-    seurat.reductions[reduction_name] = DimReduc(
+    store_reduction(seurat, reduction_name, DimReduc(
         cell_embeddings=corrected,
         assay_used=assay_name,
         key=reduction_key,
         cell_names=cells,
         feature_names=dim_names,
-    )
+    ))
 
 
 def integrate_layers(
@@ -181,7 +183,7 @@ def integrate_layers(
             raise ValueError(
                 f"method={method!r} requires group_by (batch column)."
             )
-        _check_two_batches(seurat, group_by, orig_reduction)
+        _check_two_batches(seurat, group_by, orig_reduction, assay or seurat.active_assay)
         reduction = "rpca" if method.startswith("rpca") else "cca"
         _integrate_anchor_reduction(
             seurat,
@@ -199,10 +201,12 @@ def integrate_layers(
         )
 
 
-def _check_two_batches(seurat, group_by: str | list[str], reduction: str) -> None:
+def _check_two_batches(seurat, group_by: str | list[str], reduction: str,
+                       assay: str | None = None) -> None:
     """Stop when ``group_by`` puts every cell in one batch, as ``IntegrateLayers`` does
-    for every method. Only the cells of ``reduction``, the one corrected, count. Of
-    several columns, Harmony's covariates, one must vary."""
+    for every method. Only the cells of ``reduction``, the one corrected, count, and of
+    those the ones ``assay`` has, if given. Of several columns, Harmony's covariates,
+    one must vary."""
     columns = [group_by] if isinstance(group_by, str) else list(group_by)
     missing = [c for c in columns if c not in seurat.meta_data.columns]
     if missing:
@@ -210,8 +214,20 @@ def _check_two_batches(seurat, group_by: str | list[str], reduction: str) -> Non
     batches = seurat.meta_data[columns]
     if reduction in seurat.reductions:
         batches = batches[batches.index.isin(seurat.reductions[reduction].cells())]
+    if assay is not None and assay in seurat.assays:
+        batches = batches[batches.index.isin(seurat.assays[assay].cells())]
     if len(batches.dropna(how="all").drop_duplicates()) < 2:
         raise ValueError(f"group_by={group_by!r} has < 2 levels; nothing to integrate.")
+    _check_labelled(batches)
+
+
+def _check_labelled(batches: pd.DataFrame) -> None:
+    """Stop when a cell has no batch: it can be neither integrated nor left as it is."""
+    for column, blank in batches.isna().sum().items():
+        if blank:
+            raise ValueError(
+                f"group_by column {column!r} has no value for {blank} of the {len(batches)} "
+                "cells to integrate. Fill it in, or subset to the cells that have one.")
 
 
 def _integrate_anchor_reduction(
@@ -288,8 +304,6 @@ def _integrate_anchor_reduction(
     # k.filter = NA. v4's default of 200 only applies to the object-list API.
     kwargs.setdefault("k_filter", None)
 
-    groups = list(pd.unique(seurat.meta_data[column]))
-
     # IntegrateLayers hands `object[[assay]]` to the method (the default assay
     # when `assay` is NULL), so the anchors come from the assay named. Each
     # split object reads its active assay from here on (feature selection,
@@ -300,14 +314,19 @@ def _integrate_anchor_reduction(
             f"assay {assay!r} not found; available: {list(seurat.assays)}."
         )
 
-    all_cells = seurat.cell_names()
+    # After a merge the assay may hold only some of the cells. As in Seurat, they are
+    # the ones integrated.
+    in_assay, in_reduction = (set(x.cells()) for x in (
+        seurat.assays[assay], seurat.reductions[orig_reduction]))
+    all_cells = [c for c in seurat.cell_names() if c in in_assay and c in in_reduction]
     labels = seurat.meta_data[column]
+    groups = list(pd.unique(labels.loc[all_cells]))
+    view = copy.copy(seurat)
+    view.active_assay = assay
     objects = [
-        seurat.subset(cells=[c for c in all_cells if labels.loc[c] == g])
+        view.subset(cells=[c for c in all_cells if labels.loc[c] == g])
         for g in groups
     ]
-    for obj in objects:
-        obj.active_assay = assay
 
     # RPCAIntegration re-scales each batch on the anchor features
     # (`VariableFeatures <- features`, then ScaleData per object → per-object
@@ -380,4 +399,4 @@ def _integrate_anchor_reduction(
     )
 
     # Reindex the corrected embedding back to the original cell order.
-    seurat.reductions[new_reduction] = corrected.subset(cells=all_cells)
+    store_reduction(seurat, new_reduction, corrected.subset(cells=all_cells))

@@ -127,7 +127,7 @@ def as_anndata(
 
     # ---- X ----
     if isinstance(assay_obj, StdAssay):
-        split = [name for name in assay_obj.layers if assay_obj._stem_of(name) is not None]
+        split = [part for parts in assay_obj._split_groups().values() for part in parts]
         if split:
             assay_obj = assay_obj.join_layers()
             warnings.warn(
@@ -179,6 +179,13 @@ def as_anndata(
             # Putting a LazyMatrix in order has read it; one already in order has not
             # been read yet. Once either way.
             full[layer_name] = mat.to_scipy() if is_lazy(mat) else mat
+    if source_layers and not full:
+        raise ValueError(
+            f"No layer of assay {assay_name!r} covers all its {len(feature_names)} features and "
+            f"the object's {len(cells)} cells ("
+            + ", ".join(f"{name!r} has {size}" for name, size in narrow.items())
+            + "), so there is nothing to write as X."
+        )
     if narrow:
         held = ", ".join(f"{name!r} ({size})" for name, size in narrow.items())
         warnings.warn(

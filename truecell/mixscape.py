@@ -703,7 +703,7 @@ def mixscape_lda(
     posterior = lda.predict_proba(features)          # cells × n_classes
     classes = [str(c) for c in lda.classes_]
 
-    from .dimreduc import DimReduc
+    from .dimreduc import DimReduc, store_reduction
 
     dr = DimReduc(
         cell_embeddings=embeddings,
@@ -720,7 +720,7 @@ def mixscape_lda(
             "npcs": npcs,
         },
     )
-    seurat.reductions[reduction_name] = dr
+    store_reduction(seurat, reduction_name, dr)
 
     target = seurat.cell_names()
 
@@ -888,9 +888,26 @@ def _get_missing_perturb(seurat, assay: str, features: Sequence[str]):
     col = {c: i for i, c in enumerate(src_cells)}
     out = np.full((len(new_feats), len(src_cells)), np.nan)
     for grp in info["neighbors"].values():
-        gidx = np.array([col[c] for c in grp["cells"]], dtype=int)
-        nt_local = np.array([col[c] for c in grp["nt_cells"]], dtype=int)
-        out[:, gidx] = _perturb_diff(data, gidx, nt_local, np.asarray(grp["index"]))
+        # A subset since then may have dropped cells; the others keep their neighbours.
+        here = np.array([c in col for c in grp["cells"]], dtype=bool)
+        gidx = np.array([col[c] for c in grp["cells"][here]], dtype=int)
+        used, index = np.unique(np.asarray(grp["index"])[here], return_inverse=True)
+        nt_cells = grp["nt_cells"][used]
+        gone = [str(c) for c in nt_cells if c not in col]
+        if gone:
+            raise ValueError(
+                f"{len(new_feats)} DE genes are not in the {assay!r} signature, and "
+                f"{len(gone)} of the {len(used)} non-targeting cells they are to be "
+                f"computed from are no longer in the object, e.g. {', '.join(gone[:3])}. "
+                f"Re-run calc_perturb_sig(new_assay={assay!r}) on it."
+            )
+        nt_local = np.array([col[c] for c in nt_cells], dtype=int)
+        out[:, gidx] = _perturb_diff(data, gidx, nt_local, index.reshape(-1, grp["index"].shape[1]))
+    if len(info["neighbors"]) and np.isnan(out[:, [col[c] for c in cells]]).all(axis=0).any():
+        raise ValueError(
+            f"The object has cells that calc_perturb_sig did not see when it made {assay!r}. "
+            f"Re-run calc_perturb_sig(new_assay={assay!r}) on it."
+        )
     rows = out[:, [col[c] for c in cells]]
     return new_feats, rows
 

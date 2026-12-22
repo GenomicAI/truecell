@@ -4,6 +4,7 @@ Mirrors Seurat's FindMarkers() and FindAllMarkers().
 """
 from __future__ import annotations
 
+import copy
 import warnings
 from typing import Any, Optional
 
@@ -12,6 +13,7 @@ import pandas as pd
 import scipy.sparse as sp
 from scipy.stats import mannwhitneyu
 
+from ._r_random import RRandom
 from ._utils import (
     group_order,
     ident_labels,
@@ -135,10 +137,11 @@ def _group_means(m, how: str) -> np.ndarray:
 
 def _has_layer(assay_obj, layer: str) -> bool:
     from ._sparse import is_matrix_empty
-    from .assay5 import Assay5
+    from .assay5 import Assay5, one_part
 
     if isinstance(assay_obj, Assay5):
-        return any(name in assay_obj.layers for name in _layer_aliases(layer))
+        return (any(name in assay_obj.layers for name in _layer_aliases(layer))
+                or one_part(assay_obj, layer) is not None)
     if layer == "counts":
         return not is_matrix_empty(assay_obj.counts)
     if _is_scale_layer(layer):
@@ -204,8 +207,9 @@ def _presto_wilcox_pvalue(x1: np.ndarray, x2: np.ndarray) -> float:
     CLR, count and scale.data layers agree to 5e-12 (``wilcox.test`` is up to
     0.36 % away on log-normalised data, 5e-5 on counts).
     """
-    from scipy.special import ndtr
     from scipy.stats import rankdata
+
+    from ._tails import normal_two_sided
 
     n1, n2 = len(x1), len(x2)
     values = np.concatenate([x1, x2]).astype(np.float32)
@@ -223,7 +227,7 @@ def _presto_wilcox_pvalue(x1: np.ndarray, x2: np.ndarray) -> float:
     sigma = np.sqrt(n1n2 * rhs)
     if not sigma > 0:
         return 1.0
-    p = 2 * ndtr(-abs(z / sigma))
+    p = normal_two_sided(z / sigma)
     return float(p) if np.isfinite(p) else 1.0
 
 
@@ -256,7 +260,8 @@ def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]
     dropped expression term is χ²(df=1).
     """
     import statsmodels.api as sm
-    from scipy.stats import chi2
+
+    from ._tails import chi2_upper
 
     n = len(group)
     full_cols = [np.ones(n), expr]
@@ -274,7 +279,7 @@ def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]
             full = sm.GLM(group, X_full, family=sm.families.Binomial()).fit()
             red = sm.GLM(group, X_red, family=sm.families.Binomial()).fit()
         stat = red.deviance - full.deviance
-        return float(chi2.sf(max(stat, 0.0), df=1))
+        return float(chi2_upper(max(stat, 0.0), df=1))
     except Exception:
         return 1.0
 
@@ -502,20 +507,27 @@ def _bimod_likelihood(x: np.ndarray, xmin: float = 0.0) -> float:
     return float(lik_a + lik_b)
 
 
+def _welch_df(x1: np.ndarray, x2: np.ndarray) -> float:
+    """The degrees of freedom of Welch's t-test (Welch-Satterthwaite)."""
+    v1, v2 = (float(np.var(x, ddof=1)) / len(x) for x in (x1, x2))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return float(np.divide((v1 + v2) ** 2, v1 ** 2 / (len(x1) - 1) + v2 ** 2 / (len(x2) - 1)))
+
+
 def _bimod_pvalue(x1: np.ndarray, x2: np.ndarray, xmin: float = 0.0) -> float:
     """McDavid 2013 bimodal likelihood-ratio test (Seurat's 'bimod').
 
     ``2·(logLik(x1) + logLik(x2) − logLik(x1∪x2))`` under the bimodal model is
     χ² with 3 df (the (α, μ, σ) triple that the pooled model constrains).
     """
-    from scipy.stats import chi2
+    from ._tails import chi2_upper
 
     lrt = 2.0 * (
         _bimod_likelihood(x1, xmin)
         + _bimod_likelihood(x2, xmin)
         - _bimod_likelihood(np.concatenate([x1, x2]), xmin)
     )
-    return float(chi2.sf(max(lrt, 0.0), df=3))
+    return float(chi2_upper(max(lrt, 0.0), df=3))
 
 
 def _round_like_r(x, digits: int = 3) -> np.ndarray:
@@ -690,7 +702,7 @@ def find_markers(
                       Ignored by the other tests.
     max_cells_per_ident : test on at most this many cells of each group, drawn at
                       random with ``random_seed`` (Seurat's
-                      ``max.cells.per.ident``; R draws other cells). Only the
+                      ``max.cells.per.ident``, and the cells it draws). Only the
                       p-values, and for 'roc' ``myAUC``, ``avg_diff`` and
                       ``power``, come from the cells drawn. The fold change, the
                       percentages and the ``min_pct`` and ``logfc_threshold``
@@ -878,13 +890,13 @@ def find_markers(
     # change, the percentages and the filters above are the whole groups' (#177).
     sampled = False
     if max_cells_per_ident is not None:
-        rng = np.random.default_rng(random_seed)
+        rng = RRandom(random_seed)      # Seurat's draw, so the same cells
         if len(cells_1) > max_cells_per_ident:
-            drawn = rng.choice(len(cells_1), max_cells_per_ident, replace=False)
+            drawn = rng.sample(len(cells_1), max_cells_per_ident)
             cells_1, idx_1 = [cells_1[i] for i in drawn], [idx_1[i] for i in drawn]
             sampled = True
         if len(cells_2) > max_cells_per_ident:
-            drawn = rng.choice(len(cells_2), max_cells_per_ident, replace=False)
+            drawn = rng.sample(len(cells_2), max_cells_per_ident)
             cells_2, idx_2 = [cells_2[i] for i in drawn], [idx_2[i] for i in drawn]
             sampled = True
     n1, n2 = len(cells_1), len(cells_2)
@@ -957,10 +969,15 @@ def find_markers(
                 p_vals[i] = _presto_wilcox_pvalue(x1, x2)
     elif test_use == "t":
         from scipy.stats import ttest_ind
+
+        from ._tails import t_two_sided
         for i in range(len(test_indices)):
             x1 = mat1[i, :]
             x2 = mat2[i, :]
-            _, p = ttest_ind(x1, x2, equal_var=False)
+            test = ttest_ind(x1, x2, equal_var=False)
+            p = float(test.pvalue)
+            if p < 1e-300:
+                p = t_two_sided(float(test.statistic), _welch_df(x1, x2))
             p_vals[i] = p if not np.isnan(p) else 1.0
     elif test_use == "bimod":
         for i in range(len(test_indices)):
@@ -1341,6 +1358,9 @@ def find_conserved_markers(
     if message:
         raise ValueError(message)
 
+    view = copy.copy(seurat)
+    view.active_assay = assay or seurat.active_assay
+    held = set(assay_obj.cells())
     per_level: dict[str, pd.DataFrame] = {}
     for level in levels:
         level_cells = [c for c, g in zip(cells, group_of) if g == level]
@@ -1352,7 +1372,13 @@ def find_conserved_markers(
                 f"{', '.join(absent)}", RuntimeWarning, stacklevel=2
             )
             continue
-        sub = seurat.subset(cells=level_cells)
+        if held.isdisjoint(level_cells):
+            warnings.warn(
+                f"Skipping {grouping_var}={level!r}: No cells with ident {names[0]} in "
+                f"assay {view.active_assay!r}", RuntimeWarning, stacklevel=2
+            )
+            continue
+        sub = view.subset(cells=level_cells)
         try:
             df = find_markers(
                 sub,

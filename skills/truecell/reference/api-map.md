@@ -154,7 +154,7 @@ glm_pca(seurat, n_components=10, features=None, assay=None, reduction_name="glmp
         tol=1e-4, penalty=1.0, learning_rate=0.1, theta=100.0, optimize_theta=True,
         seed=42) -> None
 jack_straw(seurat, reduction="pca", dims=20, num_replicate=100, prop_freq=0.01,
-           layer="scale.data", seed=42) -> JackStrawData
+           layer="scale.data", seed=0) -> JackStrawData
 score_jackstraw(seurat, reduction="pca", dims=5, score_thresh=1e-5) -> np.ndarray
 ```
 

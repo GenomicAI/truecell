@@ -6,12 +6,11 @@ each published number has to fall in. ``--report`` hands the numbers it measured
 A number that is printed and has no band is in the tutorial's ``NOT_BANDED`` table, with
 the reason.
 
-It began with two numbers that are expected to differ from Seurat's, and
-both were recorded as prose. `deseq2`'s overlap with Seurat's top 50 genes is a
-*divergence measurement* — truecell tests pseudobulk samples where `DESeq2DETest`
-tests cells — and JackStraw's PC cutoff moves with the seed, because R's
-`JackRandom` seeds each replicate from its loop index and truecell seeds from its
-`seed` argument. A sentence in a vignette does not fail, so a genuine regression
+It began with two numbers that then differed from Seurat's, and both were recorded
+as prose. `deseq2`'s overlap with Seurat's top 50 genes was a *divergence measurement*
+— truecell tested pseudobulk samples where `DESeq2DETest` tests cells — and JackStraw's
+PC cutoff moved with the seed, because the two tools drew their permutations from
+different generators. A sentence in a vignette does not fail, so a genuine regression
 that landed anywhere inside the expected spread read as ordinary variation. This
 module gives each of those a :class:`Band` with a stated reason, and gives the
 numbers that should be *exact* a band as well, so the parity tables in

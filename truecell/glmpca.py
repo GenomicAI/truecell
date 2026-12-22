@@ -42,7 +42,7 @@ from typing import Optional
 import numpy as np
 import scipy.sparse as sp
 
-from .dimreduc import DimReduc
+from .dimreduc import DimReduc, store_reduction
 
 FAMILIES = ("poisson", "nb")
 
@@ -157,7 +157,7 @@ def glm_pca(
         )
     loadings, factors = _orthogonalize(U, V)
 
-    seurat.reductions[reduction_name] = DimReduc(
+    store_reduction(seurat, reduction_name, DimReduc(
         cell_embeddings=factors,
         feature_loadings=loadings,
         assay_used=assay_name,
@@ -172,7 +172,7 @@ def glm_pca(
             "intercept": intercept,
             "theta": fitted_theta,
         },
-    )
+    ))
 
 
 def _counts_for(assay_obj, features, layer, getter) -> tuple[np.ndarray, list[str]]:

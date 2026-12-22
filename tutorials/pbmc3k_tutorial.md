@@ -609,14 +609,14 @@ seeds the gap there is one boundary inside the CD4 T continuum.
 > cells (2,623 zeros, fourteen 1s, one 3), so their scores are equal, and R puts
 > GINS2 at rank 2,000 by one ulp of its own rounding. That one gene moves the PCA
 > — matched \|r\| 0.9994 over the 10 dims clustering uses, stdev 3.1e-3; given
-> Seurat's 2,000 features instead, the stdev agrees to 4.3e-6 (measured at
-> 09c4284, 19 Dec; not re-measured on 21 Dec) — which leaves the two SNN graphs 200
+> Seurat's 2,000 features instead, everything after this step is Seurat's, cell
+> for cell (see the last section) — which leaves the two SNN graphs 200
 > entries apart (194,354 against 194,554), which moves the cells the two
 > partitions disagree about.
 >
 > Run `Rscript tutorials/pbmc3k_verify.R` then
 > `python tutorials/pbmc3k_tutorial.py --report` to reproduce every number in
-> this note but the 4.3e-6.
+> this note.
 
 ---
 
@@ -1104,7 +1104,19 @@ on this dataset.
 | Clusters | 9 vs 9 — **ARI 0.957**, concordance 0.983 (see Step 11) | 9 vs 9 — **ARI 0.957**, concordance 0.983 (see Step 11) |
 | Markers, where the clusters hold identical cells | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 4.9e-15, 5.3e-15 and 4.6e-14 respectively | **identical gene sets** (151/151, 927/927 and 242/242), `avg_log2FC` to 6.4e-15, 6.7e-15 and 4.6e-14 respectively |
 
-That last row is the one to read carefully. Three clusters — B cells, dendritic
+**The tied gene is the whole difference.** `python tutorials/pbmc3k_tutorial.py --seurat-genes`
+runs truecell on the 2,000 genes Seurat chose, GINS2 in place of HEMGN, and `--report` then
+finds nothing else apart (22 Dec 2026):
+
+| On Seurat's 2,000 variable features | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---|---|
+| PCA (10 dims): matched \|r\| · largest stdev difference | **1.000000** · 1.1e-14 | **1.000000** · 3.6e-14 |
+| SNN graph: edges · summed weights, relative difference | same · 1.7e-12 | same · 1.7e-12 |
+| Clusters at resolution 0.4 · 0.5 · 0.8 · 1.2, ARI | **1 · 1 · 1 · 1** | **1 · 1 · 1 · 1** |
+| Cell-type labels | **2,638 of 2,638** | **2,638 of 2,638** |
+| Marker rows | **3,470 of 3,470**, `avg_log2FC` to 4.6e-14, p-values to 8.5e-14 decades | **3,470 of 3,470**, `avg_log2FC` to 4.6e-14, p-values to 8.5e-14 decades |
+
+The last row of the first table is the one to read carefully. Three clusters — B cells, dendritic
 cells and platelets — came out with exactly the same membership on both sides,
 and on those three the differential expression agrees gene for gene and to
 machine precision. So the marker differences elsewhere are downstream of the

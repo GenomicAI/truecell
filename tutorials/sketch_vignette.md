@@ -29,23 +29,24 @@ paired with the Truecell equivalent and both outputs are shown side by side.
 
 ## Headline
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | Metric | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
 | **Leverage, exact regime** — per-cell Spearman vs R | **1.000000** (max abs diff 4.7e-6) | **1.000000** (max abs diff 4.7e-6) |
 | Leverage, exact regime — top-200 / top-1000 cells shared | **100 %** / **100 %** | **100 %** / **100 %** |
-| Leverage, sketched regime — Spearman vs R | 0.946 (differing RNGs) | 0.946 (differing RNGs) |
+| Leverage, sketched regime — Spearman vs R | 0.956 (5.5.1 draws in another order) | **1.000000** |
 | **Does leverage track rarity?** Spearman(mean leverage, type size) | **truecell −0.918 · R −0.918** | **truecell −0.918 · R −0.918** |
 | Rarest type (Eryth, n = 55) mean leverage vs overall (truecell) | **2.80×** | **2.80×** |
-| `project_data` labels — per-cell agreement with R | **100 %** on R's sketch, exact neighbours (93.7 % with each tool's own sketch) | **100 %** on R's sketch, exact neighbours (94.4 % with each tool's own sketch) |
-| `project_data` accuracy vs held-out annotations, each tool's own sketch | **truecell 0.8985 · R 0.8991** (0.8993 each on R's sketch) | **truecell 0.8985 · R 0.9070** (0.9067 each on R's sketch) |
-| Lazy on-disk matrix — leverage vs in-memory (no R side) | identical (4.2e-16) | identical (4.2e-16) |
+| `project_data` labels — per-cell agreement with R | **100 %** on R's sketch, exact neighbours (94.7 % with each tool's own sketch) | **100 %** on R's sketch, exact neighbours (99.7 % with each tool's own sketch) |
+| `project_data` accuracy vs held-out annotations, each tool's own sketch | **truecell 0.9067 · R 0.8991** (0.8993 each on R's sketch) | **truecell 0.9067 · R 0.9070** (0.9067 each on R's sketch) |
+| Lazy on-disk matrix — leverage vs in-memory (no R side) | identical (7.8e-16) | identical (7.8e-16) |
 
 The exact regime gives the same R scores under both versions (to 1.1e-15); the
 sketched regime and the sketch R draws differ between them (370 of 2,000
-leverage-sketch cells shared) — most likely from 6.0.0's blocked random
-projection, which these runs do not isolate.
+leverage-sketch cells shared), because 5.5.1 drew its random matrices in another
+order. truecell draws them as 6.0.1 does (#407), so it samples the same 2,000 cells
+as 6.0.1.
 
 ---
 
@@ -152,22 +153,21 @@ s.sum(), s.std(ddof=1) / s.mean()      # ddof=1 is R's sd()
 </tr>
 </table>
 
-The exact regime is a per-cell match:
+The exact regime is a per-cell match (the figures on this page are against Seurat 6.0.1):
 
 ![leverage vs R](figures_sketch/py_03_leverage_vs_r.png)
 
 | regime: Spearman / Pearson / top-200 shared / max abs diff | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
 | exact | **1.000000** / 1.000000 / **100 %** / 4.7e-6 | **1.000000** / 1.000000 / **100 %** / 4.7e-6 |
-| sketched | 0.946 / 0.926 / 58.0 % / 23.4 | 0.946 / 0.919 / 57.5 % / 26.5 |
+| sketched | 0.956 / 0.944 / 60.5 % / 22.3 | **1.000000** / 1.000000 / **100 %** / 1.7e-13 |
 
 The exact panel is a clean diagonal. R is reproducible here — Seurat 5.5.1 and
 6.0.1 give the same exact-regime scores to 1.1e-15 — so the 4.7e-6 is a small
 difference between the two tools, not R's run-to-run noise (an earlier note said
 two R runs with the same `seed` differed by 1.3e-4; the 21 Dec runs do not show
-that). The sketched panel scatters
-symmetrically about the diagonal, which is what two different RNGs drawing the
-same random matrices should look like; see [the residuals](#the-residuals).
+that). The sketched panel is a diagonal too: truecell draws Seurat 6.0.1's random
+matrices. Seurat 5.5.1's scores scatter about both; see [the random numbers](#the-random-numbers).
 
 ---
 
@@ -213,16 +213,17 @@ accident, so "the sketch has rare cells" means nothing without it.
 
 | cell type | n | leverage | uniform |
 |---|---|---|---|
-| CD14 Mono | 4362 | 0.94× | 1.01× |
-| CD4 Naive T | 2504 | 0.72× | 0.94× |
-| B Activated | 388 | 1.37× | 0.97× |
-| Mk | 236 | 1.45× | 0.62× |
-| pDC | 132 | **2.39×** | 0.85× |
-| Eryth | 55 | 1.65× | 0.76× |
+| CD14 Mono | 4362 | 0.94× | 1.03× |
+| CD4 Naive T | 2504 | 0.77× | 0.98× |
+| B Activated | 388 | 1.57× | 1.23× |
+| Mk | 236 | 1.48× | 0.80× |
+| pDC | 132 | **1.86×** | 1.11× |
+| Eryth | 55 | 1.15× | 0.76× |
 
 The leverage bars climb with rarity; the uniform bars scatter around 1.0 without
-trend. That is the method working. Eryth's 1.65× is 13 cells in a single draw, a
-count on which one seed says little (see [the residuals](#the-residuals)).
+trend. That is the method working. Eryth's 1.15× is 9 cells in a single draw, a
+count on which one seed says little (see [the random numbers](#the-random-numbers)).
+Seurat 6.0.1's sketch is the same 2,000 cells, in both columns.
 
 ---
 
@@ -257,7 +258,7 @@ project_data(
     umap_reduction="umap",
     full_umap_reduction="ref.umap",
     refdata={"projected.celltype": CELLTYPE})
-#> label accuracy = 0.8985
+#> label accuracy = 0.9067
 ```
 
 </td>
@@ -270,17 +271,17 @@ As in Seurat, the full object is not scaled: `project_data` scales each
 cell's `data` with the **sketch's** means and SDs before the sketch's loadings
 (only the sketch went through `scale_data`).
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | truecell · R | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
-| accuracy, all cells, each tool's own sketch | **0.8985** · **0.8991** | **0.8985** · **0.9070** |
-| accuracy, cells *not* in its own sketch | 0.8917 · 0.8933 | 0.8917 · 0.9021 |
+| accuracy, all cells, each tool's own sketch | **0.9067** · **0.8991** | **0.9067** · **0.9070** |
+| accuracy, cells *not* in its own sketch | 0.9019 · 0.8933 | 0.9019 · 0.9021 |
 | accuracy, both projecting from **R's** sketch, exact neighbours | **0.8993** · **0.8993** | **0.9067** · **0.9067** |
 
-Each tool draws its own sketch (the leverage draw uses each one's random
-numbers), and the two then label 94.4 % of cells the same (93.7 % on Seurat
-5.5.1, whose leverage draw differs). Handed R's sketch, with
+truecell and Seurat 6.0.1 sample the same cells and label 99.7 % of all cells the
+same; the rest is Seurat's approximate neighbour search. Seurat 5.5.1 samples other
+cells, and agrees on 94.7 %. Handed R's sketch, with
 `TransferSketchLabels`' neighbour search made exact as truecell's is, they
 label **all 13,999** the same under both versions; against R's default,
 approximate, search, 99.7 % (99.8 % on 5.5.1). Single R values elsewhere on
@@ -381,44 +382,32 @@ against the restored old implementation.
 
 ---
 
-## The residuals
+## The random numbers
 
-Three differences survive. All three were checked distribution-against-
-distribution over matched seeds, because single-pair comparisons were actively
-misleading here.
+truecell draws the random matrices of the sketched regime, and samples the cells, as
+Seurat 6.0.1 does (#407): the scores agree to 1e-14 of their value and the sketch is
+the same 2,000 cells. Seurat 5.5.1 made the same draws in another order, so its scores
+and cells differ from 6.0.1's, and from truecell's, as another seed's would.
 
-**The sketched regime** differs at Spearman 0.946. Over seeds 123/1/7/42/2024:
+**What another seed is worth.** Before #407 truecell drew with NumPy's generator, and
+the two tools were compared over seeds 123/1/7/42/2024:
 
 | | truecell | R |
 |---|---|---|
 | sum of scores | 69,611 – 70,968 | 70,278 – 70,867 |
 | coefficient of variation | 0.5600 – 0.5770 | 0.5657 – 0.5776 |
+| Eryth (n = 55), share of the sketch against share of the data | 1.44× (1.15–1.91) | 1.29× (**0.64–2.04**) |
+| pDC (n = 132) | 2.26× (1.91–2.49) | 2.23× (1.70–3.02) |
+| Mk (n = 236) | 1.58× (1.33–1.87) | 1.47× (1.33–1.57) |
 
-These sweeps predate #165's vst loess, which changed one variable feature; at
-seed 123 today truecell gives 69,800.9 / 0.5575 and R 70,651.2 / 0.5753 (5.5.1)
-or 70,646.3 / 0.5706 (6.0.1).
-
-The distributions overlap, so this is the two RNGs, not the algorithm.
-
-**Sketch composition.** Over the same seeds:
-
-| type | n | truecell | R |
-|---|---|---|---|
-| Eryth | 55 | 1.44× (1.15–1.91) | 1.29× (**0.64–2.04**) |
-| pDC | 132 | 2.26× (1.91–2.49) | 2.23× (1.70–3.02) |
-| Mk | 236 | 1.58× (1.33–1.87) | 1.47× (1.33–1.57) |
-
-A single-seed comparison made Eryth look like a real divergence — 0.89× against
-1.65×. It was two draws from overlapping distributions landing at opposite ends,
-and R's spread is the wider of the two. With ~11 erythrocytes in a 2,000-cell
-sketch, that is Poisson noise on a small count.
+With ~11 erythrocytes in a 2,000-cell sketch, the spread is Poisson noise on a small
+count. A single seed says little about one rare type.
 
 **The two regimes against each other.** Seurat's sketched approximation tracks
 its *own* exact scores at Spearman only **0.31**. The JL projection is a large
 approximation and Seurat leaves it unscaled, so the sketched scores are not even
-on the same scale. Truecell reproduces that gap (R 0.310 on Seurat 5.5.1 and
-0.306 on 6.0.1, truecell 0.305), which is the useful evidence that the sketched
-path is faithful.
+on the same scale. Truecell has the same gap (0.306, as Seurat 6.0.1; 5.5.1 has
+0.310).
 **Compare scores within one regime, never across the two.**
 
 ---

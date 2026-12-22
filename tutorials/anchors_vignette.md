@@ -33,7 +33,7 @@ as a claim to check rather than a place to stop —
 
 ![anchor agreement](figures_anchors/py_01_anchor_agreement.png)
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1, every neighbour search exact (22 Dec 2026).**
 
 | | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
@@ -54,10 +54,16 @@ Seurat's 2,860. Before this work CCA recovered **70.0 %** of Seurat's anchors at
 
 | correction over the query half, truecell vs Seurat | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
-| CCA mean \|Δ\| | 0.099401 vs 0.099379 | 0.099401 vs 0.099378 |
-| CCA fraction of entries moved | 0.6438 vs 0.6434 | 0.6438 vs 0.6437 |
-| RPCA mean \|Δ\| | 0.087972 vs 0.088015 | 0.087972 vs 0.088016 |
-| RPCA fraction of entries moved | 0.6993 vs 0.6996 | 0.6993 vs 0.6996 |
+| CCA mean \|Δ\| | 0.099401 vs 0.099396 | 0.099401 vs 0.099401 |
+| CCA fraction of entries moved | 0.6438 vs 0.6435 | 0.6438 vs 0.6438 |
+| RPCA mean \|Δ\| | 0.087972 vs 0.087972 | 0.087972 vs 0.087972 |
+| RPCA fraction of entries moved | 0.6993 vs 0.6993 | 0.6993 vs 0.6993 |
+
+On 6.0.1 the mean correction agrees to 4e-10 (CCA) and 7e-11 (RPCA) of its value, and
+the same number of entries move. The 21 Dec table had gaps of 2e-4 and 5e-4 here. They were
+Seurat's: `IntegrateData` takes no `nn.method` and looked for each cell's nearest anchors
+with `annoy`, which is approximate, so `anchors_verify.R` now makes that search exact as
+well.
 
 The anchor counts (before: CCA 2,814 on Seurat 5.5.1 and 2,815 on Seurat 6.0.1
 and truecell; RPCA 649 in all three) moved with #165's vst loess, which

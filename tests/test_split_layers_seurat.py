@@ -183,8 +183,9 @@ def test_scores_with_one_bin_match_seurat():
 
 
 def test_each_part_is_scored_as_an_object_of_its_own():
+    """With every gene a control: the draws of `y` go on from `x`'s (test_seurat_draws.py)."""
     o = _split_obj()
-    kw = {"ctrl": 3, "nbin": 5, "name": "P"}
+    kw = {"ctrl": 60, "nbin": 1, "name": "P"}
     tc.add_module_score(o, [["g1", "g2", "g3"], ["g20"]], **kw)
     for batch in "xy":
         own = [c for c, b in zip(CELLS, BATCH) if b == batch]
