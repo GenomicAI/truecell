@@ -167,8 +167,10 @@ for the group tied at the top (#236). Against `wilcox.test` that is up to 0.36 %
 on the transfer bundle's log-normalised data and 5e-5 on its counts; against a
 presto run, 5e-12. One presto behaviour is not copied: on a sparse layer holding
 negative values it ranks every stored value above the zeros, and truecell ranks
-values in order. Seurat's `data` layer is never negative, and `scale.data`, which
-is, goes through presto's dense path, which ranks in order.
+values in order. Normalised `data` is never negative, and `scale.data`, which is,
+goes through presto's dense path, which ranks in order. The two differ only for a v5
+assay whose `data` you filled yourself with negative values, which Seurat stores as
+sparse.
 
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,

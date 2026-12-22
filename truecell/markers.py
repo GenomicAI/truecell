@@ -207,6 +207,9 @@ def _presto_wilcox_pvalue(x1: np.ndarray, x2: np.ndarray) -> float:
     ties = np.unique(values, return_counts=True)[1][:-1].astype(float)
     n = n1 + n2
     n1n2 = n1 * n2
+    # The textbook normal approximation: the variance of U with ties is
+    # n1*n2/12 * ((N + 1) - sum(t^3 - t) / (N*(N - 1))). It is factored this way
+    # so that it rounds as presto's result does.
     z = ustat - 0.5 * n1n2
     z = z - np.sign(z) * 0.5
     rhs = (n ** 3 - n - np.sum(ties ** 3 - ties)) * (1 / (12 * (n ** 2 - n)))
