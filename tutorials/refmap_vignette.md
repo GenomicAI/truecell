@@ -266,10 +266,13 @@ a `predicted.id` from the same reference label set — the concordance is a plai
 | Mean `prediction.score.max`, truecell / Seurat | 0.9884 / 0.9886 | 0.9884 / 0.9886 |
 | `map_query` `ref.pca`, largest difference up to sign | 8.2e-02 | 1.1e-07 |
 | Placed from the same 30 reference cells | 99.92 % | 100.00 % |
-| Same reference type around the cell in each UMAP | 99.62 % | 99.67 % |
+| Same reference type around the cell in each UMAP | 99.75 % | 99.71 % |
 
-The `ref.pca` row was measured again on 22 Dec 2026, after the tutorial began to
-find its anchors in the reference's stored PCA (#225).
+The `ref.pca` row and the last one were measured again on 22 Dec 2026. Two changes
+moved them: `normalize_data` adds a cell's fractional counts in the order Seurat does
+(#236), and the tutorial finds its anchors in the reference's stored PCA (#225). The
+first changes the reference's PCA only by rounding (7e-12), which is enough for UMAP
+to lay the same clusters out differently.
 
 The two Seurat versions give the same labels on all 2,394 query cells; the
 `map_query` rows differ because Seurat 5.5.1's `ref.pca` differs from 6.0.1's

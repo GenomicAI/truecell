@@ -75,7 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Counts of public names, generics, modules and tests are gone from the texts, and
     counts of lint and type errors from the comments in `pyproject.toml`.
   - The reference-mapping vignette gave two figures for `ref.pca` against Seurat 6.0.1.
-    Both now read 1.1e-7, which its script prints.
+    Both now read 1.1e-7, which its script prints. The share of query cells with the
+    same reference type around them is 99.71 % (99.75 % against 5.5.1), and the three
+    UMAP figures are rendered again: #236's rounding gives the UMAP another layout.
 - **`docs/fidelity.md` lists the known differences from Seurat that are still open
   (#216)**, each with its issue. Its note on what the tutorials do not show named
   `ProjectData`'s factor levels, SCT re-correction, the PCA feature cap and the image
