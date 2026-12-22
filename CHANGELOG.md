@@ -1037,6 +1037,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number of genes, as Seurat's do; ties shared a rank. The I values are unchanged.
   Checked against Seurat 6.0.1 on two sections with a checkerboard gene
   (`tests/data/make_svf_ranking_reference.R`).
+- **`subset` drops an image that none of the kept cells is on (#206)**, as Seurat's
+  does. It stayed in the object with no cells.
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as

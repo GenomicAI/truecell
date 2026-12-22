@@ -367,13 +367,17 @@ def _ranked(res: pd.DataFrame, column: str, key: np.ndarray) -> pd.DataFrame:
 
 
 def _default_image(seurat, assay_name: str) -> str | None:
-    """The first image of the assay, Seurat's default.
+    """The first image of the assay that has cells, Seurat's default.
 
-    When no image names the assay (it was built without one, or the assay was
-    derived from another) it is the first image, where Seurat stops.
+    An image of the assay this one was derived from counts too, as in Seurat's
+    ``Images(assay = )``: an SCT assay takes the images of the assay it was made
+    from. When no image names either (they were built without an assay) it is the
+    first image, where Seurat stops.
     """
-    images = getattr(seurat, "images", None) or {}
-    own = [name for name, fov in images.items() if getattr(fov, "assay", "") == assay_name]
+    images = {name: fov for name, fov in (getattr(seurat, "images", None) or {}).items()
+              if len(fov.cells())}
+    names = {assay_name, getattr(seurat.assays.get(assay_name), "assay_orig", None)} - {None, ""}
+    own = [name for name, fov in images.items() if getattr(fov, "assay", "") in names]
     return next(iter(own or images), None)
 
 
