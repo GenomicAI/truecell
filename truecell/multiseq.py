@@ -106,7 +106,8 @@ def multiseq_demux(
     Truecell
         ``seurat``, with the ``MULTI_ID`` classification and identity.
     """
-    _, data, feats, cells = _hto_matrices(seurat, assay, normalize, margin)
+    _, data, feats, cells = _hto_matrices(
+        seurat, assay, normalize, margin, "multiseq_demux", need_counts=False)
     n_bc, n_cells = data.shape
     if n_bc < 2:
         raise ValueError(

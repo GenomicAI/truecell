@@ -179,7 +179,7 @@ def _layer_parts(seurat, name, layer, needed_by, back_transform):
             warnings.warn(f"The {layer} layer for the {name} assay is empty. Skipping assay.",
                           UserWarning, stacklevel=4)
             return None
-        data, features, cells = _get_expression_layer(assay_obj, layer)
+        data, features, cells = _get_expression_layer(assay_obj, layer, needed_by)
         return [(data, list(features), list(cells), back_transform and layer == "data")]
 
     key = "scale.data" if layer in ("scale_data", "scale.data") else layer

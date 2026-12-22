@@ -358,6 +358,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: module scores, HTO demultiplexing, GLM-PCA and plots no longer read
+  another layer when the one they need is missing (#289).** Except for the plots,
+  they did so without a word. Each now raises a `ValueError` that names what stopped,
+  the layer, what the assay has and what makes the layer, except where Seurat 6.0.1
+  warns and goes on.
+  - `add_module_score` and `cell_cycle_scoring` scored `counts` on an object never
+    normalised, and `data` when `layer=` named a layer that was not there. On a v3
+    assay `layer="scale.data"` gave the `data` scores even when it was there.
+  - `hto_demux` with no `counts` fitted the background to `data` and called no
+    doublets. With `normalize=False` and no `data`, it and `multiseq_demux`
+    normalised the counts anyway. `multiseq_demux(normalize=False)` needs only `data`,
+    as Seurat's does.
+  - `glm_pca` with no `counts` was fitted to `data`.
+  - Plots with no `layer=` drew `counts` when there was no `data`, with a warning.
+    `feature_plot`, `ridge_plot`, `feature_scatter` and `spatial_feature_plot` now
+    stop, as Seurat's do, and so does `variable_feature_plot` with no stored
+    statistics. `vln_plot`, `dot_plot` and `image_feature_plot` still warn, once and in
+    Seurat's words, and read `scale.data` if there is one, else `counts`. Split `data`
+    layers stop in every plot; `counts` was drawn in their place.
+  - On a v3 assay, `find_variable_features`, `scale_data` and
+    `find_spatially_variable_features` read `data` for any layer name they did not
+    know, and `normalize_data` with no `counts` replaced `data` by an empty matrix.
+    On a v5 assay the preprocessing functions raised a bare `KeyError`; it is now
+    this `ValueError`.
+
+  Pass `layer="counts"` to score or draw raw counts on purpose. A v3 assay made from
+  counts still runs as before, since Seurat's `CreateAssayObject` copies counts to
+  `data`. `find_markers` (#181) and `average_expression` / `aggregate_expression`
+  (#212) were fixed before this.
 - **BREAKING: `find_markers` stops on data it should not test, as Seurat does (#181).**
   Both cases gave a full marker table without a word. Checked against Seurat 6.0.1.
   - A layer that is missing was replaced by another: on an object never normalised,
@@ -1311,8 +1340,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `leverage_score` and `sketch_data` with no `data`, or given a `layer=` the
     assay lacks, scored the cells on another layer.
 
-  A plot with no `layer=` still reads `data`, or `counts` with a warning when
-  there is no `data`, as Seurat's FetchData does. `dot_plot`'s `layer` now
+  A plot with no `layer=` reads `data`; what each does when there is none is under
+  #289, above. `dot_plot`'s `layer` now
   defaults to `None` for this reason: Seurat's `DotPlot` has no `layer`
   argument. `layer="scale_data"`, the v3 slot's spelling, now also works on v5
   assays. Scripts that relied on a fallback must call `scale_data`,

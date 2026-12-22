@@ -36,6 +36,7 @@ maximum likelihood alongside the factors (see ``glm_pca``'s ``theta`` /
 """
 from __future__ import annotations
 
+from functools import partial
 from typing import Optional
 
 import numpy as np
@@ -82,7 +83,7 @@ def glm_pca(
     features      : genes to use (defaults to variable features)
     assay         : assay name (defaults to active assay)
     family        : noise model — ``"poisson"`` or ``"nb"`` (negative binomial)
-    layer         : layer to read counts from
+    layer         : layer to read counts from; one the assay lacks is an error
     max_iter      : maximum Fisher scoring iterations
     tol           : stop when the relative change in deviance falls below this
     penalty       : L2 ridge on U and V. U and V can trade scale freely
@@ -122,7 +123,8 @@ def glm_pca(
     assay_obj = seurat.assays[assay_name]
 
     features = _default_features(assay_obj, features)
-    Y, cells = _counts_for(assay_obj, features, layer, _get_expression_layer)
+    Y, cells = _counts_for(assay_obj, features, layer,
+                           partial(_get_expression_layer, needed_by="glm_pca"))
 
     n_genes, n_cells = Y.shape
     n_components = min(n_components, min(n_genes, n_cells) - 1)

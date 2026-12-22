@@ -46,6 +46,11 @@ reproduces the sizes the module used before the theme existed.
 
 ## Plots
 
+A plot reads the `data` layer unless `layer=` names another, and stops with a
+`ValueError` when the assay lacks the layer. Three warn and draw another when no
+`layer=` is given and there is no `data`, as Seurat's do: `vln_plot`, `dot_plot` and
+`image_feature_plot` read `scale.data` if there is one, else `counts`.
+
 After a `merge`, an assay may hold only some of the cells. `vln_plot`,
 `ridge_plot` and `dot_plot` on it draw the cells it has, and leave out a group
 with none of them, as Seurat's plots do. `feature_plot` draws the other cells in

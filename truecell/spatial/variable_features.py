@@ -481,7 +481,8 @@ def find_spatially_variable_features(
             "reads scale.data by default: run scale_data() first, or pass "
             "layer='data'."
         )
-    data, feature_names, layer_cells = _get_expression_layer(assay_obj, layer)
+    data, feature_names, layer_cells = _get_expression_layer(
+        assay_obj, layer, "find_spatially_variable_features")
 
     # Columns are found by the layer's *own* cell names. `seurat.cell_names()`
     # names the metadata rows, not the matrix columns; the two agree on a

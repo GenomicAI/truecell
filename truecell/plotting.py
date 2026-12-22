@@ -387,41 +387,49 @@ def _get_assay_obj(obj, assay: Optional[str]):
 def _get_data_matrix(assay_obj, layer: Optional[str] = None):
     """Return the gene-expression matrix (genes × cells) from an assay.
 
-    A layer that was asked for and is missing is an error: this used to draw
-    ``data`` (or ``counts``) in its place without a word, so a heatmap with no
-    ``scale.data`` showed unscaled values and ``vln_plot(layer="counts")`` on
-    split counts showed ``data``. With no ``layer``, ``data`` is used, or
-    ``counts`` with a warning when there is no ``data``, as Seurat's FetchData.
+    ``data`` when no ``layer`` is named. A missing layer is an error: this used to
+    draw ``data`` (or ``counts``) in its place, so a heatmap with no ``scale.data``
+    showed unscaled values and ``vln_plot(layer="counts")`` on split counts showed
+    ``data`` (#197), and every plot drew ``counts`` when there was no ``data``
+    (#289). The plots where Seurat does that go through :func:`_layer_to_draw`.
     """
-    from ._sparse import is_matrix_empty
-    from .assay5 import Assay5, missing_layer_message
+    from .assay5 import read_layer
 
-    if isinstance(assay_obj, Assay5):
-        layers = assay_obj.layers
-        present = list(layers)
-        if layer == "scale_data" and layer not in layers:
-            layer = "scale.data"  # the v3 slot's spelling, accepted on v5 too
+    return read_layer(assay_obj, layer, "This plot")[1]
+
+
+def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
+                   violin: bool = False) -> str | None:
+    """The layer ``vln_plot``, ``dot_plot`` and ``image_feature_plot`` read.
+
+    ``layer`` itself, but for a v5 assay with no ``data`` when none is named.
+    Seurat's ``VlnPlot``, and the ``FetchData`` default ``DotPlot`` and
+    ``ImageFeaturePlot`` use, then warn and read ``scale.data`` if there is one
+    (their search for "data" finds it), else ``counts``. Its other plots name
+    ``data``, and stop. Metadata columns are in no layer.
+    """
+    from .aggregate import _seurat_layers
+    from .assay5 import Assay5
+
+    assay_obj = _get_assay_obj(obj, assay)
+    if (layer is not None or not isinstance(assay_obj, Assay5)
+            or all(f in obj.meta_data.columns for f in features)):
+        return layer
+    found = _seurat_layers(assay_obj, "data")
+    if found == ["scale.data"]:
+        used = "scale.data"
+        why = ('Default search for "data" layer yielded no results; utilizing '
+               '"scale.data" layer instead.')
+    elif not found and "counts" in assay_obj.layers:
+        used = "counts"
+        why = (f'Default search for "data" layer in "{assay or obj.active_assay}" assay '
+               'yielded no results; utilizing "counts" layer instead.' if violin else
+               "data layer is not found and counts layer is used.")
     else:
-        layers = {name: getattr(assay_obj, slot) for name, slot in
-                  (("counts", "counts"), ("data", "data"), ("scale.data", "scale_data"))
-                  if not is_matrix_empty(getattr(assay_obj, slot))}
-        present = list(layers)
-        if layer == "scale_data":
-            layer = "scale.data"
-    if layer is not None:
-        if layer in layers:
-            return layers[layer]
-        raise ValueError(missing_layer_message(layer, present, "This plot"))
-    if "data" in layers:
-        return layers["data"]
-    if "counts" in layers:
-        warnings.warn("The assay has no 'data' layer; plotting 'counts' instead, "
-                      "as Seurat does. Run normalize_data() for log-normalised values.",
-                      RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
-        return layers["counts"]
-    if not present:
-        raise ValueError("No layers available.")
-    raise ValueError(missing_layer_message("data", present, "This plot"))
+        return None        # `data`, or split layers, which stop and are named
+    warnings.warn(f"{why} Run normalize_data() for log-normalised values.",
+                  RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
+    return used
 
 
 def _resolve_layer(assay_obj, layer: Optional[str] = None):
@@ -823,6 +831,7 @@ def vln_plot(
     axes_flat = axes.flatten()
 
     rng = np.random.default_rng(jitter_seed)
+    layer = _layer_to_draw(obj, features, assay, layer, violin=True)
 
     for i, feat in enumerate(features):
         ax = axes_flat[i]
@@ -2145,6 +2154,10 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     groups = _get_groups(obj, group_by)[held]
     unique = _group_levels(obj, group_by, groups)
 
+    # Seurat undoes a log1p whichever layer it falls back to.
+    logged = layer in (None, "data")
+    layer = _layer_to_draw(obj, features, assay, layer)
+
     # A v5 layer may hold fewer cells than its assay. A cell it lacks has no value
     # of any of its features, and when no feature has a value there (a metadata
     # column has one in every cell), Seurat's FetchData leaves the cell out and
@@ -2162,7 +2175,6 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
             f"obj.subset(cells=obj.assays[{name!r}].cells({layer or 'data'!r}))."
         )
 
-    logged = layer in (None, "data")
     avg = np.zeros((len(features), len(unique)))
     pct = np.zeros((len(features), len(unique)))
     with np.errstate(over="ignore", invalid="ignore"):
@@ -2419,6 +2431,7 @@ def image_feature_plot(
     if coords.empty:
         raise ValueError("Object has no spatial coordinates to plot.")
 
+    layer = _layer_to_draw(obj, [feature], assay, layer)
     expr = _get_expression(obj, feature, assay, layer)
     # Seurat's ImageFeaturePlot (#278): the cutoffs come from every cell of the
     # object, the limits of the scale from the clipped values of each image.

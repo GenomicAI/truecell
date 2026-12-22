@@ -45,6 +45,36 @@ def missing_layer_message(layer: str, present, needed_by: str) -> str:
     return msg
 
 
+def read_layer(assay_obj, layer: str | None, needed_by: str):
+    """``(name, matrix)`` of one layer of a v3 or v5 assay, ``data`` when none is
+    named. A layer the assay lacks is a ``ValueError``
+    (:func:`missing_layer_message`), never another layer in its place (#289).
+
+    ``scale_data`` and ``scale.data`` are the same layer. A v3 assay with
+    ``counts`` and an empty ``data`` gives its counts as ``data``: Seurat's
+    ``CreateAssayObject`` starts ``data`` as a copy of them, so there is nothing
+    missing in R.
+    """
+    from ._sparse import is_matrix_empty
+
+    layer = "scale.data" if layer == "scale_data" else layer or "data"
+    if isinstance(assay_obj, Assay5):
+        layers = assay_obj.layers
+        if layer == "scale.data" and layer not in layers and "scale_data" in layers:
+            layer = "scale_data"
+    else:
+        slots = {"counts": assay_obj.counts, "data": assay_obj.data,
+                 "scale.data": assay_obj.scale_data}
+        layers = {name: mat for name, mat in slots.items() if not is_matrix_empty(mat)}
+        if layer == "data" and "data" not in layers and "counts" in layers:
+            return "data", layers["counts"]
+    if not layers:
+        raise ValueError("No layers available.")
+    if layer not in layers:
+        raise ValueError(missing_layer_message(layer, layers, needed_by))
+    return layer, layers[layer]
+
+
 class StdAssay(KeyMixin, ABC):
     """Abstract base for layered assays (v5 architecture).
 
