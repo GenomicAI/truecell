@@ -382,7 +382,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `variable_features` should read `assay.features("scale.data")`, or
   `layer_data("scale.data", features=...)`. A PCA's loadings keep the order of the
   variable features, also as in Seurat, and its numbers do not change. A v3 assay's
-  `subset(features=)` keeps `scale_data` in the order of the new assay.
+  `subset(features=)` keeps `scale_data` in the order of the new assay. `merge` and
+  `join_layers` put every layer's rows in the assay's order as well.
 - **A v3 assay made from `data` alone has no `counts`** (#265), as Seurat's
   `CreateAssayObject(data = )`; it had zeros the size of `data`, which every function
   took for counts.

@@ -490,7 +490,8 @@ class StdAssay(KeyMixin, ABC):
         variable-features-only ``scale.data``. ``layers`` names the split layers to
         join (``["counts"]``), or the parts of one.
 
-        A feature that only some parts have is 0 in the others' cells, as in Seurat.
+        The rows are in the assay's order too. A feature that only some parts have is 0
+        in the others' cells, as in Seurat.
 
         The rejoined columns come back in the **assay's** cell order, not in the
         order the split happened to produce. The assay's own cell vector never
@@ -514,12 +515,8 @@ class StdAssay(KeyMixin, ABC):
 
         new_obj = self._copy()
         for stem, parts in groups.items():
-            # The parts' own feature order if they share one (scale.data keeps its
-            # ranking), else the assay's.
-            features = self.features(parts[0])
-            if any(self.features(p) != features for p in parts[1:]):
-                held = {f for p in parts for f in self.features(p)}
-                features = [f for f in self._all_feature_names if f in held]
+            held = {f for p in parts for f in self.features(p)}
+            features = [f for f in self._all_feature_names if f in held]
             new_obj._replace_layers(parts, [(stem, *_parts_together(self, parts, features))])
         return new_obj
 
@@ -798,7 +795,8 @@ class StdAssay(KeyMixin, ABC):
                 if not layer_features:
                     continue                        # Seurat's has no scale.data then
             else:
-                layer_features = list(dict.fromkeys(f for lf in per_feats for f in lf))
+                held = {f for lf in per_feats for f in lf}
+                layer_features = [f for f in features if f in held]
             blocks, cells = [], []
             for i, lf in zip(holders, per_feats):
                 a = all_assays[i]
