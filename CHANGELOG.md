@@ -365,8 +365,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `margin=1` takes a feature's mean within its part. `data` made before the split is
     replaced; Seurat keeps it, and goes on reading the old values.
   - `find_variable_features` picks the features of each part and combines the lists as
-    Seurat does: genes variable in the most parts first, then by median rank. The
-    statistics stored are the first part's, as `HVFInfo()` gives them.
+    `VariableFeatures` does: genes variable in the most parts first, then by median
+    rank. The statistics stored are the first part's, as `HVFInfo()` gives them.
   - `add_module_score` and `cell_cycle_scoring` score each part with its own bins and
     controls.
   - `scale_data`, `percentage_feature_set`, `fetch_data`, `vln_plot`, `feature_plot`,
@@ -375,6 +375,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     counts, with a warning, when only `data` was split.
   - `diet_truecell(layers="counts")` keeps every part, `as_anndata` joins them, and
     `nCount`/`nFeature` count over all of them.
+  - `split_layers(f)` splits `counts` and `data`, as `split()` does; it split only the
+    default layer, which `layer=` still does. `f` follows the assay's cells.
+  - A subset with no cell or gene of a part drops that part. Subsetting to one sample
+    kept the others' empty parts, which then stopped `find_variable_features`.
+  - `join_layers` finds the parts of an assay that was built with them, and fills a
+    gene that a part lacks with zeros. It left the first alone and refused the second,
+    and `merge` lost those layers.
   - Splitting, joining and re-normalising keep a layer's place and the default layer.
     The default is stored as a position, so after a split of `counts` it was `data`, and
     normalising again moved `data` to the end.

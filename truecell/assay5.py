@@ -126,13 +126,18 @@ def read_joined(assay_obj, layer: str | None, needed_by: str,
             rows = [row[f] for f in names]
             mat = mat[rows, :] if sp.issparse(mat) or is_lazy(mat) else np.asarray(mat)[rows, :]
         return mat, names, cells
+    return _parts_together(assay_obj, parts, features)
 
+
+def _parts_together(assay_obj, parts: list[str], features: list[str] | None = None):
+    """:func:`read_joined` for the layers ``parts``. A cell in several of them takes
+    the first one's values, as in ``JoinLayers``."""
     held = dict.fromkeys(f for p in parts for f in assay_obj.features(p))
     names = list(held) if features is None else [f for f in dict.fromkeys(features) if f in held]
-    blocks = []
+    blocks: list = []
     for part in parts:
         block, own = assay_obj.layers[part], assay_obj.features(part)
-        if features is not None:
+        if features is not None and own != names:
             row = {f: i for i, f in enumerate(own)}
             own = [f for f in names if f in row]
             block = block[[row[f] for f in own], :]
@@ -143,7 +148,9 @@ def read_joined(assay_obj, layer: str | None, needed_by: str,
         mat = sp.hstack([sp.csc_matrix(b) for b in blocks], format="csc")
     else:
         mat = np.hstack(blocks)
-    column = {c: j for j, c in enumerate(c for p in parts for c in assay_obj.cells(p))}
+    column: dict[str, int] = {}
+    for j, c in enumerate(c for p in parts for c in assay_obj.cells(p)):
+        column.setdefault(c, j)
     cells = [c for c in assay_obj.cells() if c in column]
     return mat[:, [column[c] for c in cells]], names, cells
 
@@ -449,6 +456,22 @@ class StdAssay(KeyMixin, ABC):
         """
         return self._split_stems.get(name)
 
+    def _split_groups(self) -> dict[str, list[str]]:
+        """``{layer: its parts}`` of every split layer: those :meth:`split_layers`
+        recorded, and ``counts``, ``data`` and ``scale.data`` found by name
+        (:func:`split_parts`) in an assay that was built with its parts.
+        """
+        groups: dict[str, list[str]] = {}
+        for name in self.layers:
+            stem = self._stem_of(name)
+            if stem is not None:
+                groups.setdefault(stem, []).append(name)
+        for stem in ("counts", "data", "scale.data"):
+            parts = split_parts(self, stem)
+            if parts:
+                groups[stem] = parts
+        return groups
+
     def join_layers(self, layers: Optional[list[str]] = None) -> Self:
         """Rejoin split layers, restoring the name, order and contents.
 
@@ -456,88 +479,81 @@ class StdAssay(KeyMixin, ABC):
         ``counts.batch1`` and ``counts.batch2`` become ``counts`` again — and
         layers that were never split are left alone, which is what makes the
         no-argument call safe on a prepared assay that also holds ``data`` and a
-        variable-features-only ``scale.data``.
+        variable-features-only ``scale.data``. ``layers`` names the split layers to
+        join (``["counts"]``), or the parts of one.
+
+        A feature that only some parts have is 0 in the others' cells, as in Seurat.
 
         The rejoined columns come back in the **assay's** cell order, not in the
         order the split happened to produce. The assay's own cell vector never
         moved during the split, so anything else would leave the matrix silently
         transposed against the metadata that indexes it.
         """
+        groups = self._split_groups()
         if layers is not None:
+            groups = {n: groups[n] for n in layers if n in groups and n not in self.layers}
             # Explicit list: caller names the parts, so take the stem from the
             # recorded provenance and fall back to the shared prefix.
             parts = [n for n in layers if n in self.layers]
-            if not parts:
-                return self
-            stems = {self._stem_of(n) for n in parts}
-            stem = stems.pop() if len(stems) == 1 and None not in stems else None
-            if stem is None:
-                stem = os.path.commonprefix(parts).rstrip(_SPLIT_SEP)
-            groups = {stem or parts[0]: parts}
-        else:
-            groups = {}
-            for name in self.layers:
-                stem = self._stem_of(name)
-                if stem is not None:
-                    groups.setdefault(stem, []).append(name)
+            if parts:
+                stems = {self._stem_of(n) for n in parts}
+                stem = stems.pop() if len(stems) == 1 and None not in stems else None
+                if stem is None:
+                    stem = os.path.commonprefix(parts).rstrip(_SPLIT_SEP)
+                groups[stem or parts[0]] = parts
         if not groups:
             return self
 
         new_obj = self._copy()
         for stem, parts in groups.items():
-            features = list(self._layer_features.get(
-                parts[0], self._all_feature_names))
-            for part in parts[1:]:
-                if list(self._layer_features.get(part, self._all_feature_names)) != features:
-                    raise ValueError(
-                        f"Cannot join layers {parts!r}: they do not span the "
-                        f"same features."
-                    )
-
-            mats = [self.layers[p] for p in parts]
-            combined = (sp.hstack(mats, format="csc") if sp.issparse(mats[0])
-                        else np.hstack(mats))
-
-            # Column j of `combined` belongs to concat_cells[j]; put them back
-            # into the assay's order.
-            concat_cells = [c for p in parts
-                            for c in self._layer_cells.get(p, self._all_cell_names)]
-            position = {c: j for j, c in enumerate(concat_cells)}
-            ordered = [c for c in self._all_cell_names if c in position]
-            combined = combined[:, [position[c] for c in ordered]]
-
-            new_obj._replace_layers(parts, [(stem, combined, features, ordered)])
+            # The parts' own feature order if they share one (scale.data keeps its
+            # ranking), else the assay's.
+            features = self.features(parts[0])
+            if any(self.features(p) != features for p in parts[1:]):
+                held = {f for p in parts for f in self.features(p)}
+                features = [f for f in self._all_feature_names if f in held]
+            new_obj._replace_layers(parts, [(stem, *_parts_together(self, parts, features))])
         return new_obj
 
     def split_layers(self, f: list[str], layer: Optional[str] = None) -> Self:
-        """Split one layer into per-group layers, as R's ``split()`` does.
+        """Split ``counts`` and ``data`` into per-group layers, as R's ``split()``.
+
+        ``f`` has one entry per cell, in the assay's order. ``layer`` splits that layer
+        alone. An assay with neither ``counts`` nor ``data`` has its default layer split.
 
         The parts are named ``<layer>.<group>`` — Seurat's spelling, which users
         match on with ``Layers(obj, pattern = "counts")`` — and each records the
         layer it came from so :meth:`join_layers` can put it back. They stand where
-        the layer stood, and the first is the default if the layer was.
+        the layer stood, and the first is the default if the layer was. A group's name
+        is used as it is; Seurat rewrites some (``"day 1 (x)"`` to ``day_1_x``).
         """
-        if layer is None:
-            layer = self.default_layer
-        if layer is None:
+        if layer is not None:
+            chosen = [layer]
+        else:
+            split = [p for n in ("counts", "data") for p in split_parts(self, n)]
+            if split:
+                raise ValueError(f"These layers are already split: {split}. Join them with "
+                                 "join_layers() first, or name the layer to split with layer=.")
+            chosen = [n for n in ("counts", "data") if n in self.layers]
+            if not chosen and self.default_layer is not None:
+                chosen = [self.default_layer]
+        if not chosen:
             raise ValueError("No layer to split.")
-        mat = self.layers[layer]
-        if len(f) != mat.shape[1]:
-            raise ValueError("f must have one entry per cell.")
-
-        groups: dict[str, list[int]] = {}
-        for i, g in enumerate(f):
-            groups.setdefault(str(g), []).append(i)
 
         new_obj = self._copy()
-        base_feats = list(new_obj._layer_features.get(layer, new_obj._all_feature_names))
-        base_cells = list(new_obj._layer_cells.get(layer, new_obj._all_cell_names))
-        new_obj._replace_layers(
-            [layer],
-            [(f"{layer}{_SPLIT_SEP}{g}", mat[:, idxs], base_feats, [base_cells[i] for i in idxs])
-             for g, idxs in groups.items()],
-            stem=layer,
-        )
+        for name in chosen:
+            mat, column = self.layers[name], {c: j for j, c in enumerate(self.cells(name))}
+            if len(f) != mat.shape[1]:
+                raise ValueError("f must have one entry per cell.")
+            groups: dict[str, list[str]] = {}
+            for g, cell in zip(f, [c for c in self._all_cell_names if c in column]):
+                groups.setdefault(str(g), []).append(cell)
+            new_obj._replace_layers(
+                [name],
+                [(f"{name}{_SPLIT_SEP}{g}", mat[:, [column[c] for c in own]],
+                  self.features(name), own) for g, own in groups.items()],
+                stem=name,
+            )
         return new_obj
 
     # ------------------------------------------------------------------
@@ -589,16 +605,28 @@ class StdAssay(KeyMixin, ABC):
         new_layer_cells: dict = {}
         keep_feat = set(new_features)
         keep_cell = set(new_cells)
+        groups = self._split_groups()
+        parts = {p for own in groups.values() for p in own}
         for name, mat in self.layers.items():
             lf = self._layer_features.get(name, all_feat)
             lc = self._layer_cells.get(name, all_cells)
             ridx = [i for i, f in enumerate(lf) if f in keep_feat]
             cidx = [j for j, c in enumerate(lc) if c in keep_cell]
+            # A layer over other cells goes, as in Seurat: split by sample, one
+            # sample's subset has no use for the others' empty parts.
+            if (new_cells and lc and not cidx) or (
+                    name in parts and new_features and lf and not ridx):
+                continue
             new_layers[name] = mat[np.ix_(ridx, cidx)]
             new_layer_features[name] = [lf[i] for i in ridx]
             new_layer_cells[name] = [lc[j] for j in cidx]
 
         new_meta = self.meta_data.reindex(new_features).copy()
+        # `default` is a position. If that layer is gone, the next part takes over.
+        default = self.default_layer
+        if default not in new_layers:
+            family = next((own for own in groups.values() if default in own), [])
+            default = next((n for n in [*family, *new_layers] if n in new_layers), None)
 
         new = self.__class__(
             layers=new_layers,
@@ -608,7 +636,7 @@ class StdAssay(KeyMixin, ABC):
             meta_data=new_meta,
             misc=dict(self.misc),
             key=self._key,
-            default=self.default,
+            default=0 if default is None else list(new_layers).index(default),
             layer_features=new_layer_features,
             layer_cells=new_layer_cells,
         )

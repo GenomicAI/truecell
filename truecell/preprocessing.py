@@ -383,7 +383,8 @@ def find_variable_features(
 
     A split layer (``counts.x``, ``counts.y``) has its features picked part by part
     and put together as Seurat's ``VariableFeatures`` does: the genes in every part,
-    those variable in the most parts first, then by their median rank. The statistics
+    those variable in the most parts first, then by their median rank. ``"mvp"`` then
+    honours ``nfeatures`` too, for each part's list and for the result. The statistics
     stored are the first part's, the ones ``HVFInfo()`` returns.
     """
     assay_name = assay or seurat.active_assay
@@ -472,7 +473,7 @@ def find_variable_features(
             lists.append([names[i] for i in indices])
             if not stats:
                 stats, feature_names = found, names
-        hvg_names = _consensus_features(
+        hvg_names = _variable_in_parts(
             lists, [set(assay_obj.features(part)) for part in parts], nfeatures)
     else:
         hvg_indices, stats = select(data)
@@ -509,12 +510,25 @@ def find_variable_features(
     )
 
 
+def _variable_in_parts(lists: list[list[str]], present: list[set], nfeatures: int) -> list[str]:
+    """The variable features of a split layer, as Seurat's ``VariableFeatures``: of each
+    part's first ``nfeatures``, the genes in every part, those in the most ``lists``
+    first, then by the median of their ranks, then by name (code points).
+    """
+    ranks: dict[str, list[int]] = {}
+    for variable in lists:
+        for rank, feature in enumerate(variable[:nfeatures], start=1):
+            ranks.setdefault(feature, []).append(rank)
+    common = [f for f in ranks if all(f in names for names in present)]
+    return sorted(common, key=lambda f: (-len(ranks[f]), np.median(ranks[f]), f))[:nfeatures]
+
+
 def _consensus_features(lists: list[list[str]], present: list[set], nfeatures: int) -> list[str]:
     """One ranking out of several: the genes in the most ``lists`` first, then by the
     median of their ranks, then by name (code points), among those in every ``present``.
 
-    Seurat's ``SelectIntegrationFeatures``, and its ``VariableFeatures`` over the
-    parts of a split layer.
+    Seurat's ``SelectIntegrationFeatures``. The genes above the count of the last one
+    taken are ordered by median rank alone, whatever their counts.
     """
     counts: dict[str, int] = {}
     for variable in lists:
