@@ -235,9 +235,10 @@ def _moransi_table(
         },
         index=genes,
     )
-    # Rank 1 = most spatially variable (highest positive autocorrelation).
-    res["moransi_rank"] = _rank(res["moransi"], ascending=False)
-    return res.sort_values("moransi_rank")
+    # Rank 1 = the largest |I|. Seurat sorts by its permutation p-value, then by
+    # |I|, and every gene with real structure ties at the smallest p-value the
+    # permutations can give (#206).
+    return _ranked(res, "moransi_rank", -np.abs(moran))
 
 
 # ---------------------------------------------------------------------------
@@ -346,24 +347,34 @@ def _markvariogram_table(
 
     res = pd.DataFrame({"markvariogram": gamma}, index=genes)
     # Rank 1 = most spatially variable: the *least* variance decayed by distance r.
-    res["markvariogram_rank"] = _rank(res["markvariogram"], ascending=True)
-    return res.sort_values("markvariogram_rank")
+    return _ranked(res, "markvariogram_rank", gamma)
 
 
 # ---------------------------------------------------------------------------
 # Shared
 # ---------------------------------------------------------------------------
 
-def _rank(score: pd.Series, ascending: bool) -> pd.Series:
-    """Competition rank over a score column, with unscorable genes sent last.
+def _ranked(res: pd.DataFrame, column: str, key: np.ndarray) -> pd.DataFrame:
+    """``res`` sorted by ``key``, lowest first, with ranks 1 to n in ``column``.
 
-    A gene that is flat across the cells has no spatial score at all (NaN, from a
-    zero denominator). It still needs a rank, or it could not be given one at
-    all — ``na_option="bottom"`` parks those genes behind every scored gene.
+    Ties keep the order of the features, as R's ``order`` leaves them. A gene that
+    is flat across the cells has no spatial score (NaN, from a zero denominator)
+    and goes last, which is where ``argsort`` puts a NaN.
     """
-    return score.rank(
-        ascending=ascending, method="min", na_option="bottom"
-    ).astype(int)
+    res = res.iloc[np.argsort(key, kind="stable")].copy()
+    res[column] = np.arange(1, len(res) + 1)
+    return res
+
+
+def _default_image(seurat, assay_name: str) -> str | None:
+    """The first image of the assay, Seurat's default.
+
+    When no image names the assay (it was built without one, or the assay was
+    derived from another) it is the first image, where Seurat stops.
+    """
+    images = getattr(seurat, "images", None) or {}
+    own = [name for name, fov in images.items() if getattr(fov, "assay", "") == assay_name]
+    return next(iter(own or images), None)
 
 
 def find_spatially_variable_features(
@@ -372,7 +383,7 @@ def find_spatially_variable_features(
     method: str = "moransi",
     k: int = 10,
     weights: str = "inverse_square",
-    assay: Optional[str] = None,
+    assay: str | None = None,
     layer: str = "scale.data",
     image: Optional[Union[str, Sequence[str]]] = None,
     r_metric: float = 5.0,
@@ -403,7 +414,11 @@ def find_spatially_variable_features(
     layer    : expression layer. ``"scale.data"`` by default, as in Seurat's
                object method, so only the features that were scaled are
                ranked; ``"data"`` ranks every gene on its log-normalized values.
-    image    : image name(s) to draw coordinates from (default: all).
+    image    : the image whose cells are scored. Default: the assay's first image,
+               as in Seurat; an object with several sections needs one call per
+               image. A list pools the images in one coordinate frame, which is
+               right only when they share one, such as the fields of view of a
+               single section: cells of two sections would become neighbours.
 
     Returns
     -------
@@ -413,7 +428,8 @@ def find_spatially_variable_features(
     ``moransi``
         ``moransi`` (I; +ve = spatially clustered), ``moransi_pval`` (two-sided,
         normality assumption), ``moransi_padj`` (Benjamini-Hochberg) and
-        ``moransi_rank``.
+        ``moransi_rank``, by the magnitude of I: a gene that alternates between
+        neighbouring cells (I well below 0) is as structured as a clustered one.
     ``markvariogram``
         ``markvariogram`` (γ at ``r_metric``; **lower** = more spatially
         structured, ≈ 1 = none) and ``markvariogram_rank``. There is no p-value —
@@ -438,7 +454,10 @@ def find_spatially_variable_features(
     ``Rfast2::moranI``, which on a 248-gene panel returns just 13-15 distinct
     values (unseeded, so they vary run to run) and ties 230-235 genes at its
     1/1025 floor — it cannot separate the most spatially
-    variable gene from the two-hundredth. The normal-approximation p-value here is
+    variable gene from the two-hundredth. Seurat sorts by that p-value and then by
+    the magnitude of I, so the genes at the floor are in order of ``|I|``, which is
+    the order used here for every gene; those above it, near no structure at all,
+    change places between Seurat's own runs. The normal-approximation p-value here is
     continuous, deterministic, and standard for Moran's I, so it is kept; matching
     R would cost information and gain nothing. ``weights="knn"`` changes the
     statistic itself, not just its cost. It is a decent approximation — on 2,000
@@ -467,13 +486,14 @@ def find_spatially_variable_features(
             f"weights={weights!r} is not recognised; use one of {list(WEIGHTS)}."
         )
 
-    coords = get_tissue_coordinates(seurat, image)
+    assay_name = assay or seurat.active_assay
+    coords = get_tissue_coordinates(
+        seurat, _default_image(seurat, assay_name) if image is None else image)
     if coords.empty:
         raise ValueError("Object has no spatial coordinates.")
     # A cell can appear once per image; keep its first placement.
     coords = coords.drop_duplicates(subset="cell")
 
-    assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     if not _has_layer(assay_obj, layer):
         raise ValueError(

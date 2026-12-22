@@ -15,7 +15,8 @@ and `Molecules` boundaries, or a `VisiumV2` holding the H&E image and its
 `find_spatially_variable_features` computes Moran's I on R's inverse-square
 distance weights, not on a kNN graph. Those give different answers, and the kNN
 version was the bug. Like `FindSpatiallyVariableFeatures` on an object, it reads
-`scale.data` unless given `layer="data"`.
+`scale.data` unless given `layer="data"`, scores the assay's first image unless given
+`image=`, and ranks by the magnitude of I.
 
 ## Loading
 

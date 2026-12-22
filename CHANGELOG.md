@@ -1024,6 +1024,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     dark grey by `spatial_feature_plot`, which left it out. With a NaN on one of
     several images Seurat's `SpatialFeaturePlot` loses the shared maximum;
     truecell keeps it.
+- **BREAKING: `find_spatially_variable_features` scores one image and ranks by the
+  size of Moran's I (#206).** Without `image` it put the coordinates of every image
+  in one frame, so cells of different sections became neighbours and the scores
+  changed with where the second section lay. It now takes the assay's first image,
+  as Seurat does; call it once per image for the others. A list of images is still
+  pooled, for fields of view that share one coordinate frame. Genes were ranked by
+  signed I, which put a gene alternating between neighbouring cells, a strongly
+  negative I, last. They are now in order of `|I|`, which is Seurat's order for
+  every gene at the smallest p-value its permutations can give (227 of 248 on
+  2,000 Xenium cells). `moransi_rank` and `markvariogram_rank` run from 1 to the
+  number of genes, as Seurat's do; ties shared a rank. The I values are unchanged.
+  Checked against Seurat 6.0.1 on two sections with a checkerboard gene
+  (`tests/data/make_svf_ranking_reference.R`).
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as

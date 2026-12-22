@@ -149,6 +149,12 @@ It reads `scale.data` by default, as Seurat does, so run `scale_data` over those
 features first, or pass `layer="data"` to rank log-normalized values. Moran's I
 is the same on both except where scaling clipped a value at 10.
 
+It scores **one image**: the assay's first unless `image=` names another, as in
+Seurat, so call it once per section. `image=[...]` pools images in one coordinate
+frame, which is right only for fields of view of a single section. Moran's I is ranked
+by its magnitude, so a gene that alternates between neighbouring cells (negative I)
+ranks high too; read the sign before calling a gene clustered.
+
 **`weights="inverse_square"` is the default and reproduces R exactly** — 1/d²
 between every pair of cells, row-standardised. It is O(n²). `weights="knn"` is an
 approximation trading that for O(nk); reach for it only when the slide is too

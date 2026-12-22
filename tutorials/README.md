@@ -2060,11 +2060,13 @@ fig = spatial_feature_plot(obj, mv.index[0])   # the most spatially variable gen
 
 Both return a table sorted so that **rank 1 is the most spatially variable**, and
 both also write their columns into the assay's feature metadata, the way
-`find_variable_features` does. On a large panel, pass `features=` to score only the
+`find_variable_features` does. They score one image, the assay's first unless `image=`
+names another, so call them once per section. On a large panel, pass `features=` to score only the
 variable genes — the mark variogram is the heavier of the two.
 
 The two statistics ask different questions. Moran's I gives one number for the
-whole slide and a p-value with it. The mark variogram is read *at a distance*:
+whole slide and a p-value with it; genes are ranked by its magnitude, as a negative I
+(neighbours that differ) is spatial structure too. The mark variogram is read *at a distance*:
 `markvariogram` is the average squared expression difference between cells about
 `r_metric` apart, divided by the gene's own variance. So **≈ 1 means no spatial
 structure** (two cells that far apart differ as much as any two cells picked at
