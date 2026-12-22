@@ -695,8 +695,8 @@ def find_markers(
     fc_scaled = _is_scale_layer(fc_layer)
     fc_col = "avg_diff" if fc_scaled else "avg_log2FC"
     test_layer = "counts" if test_use in _COUNT_TESTS else layer
-    data, feature_names, data_cells = _get_expression_layer(assay_obj, test_layer)
-    fc_data, fc_features, fc_cells = _get_expression_layer(assay_obj, fc_layer)
+    data, feature_names, data_cells = _get_expression_layer(assay_obj, test_layer, "find_markers")
+    fc_data, fc_features, fc_cells = _get_expression_layer(assay_obj, fc_layer, "find_markers")
     # Each layer finds the groups' cells by name: the two need not hold the same
     # cells, or hold them in the same order.
     tested = "counts layer" if test_layer == "counts" else "layer tested"
@@ -972,7 +972,7 @@ def find_all_markers(
     test_layer = "counts" if test_use in _COUNT_TESTS else layer or "data"
     held = None
     if _has_layer(assay_obj, test_layer):          # else find_markers says it is missing
-        tested = _get_expression_matrix(assay_obj, test_layer)[1]
+        tested = _get_expression_matrix(assay_obj, test_layer, "find_all_markers")[1]
         held = None if len(tested) == len(assay_obj.features()) else list(tested)
     threshold = (0.0 if test_use == "wilcox" and _is_scale_layer(layer)
                  else logfc_threshold)
@@ -1355,8 +1355,8 @@ def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str 
                           fc_layer: str) -> None:
     """Stop when the layer tested, or the fold change's, is missing or split.
 
-    :func:`_get_expression_layer` falls back to ``counts``, which would test raw
-    counts as if they were log values. Seurat finds the layer empty and stops.
+    Raw counts are not to be tested as if they were log values. Seurat finds the
+    layer empty and stops.
     """
     from .assay5 import Assay5
 
@@ -1374,11 +1374,11 @@ def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str 
         elif name == "data" and _has_layer(assay_obj, "counts"):
             continue              # CreateAssayObject starts `data` as a copy of counts
         remedy = {
-            "data": " Run normalize_data() first. To compare the raw counts instead, "
+            "data": f" Run normalize_data(obj, assay={assay_name!r}) first. To compare the raw counts instead, "
                     "pass layer='counts' and fc_layer='counts'. If the counts layer "
                     "already holds log-normalised values, as an AnnData's X often does, "
                     "store them as the data layer with set_layer_data('data', ...).",
-            "scale.data": " Run scale_data() first.",
+            "scale.data": f" Run scale_data(obj, assay={assay_name!r}) first.",
         }.get(name, "")
         raise ValueError(f"Layer {name!r} is empty in assay {assay_name!r}.{remedy}")
 
@@ -1410,9 +1410,8 @@ def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
 
     Seurat's layer is ``scale.data`` and the Python API argument is
     ``scale_data``; both reach here, and the Assay5 layer dict is keyed with the
-    dotted form. Matching only one spelling means the other misses the dict and
-    falls through to the ``data`` fallback below — silently, with the right
-    shape, which is the whole problem.
+    dotted form. Matching only one spelling means the other misses the dict, and
+    a layer that is there is reported missing.
     """
     if layer is None:
         return ()
@@ -1462,8 +1461,9 @@ def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int
     return [at[c] for c in cells]
 
 
-def _get_expression_matrix(assay_obj, layer: Optional[str]):
-    """Return (matrix features×cells, feature_names) using best available layer.
+def _get_expression_matrix(assay_obj, layer: Optional[str], needed_by: str = "This call",
+                           assay: str | None = None):
+    """Return (matrix features×cells, feature_names) of one layer.
 
     The names returned are the **layer's own**, not the assay's. Only
     ``scale.data`` holds a subset — ``scale_data()`` defaults to the variable
@@ -1473,35 +1473,27 @@ def _get_expression_matrix(assay_obj, layer: Optional[str]):
     one, reachable through ``find_markers(layer=...)`` and the two aggregation
     functions.
     """
-    mat, feature_names, _ = _get_expression_layer(assay_obj, layer)
+    mat, feature_names, _ = _get_expression_layer(assay_obj, layer, needed_by, assay)
     return mat, feature_names
 
 
-def _get_expression_layer(assay_obj, layer: str | None):
+def _get_expression_layer(assay_obj, layer: str | None, needed_by: str = "This call",
+                          assay: str | None = None):
     """:func:`_get_expression_matrix`, plus the layer's own cell names.
 
     For callers that find columns by cell. An object's ``cell_names()`` name its
     metadata rows, which is not the same list as a layer's columns once the two
     have drifted apart, and a column found by position in one then reads another
     cell in the other.
-    """
-    from .assay5 import Assay5
 
+    A missing layer raises, naming ``needed_by``: this used to read ``data``, then
+    ``counts``, in its place (#289).
+    """
+    from .assay5 import Assay5, read_layer
+
+    name, mat = read_layer(assay_obj, layer, needed_by, assay)
     if isinstance(assay_obj, Assay5):
-        for key in (*_layer_aliases(layer), "data", "counts"):
-            if key in assay_obj.layers:
-                features = assay_obj._layer_features.get(key, assay_obj._all_feature_names)
-                cells = assay_obj._layer_cells.get(key, assay_obj._all_cell_names)
-                return assay_obj.layers[key], list(features), list(cells)
-        raise ValueError("No expression data layer found in Assay5.")
-    feature_names = assay_obj._feature_names
-    cell_names = list(assay_obj._cell_names)
-    from ._sparse import is_matrix_empty
-    if layer == "counts":
-        return assay_obj.counts, feature_names, cell_names
-    if layer in ("scale_data", "scale.data"):
-        return assay_obj.scale_data, assay_obj.features("scale_data"), cell_names
-    # Prefer log-normalized data
-    if not is_matrix_empty(assay_obj.data):
-        return assay_obj.data, feature_names, cell_names
-    return assay_obj.counts, feature_names, cell_names
+        features = assay_obj._layer_features.get(name, assay_obj._all_feature_names)
+        cells = assay_obj._layer_cells.get(name, assay_obj._all_cell_names)
+        return mat, list(features), list(cells)
+    return mat, assay_obj.features(name), list(assay_obj._cell_names)

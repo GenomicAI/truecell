@@ -46,6 +46,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from ._layers import in_order, layer_names
 from .dimreduc import DimReduc
 
 REDUCTIONS = ("cca", "rpca")
@@ -406,6 +407,15 @@ def _filter_anchors(
 # ----------------------------------------------------------------------
 
 
+def _in_object_order(obj, layer: str, mat):
+    """``mat``, columns of ``layer``, in the object's cell order.
+
+    The anchors, the correction and the integrated assay all number cells so.
+    """
+    return in_order(mat, layer_names(obj.get_assay(), layer), cells=obj.cell_names(),
+                    what=f"Layer {layer!r} of assay {obj.active_assay!r}")
+
+
 def _anchor_feature_matrix(obj, features: list[str], layer: str) -> np.ndarray:
     """Scaled (features × cells) matrix for the shared anchor features.
 
@@ -426,18 +436,20 @@ def _anchor_feature_matrix(obj, features: list[str], layer: str) -> np.ndarray:
             f"{', ...' if len(missing) > 10 else ''}); the per-object matrices "
             f"would no longer describe the same genes row-for-row."
         )
-    return mat
+    return _in_object_order(obj, layer, mat)
 
 
 def _data_matrix(obj, features: list[str]) -> np.ndarray:
     """Log-normalized ``data`` (features × cells) for the given features.
 
     Uses ``layer_data`` so the rows come back in ``features`` order regardless
-    of how the assay stores its layer (a v5 layer may hold its own subset).
+    of how the assay stores its layer (a v5 layer may hold its own subset), and
+    the columns in the object's cell order.
     """
     import scipy.sparse as sp
 
-    mat = obj.get_assay().layer_data("data", features=list(features))
+    mat = _in_object_order(
+        obj, "data", obj.get_assay().layer_data("data", features=list(features)))
     if sp.issparse(mat):
         return mat.toarray().astype(float)
     return np.asarray(mat).astype(float)
@@ -1068,8 +1080,9 @@ def _pair_weight_embedding(
         merged = ref_obj.merge([query_obj], add_cell_ids=["ref", "query"])
     scale_data(merged, features=features)
     run_pca(merged, n_pcs=dims, features=features, reduction_name="_weights", seed=seed)
-    emb = merged.reductions["_weights"].cell_embeddings
-    order = {c: i for i, c in enumerate(merged.cell_names())}
+    weights = merged.reductions["_weights"]
+    emb = weights.cell_embeddings
+    order = {c: i for i, c in enumerate(weights.cells())}
     return emb[[order[f"query_{c}"] for c in query_obj.cell_names()], :]
 
 

@@ -42,7 +42,7 @@ obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
 obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object
 obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; union of genes, assays, images (Seurat's merge)
-obj.rename_cells(new_names)          -> Truecell   # RenameCells(); NEW object, unique names
+obj.rename_cells(new_names=None, add_cell_id=None) -> Truecell   # RenameCells(); NEW object, unique names; a list, {old: new}, or a prefix
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
 obj.rename_idents(mapping)           -> Truecell           # RenameIdents()
@@ -90,13 +90,21 @@ a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
 a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
 a.cast_assay(to_sparse=True)         -> Assay5
-a.rename_cells(new_names)            -> Assay5
+a.rename_cells(new_names)            -> Assay5           # a list, or {old: new} for some cells
 ```
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
 `counts.<level>` per level of `f`; `join_layers()` puts them back. The
 integration functions expect a split object. A split/join round trip preserves
 column order — that was a real defect once, and is now a pinned anchor.
+
+`set_layer_data` without names keeps the cells and features of the layer it replaces
+when the value fits them, and otherwise takes one spanning every cell or feature.
+Any other size raises `ValueError` and changes nothing.
+Pass `cell_names=` when the value's columns come from another layer, whose order may
+differ: `normalize_data`, `scale_data` and `sctransform` do.
+Read `a.layers[name]` with `a.features(name)` and `a.cells(name)`, never with the
+assay's own lists: `scale.data` holds the variable features by rank.
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
@@ -203,8 +211,10 @@ slim = truecell.diet_truecell(obj, layers="counts", dimreducs="pca")
 ```
 
 Keeps chosen assays / layers / features / reductions / graphs and drops the
-rest. Returns a **new** object and leaves the input alone; the surviving layers
-are *shared*, not copied, so it frees memory rather than doubling it.
+rest. Returns a **new** object and leaves the input alone; the surviving matrices
+are *shared*, not copied, so it frees memory rather than doubling it. Running any
+truecell function on the copy is safe. Writing into a matrix yourself
+(`slim.reductions["pca"].cell_embeddings[0, 0] = 1`) changes both.
 
 **`dimreducs` and `graphs` are keep-LISTS.** `diet_truecell(obj)` with no
 arguments deletes **every** reduction and graph — that is Seurat's behaviour,

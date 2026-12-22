@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Union
@@ -25,6 +26,7 @@ from typing import Optional, Union
 import numpy as np
 import pandas as pd
 
+from .._utils import detached
 from .centroids import Centroids
 from .fov import FOV
 from .molecules import Molecules
@@ -237,8 +239,11 @@ class VisiumV2(FOV):
             return None
         return float(self.scale_factors.spot) / 2.0
 
-    def rename_cells(self, new_names: list[str]) -> "VisiumV2":
-        return self._with(super().rename_cells(new_names))
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "VisiumV2":
+        out = self._with(super().rename_cells(new_names))
+        out.image = detached(self.image)
+        out.scale_factors = detached(self.scale_factors)
+        return out
 
     def subset(self, cells: list[str]) -> "VisiumV2":
         return self._with(super().subset(cells))

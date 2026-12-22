@@ -76,8 +76,8 @@ def test_a_layerless_assay5_says_so(getter):
 
 @pytest.mark.parametrize("getter", [_get_layer, _get_data_matrix])
 def test_a_populated_assay5_still_resolves_without_a_named_layer(getter):
-    # The guard sits after the data/counts search, so it must not intercept the
-    # ordinary path — nor the third case, a layer under neither of those names.
+    # `data` when no layer is named, and only `data`: neither getter hands back
+    # whatever other layer there is (#289).
     mat = sp.csc_matrix(np.array([[1.0, 2.0]]))
     both = Assay5(
         layers={"counts": mat, "data": mat * 2},
@@ -88,10 +88,5 @@ def test_a_populated_assay5_still_resolves_without_a_named_layer(getter):
     odd = Assay5(
         layers={"scale.data": mat}, feature_names=["g1"], cell_names=["c1", "c2"],
     )
-    if getter is _get_data_matrix:
-        # A plot with no layer named reads `data`, or `counts` with a warning,
-        # as Seurat's FetchData; it no longer draws whatever layer is default.
-        with pytest.raises(ValueError, match="needs the 'data' layer"):
-            getter(odd, None)
-    else:
-        assert (getter(odd, None).toarray() == mat.toarray()).all()
+    with pytest.raises(ValueError, match="needs the 'data' layer"):
+        getter(odd, None)

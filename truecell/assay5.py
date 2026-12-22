@@ -4,15 +4,19 @@ import os
 import re
 import warnings
 from abc import ABC
+from collections.abc import Mapping
 from typing import Optional, Self, Union
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import positions
 from ._sparse import as_dense
 from ._utils import (
     count_detected,
+    detached,
+    names_from_mapping,
     sanitize_feature_names,
     validate_cell_names,
     validate_feature_names,
@@ -26,23 +30,68 @@ from .mixins import KeyMixin
 #: what users write patterns against.
 _SPLIT_SEP = "."
 
-_LAYER_MAKERS = {"counts": "create the object from the raw counts",
-                 "data": "run normalize_data() first",
-                 "scale.data": "run scale_data() first"}
+_LAYER_MAKERS = {"data": "normalize_data", "scale.data": "scale_data"}
 
 
-def missing_layer_message(layer: str, present, needed_by: str) -> str:
+def missing_layer_message(layer: str, present, needed_by: str,
+                          assay: str | None = None, remedy: str | None = None) -> str:
     """Why ``needed_by`` stops: which layer it wanted, what the assay has, and
-    what makes the missing one. Split layers (``counts.x``) are named."""
+    what makes the missing one. Split layers (``counts.x``) are named.
+
+    ``assay`` is the assay's name in the object. The advice needs it: a call without
+    ``assay=`` works on the active assay, which may be another one. ``remedy``
+    replaces the advice where a function has a better one.
+    """
     present = list(present)
     name = "scale.data" if layer == "scale_data" else layer
+    if remedy is None and name in _LAYER_MAKERS:
+        maker = _LAYER_MAKERS[name]
+        remedy = (f"run {maker}(obj, assay={assay!r}) first" if assay is not None else
+                  f"run {maker}() first, with assay= if this is not the active assay")
+    elif remedy is None:
+        remedy = ("create the object from the raw counts" if name == "counts" else
+                  "pass layer= to choose one")
     msg = (f"{needed_by} needs the {name!r} layer, which this assay does not "
-           f"have (it has {present}); {_LAYER_MAKERS.get(name, 'pass layer= to choose one')}.")
+           f"have (it has {present}); {remedy}.")
     split = [p for p in present if p.startswith(name + ".")]
     if split:
-        msg += (f" Its {name!r} is split into {split}; join them first with "
-                f"obj.assays[name] = obj.assays[name].join_layers().")
+        at = "name" if assay is None else repr(assay)
+        msg = (f"{needed_by} needs the {name!r} layer in one piece. Its {name!r} is split "
+               f"into {split}; join them first with "
+               f"obj.assays[{at}] = obj.assays[{at}].join_layers().")
     return msg
+
+
+def read_layer(assay_obj, layer: str | None, needed_by: str,
+               assay: str | None = None, remedy: str | None = None):
+    """``(name, matrix)`` of one layer of a v3 or v5 assay, ``data`` when none is
+    named. A layer the assay lacks is a ``ValueError``
+    (:func:`missing_layer_message`, which takes ``assay`` and ``remedy``), never
+    another layer in its place (#289).
+
+    ``scale_data`` and ``scale.data`` are the same layer. A v3 assay with
+    ``counts`` and an empty ``data`` gives its counts as ``data``: Seurat's
+    ``CreateAssayObject`` starts ``data`` as a copy of them, so there is nothing
+    missing in R.
+    """
+    from ._sparse import is_matrix_empty
+
+    layer = "scale.data" if layer == "scale_data" else layer or "data"
+    if isinstance(assay_obj, Assay5):
+        layers = assay_obj.layers
+        if layer == "scale.data" and layer not in layers and "scale_data" in layers:
+            layer = "scale_data"
+    else:
+        slots = {"counts": assay_obj.counts, "data": assay_obj.data,
+                 "scale.data": assay_obj.scale_data}
+        layers = {name: mat for name, mat in slots.items() if not is_matrix_empty(mat)}
+        if layer == "data" and "data" not in layers and "counts" in layers:
+            return "data", layers["counts"]
+    if not layers:
+        raise ValueError("No layers available.")
+    if layer not in layers:
+        raise ValueError(missing_layer_message(layer, layers, needed_by, assay, remedy))
+    return layer, layers[layer]
 
 
 class StdAssay(KeyMixin, ABC):
@@ -164,12 +213,11 @@ class StdAssay(KeyMixin, ABC):
                 f"{len(lc)} cell names were supplied."
             )
 
+        feat_set = set(lf)
+        cell_set = set(lc)
         self.layers[name] = mat
         self._layer_features[name] = lf
         self._layer_cells[name] = lc
-
-        feat_set = set(lf)
-        cell_set = set(lc)
         self._features[name] = np.array(
             [f in feat_set for f in self._all_feature_names], dtype=bool
         )
@@ -264,14 +312,19 @@ class StdAssay(KeyMixin, ABC):
         ``feature_names`` / ``cell_names`` declare which features / cells the
         matrix spans, so a layer may legitimately cover only a subset (e.g.
         scale.data over the variable features). When replacing an existing
-        layer without supplying names, the previous span is reused.
+        layer without supplying names, the previous span is reused if the value
+        fits it; a value with a column per assay cell (or a row per assay
+        feature) spans them all, as in Seurat's ``LayerData<-``. Any other size
+        is refused, and a refused value leaves the assay as it was. The layer
+        keeps its place among the layers.
         """
         if layer in self.layers:
             if feature_names is None:
-                feature_names = self._layer_features.get(layer)
+                feature_names = _names_for(
+                    value.shape[0], self._layer_features.get(layer), self._all_feature_names)
             if cell_names is None:
-                cell_names = self._layer_cells.get(layer)
-            del self.layers[layer]
+                cell_names = _names_for(
+                    value.shape[1], self._layer_cells.get(layer), self._all_cell_names)
         self._add_layer(layer, value, feature_names=feature_names, cell_names=cell_names)
 
     # ------------------------------------------------------------------
@@ -371,10 +424,14 @@ class StdAssay(KeyMixin, ABC):
                         else np.hstack(mats))
 
             # Column j of `combined` belongs to concat_cells[j]; put them back
-            # into the assay's order.
+            # into the assay's order. A cell in several parts (one of them
+            # replaced by a layer over more cells) takes the first part's
+            # values, as in JoinLayers.
             concat_cells = [c for p in parts
                             for c in self._layer_cells.get(p, self._all_cell_names)]
-            position = {c: j for j, c in enumerate(concat_cells)}
+            position: dict[str, int] = {}
+            for j, c in enumerate(concat_cells):
+                position.setdefault(c, j)
             ordered = [c for c in self._all_cell_names if c in position]
             combined = combined[:, [position[c] for c in ordered]]
 
@@ -399,9 +456,13 @@ class StdAssay(KeyMixin, ABC):
         if len(f) != mat.shape[1]:
             raise ValueError("f must have one entry per cell.")
 
+        # `f` follows the assay's cells, as in Seurat, whatever the layer's order.
+        held = set(self.cells(layer))
+        order = positions(self.cells(layer), [c for c in self._all_cell_names if c in held],
+                          f"Layer {layer!r}")
         groups: dict[str, list[int]] = {}
         for i, g in enumerate(f):
-            groups.setdefault(str(g), []).append(i)
+            groups.setdefault(str(g), []).append(i if order is None else order[i])
 
         new_obj = self._copy()
         base_feats = list(new_obj._layer_features.get(layer, new_obj._all_feature_names))
@@ -508,17 +569,24 @@ class StdAssay(KeyMixin, ABC):
     # Cell renaming
     # ------------------------------------------------------------------
 
-    def rename_cells(self, new_names: list[str]) -> Self:
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> Self:
         """A copy with ``new_names[i]`` for the i-th cell, in every layer.
+
+        ``new_names`` may be a mapping ``{old: new}`` instead, which leaves the
+        cells it does not name as they are.
 
         Each layer keeps its own cell list (one may hold only some cells, in
         its own order), so each is renamed through the old-to-new mapping, and
-        so are the cell tables of the SCT models.
+        so are the cell tables of the SCT models. The copy shares nothing with
+        this assay but the store of a :class:`~truecell.lazy.LazyMatrix` layer.
         """
+        if isinstance(new_names, Mapping):
+            new_names = names_from_mapping(self._all_cell_names, new_names)
         if len(new_names) != len(self._all_cell_names):
             raise ValueError("new_names must match the number of cells.")
         mapping = dict(zip(self._all_cell_names, new_names))
         obj = self._copy()
+        obj.misc = detached(self.misc)
         obj._all_cell_names = list(new_names)
         obj._layer_cells = {
             layer: [mapping.get(c, c) for c in cells]
@@ -683,6 +751,9 @@ class StdAssay(KeyMixin, ABC):
     def calc_n(self, stored_entries: bool | None = None) -> "pd.DataFrame":
         """nCount and nFeature per cell from the default layer.
 
+        The rows are the cells that layer holds, in the assay's order, as in
+        Seurat's ``.CalcN``.
+
         ``stored_entries`` is passed to :func:`truecell._utils.calc_n`: by
         default nFeature counts entries > 0 for an in-memory layer and stored
         entries for a :class:`~truecell.lazy.LazyMatrix`, as Seurat 6.0.1 does
@@ -698,10 +769,12 @@ class StdAssay(KeyMixin, ABC):
             )
         mat = self.layers[default]
         ncount, nfeature = _calc_n(mat, stored_entries=stored_entries)
-        return pd.DataFrame(
-            {"nCount": ncount, "nFeature": nfeature},
-            index=self._all_cell_names,
-        )
+        cells = self.cells(default)
+        out = pd.DataFrame({"nCount": ncount, "nFeature": nfeature}, index=cells)
+        if cells == self._all_cell_names:
+            return out
+        held = set(cells)
+        return out.loc[[c for c in self._all_cell_names if c in held]]
 
     # ------------------------------------------------------------------
     # Copy helper
@@ -749,6 +822,15 @@ class StdAssay(KeyMixin, ABC):
             f"  Layers: {layer_names}\n"
             f"  Default layer: {self.default_layer!r}"
         )
+
+
+def _names_for(size: int, held: list[str] | None, every: list[str]) -> list[str]:
+    """The names of ``size`` unnamed rows or columns replacing a layer's: the ones
+    the layer ``held`` when they fit, else ``every`` one of the assay's, else
+    ``held`` again, for the error to name."""
+    if held is None or (len(held) != size and len(every) == size):
+        return every
+    return held
 
 
 def _rename_model_cells(model, mapping: dict):

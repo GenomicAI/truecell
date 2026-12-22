@@ -150,7 +150,8 @@ Parameters worth knowing:
   **R's `clara` is architecture-dependent** — different answers on arm64 and
   x86_64. truecell targets IEEE/x86_64 semantics on purpose.
 - `normalize=False` uses the assay's existing `data` layer instead of
-  CLR-normalizing internally — for when you have already normalized.
+  CLR-normalizing internally — for when you have already normalized. It stops when
+  there is no `data`. `hto_demux` needs `counts` either way, for the background fit.
 - `positive_quantile` up → stricter → more `Negative`, fewer doublets called.
 
 Then filter:

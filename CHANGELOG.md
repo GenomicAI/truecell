@@ -376,6 +376,113 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Nothing run on `diet_truecell`'s copy changes its input** (#257), as with Seurat's
+  `DietSeurat`. The two held the same reductions, graphs, neighbors, images, command
+  log, identities, SCT model tables and nested `misc` and `tools` values. So
+  `jack_straw` and `score_jackstraw` on the copy wrote their p-values into the input,
+  the `set_misc`, `set_key`, `set_default_assay` and `set_loadings` generics changed the
+  input's reductions and graphs, and `hto_demux`, `multiseq_demux`, `calc_perturb_sig`
+  and `run_mixscape` rewrote the records in the input's `misc`. Only the matrices are
+  shared now, to save memory: layers, embeddings, loadings, graphs, images and arrays
+  kept in `misc` or `tools`.
+- **`rename_cells` renames in Seurat's other ways, and its copy is independent**
+  (#240), checked against SeuratObject 5.4.0's `RenameCells`.
+  - `rename_cells(add_cell_id="P")` prefixes every name (`P_c1`), and a mapping
+    `{old: new}` renames only the cells it names. A list as long as the active assay,
+    when that assay holds only some of the cells, renames those.
+  - `generics.rename_cells` works on an `Assay5` and on images (`FOV`, `VisiumV2`,
+    `Centroids`, `Segmentation`), where it raised `NotImplementedError`. There and on
+    a v3 assay or a reduction it takes a mapping too.
+  - An image makes repeated new names unique as R's `make.unique` does (`a`, `a.1`); it
+    kept them repeated. A `Truecell` object still refuses them.
+  - The renamed object shares nothing with its input that can be changed in place.
+    Graph matrices, a v3 assay's `counts` and `data`, SCT model tables, JackStraw
+    results, the tissue image and nested `misc` and `tools` values were the same
+    objects in both. Only a layer on disk and a neighbour search index stay shared.
+- **Functions that read a layer find its cells and genes by name** (#250). With `counts`
+  or `data` stored in another order than the assay's, these gave cells or genes each
+  other's values: `percentage_feature_set`, `calc_n`, `find_variable_features`,
+  `hto_demux`, `multiseq_demux`, `leverage_score`, `sketch_data`, `project_data`,
+  `find_transfer_anchors`, `split_layers`, `as_anndata` and `variable_feature_plot` with
+  no statistics stored. `add_module_score` and `jack_straw` drew other random genes or
+  shuffles for the same seed.
+  - **`as_anndata` could mislabel genes in an ordinary object too.** `scale_data` stores
+    the variable features by rank, so with every gene variable (or all of them scaled in
+    another order) the `scale.data` layer and the PCA loadings went under the wrong
+    genes of `var`. A graph over the cells in another order is reordered as well.
+  - `calc_n` and `percentage_feature_set` accept a layer over some of the cells, as
+    Seurat does; `find_variable_features` one over some of the genes.
+  - `add_module_score(layer="scale.data")` draws its controls from the genes in the
+    assay's order, as Seurat does, so its scores move slightly.
+  - `find_transfer_anchors` refuses a reference or query whose active assay holds only
+    some of the object's cells. It gave cells other cells' labels unless the missing
+    ones came last. Seurat runs; subset the object to the assay's cells first.
+- **A layer computed from another keeps the right cell names** (#250). When a v5
+  assay's layers held the cells in different orders, `normalize_data` (all three
+  methods) stored the new values under the old `data` layer's order, so cells got each
+  other's values. `scale_data`, `sctransform`, `prep_sct_find_markers` and
+  `integrate_data` had the same fault, and genes in another order were mixed up too.
+  - The new layer now takes the cells and features of the layer it was computed from,
+    as Seurat 6.0.1's `NormalizeData` and `ScaleData` do, also when that layer holds
+    only some of them.
+  - An assay whose layers all follow the assay's order gives the same results as before.
+- **`Assay5.set_layer_data` can replace a layer over some cells by one over every
+  cell** (#250), checked against SeuratObject 5.4.0's `LayerData<-`.
+  - Given no cell names it kept the old layer's cells, so for a layer from
+    `split_layers` a value over every cell was refused ("Layer 'counts.x' has 6
+    columns but 3 cell names were supplied"). It now takes every cell. The same goes
+    for a layer over some features, such as `scale.data`. A value that fits the old
+    layer still keeps its cells, where Seurat would label it with the assay's first
+    ones.
+  - A refused value removed the layer but left its cells listed. It now changes
+    nothing.
+  - A replaced layer keeps its place, as in Seurat. It moved to the end, so replacing
+    `counts` in an assay with `data` made `data` the default layer.
+  - `join_layers` takes the first layer's values for a cell that is in several of the
+    layers joined, as `JoinLayers` does; it took the last one's.
+- **Mixscape reads the right genes from a v3 assay's `scale.data` (#296).**
+  `scale.data` holds only the genes that were scaled, in their own order, but
+  `calc_perturb_sig(layer="scale.data")` took its rows by position in the assay's
+  gene list. It gave other genes' values without an error, or an `IndexError`.
+  `run_mixscape` and `mixscape_lda` did the same for DE genes the signature lacks.
+  The signature now equals Seurat's on v3 and v5 assays alike. A layer name the assay
+  does not have gave the `data` signature on v3 and a `KeyError` on v5; it is now the
+  `ValueError` of #289.
+- **BREAKING: module scores, HTO demultiplexing, GLM-PCA and plots no longer read
+  another layer when the one they need is missing (#289).** Except for the plots,
+  they did so without a word. Each now raises a `ValueError` that names what stopped,
+  the layer, what the assay has and what makes the layer, except where Seurat 6.0.1
+  warns and goes on.
+  - `add_module_score` and `cell_cycle_scoring` scored `counts` on an object never
+    normalised, and `data` when `layer=` named a layer that was not there. On a v3
+    assay `layer="scale.data"` gave the `data` scores even when it was there.
+  - `hto_demux` with no `counts` fitted the background to `data` and called no
+    doublets. With `normalize=False` and no `data`, it and `multiseq_demux`
+    normalised the counts anyway. `multiseq_demux(normalize=False)` needs only `data`,
+    as Seurat's does.
+  - `glm_pca` with no `counts` was fitted to `data`.
+  - Plots with no `layer=` drew `counts` when there was no `data`, with a warning.
+    `feature_plot`, `ridge_plot`, `feature_scatter` and `spatial_feature_plot` now
+    stop, as Seurat's do when there is no `scale.data` either; with one, Seurat's draw
+    it without a word, and truecell stops on purpose. `variable_feature_plot` with no
+    stored statistics stops too. `vln_plot`, `dot_plot` and `image_feature_plot` still
+    warn, once and in Seurat's words, and read `scale.data` if there is one, else
+    `counts`.
+  - Split `data` layers (`data.x`, `data.y`) stop with a message that says how to join
+    them; `counts` was scored or drawn in their place. Seurat scores and plots them as
+    they are.
+  - On a v3 assay, `find_variable_features`, `scale_data` and
+    `find_spatially_variable_features` read `data` for any layer name they did not
+    know, and `normalize_data` with no `counts` replaced `data` by an empty matrix.
+    On a v5 assay the preprocessing functions raised a bare `KeyError`; it is now
+    this `ValueError`.
+
+  The message gives the call that makes the layer, with the assay's name in it
+  (`normalize_data(obj, assay="HTO")`): without it the call works on the active assay.
+  Pass `layer="counts"` to score or draw raw counts on purpose. A v3 assay made from
+  counts still runs as before, since Seurat's `CreateAssayObject` copies counts to
+  `data`. `find_markers` (#181) and `average_expression` / `aggregate_expression`
+  (#212) were fixed before this.
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's
@@ -1035,9 +1142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy rewrote the input's SCT models, so correcting the input afterwards was
   skipped. The copy now has its own feature table, variable-feature list, name
   lists and layer maps, and `prep_sct_find_markers` copies a model before it
-  updates it. The matrices are still shared, as documented. The copy still
-  shares its reductions, graphs, images and nested `misc` with the input
-  (#257); Seurat's `DietSeurat` shares nothing.
+  updates it. The matrices are still shared, as documented. The reductions,
+  graphs, images and nested `misc` followed in #257.
 - **`scale_data` clipped the negative tail.** It ended with
   `np.clip(x, -scale_max, scale_max)`; every ScaleData path in Seurat 6.0.1
   (dense, sparse, the `min.cells.to.block` block path, `do.scale = FALSE`,
@@ -1458,8 +1564,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `leverage_score` and `sketch_data` with no `data`, or given a `layer=` the
     assay lacks, scored the cells on another layer.
 
-  A plot with no `layer=` still reads `data`, or `counts` with a warning when
-  there is no `data`, as Seurat's FetchData does. `dot_plot`'s `layer` now
+  A plot with no `layer=` reads `data`; what each does when there is none is under
+  #289, above. `dot_plot`'s `layer` now
   defaults to `None` for this reason: Seurat's `DotPlot` has no `layer`
   argument. `layer="scale_data"`, the v3 slot's spelling, now also works on v5
   assays. Scripts that relied on a fallback must call `scale_data`,

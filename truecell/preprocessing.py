@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import layer_names
 from .command import log_truecell_command
 from .lazy import is_lazy
 
@@ -56,35 +57,32 @@ def _get_assay(seurat, assay: Optional[str]):
     return seurat.assays[assay or seurat.active_assay]
 
 
-def _get_layer(assay_obj, layer: Optional[str]):
-    """Get a data matrix from an assay (Assay or Assay5)."""
+def _get_layer(assay_obj, layer: Optional[str], needed_by: str = "This call",
+               assay: str | None = None):
+    """One layer's matrix (Assay or Assay5); a missing one is an error naming
+    ``needed_by``. A v3 assay used to give ``data`` for any name it did not know
+    (#289)."""
+    from .assay5 import read_layer
+
+    return read_layer(assay_obj, layer, needed_by, assay)[1]
+
+
+def _set_layer(assay_obj, layer: str, value, features: Optional[list[str]] = None,
+               like: str | None = None) -> None:
+    """Store a data matrix in an assay.
+
+    ``like`` names the layer ``value`` was computed from, whose cells and
+    features (in its own order) then name the new layer's. Without them a layer
+    that already exists keeps its old names, which may be in another order.
+    """
     from .assay5 import Assay5
 
     if isinstance(assay_obj, Assay5):
-        if layer is None:
-            for candidate in ("data", "counts"):
-                if candidate in assay_obj.layers:
-                    return assay_obj.layers[candidate]
-            default = assay_obj.default_layer
-            if default is None:
-                raise ValueError("No layers available.")
-            return assay_obj.layers[default]
-        return assay_obj.layers[layer]
-    else:
-        if layer == "counts":
-            return assay_obj.counts
-        elif layer == "scale_data" or layer == "scale.data":
-            return assay_obj.scale_data
-        else:
-            return assay_obj.data
-
-
-def _set_layer(assay_obj, layer: str, value, features: Optional[list[str]] = None) -> None:
-    """Store a data matrix in an assay."""
-    from .assay5 import Assay5
-
-    if isinstance(assay_obj, Assay5):
-        assay_obj.set_layer_data(layer, value, feature_names=features)
+        cells = None
+        if like is not None:
+            cells = assay_obj.cells(like)
+            features = assay_obj.features(like) if features is None else features
+        assay_obj.set_layer_data(layer, value, cell_names=cells, feature_names=features)
     elif layer == "counts":
         assay_obj.counts = value
     elif layer in ("scale_data", "scale.data"):
@@ -110,13 +108,9 @@ def percentage_feature_set(
     Modifies seurat.meta_data in-place.
     """
     assay_obj = _get_assay(seurat, assay)
-    mat = _get_layer(assay_obj, layer)
+    mat = _get_layer(assay_obj, layer, "percentage_feature_set", assay or seurat.active_assay)
 
-    from .assay5 import Assay5
-    if isinstance(assay_obj, Assay5):
-        feature_names = assay_obj._all_feature_names
-    else:
-        feature_names = assay_obj._feature_names
+    feature_names, layer_cells = layer_names(assay_obj, layer)
 
     # Find matching features
     rx = re.compile(pattern)
@@ -140,13 +134,9 @@ def percentage_feature_set(
     if col_name is None:
         col_name = "percent.mt" if re.search(r"mt|mito", pattern, re.I) else "percent_feature"
 
-    cells = seurat.cell_names()
-    if isinstance(assay_obj, Assay5):
-        cell_list = assay_obj._all_cell_names
-    else:
-        cell_list = assay_obj._cell_names
-
-    seurat.meta_data[col_name] = pd.Series(pct, index=cell_list).reindex(cells).values
+    # A cell the layer lacks gets NaN, as Seurat's AddMetaData gives it NA.
+    seurat.meta_data[col_name] = (
+        pd.Series(pct, index=layer_cells).reindex(seurat.cell_names()).values)
 
 
 # ------------------------------------------------------------------
@@ -176,7 +166,7 @@ def normalize_data(
     """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
-    counts = _get_layer(assay_obj, "counts")
+    counts = _get_layer(assay_obj, "counts", "normalize_data", assay_name)
 
     if normalization_method == "LogNormalize":
         normed = _log_normalize(counts, scale_factor)
@@ -187,7 +177,7 @@ def normalize_data(
     else:
         raise ValueError(f"Unknown normalization_method: {normalization_method!r}")
 
-    _set_layer(assay_obj, "data", normed)
+    _set_layer(assay_obj, "data", normed, like="counts")
     log_truecell_command(
         seurat, "NormalizeData", assay=assay or seurat.active_assay,
         params={"normalization_method": normalization_method,
@@ -411,8 +401,9 @@ def find_variable_features(
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
 
+    read = layer
     if layer is not None:
-        data = _get_layer(assay_obj, layer)
+        data = _get_layer(assay_obj, layer, "find_variable_features", assay_name)
     else:
         from .assay5 import Assay5, missing_layer_message
         from ._sparse import is_matrix_empty
@@ -423,7 +414,7 @@ def find_variable_features(
         # (700 of 2,000 in common on PBMC 3k), and Seurat warns and selects
         # none there. On a v3 assay Seurat's vst warns and uses `data`, so
         # that one fallback stays, with Seurat's warning.
-        wanted = "counts" if selection_method == "vst" else "data"
+        read = wanted = "counts" if selection_method == "vst" else "data"
         if isinstance(assay_obj, Assay5):
             data = assay_obj.layers.get(wanted)
             present = list(assay_obj.layers)
@@ -435,10 +426,12 @@ def find_variable_features(
                 warnings.warn("selection.method set to 'vst' but count slot is empty; "
                               "will use data slot instead", UserWarning, stacklevel=2)
                 data = assay_obj.data
+            elif data is None and "counts" in present:
+                data = assay_obj.counts  # CreateAssayObject starts `data` as a copy
         if data is None:
             msg = missing_layer_message(
                 wanted, present,
-                f"find_variable_features(selection_method={selection_method!r})")
+                f"find_variable_features(selection_method={selection_method!r})", assay_name)
             if isinstance(assay_obj, Assay5) and not any(
                     p.startswith(wanted + ".") for p in present):
                 msg += " Seurat selects no features here."
@@ -478,11 +471,8 @@ def find_variable_features(
         raise ValueError(f"Unknown selection_method: {selection_method!r}")
 
     from .assay5 import Assay5
-    if isinstance(assay_obj, Assay5):
-        feature_names = assay_obj._all_feature_names
-    else:
-        feature_names = assay_obj._feature_names
-
+    assert read is not None
+    feature_names = layer_names(assay_obj, read)[0]
     hvg_names = [feature_names[i] for i in hvg_indices]
 
     # Store results
@@ -493,6 +483,11 @@ def find_variable_features(
             index=feature_names,
         )
         hvf_df.loc[hvg_names, "highly_variable"] = True
+        # The table's rows are the assay's features. One the layer lacks has no
+        # statistics and is not variable.
+        if feature_names != assay_obj.features():
+            hvf_df = hvf_df.reindex(assay_obj.features())
+            hvf_df["highly_variable"] = hvf_df["highly_variable"].eq(True)
         # Retire the other method's columns. SeuratObject can keep both — it
         # namespaces them by method and layer (`vf_vst_counts_mean`) and
         # `HVFInfo(method = )` picks — but truecell's meta_data *is* the
@@ -1034,12 +1029,11 @@ def scale_data(
 
     from .assay5 import Assay5
 
-    if isinstance(assay_obj, Assay5):
-        all_features = assay_obj._all_feature_names
-        feat_idx_map = {f: i for i, f in enumerate(all_features)}
-    else:
-        all_features = assay_obj._feature_names
-        feat_idx_map = {f: i for i, f in enumerate(all_features)}
+    # The rows of `layer`, which on a v5 assay may hold some of the assay's
+    # features, or all of them in another order.
+    all_features = (assay_obj.features(layer) if isinstance(assay_obj, Assay5)
+                    else assay_obj._feature_names)
+    feat_idx_map = {f: i for i, f in enumerate(all_features)}
 
     # Select features to scale
     if features is None:
@@ -1052,7 +1046,7 @@ def scale_data(
     features_present = [all_features[i] for i in feat_idx]
 
     # Get log-normalized data for the selected features (features × cells)
-    data = _get_layer(assay_obj, layer)
+    data = _get_layer(assay_obj, layer, "scale_data", assay or seurat.active_assay)
     if sp.issparse(data) or is_lazy(data):
         # Subset first, densify second -- on a lazy layer the reverse would
         # read the whole store off disk to keep a few thousand rows of it.
@@ -1071,10 +1065,9 @@ def scale_data(
     sub = _scale_rows(sub, do_center=do_center, do_scale=do_scale, scale_max=scale_max)
 
     # Store scaled data
-    scaled_sparse = sp.csc_matrix(sub)
     if isinstance(assay_obj, Assay5):
         # Add/replace scale.data layer; update internal cell/feature maps
-        assay_obj.set_layer_data("scale.data", scaled_sparse, feature_names=features_present)
+        _set_layer(assay_obj, "scale.data", sp.csc_matrix(sub), features_present, like=layer)
         # Store which features are scaled (needed for PCA)
         assay_obj._scaled_features = features_present
     else:

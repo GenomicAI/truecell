@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from .._layers import in_order, layer_names
+
 if TYPE_CHECKING:
     # `truecell.truecell` pulls in the assay and reduction stack, which this module
     # is itself imported from — hence the deferred import inside `from_anndata`.
@@ -103,11 +105,24 @@ def as_anndata(
         var_df = assay_obj.meta_features.copy()
         feature_names = assay_obj._feature_names
 
+    # Row for row with obs_names and var_names: a layer may hold the cells or the
+    # features in another order, as scale.data holds the variable features by rank.
+    def ordered(layer_name, mat):
+        held = layer_names(assay_obj, layer_name)
+        if mat.shape != (len(feature_names), len(cells)):
+            return mat
+        return in_order(mat, held, features=feature_names, cells=cells,
+                        what=f"Layer {layer_name!r} of assay {assay_name!r}")
+
     if X is None:
         X = sp.csc_matrix((len(feature_names), len(cells)))
+    elif isinstance(assay_obj, StdAssay):
+        X = ordered(default_layer, X)
+    else:
+        X = ordered("data", X)
 
     # anndata wants obs × var (cells × features), so transpose
-    X_t = X.T if sp.issparse(X) else X.T
+    X_t = X.T
 
     # ---- obs ----
     obs = seurat.meta_data.copy()
@@ -129,7 +144,7 @@ def as_anndata(
         if mat.shape[0] != len(feature_names):
             narrow[layer_name] = mat.shape[0]
             continue
-        layers_out[layer_name] = mat.T if sp.issparse(mat) else mat.T
+        layers_out[layer_name] = ordered(layer_name, mat).T
     if narrow:
         held = ", ".join(f"{name!r} ({n} features)" for name, n in narrow.items())
         warnings.warn(
@@ -157,12 +172,19 @@ def as_anndata(
     varm = {}
     for red_name, dr in seurat.reductions.items():
         if dr.feature_loadings.shape[0] == len(feature_names):
-            varm[red_name.upper() + "s"] = dr.feature_loadings
+            loadings = dr.feature_loadings
+            named = dr.features()
+            if named and set(named) != set(feature_names):
+                continue  # as many features, but another assay's
+            varm[red_name.upper() + "s"] = loadings if not named else in_order(
+                loadings, (named, []), features=feature_names)
 
     # ---- obsp ----
     obsp = {}
     for g_name, g in seurat.graphs.items():
-        obsp[g_name] = g._matrix
+        obsp[g_name] = (in_order(g._matrix, (g.cells(), g.cells()), features=cells, cells=cells,
+                                 what=f"Graph {g_name!r}")
+                        if len(g.cells()) == len(cells) else g._matrix)
 
     # ---- uns ----
     uns = dict(seurat.misc)
