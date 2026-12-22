@@ -98,6 +98,7 @@ a.default_layer                      # property
 a.key                                # property, e.g. "rna_"; "" until stored without one:
                                      # obj.assays["ADT"] = a makes it "adt_". One per object:
                                      # a key an assay or reduction has already is changed, with a warning
+                                     # (when stored; setting a.key later is not checked)
 a.calc_n(stored_entries=None)        -> pd.DataFrame     # nCount / nFeature
 a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()

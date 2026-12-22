@@ -118,3 +118,41 @@ def test_a_pickle_from_before_opens():
 def test_an_assay_named_with_dots():
     """v3 stopped on the key made from such a name, and v5 kept one that is not valid."""
     assert _keys(_obj("my.RNA")) == {"my.RNA": "myrna_"}
+
+
+@pytest.mark.parametrize("name", ["\u86cb\u767d", "\u00e9", "...", "_"])
+def test_a_name_with_no_ascii_letter_or_digit(name):
+    """Seurat's key is made of character codes or random letters; this one is fixed."""
+    assert _keys(_obj(name)) == {name: "x_"}
+    obj = _obj()
+    obj.assays[name] = _assay("p")
+    obj.assays[name + "-"] = _assay("q")
+    with pytest.warns(UserWarning, match="Key 'rna_' taken, using 'xx3_' instead"):
+        obj.assays[name + "+"] = _assay("r", key="rna_")
+    assert list(_keys(obj).values()) == ["rna_", "x_", "xx2_", "xx3_"]
+
+
+@pytest.mark.parametrize("put", [
+    lambda obj, held: obj.misc.update(ref=held),
+    lambda obj, held: obj.tools.update(ref={"deep": [held]}),
+    lambda obj, held: obj.misc.update(ref=held.assays)])
+def test_diet_with_an_object_inside(put):
+    obj, held = _obj(), _obj("ADT")
+    put(obj, held)
+    slim = tc.diet_truecell(obj)
+    ref = slim.misc.get("ref") or slim.tools["ref"]["deep"][0]
+    assays = getattr(ref, "assays", ref)
+    assert assays["ADT"].key == "adt_" and assays["ADT"] is not held.assays["ADT"]
+
+
+def test_a_sketch_does_not_take_a_key_in_use():
+    rng = np.random.default_rng(0)
+    obj = tc.create_truecell_object(rng.poisson(3.0, (30, 60)).astype(float),
+                                    feature_names=[f"g{i}" for i in range(30)],
+                                    cell_names=[f"c{i}" for i in range(60)],
+                                    min_cells=0, min_features=0)
+    tc.normalize_data(obj)
+    obj.assays["other"] = tc.create_assay5_object(
+        np.ones((2, 60)), feature_names=["p1", "p2"], cell_names=obj.cell_names(), key="sketch_")
+    keys = _keys(tc.sketch_data(obj, ncells=20, method="Uniform"))
+    assert keys == {"other": "sketch_", "sketch": "sketchx2_"}

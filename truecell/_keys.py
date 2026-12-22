@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -12,8 +13,15 @@ _PACKAGE = os.path.join(os.path.dirname(__file__), "")
 
 
 def key_from_name(name: str) -> str:
-    """The key made from ``name``: ``"ADT"`` gives ``adt_`` and ``"10x"`` ``x10x_``."""
-    key = update_key(str(name).lower())
+    """The key made from ``name``: ``"ADT"`` gives ``adt_`` and ``"10x"`` ``x10x_``.
+
+    A name with no ASCII letter or digit gives ``x_``. SeuratObject writes such letters
+    as their codes or draws random ones, by the locale.
+    """
+    name = str(name).lower()
+    if not re.search("[a-z0-9]", name):
+        return "x_"
+    key = update_key(name)
     return key if key[0].isalpha() else f"x{key}"
 
 
@@ -42,6 +50,7 @@ class AssayDict(dict):
 
     An assay made without a key gets it from the name it is stored under. One whose key
     is taken is copied first, as it may be another object's or stored here already.
+    Setting ``assay.key`` on a stored assay is not checked.
     """
 
     __slots__ = ("reductions",)

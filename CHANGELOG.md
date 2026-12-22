@@ -219,7 +219,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with Seurat's warning, "Key 'rna_' taken, using 'hto_' instead". `create_assay_object`
   and `create_assay5_object` have `key=""` where they had `key="rna_"`; a key you pass is
   kept. `create_truecell_object(assay="my.RNA")` gives `myrna_`, where a v3 assay
-  stopped and a v5 one had a key that is not valid.
+  stopped and a v5 one had a key that is not valid. A name with no ASCII letter or digit
+  gives `x_`, where Seurat's key depends on the locale or is random.
 - **The tutorials publish exact-search comparisons beside the default ones (#408).**
   Seurat's default neighbour search is approximate and truecell's is exact. With both
   exact, truecell's CCA and RPCA clusters on ifnb are Seurat 6.0.1's, cell for cell, and
