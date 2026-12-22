@@ -135,10 +135,11 @@ def _group_means(m, how: str) -> np.ndarray:
 
 def _has_layer(assay_obj, layer: str) -> bool:
     from ._sparse import is_matrix_empty
-    from .assay5 import Assay5
+    from .assay5 import Assay5, one_part
 
     if isinstance(assay_obj, Assay5):
-        return any(name in assay_obj.layers for name in _layer_aliases(layer))
+        return (any(name in assay_obj.layers for name in _layer_aliases(layer))
+                or one_part(assay_obj, layer) is not None)
     if layer == "counts":
         return not is_matrix_empty(assay_obj.counts)
     if _is_scale_layer(layer):

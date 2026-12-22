@@ -493,8 +493,10 @@ _EXACT_NDIMS = 50
 
 def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | None = None):
     """The ``(features × cells)`` matrix to score, sparse if the layer is sparse."""
-    from .assay5 import Assay5, read_layer
+    from .assay5 import Assay5, one_part, read_layer
     from .reduction import _select_features
+
+    layer = one_part(assay_obj, layer) or layer
 
     # Which names label the layer's rows is `_layer_feature_names`'s business —
     # only `scale.data` holds a subset, and this function used to carry its own

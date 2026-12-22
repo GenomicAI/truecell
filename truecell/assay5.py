@@ -91,6 +91,7 @@ def read_layer(assay_obj, layer: str | None, needed_by: str,
             return "data", layers["counts"]
     if not layers:
         raise ValueError("No layers available.")
+    layer = one_part(assay_obj, layer) or layer
     if layer not in layers:
         raise ValueError(missing_layer_message(layer, layers, needed_by, assay, remedy))
     return layer, layers[layer]
@@ -108,6 +109,18 @@ def split_parts(assay_obj, layer: str | None) -> list[str]:
     parts = [n for n in assay_obj.layers if n.startswith(layer + _SPLIT_SEP)]
     cells = [c for p in parts for c in assay_obj.cells(p)]
     return parts if len(set(cells)) == len(cells) else []
+
+
+def one_part(assay_obj, layer: str | None) -> str | None:
+    """The one part left of a split ``layer`` when it has every cell of the assay, as
+    after a subset to one sample; else None.
+
+    Seurat reads such a part as the layer (#398). With two or more it stops.
+    """
+    parts = split_parts(assay_obj, layer)
+    if len(parts) == 1 and len(assay_obj.cells(parts[0])) == len(assay_obj.cells()):
+        return parts[0]
+    return None
 
 
 def read_joined(assay_obj, layer: str | None, needed_by: str,
@@ -306,6 +319,7 @@ class StdAssay(KeyMixin, ABC):
         the assay does not have, as :meth:`layer_data` raises."""
         if layer is None:
             return list(self._all_feature_names)
+        layer = one_part(self, layer) or layer
         if layer not in self.layers:
             raise self._no_layer(layer)
         return list(self._layer_features.get(layer, self._all_feature_names))
@@ -350,9 +364,9 @@ class StdAssay(KeyMixin, ABC):
         """The layers read when none is named: ``data`` or its parts, else the counts'."""
         if "data" in self.layers:
             return ["data"]
-        found = self.layers_list("data")
+        found = split_parts(self, "data") or self.layers_list("data")
         if not found:
-            found = self.layers_list("counts")
+            found = split_parts(self, "counts") or self.layers_list("counts")
             if found:
                 warnings.warn("data layer is not found and counts layer is used",
                               UserWarning, stacklevel=3)
@@ -370,7 +384,8 @@ class StdAssay(KeyMixin, ABC):
 
         Without ``layer`` it is ``data``, as in Seurat's ``LayerData``, whichever
         layer is the default one; an assay not yet normalized gives its counts, with
-        a warning. Of a split layer it is the first part, with a warning.
+        a warning. Of a split layer it is the first part, with a warning. A split
+        layer with one part left, over every cell, is that part (#398).
         """
         if layer is None:
             found = self._unnamed_layers()
@@ -378,6 +393,7 @@ class StdAssay(KeyMixin, ABC):
                 warnings.warn(f"The layer is split into {found}; layer_data() without "
                               f"`layer` reads {found[0]!r} only.", UserWarning, stacklevel=2)
             layer = found[0]
+        layer = one_part(self, layer) or layer
         if layer not in self.layers:
             raise self._no_layer(layer)
 

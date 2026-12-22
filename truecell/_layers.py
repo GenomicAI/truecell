@@ -13,11 +13,12 @@ from collections.abc import Sequence
 
 def layer_names(assay_obj, layer: str) -> tuple[list[str], list[str]]:
     """``(features, cells)``: the names of a layer's rows and of its columns."""
-    from .assay5 import StdAssay
+    from .assay5 import StdAssay, one_part
 
     if isinstance(assay_obj, StdAssay):
         if layer == "scale_data" and layer not in assay_obj.layers:
             layer = "scale.data"  # the v3 slot's spelling, accepted on v5 too
+        layer = one_part(assay_obj, layer) or layer
         return assay_obj.features(layer), assay_obj.cells(layer)
     return assay_obj.features(layer), assay_obj.cells()
 

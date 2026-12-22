@@ -502,6 +502,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A split layer with one part left is read as the layer (#398).** Splitting by sample
+  and subsetting to one leaves `counts.a` and `data.a`. `find_markers`,
+  `find_conserved_markers`, `sctransform`, `do_heatmap`, `leverage_score` and
+  `layer_data("data")` stopped and asked for `join_layers()`, `find_all_markers`
+  returned an empty table, and `generics.get_assay_data` stopped once there was a
+  `scale.data` layer. All now read the one part, as in Seurat, if it has every cell of
+  the assay. With two parts or more they stop as before.
+  - `prep_sct_find_markers` reads split raw counts together, as Seurat joins them.
+  - `do_heatmap`'s advice on split layers names the assay.
 - **BREAKING: a layer set whole again after a split is the one `join_layers`, `merge`,
   `as_anndata` and `calc_n` read (#394).** The parts it was split into stand beside it,
   and those four read the parts: corrected counts stored with `set_layer_data` were
