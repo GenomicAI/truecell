@@ -65,7 +65,7 @@ CASES = {
 
 
 def test_reference_is_from_seurat_6_0_1():
-    assert REFERENCE["seurat"] == "6.0.1"
+    assert REFERENCE["versions"]["Seurat"] == "6.0.1"
 
 
 def test_every_recorded_case_is_checked():

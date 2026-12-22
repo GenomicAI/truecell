@@ -1,5 +1,5 @@
-# Writes a DESeq2 reference: Seurat 5.5.1's FindMarkers(test.use = "DESeq2") and
-# DESeq2 1.52.0's intermediates, on one synthetic negative-binomial count matrix.
+# Writes a DESeq2 reference: Seurat's FindMarkers(test.use = "DESeq2") and
+# DESeq2's own intermediates, on one synthetic negative-binomial count matrix.
 #
 #   Rscript make_deseq2_reference.R <out.json>
 #
@@ -11,6 +11,8 @@
 suppressPackageStartupMessages({
   library(Seurat); library(SeuratObject); library(DESeq2); library(locfit); library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 out_path <- commandArgs(trailingOnly = TRUE)[1]
 if (is.na(out_path)) stop("usage: Rscript make_deseq2_reference.R <out.json>")
 
@@ -79,10 +81,7 @@ chk <- seu$p_val; names(chk) <- rownames(seu)
 same_p <- all.equal(unname(pv[rownames(seu)]), unname(chk), tolerance = 0)
 
 ref <- list(
-  r = paste(R.version$major, R.version$minor, sep = "."),
-  seurat = as.character(packageVersion("Seurat")),
-  deseq2 = as.character(packageVersion("DESeq2")),
-  locfit = as.character(packageVersion("locfit")),
+  versions = r_versions(c("DESeq2", "locfit")),
   genes = I(rownames(counts)), samples = I(colnames(counts)), groups = I(groups),
   counts = unname(counts),
   seurat_markers = list(gene = I(rownames(seu)), p_val = seu$p_val, avg_log2FC = seu$avg_log2FC,

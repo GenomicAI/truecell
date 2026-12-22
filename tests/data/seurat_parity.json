@@ -666,7 +666,7 @@
   },
   "Loadings<-": {
    "status": "ported",
-   "truecell": "DimReduc.loadings"
+   "truecell": "DimReduc.set_loadings"
   },
   "LocalStruct": {
    "status": "planned",

@@ -48,8 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the multimodal skill quoted 97.68 % agreement on Mixscape calls, a figure from
   before `GetMissingPerturb` was ported. All 20,729 THP-1 cells now get Seurat's call,
   as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
-  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.917, and all three are within
-  0.001 of Seurat's, as the README says.
+  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.915, and all three are within
+  0.003 of Seurat's, as the README says.
 - **Every Python example in the README, the docs, the skills and the tutorials is
   tested (#216).** `tests/test_doc_examples.py` runs each page's blocks in order on
   small synthetic data. Calls in the Scanpy, SpatialData, geopandas and shapely
@@ -57,8 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checked against the signatures instead, and so do the vignettes' blocks. The tour's
   code cells run on PBMC 3k in `tests/test_tutorial_smoke.py`, which CI's tutorial job
   selects. The examples that failed are corrected:
-  - README: `find_markers(ident_1=1)` is `ident_1="1"`, the object is created with its
-    gene and cell names, and the DESeq2 example sets the identities it compares.
+  - README: the object is created with its gene and cell names, and the DESeq2 example
+    sets the identities it compares.
   - The workflow skill computed `percent.mt` with the human pattern and then
     overwrote it with the mouse one, which is 0 in every cell of human data.
   - The differential-expression and integration skills used `...` for values that
@@ -118,7 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     in, or `"pca"`. SCTransform anchors found without one are refused, as in Seurat.
   - The model `sctransform` stores gains `residual_mean`, its clip range and its variance
     floor. A reference normalised by an older truecell needs `sctransform` again to be
-    mapped onto with `"SCT"`; results of `sctransform` are unchanged.
+    mapped onto with `"SCT"`; storing them changes no other result.
   - Anchors are the same as Seurat 6.0.1's, and scores, projections, transferred labels
     and `ref.pca` agree to 1e-7, in eight runs on the transfer bundle, the SCT ones given
     R's model parameters (`tests/test_transfer_reduction_vs_seurat.py`).
@@ -223,7 +223,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   since Seurat 6.0.1's own call does not run on umap-learn 0.5.12. The default stays an optimised layout of
   200 epochs, a deliberate difference written up in the fidelity page. In
   reduction mode `n_epochs=None` leaves it to umap-learn, as before. The
-  docstring notes the memory a graph of many components takes (#274).
+  docstring notes the memory a graph of many components takes, and that with SciPy
+  1.13 the layout of an asymmetric graph mostly does not repeat, whatever `seed` is (#274).
 
 - **BREAKING: `run_ica` runs its ICA as Seurat's `RunICA` does (#270).** It
   ran scikit-learn's `FastICA` from a random start, with 200 iterations and a
@@ -325,7 +326,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 382
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 378
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 32 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -499,6 +500,189 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `test_use="bimod"` no longer depends on the value when a group's detected
+  values are all equal (#375).** Such values have a standard deviation of 0 and truecell
+  uses 1 instead, but it compared NumPy's result with exactly 0. For three or more equal
+  values that is sometimes about 1e-16, so the likelihood became enormous: with the gene
+  in 20 and 2 of 50 cells, p was 9.2e-5 when every value was 1.5 and 1.0 when it was 1.7.
+  In other cases p came out near 0. The values themselves are now compared. P-values
+  change only for genes whose detected values, three or more, are all equal in one group
+  or over both.
+
+- **Every tutorial's `--report` can fail (part of #219).** Three of the scripts that compare
+  truecell with Seurat stopped when a number left its range. The others printed whatever
+  they measured and exited 0, also when R's output was not there.
+  - All 18 now declare a range for each number they publish (`BANDS`, 225 numbers), with
+    the reason for it, and exit with an error when one is outside its range or missing. A
+    number printed without a range is listed with the reason (`NOT_BANDED`).
+  - How many cells, genes, proteins or anchors were compared has a range too. The tables are
+    joined by name and values that are not finite are left out, so a tool that lost 1,000
+    genes, or gave no p-value for them, had the same correlations as before.
+  - A range on a number that moves with a seed comes from a sweep: 20 to 50 runs, against
+    Seurat 5.5.1 and 6.0.1. truecell's results did not change.
+  - A difference is judged beside each rank correlation of the DE tests and of the PBMC 3k
+    markers, which stay at 1 when every p-value is ten times too large.
+  - SCTransform's fitted model is judged by its differences from R's since #263 and #363:
+    theta within 1e-9, the 3,000 variable features in R's order, and the corrected counts
+    equal. On a computer whose FFT rounds otherwise than R's the report can stop there; the
+    range's reason says so.
+  - The eight tutorials that run and compare in one go take `--report` too, which makes the
+    comparison with R required. Without it they still run before R has, but a number outside
+    its range is an error either way.
+  - The integration tutorial clusters at seeds 0-4 of `find_clusters` and compares the one
+    that agrees best with Seurat. RPCA's embedding has two near-equal clusterings, and the
+    seed picks: over seeds 0-29 the ARI with Seurat is 0.93-0.96 in 23 runs and 0.79 in
+    seven. The best of five is 0.942-0.964, and the page gives it beside seed 0's.
+  - The spatially variable genes tutorial compares Moran's I of all 248 genes, not only the
+    top ten: 1.6e-14 apart at most.
+- **BREAKING: `rename_idents` orders the identities as Seurat 6.0.1's `RenameIdents`
+  does (#364).** The new names come first, in the order given, then the identities not
+  renamed, in the order they had. truecell sorted them as text, so clusters 0, 1, 2 and
+  10 renamed to T, B, NK and Mono were drawn and tabulated B, Mono, NK, T. No number
+  changes; the order and colours of groups in plots and tables do.
+  - Colours and legends, the rows and panels of `dot_plot`, `vln_plot`, `ridge_plot` and
+    `do_heatmap`, `cells_by_identities`, and the columns of `average_expression` and
+    `aggregate_expression` follow the new order, and so does an object read back from
+    AnnData.
+  - `find_all_markers` lists the clusters in the identities' order. It sorted them.
+  - A new name given twice, or that another identity has, joins the two at its first
+    place. `"NA"` names the cells without an identity, and renames them when another
+    identity is renamed too.
+  - `stash_ident` saves a categorical column that keeps the order. It saved plain text.
+    pandas raises a `TypeError` when such a column is compared with identities that have
+    other levels, when text is added to it (`meta["old"] + "_x"`), and when a cell is
+    given a value that is not a level. Turn it into text first:
+    `meta["old"] = meta["old"].astype(str)`.
+  - `image_dim_plot` and `spatial_dim_plot` order their groups as the other group plots
+    do: a categorical's own order, and numbers as numbers. They put `"10"` before `"2"`.
+  - `run_mixscape`, `mixscape_lda` and `mixscape_heatmap` give the identities back in
+    the order they had.
+  - The PBMC 3k figures, the Xenium cluster map and the guided tour are drawn again.
+  - Two departures stay. When a new name is also a metadata column's name, Seurat gives
+    the cells that column's values, and truecell gives them the name. When what is left
+    is in text order with its numbers out of order, as `"10"`, `"2"` alone, Seurat keeps
+    that order and truecell takes 2, 10: `pd.Categorical` leaves the same order unasked.
+- **BREAKING: a number names an identity, as in Seurat 6.0.1 (#359).**
+  `find_markers(obj, ident_1=1)` stopped with "'int' object is not iterable". Python
+  and NumPy numbers, alone or in lists, now stand for the name R gives them: `1` and
+  `1.0` are `"1"`, and `True` is `"TRUE"`. No Seurat function that takes identities
+  reads a number as a position.
+  - This holds for `find_markers`, `find_conserved_markers`, `subset`, `which_cells`,
+    `cells_by_identities`, `rename_idents`, `set_ident` and `mixscape_heatmap`.
+    `rename_idents({1: "B"})` renamed nothing, and `set_ident(cells, 1)` made a second
+    identity beside `"1"`. A single name in `cells_by_identities` was read letter by
+    letter.
+  - `obj.idents` holds text, as Seurat's factor does. Assigning a column of numbers or
+    booleans kept them as they were. `obj.idents == 1` is now `False` for every cell,
+    without an error, and so is a comparison with a metadata column that `stash_ident`
+    or `obj.meta_data[...] = obj.idents` saved: compare with `"1"`.
+  - Booleans are `"TRUE"` and `"FALSE"`, as in R, where they were `"True"` and
+    `"False"`: in identities, `regroup_idents`, `transfer_data`, `project_data`, the
+    groups and panels of plots, the layers `split_layers` makes, the columns of
+    `find_conserved_markers`, and the spatial neighbour functions. `split_object` and
+    `average_expression` said `"TRUE"` already. In the same places `1.0` is `"1"`.
+  - `set_ident`, and `obj.idents = {cell: identity}`, put the new identity first among
+    the levels and leave the others in their order, as `Idents<-` does. They sorted the
+    levels as text, so `"10"` came before `"2"`, and plots and `average_expression`
+    followed.
+  - `regroup_idents` by numbers stored as objects, as a column with a `None` is, breaks
+    ties in number order and names them `"10"`, not `"10.0"`.
+  - `calc_perturb_sig`, `run_mixscape` and `mixscape_lda` take labels that are numbers,
+    with `nt_class` a number or its text.
+  - `find_markers` stops on an identity no cell has, and names it. In a list it was left
+    out without a word. `find_conserved_markers` does too, and skips a level that lacks
+    any of the identities, where it tested the level with the rest.
+  - `rename_idents` warns about an identity the object does not have, and raises
+    `KeyError` when it has none of them.
+  - `find_all_markers` has no cluster `"nan"` for cells without an identity, and
+    `rename_idents` and `reorder_ident` leave them without one.
+- **BREAKING: SCTransform v2's corrected counts are Seurat's** (#363). The SCT assay's
+  `counts`, and the `data` computed from them, were too high for genes with a small
+  mean: 9,050 of PBMC 3k's 12,572 genes, 57,843 entries (41,929 of them 0 in R), up to
+  76 where R has 30. The residual that is turned back into a count now has v2's minimum
+  variance, as the residuals in `scale.data` have. With it every entry equals Seurat
+  6.0.1's on PBMC 3k, PBMC 8k and ifnb. Markers, violins and feature plots on the SCT
+  assay change (for PBMC 3k's 34 dendritic cells some log2 fold changes were off by up to
+  4.2, and are now Seurat's); variable features, PCA, clusters and UMAP do not.
+  `prep_sct_find_markers` still corrects without the minimum, as Seurat's
+  `PrepSCTFindMarkers` does, and `vst_flavor="v1"` has none, so neither changes.
+- **BREAKING: SCTransform v2's model agrees with sctransform's** (#263). On structured
+  counts some genes' regularized theta was up to 2.7 times R's (83 of the issue's 300
+  genes more than 30 % off; PC 1's standard deviation 11 % high). What changed:
+  - the step-1 fit is the negative binomial model `find_markers` uses since #235, with
+    each cell's depth as an offset, run on many genes at once; it has the starting
+    values, limits and stopping rule that reproduce `glm.nb`, and no cap on theta.
+    Theta is infinite where the moment estimate is under 1e-3 of the fitted one, and
+    at least 1e-7 elsewhere;
+  - genes with an infinite step-1 theta count when outliers are judged and are then left
+    out of the smoothing; the smoothed theta is no longer clipped to [1e-2, 1e6];
+  - the Sheather-Jones bandwidth is the point where R's root search stops, not the exact
+    root (up to 0.3 % away), and samples above 500 genes are binned first, as in R;
+  - a cell's depth counts every gene, including those `min_cells` drops;
+  - a gene whose variance equals its mean is or isn't modelled as Poisson by the last bit
+    of the two, which are now rounded as R rounds them on an ARM Mac: 2,000 planted genes
+    of this kind all fall on R's side. R on an x86 processor may decide some differently;
+  - the step-1 cells and genes are drawn as R's `sample()` draws them; `seed` is Seurat's
+    `seed.use` and defaults to 1448145 (it was NumPy's, 42).
+
+  Against Seurat 6.0.1, on the issue's counts theta now agrees to 3e-9 and the PCA to
+  1e-10. On PBMC 3k, against 5.5.1 too, theta agrees to 5e-11 (it was up to 1.87 times
+  R's) and the 3,000 variable features are R's, in R's order (2,913 before). Other
+  data can draw different step-1 genes from R's, because R's FFT rounds the genes' weights
+  differently from NumPy's: on the first 2,500 cells of PBMC 8k 95 of the 2,000 genes
+  differ, theta is up to 5.9 % off, and 2,999 of the 3,000 variable features are shared,
+  in another order; most planted sets differ too, by up to 123 genes. The computer
+  matters as well (90 genes on PBMC 3k, and theta by up to 1.2 %). SCTransform on PBMC 8k
+  takes 19 to 22 s, down from 68 to 75 s.
+
+  Where a small panel leaves a wide gap between the expression levels that the model can
+  be estimated on, Seurat has no model for the genes in the gap and returns no counts or
+  variable features. truecell interpolates their model and warns.
+
+  `vst_flavor="v1"` changes too: its draw, its cell depths and its bandwidth are the new
+  ones. On PBMC 3k its theta moves by up to 62 %. It shares about 2,990 variable features
+  with R (2,961 before), but its median theta error is 12 % (9 % before).
+- **Every R reference says which Seurat it came from, and `--report` checks it (#218).** 17
+  of the 18 `tutorials/*_verify.R` scripts recorded no version, and no `--report` stopped
+  for one. Each now ends by writing `r_versions.json`: the versions of R, Seurat,
+  SeuratObject, sctransform and the packages the tutorial depends on, and the md5 of every
+  file the run wrote. The tutorials' comparisons print the Seurat they compare with,
+  and stop when the record is missing or unreadable, lacks a version, names a Seurat other
+  than 5.5.1 or 6.0.1, or does not match the file. So do the figure scripts that draw R's
+  numbers. An R output made before this has no record, so run its `*_verify.R` once more.
+  - The references under `tests/data` each carry a `versions` block. A new test finds every
+    JSON there and fails on one without the block, or with versions that are not those in
+    `renv.lock`.
+  - The references still from 5.5.1 (DESeq2, the modularity optimiser, the spatial loaders,
+    `SelectIntegrationFeatures`, `PrepSCTFindMarkers`, `FindNeighbors`) were made again on
+    6.0.1. DESeq2's `avg_log2FC` moved, by at most 9e-14 of its value, and `FindNeighbors`'
+    distances, by at most 1e-14 of theirs; the rest are the same. `FindNeighbors`' and `PrepSCTFindMarkers`' have generator scripts now; they had none.
+  - `renv.lock` lists the 175 R packages behind the references, written from the installed
+    library by `tools/make_renv_lock.R`. `renv::restore()` has not been tried on it.
+- **BREAKING: `layer_data()` and `get_assay_data()` read `data` when no layer is named
+  (#259).** On a v5 assay they read the default layer, which is `counts` on every object
+  truecell makes, so `layer_data(assay)` gave counts after `normalize_data`. Seurat's
+  `LayerData` and `GetAssayData` read `data`, whichever layer is the default. An assay
+  without `data` gives its counts with a warning. Of a split layer `layer_data` gives
+  the first part with a warning and `get_assay_data` raises `ValueError`, as in Seurat.
+- **BREAKING: `set_loadings()` sets the projected loadings unless told otherwise (#259)**,
+  as Seurat's `Loadings<-`, whose `projected` is `TRUE`. It set the ones `loadings()`
+  reads: pass `projected=False` for those. It also takes the feature names from a data
+  frame's index, stops when the columns are not the reduction's dimensions, as Seurat
+  does, and no longer keeps feature names that do not fit the new rows.
+- **The generics of the API page run as printed (#259).** `docs/api/generics.md` shows
+  `g.layer_data(pbmc, "counts")`, which raised `NotImplementedError`.
+  - `layer_data` and `get_assay_data` take the object. They read its default assay, or
+    the one named by `assay`.
+  - `loadings(projected=None)` returns the projected loadings when the reduction has
+    them, as Seurat's `Loadings(projected = NULL)`. It read `None` as `False`.
+  - `features` of a reduction has that as its default, as in Seurat. This changes the
+    result only for a reduction given projected loadings.
+  - A reduction without loadings returns a 0×0 matrix, not one of 0 rows and a column
+    per dimension. `dim_heatmap` on it raises `ValueError`; it drew an empty figure.
+  - `DimReduc.subset(dims=)` takes those dimensions of the projected loadings too.
+  - The page no longer says every generic is also a method of the object, and a test
+    runs every example on the API pages.
 - **BREAKING: an object keeps its PCA, variable features, layers and names through
   AnnData** (#195), in memory and through an `.h5ad`. Scanpy's names are used where it
   has one, so a file laid out by Scanpy loads the same way. Files from truecell 2.2
@@ -821,8 +1005,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     embedding. The anchors tutorial runs the PCA its R side already ran; its numbers
     are the same against Seurat 5.5.1 and 6.0.1.
 - **BREAKING: integration treats a reference that is not the first object as Seurat
-  6.0.1 does** (#230). `integrate_layers` corrects the smaller batches onto the largest,
-  and `find_integration_anchors` takes a `reference`; when an object came before the
+  6.0.1 does** (#230). `integrate_layers` corrects the smaller batch onto the larger
+  (for three or more, see #350), and `find_integration_anchors` takes a `reference`; when an object came before the
   reference in the list, its anchors were listed from the reference's side. Seurat lists
   each pair from the first object's side, and a cell with more than `k_weight` anchors
   keeps the first ones listed.
@@ -843,8 +1027,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that truecell keeps, as the last digits of its value decide.
   - A gene with one value above 0 in every cell now scales to 0 in
     `find_transfer_anchors`, `map_query` and Mixscape. Rounding could scale it to ±1.
-  - Not changed: for three or more batches Seurat's default merges along a guide tree;
-    truecell corrects each onto the largest, as Seurat does given that `reference`.
+- **BREAKING: three or more batches are combined along Seurat's guide tree** (#350).
+  `integrate_layers` (`cca`, `rpca`) corrected every batch onto the largest one, and
+  `integrate_data` onto the first object. Seurat 6.0.1's default finds anchors between
+  every pair, combines the closest two, the smaller onto the larger, and goes on with
+  the result. Close means many anchors for the cells of the smaller batch.
+  - truecell now does this when no `reference` is given. On three planted batches 240 of
+    720 cells of the `integrate_layers` embedding move, by up to about 2.
+    `tests/test_guide_tree_vs_seurat.py` compares three and four batches with Seurat, for
+    `integrate_layers` and `integrate_data`: at most 1e-7 apart.
+  - `find_integration_anchors(reference=)` defaults to `None`, Seurat's `NULL`, in place
+    of 0. For two objects `integrate_data` therefore corrects the smaller onto the larger,
+    where it corrected the second onto the first. Pass `reference=0` for the earlier
+    result. Calls that pass `reference=` give the same values as before, and so does
+    `integrate_layers` on two batches.
+  - Without a reference, `anchors.anchors` lists each pair of objects once, from the
+    earlier one's side, and the keys of `anchors.weight_embeddings` are pairs.
+  - `integrate_data`, `integrate_embeddings` and `integrate_layers` take `sample_tree` and
+    `preserve_order`, Seurat's `sample.tree` and `preserve.order`. The tree is written as
+    in R: `[[-2, -3], [1, -1]]` combines objects 2 and 3, then the first with those.
+  - Every pair takes time: 3 pairs for three batches, 45 for ten. `reference=` anchors each
+    batch to one.
+  - With `integrate_layers(method="cca")`, a gene that one batch does not express can
+    still make a small batch, and those combined with it, differ from Seurat, by up to 0.4
+    on a planted case: whether Seurat keeps the gene hangs on the last digits of its value
+    (#361).
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's

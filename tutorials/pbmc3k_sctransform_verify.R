@@ -32,6 +32,8 @@ FIG  <- file.path(HERE, "figures_sctransform")
 DATA <- Sys.getenv("PBMC3K_DATA",
                    path.expand("~/.truecell_data/pbmc3k/filtered_gene_bc_matrices/hg19"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 if (!file.exists(file.path(DATA, "matrix.mtx")))
   stop("PBMC 3k data not found at ", DATA,
        "\nRun `python tutorials/pbmc3k_sctransform_tutorial.py` first.")
@@ -171,9 +173,14 @@ anchors <- list(
                        else model@arguments$vst.flavor,
   n_poisson_genes    = sum(is.infinite(fa$theta)),
   residual_variance_sum = sum(fa$residual_variance),
+  # The corrected counts, which markers, violins and feature plots read.
+  corrected_counts_sum     = sum(LayerData(sct, assay = "SCT", layer = "counts")),
+  corrected_counts_nonzero = Matrix::nnzero(LayerData(sct, assay = "SCT", layer = "counts")),
   n_clusters_sct     = n_sct,
   n_clusters_std     = n_std
 )
 writeLines(jsonlite::toJSON(anchors, digits = 22, auto_unbox = TRUE, pretty = TRUE),
            file.path(FIG, "r_anchors.json"))
 cat("Wrote r_sct_model.csv, r_variable_features.txt and r_anchors.json to", FIG, "\n")
+
+write_r_versions(FIG, c("irlba", "RcppAnnoy", "uwot"))

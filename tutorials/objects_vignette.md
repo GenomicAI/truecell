@@ -14,7 +14,7 @@ the Truecell equivalent and both outputs are shown side by side.
 | Seurat | Truecell |
 |---|---|
 | `Cells(obj)` / `Features(obj)` | `cells(obj)` / `features(obj)` |
-| `Layers(obj)` / `LayerData(obj, "data")` | `layers(obj)` / `layer_data(assay, "data")` |
+| `Layers(obj)` / `LayerData(obj, "data")` | `layers(obj)` / `layer_data(obj, "data")` |
 | `obj[["RNA"]] <- split(obj[["RNA"]], f = batch)` | `assay.split_layers(batch)` |
 | `JoinLayers(obj)` | `assay.join_layers()` |
 | `DefaultAssay(obj)` / `Key(obj[["RNA"]])` | `default_assay(obj)` / `key(assay)` |
@@ -325,7 +325,7 @@ table(Idents(obj))
 
 length(WhichCells(obj, idents = "T"))        # 1300
 levels(Idents(RenameIdents(obj, "T" = "T_cell")))
-# "B" "Mono" "Other" "T_cell"
+# "T_cell" "B" "Mono" "Other"
 dim(subset(obj, idents = "Mono"))            # 13714 788
 
 names(obj@commands)
@@ -341,8 +341,8 @@ ident_anchor(obj.idents)["counts"]
 # {'B': 322, 'Mono': 788, 'Other': 290, 'T': 1300}
 
 len(G.which_cells(obj, ident="T"))           # 1300
-sorted(set(obj.rename_idents({"T": "T_cell"}).idents))
-# ['B', 'Mono', 'Other', 'T_cell']
+list(obj.rename_idents({"T": "T_cell"}).idents.categories)
+# ['T_cell', 'B', 'Mono', 'Other']
 len(obj.subset(idents="Mono").cell_names())  # 788
 
 [c.key for c in obj.commands]
@@ -468,10 +468,11 @@ If you change the neighbour method on one side only, expect this anchor to move.
 
 Every anchor is an exact match. The nine float anchors are compared at a
 relative tolerance: 1e-6 for seven sums (counts, data and scale.data totals,
-`nCount_RNA` from metadata and from `fetch_data`, `nFeature_RNA`, `CD3E`), and wider ones for the two fields that
-read a PCA, named explicitly in `FLOAT_TOLERANCES` rather than applied across
-the board. All nine agree to the six decimals written, so the tolerances go
-unused. The `graphs` row was 2 of 4 when this
+`nCount_RNA` from metadata and from `fetch_data`, `nFeature_RNA`, `CD3E`) and for the
+PCA's standard deviations, and 1e-9 for the \|PC_1\| column sum, named explicitly in
+`FLOAT_TOLERANCES` rather than applied across the board. All nine agree to the six
+decimals written, and the tolerances leave only the last of those room to round the
+other way. The `graphs` row was 2 of 4 when this
 tutorial was written — see [the two graph differences](#the-two-graph-differences-since-closed).
 
 ---
@@ -481,7 +482,7 @@ tutorial was written — see [the two graph differences](#the-two-graph-differen
 ```bash
 python tutorials/pbmc3k_objects_tutorial.py     # downloads ~24 MB on first run
 Rscript tutorials/pbmc3k_objects_verify.R       # writes r_anchors.json
-python tutorials/pbmc3k_objects_tutorial.py     # now prints the side-by-side table
+python tutorials/pbmc3k_objects_tutorial.py --report  # now prints the side-by-side table
 python tutorials/generate_objects_plots.py      # figures
 ```
 

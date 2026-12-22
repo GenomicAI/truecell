@@ -24,9 +24,9 @@ other tutorials have to argue about whether a 2 % gap is RNG or a bug; this one
 mostly does not have that conversation. The other nine are floats compared at a
 relative tolerance: seven sums at 1e-6, and the two anchors that read a PCA
 (``pca_stdev_head`` and ``abs_PC_1_sum``), where truecell's ARPACK solver and
-Seurat's ``irlba`` could differ, at wider tolerances named explicitly in
+Seurat's ``irlba`` differ in the last digits, at tolerances named explicitly in
 :data:`FLOAT_TOLERANCES` rather than covered by a blanket rule. On pbmc3k all
-nine now agree to the six decimals written.
+nine agree to the six decimals written.
 
 That matters because the object layer is where a defect is quietest. A broken
 ``run_pca`` shows up in a plot. A broken ``JoinLayers`` returns a matrix of
@@ -129,6 +129,8 @@ from truecell.preprocessing import (  # noqa: E402
 )
 from truecell.reduction import run_pca  # noqa: E402
 from truecell.truecell import create_truecell_object  # noqa: E402
+from tutorials.bands import REPORT_HELP, anchor_bands, enforce_bands
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_objects"
 
@@ -368,14 +370,15 @@ def ident_anchor(idents) -> dict:
 #: Seurat's `RunPCA` uses `irlba`, so the two need not agree bit for bit.
 #: Neither is a property of the object model.
 #: Measured on pbmc3k against Seurat 5.5.1 and 6.0.1: stdevs and the summed
-#: absolute PC_1 (15682.743308 on both sides) agree to the six decimals written,
-#: so neither tolerance is used today.
+#: absolute PC_1 (15682.743308 on both sides) agree to the six decimals written.
+#: The tolerances leave the last of those decimals room to round the other way,
+#: and no more: two or three units of 1e-6 in a standard deviation, 16 in the sum.
 #: PCA fidelity is T-dr's subject, not this tutorial's; what is checked exactly
 #: here is that `fetch_data` returns *the object's own* embedding column, which
 #: `fetch.pc1_matches_embeddings` pins with no tolerance at all.
 FLOAT_TOLERANCES = {
-    "reductions.pca_stdev_head": 1e-3,
-    "fetch.abs_PC_1_sum": 5e-3,
+    "reductions.pca_stdev_head": 1e-6,
+    "fetch.abs_PC_1_sum": 1e-9,
 }
 
 #: Fields whose *contents* are compared but whose order is not. Seurat's own
@@ -599,6 +602,16 @@ def fetch_anchor(obj) -> dict:
     }
 
 
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = anchor_bands(91, "Each is exact, or within the tolerance in FLOAT_TOLERANCES.")
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "the Graph to Neighbor round trip": "truecell's own conversion there and back; Seurat's "
+    "keeps a fixed k for every cell, so there is no number to compare.",
+}
+
+
 def run_full(data_dir=None, verbose=True):
     """The whole tutorial. Returns ``(obj, anchors)``."""
     obj = load_pbmc3k_object(data_dir=data_dir)
@@ -644,16 +657,23 @@ def run_full(data_dir=None, verbose=True):
     return obj, anchors
 
 
-def report_concordance(anchors, figures=FIGURES):
+def report_concordance(anchors, figures=FIGURES, verbose=True):
     """Compare against the R reference, if ``pbmc3k_objects_verify.R`` has run."""
     path = figures / "r_anchors.json"
     if not path.exists():
-        print("\n  R reference not found — run "
-              "`Rscript tutorials/pbmc3k_objects_verify.R`")
-        print("  for the side-by-side table. Python-side results above stand alone.")
+        if verbose:
+            print("\n  R reference not found — run "
+                  "`Rscript tutorials/pbmc3k_objects_verify.R`")
+            print("  for the side-by-side table. Python-side results above stand alone.")
         return None
+    check_r_versions(figures, [path.name], verbose=verbose)
     r = json.loads(path.read_text())
     return compare_anchors(anchors, r)
+
+
+def measure_bands(table: pd.DataFrame) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`compare_anchors`' table."""
+    return {"anchors compared": len(table), "anchors that differ": int((~table["match"]).sum())}
 
 
 def _print_report(anchors, concordance):
@@ -696,8 +716,17 @@ def _print_report(anchors, concordance):
             print(f"    {row.field}\n      python={row.python!r}\n      r     ={row.r!r}")
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="pbmc3k object-internals tutorial")
     parser.add_argument("--data-dir", default=None)
-    args = parser.parse_args()
-    run_full(data_dir=args.data_dir)
+    parser.add_argument("--report", action="store_true", help=REPORT_HELP)
+    args = parser.parse_args(argv)
+    _, anchors = run_full(data_dir=args.data_dir)
+    table = report_concordance(anchors, verbose=False)
+    enforce_bands(BANDS, {} if table is None else measure_bands(table),
+                  "The object against its declared bands",
+                  not_banded=NOT_BANDED, required=args.report)
+
+
+if __name__ == "__main__":
+    main()

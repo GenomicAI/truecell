@@ -81,7 +81,7 @@ SINGLE = [r for r in R["runs"] if not r.startswith("all_")]
 
 
 def test_the_reference_was_recorded_on_seurat_6_0_1():
-    assert R["seurat_version"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
     assert R["normalization"] == {"lognormalize": "LogNormalize", "clr": "CLR", "rc": "RC"}
 
 

@@ -27,6 +27,8 @@ options(future.globals.maxSize = 3 * 1024^3)
 .script <- sub("^--file=", "", .args[grep("^--file=", .args)])
 HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_anchors")
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 DATA <- Sys.getenv("IFNB_DATA", path.expand("~/.truecell_data/ifnb"))
 
 DIMS <- 1:30
@@ -94,8 +96,7 @@ for (reduction in c("cca", "rpca")) {
   DELTA <- as.matrix(IDATA[feats, cells_stim] - RAW)
   stats <- list(n_anchors = nrow(pairs), score_mean = mean(pairs$score),
                 delta_mean_abs = mean(abs(DELTA)), delta_max_abs = max(abs(DELTA)),
-                delta_frac_nonzero = mean(DELTA != 0),
-                seurat_version = as.character(packageVersion("Seurat")))
+                delta_frac_nonzero = mean(DELTA != 0))
   write(toJSON(stats, digits = 22, auto_unbox = TRUE, pretty = TRUE),
         file.path(FIG, paste0("r_summary_", reduction, ".json")))
   cat(sprintf("  %d anchors  score mean %.4f  correction mean|d| %.6f  frac nz %.4f\n",
@@ -103,5 +104,6 @@ for (reduction in c("cca", "rpca")) {
 }
 untrace(Seurat:::FindWeights)
 
+write_r_versions(FIG, c("irlba", "RANN"))
 cat("\nDONE — wrote r_anchors_*.csv and r_summary_*.json to", FIG, "\n")
 cat("Now run: python tutorials/anchors_tutorial.py --report\n")

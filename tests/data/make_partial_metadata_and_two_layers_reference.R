@@ -8,6 +8,8 @@
 # writes partial_metadata_and_two_layers_r_reference.json beside this script.
 # Seurat 6.0.1, SeuratObject 5.4.0. No data, no random numbers.
 suppressPackageStartupMessages({library(Seurat); library(jsonlite); library(Matrix)})
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))))
 
 counts <- as(matrix(c(1, 0, 3,  0, 0, 2,  4, 1, 0,  0, 0, 5), nrow = 3,
@@ -92,8 +94,7 @@ two <- list(
   v5_fewer_genes = v5(counts = counts, data = logged[c("a", "c"), ]),
   v5_other_genes = v5(counts = counts[c("a", "b"), ], data = logged[c("c", "a"), ])
 )
-write_json(list(seurat = as.character(packageVersion("Seurat")),
-                seurat_object = as.character(packageVersion("SeuratObject")),
+write_json(list(versions = r_versions(),
                 counts = unname(as.matrix(counts)), other = unname(as.matrix(other)),
                 meta = meta, two = two),
            file.path(here, "partial_metadata_and_two_layers_r_reference.json"),

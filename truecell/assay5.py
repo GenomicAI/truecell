@@ -16,6 +16,7 @@ from ._utils import (
     count_detected,
     detached,
     frame_names,
+    ident_name,
     names_from_mapping,
     sanitize_feature_names,
     validate_cell_names,
@@ -333,16 +334,38 @@ class StdAssay(KeyMixin, ABC):
     # Layer data access
     # ------------------------------------------------------------------
 
+    def _unnamed_layers(self) -> list[str]:
+        """The layers read when none is named: ``data`` or its parts, else the counts'."""
+        if "data" in self.layers:
+            return ["data"]
+        found = self.layers_list("data")
+        if not found:
+            found = self.layers_list("counts")
+            if found:
+                warnings.warn("data layer is not found and counts layer is used",
+                              UserWarning, stacklevel=3)
+        if not found and self.default_layer is None:
+            raise ValueError("No layers available.")
+        return found or [str(self.default_layer)]
+
     def layer_data(
         self,
         layer: Optional[str] = None,
         cells: Optional[list[str]] = None,
         features: Optional[list[str]] = None,
     ):
+        """One layer's matrix, or the given ``features`` and ``cells`` of it.
+
+        Without ``layer`` it is ``data``, as in Seurat's ``LayerData``, whichever
+        layer is the default one; an assay not yet normalized gives its counts, with
+        a warning. Of a split layer it is the first part, with a warning.
+        """
         if layer is None:
-            layer = self.default_layer
-        if layer is None:
-            raise ValueError("No layers available.")
+            found = self._unnamed_layers()
+            if len(found) > 1:
+                warnings.warn(f"The layer is split into {found}; layer_data() without "
+                              f"`layer` reads {found[0]!r} only.", UserWarning, stacklevel=2)
+            layer = found[0]
         if layer not in self.layers:
             parts = split_parts(self, layer)
             raise KeyError(f"Layer '{layer}' not found." + (
@@ -552,7 +575,7 @@ class StdAssay(KeyMixin, ABC):
                 raise ValueError("f must have one entry per cell.")
             groups: dict[str, list[str]] = {}
             for g, cell in zip(f, [c for c in self._all_cell_names if c in column]):
-                groups.setdefault(str(g), []).append(cell)
+                groups.setdefault(ident_name(g), []).append(cell)
             new_obj._replace_layers(
                 [name],
                 [(f"{name}{_SPLIT_SEP}{g}", mat[:, [column[c] for c in own]],

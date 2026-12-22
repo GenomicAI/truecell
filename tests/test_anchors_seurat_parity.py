@@ -333,7 +333,7 @@ def test_rpca_and_cca_find_different_anchors():
     objs = _pair()
     for obj in objs:
         scale_data(obj)
-        run_pca(obj, n_pcs=10)
+        run_pca(obj, n_pcs=10, features=obj.feature_names())
     cca = find_integration_anchors(objs, reduction="cca", dims=10)
     rpca = find_integration_anchors(objs, reduction="rpca", dims=10)
     cca_pairs = set(zip(cca.anchors["cell1"], cca.anchors["cell2"]))
@@ -474,26 +474,12 @@ def test_pca_loadings_are_exact_not_randomized():
     assert np.array_equal(got, _pca_loadings(mat, k, seed=999))
 
 
-def test_integrate_layers_makes_the_largest_batch_the_reference():
-    """Seurat corrects the smaller dataset onto the larger one.
-
-    ``PairwiseIntegrateReference`` reverses the merge pair when the second
-    object is bigger, so the reference is whichever batch has more cells. Taking
-    the first batch is invisible on an even split and pulls the wrong way on a
-    real one.
+def test_integrate_layers_corrects_the_smaller_batch_onto_the_larger():
+    """``PairwiseIntegrateReference`` reverses the merge pair when the second
+    object is bigger. Taking the first batch as the reference is invisible on an
+    even split and pulls the wrong way on a real one.
     """
-    import truecell.anchors as A
-    from truecell.integration import _integrate_anchor_reduction
-
-    captured = {}
-    # _integrate_anchor_reduction imports from .anchors at call time, so the
-    # patch has to land on the source module, not on truecell.integration.
-    original = A.find_integration_anchors
-
-    def spy(objects, **kw):
-        captured["reference"] = kw.get("reference")
-        captured["sizes"] = [len(o.cell_names()) for o in objects]
-        return original(objects, **kw)
+    from truecell.integration import integrate_layers
 
     objs = _pair(n=90)
     small = objs[0].subset(cells=objs[0].cell_names()[:40])
@@ -501,20 +487,11 @@ def test_integrate_layers_makes_the_largest_batch_the_reference():
     merged.meta_data["batch"] = (["a"] * 40) + (["b"] * 90)
     scale_data(merged)
     run_pca(merged, n_pcs=10, features=merged.feature_names())
-
-    A.find_integration_anchors = spy
-    try:
-        _integrate_anchor_reduction(
-            merged, group_by="batch", reduction="cca",
-            new_reduction="int", k_weight=15, dims=10,
-        )
-    finally:
-        A.find_integration_anchors = original
-
-    assert captured["sizes"] == [40, 90], "the spy must actually have run"
-    assert captured["reference"] == 1, (
-        "the larger batch (index 1) must be the reference"
-    )
+    integrate_layers(merged, method="cca", group_by="batch", new_reduction="int",
+                     k_weight=15, dims=10)
+    moved = (merged.reductions["int"].cell_embeddings
+             != merged.reductions["pca"].cell_embeddings).any(axis=1)
+    assert moved[:40].all() and not moved[40:].any()
 
 
 def test_integrate_data_leaves_the_reference_untouched():
@@ -694,8 +671,8 @@ def test_scale_false_says_which_features_it_leaves_out():
     # The anchor set keeps every feature, as Seurat's anchor.features does; the
     # pair ran on the ten both objects scaled.
     assert list(anchors.anchor_features) == features
-    assert _pair_features(objs, features, 0, "scale.data") == {
-        1: [f"g{i}" for i in range(30, 40)]}
+    assert _pair_features(objs, features, [(0, 1)], "scale.data") == {
+        (0, 1): [f"g{i}" for i in range(30, 40)]}
 
 
 def test_a_feature_missing_from_an_object_is_left_out_with_a_warning():

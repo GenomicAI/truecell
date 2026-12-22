@@ -45,16 +45,19 @@ obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; u
 obj.rename_cells(new_names=None, add_cell_id=None) -> Truecell   # RenameCells(); NEW object, unique names; a list, {old: new}, or a prefix
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
-obj.rename_idents(mapping)           -> Truecell           # RenameIdents()
+obj.rename_idents(mapping)           -> Truecell           # RenameIdents(); new names first, in the order given
 obj.reorder_ident(var, reverse=False, afxn=np.mean) -> Truecell  # ReorderIdent()
-obj.stash_ident(save_name)           -> Truecell
+obj.stash_ident(save_name)           -> Truecell           # StashIdent(); a categorical column, order kept
 obj.get_tissue_coordinates(image=None) -> pd.DataFrame
 obj.tool(key) / obj.set_tool(key, value)
 len(obj)      # number of cells
 obj[key]      # assay by name
 ```
 
-`obj.idents` is a property — the active identity, a pandas Series over cells.
+`obj.idents` is a property — the active identity, a `pd.Categorical` over cells whose
+levels are text, as in Seurat. Wherever an identity is asked for, a number stands for
+its name: `idents=[0, 3]` is `idents=["0", "3"]`. To compare by hand, use the text:
+`obj.idents == "0"`.
 `obj.default_assay` is a property too.
 
 `fetch_data` accepts metadata columns, feature names, and reduction columns
@@ -78,7 +81,7 @@ this assay"), as Seurat 6.0.1's `FetchData` stops.
 ```python
 a = obj.get_assay()                  # active assay
 a.layers_list(pattern=None)          -> list[str]        # Layers()
-a.layer_data(layer=None, cells=None, features=None)      # LayerData()
+a.layer_data(layer=None, cells=None, features=None)      # LayerData(); None reads `data`
 a.set_layer_data(layer, value, cell_names=None, feature_names=None) -> None
 a.cells(layer=None) / a.features(layer=None)
 a.variable_features                  # property
@@ -100,9 +103,10 @@ rewrites some (`"day 1 (x)"` becomes `day_1_x`).
 As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
 part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
 `find_markers`, `do_heatmap` and `hto_demux` ask for a join. So does `sctransform`, where
-Seurat fits a model per part. The integration functions expect a split object. A
-split/join round trip preserves column order — that was a real defect once, and is now a
-pinned anchor.
+Seurat fits a model per part. `integrate_layers` takes the batches from `group_by`,
+so it gives the same result whether the layers are split or joined. A split/join
+round trip preserves column order — that was a real defect once, and is now a pinned
+anchor.
 
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
@@ -124,12 +128,16 @@ dr = obj.reductions["pca"]
 truecell.generics.embeddings(dr)              # cells × components
 truecell.generics.loadings(dr, projected=False)   # features × components
 truecell.generics.stdev(dr)                   # per-component standard deviation
-truecell.generics.features(dr, projected=False)   # the features it was computed on
+truecell.generics.features(dr, projected=False)   # the features those loadings are for
 truecell.generics.key(dr)                     # "PC_", "umap_", …
 ```
 
 A reduction records the features it **actually used**, not the ones requested —
 those two diverged once and it was a defect.
+
+`projected=None` takes the projected loadings when the reduction has them, and is
+the default of `features` but not of `loadings`, as in Seurat. Without loadings
+(UMAP, t-SNE) `loadings` is 0×0.
 
 ## Graph
 
@@ -154,7 +162,8 @@ containers. The registered pairs that matter:
 |---|---|
 | `cells` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Neighbor`, `SpatialImage`, `Truecell` |
 | `features` | `Assay`(`layer=`), `StdAssay`(`layer=`), `DimReduc`(`projected=`), `Truecell`(`assay=`) |
-| `layer_data` | `Assay`(`layer="data"`), `StdAssay`(`layer=None`, `cells=`, `features=`) |
+| `layer_data` | `Assay`, `StdAssay`(`layer=None`, `cells=`, `features=`), `Truecell`(also `assay=`) |
+| `get_assay_data` | `Assay`, `StdAssay`(`layer=None`), `Truecell`(also `assay=`) |
 | `layers` | `StdAssay`(`pattern=`), `Truecell`(`assay=`, `pattern=`) |
 | `split_layers` / `join_layers` | `StdAssay` |
 | `variable_features` | `Assay`, `StdAssay`, `Truecell`(`assay=`) |

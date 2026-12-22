@@ -35,6 +35,8 @@ for (pkg in c("MAST", "DESeq2")) {
 TUT <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG <- file.path(TUT, "figures_de")
 dir.create(FIG, showWarnings = FALSE)
+source(file.path(TUT, "r_versions.R"))
+begin_r_outputs(FIG)
 
 DATA <- path.expand("~/.truecell_data/pbmc3k")
 TESTS <- c("wilcox", "t", "bimod", "LR", "negbinom", "poisson", "roc", "MAST",
@@ -102,3 +104,5 @@ for (tt in TESTS) {
 
 cat("\nWrote reference tables to", FIG, "\n")
 cat("Compare with: python tutorials/pbmc3k_de_tutorial.py --report\n")
+
+write_r_versions(FIG, c("presto", "MASS", "MAST", "DESeq2"))

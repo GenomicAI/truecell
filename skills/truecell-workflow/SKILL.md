@@ -259,8 +259,9 @@ obj.rename_idents({
 obj.meta_data["cell_type"] = obj.idents
 ```
 
-`rename_idents` changes the active identity in place. The numbers stay in
-`meta_data["seurat_clusters"]`; `obj.idents = obj.meta_data["seurat_clusters"]`
+`rename_idents` changes the active identity in place. The new names come first, in the
+order the dictionary gives them, and plots and tables follow that order. The numbers
+stay in `meta_data["seurat_clusters"]`; `obj.idents = obj.meta_data["seurat_clusters"]`
 brings them back.
 
 Full DE detail — all nine tests, pseudobulk, conserved markers — in

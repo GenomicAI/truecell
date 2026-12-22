@@ -112,7 +112,7 @@ scale_data(seurat, features=None, vars_to_regress=None, assay=None, do_scale=Tru
            do_center=True, scale_max=10.0, layer="data") -> None
 sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000,
             n_features=3000, min_cells=5, vars_to_regress=None, clip_range=None,
-            gene_chunk=500, seed=42, set_default=True, vst_flavor="v2",
+            gene_chunk=500, seed=1448145, set_default=True, vst_flavor="v2",
             bw_adjust=3.0, verbose=False, do_center=True)
 ```
 
@@ -242,14 +242,16 @@ run_harmony(seurat, group_by, reduction="pca", dims=None, reduction_name="harmon
 integrate_layers(seurat, method="harmony", orig_reduction="pca", new_reduction=None,
                  group_by=None, assay=None, **kwargs) -> None
 find_integration_anchors(objects, anchor_features=2000, reduction="cca", dims=30,
-                         k_anchor=5, k_filter=200, k_score=30, reference=0,
+                         k_anchor=5, k_filter=200, k_score=30, reference=None,
                          layer="scale.data", seed=42, scale=True) -> IntegrationAnchors
 select_integration_features(objects, nfeatures=2000, assay=None,
                             fvf_nfeatures=2000) -> list[str]
 integrate_data(anchors, new_assay="integrated", k_weight=100, sd_weight=1.0,
-               add_cell_ids=None, seed=42)            # returns a NEW object
+               add_cell_ids=None, seed=42, sample_tree=None,
+               preserve_order=False)                  # returns a NEW object
 integrate_embeddings(anchors, reduction, new_reduction="integrated_dr",
-                     dims_to_integrate=None, k_weight=100, sd_weight=1.0) -> DimReduc
+                     dims_to_integrate=None, k_weight=100, sd_weight=1.0,
+                     sample_tree=None, preserve_order=False) -> DimReduc
 find_transfer_anchors(reference, query, anchor_features=None, reduction="pcaproject",
                       dims=30, k_anchor=5, k_filter=None, k_score=30, layer=None,
                       seed=42, scale=True, l2_norm=True,

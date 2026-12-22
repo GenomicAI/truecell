@@ -159,7 +159,7 @@ def anchored(make, rna_reference, sct_reference):
 
 
 def test_the_reference_covers_the_cases():
-    assert R["seurat_version"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
     assert set(R["runs"]) == set(ARGUMENTS)
     assert [len(m["cells"]) for m in R["models"]["merged"]] == [80, 160]
 
@@ -220,6 +220,16 @@ def test_a_stored_pca_on_the_anchor_features_gives_the_computed_ones_anchors(mak
     pd.testing.assert_frame_equal(stored.anchors, computed.anchors, atol=1e-9)
     np.testing.assert_array_equal(stored.reference_embedding,
                                   rna_reference.reductions["pca"].cell_embeddings)
+
+
+def test_projected_loadings_do_not_change_the_anchors(make, rna_reference):
+    reference, query = rna_reference.subset(cells=rna_reference.cell_names()), make(make.query)
+    want = tc.find_transfer_anchors(reference, query, reference_reduction="pca")
+    pca = reference.reductions["pca"]
+    genes = [f"EXTRA{i}" for i in range(3)] + pca.features()   # as project_dim leaves it
+    pca.set_loadings(np.ones((len(genes), pca.cell_embeddings.shape[1])), feature_names=genes)
+    got = tc.find_transfer_anchors(reference, query, reference_reduction="pca")
+    pd.testing.assert_frame_equal(got.anchors, want.anchors)
 
 
 def test_an_sct_query_is_mapped_from_its_counts(make, sct_reference, anchored):

@@ -23,6 +23,9 @@ The end-to-end numbers are not asserted here: they need the cached PBMC 3k
 download and take minutes (see tests/test_tutorial_smoke.py). What these pin are
 the numerical primitives that made the model wrong, each against R directly.
 """
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 import scipy.sparse as sp
@@ -36,7 +39,7 @@ from truecell.sctransform import (
     _fit_nb_offset,
     _ksmooth_normal,
     _row_gmean,
-    _row_var,
+    _row_mean_var,
     _theta_from_dispersion_par,
     _theta_ml,
     sctransform,
@@ -75,22 +78,25 @@ FIX = _fixtures()
 
 
 def test_bw_sj_matches_r():
-    """R's bw.SJ, ported because SciPy has no equivalent.
+    """R's bw.SJ, which SciPy has no equivalent of.
 
     The bandwidth sets how hard each gene's fitted parameters are pulled toward
     the trend, so a "close enough" substitute would shift every residual;
     Silverman's rule on the normal sample gives 0.354 against bw.SJ's 0.391.
 
-    Tolerance: R stops uniroot at tol=0.1*lower, so R's own value is only defined
-    to a few tenths of a percent. We solve the same equation tightly, which lands
-    inside that band (and in fact agrees to ~1e-12 on the two samples where R's
-    uniroot happens to converge fully).
+    R stops uniroot at tol=0.1*lower, well short of the exact root, and that
+    stopping point is the bandwidth (#263: solving tightly instead moved it by
+    up to 0.3 %). Above 500 points R bins the points before counting pairs;
+    the 700-point sample takes that path. R values from ``bw.SJ`` on the same
+    arrays, R 4.6.1.
     """
-    assert _bw_sj(FIX["x_norm"]) == pytest.approx(0.391029768240, rel=5e-3)
+    assert _bw_sj(FIX["x_norm"]) == pytest.approx(0.39102976823982527, rel=1e-12)
     # bimodal: the solve-the-equation step must find the *right* root, so a
     # bracketing bug shows here and not on the unimodal samples.
     assert _bw_sj(FIX["x_bimodal"]) == pytest.approx(0.366574506835, rel=5e-3)
-    assert _bw_sj(FIX["x_gamma"]) == pytest.approx(0.260695523555, rel=5e-3)
+    assert _bw_sj(FIX["x_gamma"]) == pytest.approx(0.26069552355527065, rel=1e-12)
+    x700 = np.random.default_rng(263).normal(0, 1, 700)
+    assert _bw_sj(x700) == pytest.approx(0.27464555231813043, rel=1e-12)
 
 
 def test_bw_nrd_matches_r():
@@ -230,10 +236,41 @@ def test_row_gmean_differs_from_arithmetic_mean_on_sparse_counts():
     assert gm[1] == pytest.approx(am[1])   # a constant row: the two agree
 
 
-def test_row_var_matches_dense_ddof1():
+def test_row_mean_and_var_match_dense():
     rng = np.random.default_rng(4)
     m = rng.poisson(0.7, size=(30, 80)).astype(float)
-    assert _row_var(sp.csr_matrix(m)) == pytest.approx(m.var(axis=1, ddof=1), rel=1e-10)
+    mean, var = _row_mean_var(sp.csr_matrix(m))
+    np.testing.assert_array_equal(mean, m.sum(axis=1) / 80)
+    assert var == pytest.approx(m.var(axis=1, ddof=1), rel=1e-10)
+
+
+def _tied_counts():
+    """200 genes whose variance equals their mean exactly, and 100 overdispersed ones."""
+    rng, n, tied = np.random.default_rng(263), 30, []
+    while len(tied) < 200:
+        x = rng.poisson(np.exp(rng.uniform(-1.0, 1.8, 5000))[:, None], (5000, n))
+        total, squares = x.sum(axis=1), (x * x).sum(axis=1)
+        tied += list(x[(n * squares == total * (total + n - 1)) & ((x > 0).sum(axis=1) > 5)])
+    mean = np.exp(rng.uniform(0.0, 3.0, 100))[:, None] * rng.lognormal(0.0, 0.3, n)
+    return np.vstack([*tied[:200], rng.negative_binomial(1.0, 1.0 / (1.0 + mean))]).astype(float)
+
+
+def test_genes_whose_variance_equals_their_mean():
+    """v2 models a gene as Poisson unless its variance is above its mean. For these the
+    last bit decides, so the sums are rounded as R rounds them (#263)."""
+    r = json.loads((Path(__file__).parent / "data" / "sct_ties_r_reference.json").read_text())
+    counts = _tied_counts()
+    mean, var = _row_mean_var(sp.csr_matrix(counts))
+    np.testing.assert_array_equal(var[:200], [float.fromhex(v) for v in r["variance"][:200]])
+    above = var[:200] > mean[:200]
+    assert 50 < above.sum() < 150
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(counts), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(300)], cell_names=[f"c{i}" for i in range(30)])
+    sctransform(obj, min_cells=0)
+    theta = np.array([float(v) for v in r["theta"]])
+    np.testing.assert_allclose(obj.assays["SCT"].meta_data["theta"], theta, rtol=1e-6)
+    np.testing.assert_array_equal(np.isinf(theta[:200]), ~above)
 
 
 # ----------------------------------------------------------------------
@@ -244,9 +281,8 @@ def test_row_var_matches_dense_ddof1():
 def test_fit_nb_offset_matches_r_glm_nb():
     """v2's per-gene fit is R's glm.nb(y ~ 1 + offset(log_umi)).
 
-    Reference generated with the same arrays this rebuilds; tolerance reflects
-    that R alternates IRLS and theta.ml to its own convergence threshold rather
-    than to machine precision.
+    Reference generated with the same arrays this rebuilds (R prints 12
+    digits). Before #263 the fit stopped by its own rules and agreed to 1e-3.
     """
     rng = np.random.default_rng(7)
     n = 400
@@ -255,8 +291,8 @@ def test_fit_nb_offset_matches_r_glm_nb():
     y = rng.negative_binomial(1.2, 1.2 / (1.2 + mu)).astype(float)
 
     b0, theta = _fit_nb_offset(y[None, :], np.log10(umi), gene_chunk=500)
-    assert b0[0] == pytest.approx(-8.707863138517, rel=1e-4)
-    assert theta[0] == pytest.approx(2.215043455562, rel=1e-3)
+    assert b0[0] == pytest.approx(-8.707863138517, rel=1e-11)
+    assert theta[0] == pytest.approx(2.215043455562, rel=1e-10)
 
 
 # ----------------------------------------------------------------------
@@ -399,9 +435,8 @@ def test_pca_on_default_sct_has_no_extra_component():
     """Seurat 6.0.1 SCTransform (v2, no vars.to.regress) then RunPCA on
     `_planted_counts()`: tests/data/make_sct_centre_reference.R. Two planted
     components, then noise at about 1.6. Uncentred residuals put the gene means
-    in as a third component of 3.76. PCs 1 and 2 differ from Seurat's by 8 to
-    11% for a separate reason, a theta difference on some marker genes (#263),
-    so they are not asserted here."""
+    in as a third component of 3.76. Until #263 PCs 1 and 2 were 8 to 11 % off
+    Seurat's, from the regularized theta of some genes."""
     r_stdev = np.array([5.97813082263815, 5.55340013603475, 1.59678888861538,
                         1.58836669496526, 1.57188492865947, 1.56678649930669])
     counts = _planted_counts()
@@ -412,7 +447,7 @@ def test_pca_on_default_sct_has_no_extra_component():
     sctransform(obj, vst_flavor="v2", min_cells=0)
     run_pca(obj, n_pcs=10)
     stdev = obj.reductions["pca"].stdev[:6]
-    np.testing.assert_allclose(stdev[2:], r_stdev[2:], rtol=0.02)
+    np.testing.assert_allclose(stdev, r_stdev, rtol=1e-6)
 
 
 def test_scale_data_is_centred_with_vars_to_regress_too():
@@ -596,3 +631,163 @@ def test_reported_residual_moments_match_residuals_rebuilt_from_the_model():
         z.var(axis=1, ddof=1), rel=1e-8)
     assert md["residual_mean"].to_numpy() == pytest.approx(
         z.mean(axis=1), abs=1e-10)
+
+
+# ----------------------------------------------------------------------
+# #263: the v2 model on structured counts, stage by stage
+# ----------------------------------------------------------------------
+
+# sctransform 0.4.3 vst(vst.flavor = "v2") as Seurat 6.0.1's SCTransform runs it
+# (glmGamPoi not installed), on `_planted_counts()` written with scipy.io.mmwrite:
+# set.seed(1448145); v <- sctransform::vst(m, cell_attr = data.frame(umi =
+# colSums(m), log_umi = log10(colSums(m))), vst.flavor = "v2", n_cells = 450,
+# return_gene_attr = TRUE, residual_type = "none"); then v$model_pars (step 1),
+# v$model_pars_fit and SCTransform's residual_variance. Seurat's SCTransform
+# returns the same theta, identical().
+R_PLANTED = {
+    #        regularized theta    (Intercept)            step-1 theta
+    "g3":   (4.181691309572828, -5.178721449469317, 1.8071882061255156),
+    "g4":   (4.073743239139218, -5.142378349339407, 1.9020463129939655),
+    "g100": (7.498364356694062, -5.668658690450171, 22845.22314570431),
+    "g150": (2.4016115008101737, -7.929861199668408, 6.884231374156469),
+    "g299": (4.229925505130849, -5.1934998761110505, np.inf),
+}
+R_PLANTED_RESIDUAL_VARIANCE = {"g3": 1.7182822822813484, "g200": 0.8560127709857479}
+
+
+def _planted_object():
+    counts = _planted_counts()
+    return create_truecell_object(
+        counts=sp.csc_matrix(counts), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(counts.shape[0])],
+        cell_names=[f"c{i}" for i in range(counts.shape[1])])
+
+
+def test_v2_model_on_planted_counts_matches_sctransform():
+    """#263: the regularized theta of g3 and g4 was 7.7 and 7.6 against R's 4.2
+    and 4.1, and 83 of 300 genes were more than 30 % off. The fit stopped by its
+    own rules and capped theta at mean/1e-4, the genes whose moment estimate is under 1e-3 of the fitted theta
+    were not set to Inf, and the bandwidth was solved past where R's uniroot
+    stops. g299 has an infinite step-1 theta (the moment rule) and a finite
+    regularized one: it is overdispersed, so it is smoothed, not Poisson."""
+    obj = _planted_object()
+    sctransform(obj, vst_flavor="v2")
+    md = obj.assays["SCT"].meta_data
+    for gene, (theta, intercept, _) in R_PLANTED.items():
+        assert md.loc[gene, "theta"] == pytest.approx(theta, rel=1e-7), gene
+        assert md.loc[gene, "(Intercept)"] == pytest.approx(intercept, abs=1e-9), gene
+    for gene, rv in R_PLANTED_RESIDUAL_VARIANCE.items():
+        assert md.loc[gene, "residual_variance"] == pytest.approx(rv, rel=1e-8), gene
+    assert np.isinf(md["theta"]).sum() == 38
+
+
+def test_v2_step1_fit_on_planted_counts_matches_glm_nb():
+    """Step 1 alone: glm.nb per gene, then theta = Inf where the moment
+    estimate amean^2 / (var - amean) is below 1e-3 of it (g299 and g90). With
+    a single such gene sctransform changes none, so the test fits two."""
+    counts = _planted_counts()
+    log10_umi = np.log10(counts.sum(axis=0))
+    rows = [int(g[1:]) for g in R_PLANTED] + [90]
+    _, theta = _fit_nb_offset(counts[rows], log10_umi, gene_chunk=500)
+    from truecell.sctransform import _theta_inf_by_moments
+    amean = counts[rows].mean(axis=1)
+    var = counts[rows].var(axis=1, ddof=1)
+    alone = _theta_inf_by_moments(theta[:-1], amean[:-1], var[:-1])
+    np.testing.assert_array_equal(alone, theta[:-1])
+    theta = _theta_inf_by_moments(theta, amean, var)
+    assert np.isinf(theta[-1])
+    for got, (_, _, want) in zip(theta, R_PLANTED.values()):
+        if np.isinf(want):
+            assert np.isinf(got)
+        else:
+            assert got == pytest.approx(want, rel=1e-5)
+
+
+def test_depth_counts_every_gene_before_the_min_cells_filter():
+    """sctransform takes each cell's log_umi from the matrix it is given, then
+    drops genes in fewer than min_cells cells (#263: truecell summed only the
+    kept genes, which moved PBMC 3k's theta by up to 0.1 %)."""
+    obj = _planted_object()
+    counts = _planted_counts()
+    counts[0] = 0.0
+    counts[0, :3] = 50.0                     # in 3 cells: dropped at min_cells=5
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(counts), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(counts.shape[0])],
+        cell_names=[f"c{i}" for i in range(counts.shape[1])])
+    sctransform(obj, vst_flavor="v2")
+    cell_attr = obj.assays["SCT"].misc["SCTModel.list"]["model1"]["cell_attributes"]
+    assert "g0" not in obj.assays["SCT"].meta_data.index
+    np.testing.assert_allclose(cell_attr["log_umi"].to_numpy(),
+                               np.log10(counts.sum(axis=0)), rtol=0, atol=1e-15)
+
+
+def test_r_sample_matches_r():
+    """Step 1's cells and genes are drawn as R's sample() draws them after
+    set.seed(seed.use). R 4.6.1: set.seed(1448145); sample(1000, 8) - 1, and
+    sample(12, 6, prob = p) - 1 after set.seed(1448145) and set.seed(7). The
+    repeated probabilities test the heapsort's order among ties."""
+    from truecell._r_random import RRandom
+
+    assert RRandom(1448145).sample(1000, 8).tolist() == [492, 590, 192, 525, 300, 942, 707, 52]
+    p = [3, 1, 2, 2, 5, 1, 2, 4, 1, 3, 2, 2]
+    assert RRandom(1448145).sample_prob(p, 6).tolist() == [4, 3, 1, 7, 9, 5]
+    assert RRandom(7).sample_prob(p, 6).tolist() == [1, 9, 4, 7, 2, 11]
+
+
+def test_step1_gene_weights_match_r_density():
+    """The step-1 gene weights are 1 / R's binned density(bw = "nrd") at each
+    gene. R: d <- density(x, bw = "nrd"); approx(d$x, d$y, xout = x[1:5])$y on
+    the gamma sample. Agreement is to the rounding of two different FFTs."""
+    from truecell._r_random import density_at
+
+    x = FIX["x_gamma"]
+    got = density_at(x, _bw_nrd(x))[:5]
+    assert got == pytest.approx([0.39450619105555146, 0.25147605589454608, 0.27023308802667118,
+                                 0.31477232878616518, 0.39641763133570967], rel=1e-12)
+
+
+def test_step1_fits_do_not_depend_on_the_genes_beside_them():
+    """Genes are fitted together for speed, but each stops on its own. A gene with
+    no overdispersion to fit keeps its Poisson intercept and an infinite theta."""
+    counts = _planted_counts()
+    counts[1] = 2.0
+    log10_umi = np.log10(counts.sum(axis=0))
+    b0, theta = _fit_nb_offset(counts[:80], log10_umi, gene_chunk=500)
+    alone = [_fit_nb_offset(counts[[i]], log10_umi, gene_chunk=1) for i in range(80)]
+    np.testing.assert_array_equal(b0, [b[0] for b, _ in alone])
+    np.testing.assert_array_equal(theta, [t[0] for _, t in alone])
+    flat = np.full((1, 60), 3.0)              # variance 0 at equal depth: no theta
+    b0, theta = _fit_nb_offset(flat, np.full(60, 3.0), gene_chunk=500)
+    assert np.isinf(theta[0])
+    assert b0[0] == pytest.approx(np.log(3.0 / 1000.0), rel=1e-10)
+
+
+def _counts_with_a_gap():
+    """Two cell types and 150 genes: 80 marker genes, 30 raised in every cell and 40 low
+    ones, so expression has wide gaps between the groups."""
+    rng = np.random.default_rng(0)
+    for shift in (0.0, 4.0):                  # the second batch is the one with the gap
+        counts = np.zeros((150, 260))
+        for c in range(260):
+            base = rng.gamma(0.3, size=150) + 0.05
+            base[slice(0, 40) if c < 130 else slice(40, 80)] += 5.0
+            base[80:110] += shift
+            counts[:, c] = rng.poisson(base * 2000.0 / base.sum())
+    return counts
+
+
+def test_genes_out_of_the_smoothers_reach_get_an_interpolated_model():
+    """No marker gene is left to inform the smoother, and it does not reach them from the
+    others. Seurat 6.0.1 gives those 80 genes no model, and then no gene has corrected
+    counts, residuals or a place among the variable features; truecell interpolates."""
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(_counts_with_a_gap()), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(150)], cell_names=[f"c{i}" for i in range(260)])
+    with pytest.warns(UserWarning, match=r"^80 gene.*model is interpolated"):
+        sctransform(obj)
+    sct = obj.assays["SCT"]
+    table = sct.meta_data
+    assert np.isfinite(table[["(Intercept)", "residual_variance"]].to_numpy()).all()
+    assert (table["theta"] > 0).all()
+    assert np.isfinite(sct.layers["counts"].toarray()).all()

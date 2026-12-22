@@ -25,8 +25,9 @@ conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="cond
 ```
 
 `ident_1` / `ident_2` match the **active identity** (`obj.idents`), which
-`find_clusters` sets to the cluster labels. To test something else, set the
-identity first:
+`find_clusters` sets to the cluster labels. A number stands for the cluster of that
+name, as in Seurat: `ident_1=1` is `ident_1="1"`, and `[0, 1]` works too. A label no
+cell has is an error that names it. To test something else, set the identity first:
 
 ```python
 obj.stash_ident("clusters")                    # keep the clusters, as a metadata column

@@ -52,7 +52,7 @@ def _id(r):
 
 
 def test_the_reference_is_seurat_6():
-    assert R["seurat"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 @pytest.mark.parametrize("run", [r for r in R["filters"] if r["error"] is None], ids=_id)

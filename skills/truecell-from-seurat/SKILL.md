@@ -61,18 +61,19 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `Idents(pbmc) <- "col"` | `pbmc.set_ident(cells, ident)` / set from a metadata column |
 | `Cells(pbmc)` | `pbmc.cell_names()` |
 | `Features(pbmc)` / `rownames(pbmc)` | `truecell.generics.features(pbmc)` |
-| `LayerData(obj, "data")` | `obj.get_assay().layer_data("data")` |
+| `LayerData(obj, "data")` | `truecell.generics.layer_data(obj, "data")` |
 | `Layers(obj)` | `obj.get_assay().layers_list()` |
 | `JoinLayers(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].join_layers()` (returns a new assay) |
 | `split(obj[["RNA"]], f = obj$batch)` | `obj.assays["RNA"] = obj.assays["RNA"].split_layers(f)` (returns a new assay; `counts` and `data`, as Seurat, or one with `layer=`) |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
 | `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
+| `Loadings(dr) <- x` | `truecell.generics.set_loadings(dr, x)`; both set the *projected* loadings unless `projected=False` |
 | `Stdev(obj, "pca")` | `truecell.generics.stdev(obj, "pca")` |
 | `VariableFeatures(obj)` | `truecell.generics.variable_features(obj)` |
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
-| `WhichCells(obj, idents=)` | `obj.which_cells(ident=)` |
-| `RenameIdents(obj, ...)` | `obj.rename_idents({...})`, in place |
+| `WhichCells(obj, idents=)` | `obj.which_cells(ident=)`; numbers work, as in Seurat |
+| `RenameIdents(obj, ...)` | `obj.rename_idents({0: "T cell", ...})`, in place; levels in Seurat's order, new names first |
 | `RenameCells(obj, add.cell.id = "s1")` | `obj.rename_cells(add_cell_id="s1")` — rebind |
 | `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`). For variable features per sample, as Seurat picks them after `merge`, `split_layers(sample, layer="counts")` first |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
@@ -186,6 +187,7 @@ gets blamed on the wrong function.
 |---|---|---|
 | Seurat's `FindClusters` partition | arm64 vs x86_64, where edge weights tie exactly | On one graph truecell gives Seurat's labels, but Seurat's arm64 build fuses a multiply-add that flips near-tied moves. truecell follows x86_64, as with `clara`. |
 | Variable features | 1 of 2,000 | An exact tie at rank 2,000; standardized variances agree to ~1e-13. |
+| SCTransform's model | None on PBMC 3k, PBMC 8k and ifnb. On 2,500 cells of PBMC 8k theta is up to 5.9 % off and 2,999 of 3,000 variable features are shared | The 2,000 genes it is fitted on are drawn as R draws them, but their weights come from an FFT, which rounds differently in R. |
 | `add_module_score`, `jack_straw` | RNG-sized | Random control genes / permutations. 96.0 % phase concordance (two NumPy seeds agree 95.8–96.1 %), Pearson ≥ 0.997. Prove differences distribution-against-distribution over matched seeds, never from a single pair. |
 | JackStraw PC cutoff | \|Δ\| ≤ 5 | R seeds each replicate from its loop index, so its answer is one fixed draw (14 on PBMC 3k). With R's seeds offset, R spans 10–16 with mode 15, and so does truecell over 60 seeds. |
 | Visium spot radius | truecell = half of Seurat's | `spot_diameter_fullres` is a diameter; Seurat stores it in a `radius` slot. Here Seurat is the one that is wrong. |

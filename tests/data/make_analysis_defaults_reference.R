@@ -1,4 +1,4 @@
-# Writes tests/data/r_analysis_defaults.json: what Seurat 5.5.1's own code does
+# Writes tests/data/r_analysis_defaults.json: what Seurat's own code does
 # for the analysis defaults tests/test_analysis_defaults.py checks.
 #
 #   Rscript tests/data/make_analysis_defaults_reference.R tests/data/r_analysis_defaults.json
@@ -18,15 +18,13 @@ suppressPackageStartupMessages({
   library(SeuratObject)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 out_path <- commandArgs(trailingOnly = TRUE)[1]
 if (is.na(out_path)) stop("usage: Rscript make_analysis_defaults_reference.R <out.json>")
 
-ref <- list(
-  r = paste(R.version$major, R.version$minor, sep = "."),
-  seurat = as.character(packageVersion("Seurat")),
-  seurat_object = as.character(packageVersion("SeuratObject"))
-)
+ref <- list(versions = r_versions())
 
 # ---- CellCycleScoring: the phase rule ----------------------------------------
 body_calls <- as.list(body(Seurat::CellCycleScoring))

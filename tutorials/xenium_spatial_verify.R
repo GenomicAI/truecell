@@ -26,6 +26,8 @@ HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_spatial")
 DATA <- Sys.getenv("XENIUM_DATA", path.expand("~/.truecell_data/xenium_mouse_brain"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 if (!file.exists(file.path(DATA, "cell_feature_matrix", "matrix.mtx.gz")))
   stop("Xenium data not found at ", DATA,
        "\nRun `python tutorials/generate_spatial_plots.py` first (it downloads it).")
@@ -187,3 +189,5 @@ anchors <- list(
 write_json(anchors, file.path(FIG, "r_reference.json"),
            auto_unbox = TRUE, pretty = TRUE, digits = 22)
 cat("\nwrote", file.path(FIG, "r_reference.json"), "\n")
+
+write_r_versions(FIG, c("irlba", "uwot"))

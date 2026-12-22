@@ -7,9 +7,8 @@
 # Each batch goes through the usual per-object steps: NormalizeData,
 # FindVariableFeatures (vst, 100 features) and ScaleData on its own variable
 # features. Then FindIntegrationAnchors on the three, with batch a as the
-# reference (truecell integrates reference to query only; Seurat's default,
-# reference = NULL, takes every pair along a guide tree). Everything else is
-# Seurat's default, including scale = TRUE, except the neighbour search
+# reference (Seurat's default, reference = NULL, is in make_guide_tree_r_reference.R).
+# Everything else is Seurat's default, including scale = TRUE, except the neighbour search
 # (nn.method = "rann": Seurat's default, annoy, is approximate, and truecell's
 # is exact) and RunCCA's truncated SVD, swapped for an exact one: irlba is
 # iterative, and moves the canonical vectors in the last digits.
@@ -30,6 +29,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 seurat_imports <- parent.env(asNamespace("Seurat"))
 exact_svd <- function(A, nv, ...) {
@@ -102,7 +103,7 @@ values <- as.matrix(GetAssayData(integrated, assay = "integrated", layer = "data
   some, unlist(lapply(objects, colnames))]
 
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   call = paste("NormalizeData, FindVariableFeatures(nfeatures = 100) and ScaleData per batch;",
                "FindIntegrationAnchors(anchor.features = 150, reference = 1, nn.method = 'rann')",
                "with an exact SVD in RunCCA"),

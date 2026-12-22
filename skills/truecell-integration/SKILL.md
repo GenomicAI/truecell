@@ -68,9 +68,12 @@ figure is Seurat's too: on RPCA's graph, Seurat's clustering splits CD14
 monocytes along the batch, and `find_clusters` returns that partition. Method
 choice is about the data's shape, not about accuracy here.
 
-With `cca` and `rpca` every batch is corrected onto the largest one. For two
-batches that is Seurat's rule. For three or more, Seurat's default merges along
-a guide tree instead; give Seurat the largest batch as `reference` to compare.
+With `cca` and `rpca` the smaller of two batches is corrected onto the larger.
+Three or more follow Seurat's guide tree: anchors for every pair, the closest
+pair first, then that result with the next. `sample_tree=[[-2, -3], [1, -1]]`
+sets the order yourself, written as in R (−1 is the first batch in `group_by`,
+1 the result of the first step). With many batches pass `reference=` (a 0-based
+index): every other batch is then anchored to that one alone, which is faster.
 
 ## Integration — the v4 anchor path
 
@@ -80,7 +83,7 @@ embedding (`IntegrateData` semantics), or when reproducing a v4 pipeline.
 ```python
 anchors = truecell.find_integration_anchors(
     [obj_a, obj_b], anchor_features=None, reduction="cca", dims=30,
-    k_anchor=5, k_filter=200, k_score=30, reference=0,
+    k_anchor=5, k_filter=200, k_score=30,
 )
 combined = truecell.integrate_data(anchors, new_assay="integrated", k_weight=100)
 # integrate_data returns a NEW object — rebind it
@@ -90,6 +93,9 @@ combined = truecell.integrate_data(anchors, new_assay="integrated", k_weight=100
 dr = truecell.integrate_embeddings(anchors, reduction=obj.reductions["pca"],
                                  new_reduction="integrated_dr")
 ```
+
+The objects are combined in the order described above; `reference=0` corrects
+every other object onto the first instead.
 
 `reduction="cca"` or `"rpca"`. Each object must be normalized;
 `find_integration_anchors` scales each object on the anchor features itself

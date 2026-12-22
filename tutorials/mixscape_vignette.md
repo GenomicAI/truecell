@@ -341,7 +341,7 @@ fit starts where R's does.
 ```bash
 python tutorials/thp1_mixscape_tutorial.py    # downloads ~66 MB, writes HVGs, prints the report
 Rscript tutorials/thp1_mixscape_verify.R      # Seurat reference → r_calls.csv + r_*.png
-python tutorials/thp1_mixscape_tutorial.py    # re-run: now prints the R-vs-Python concordance
+python tutorials/thp1_mixscape_tutorial.py --report  # re-run: now prints the R-vs-Python concordance
 python tutorials/generate_mixscape_plots.py   # Truecell figures → figures_mixscape/py_*.png
 ```
 

@@ -343,7 +343,7 @@ from truecell import (
     find_markers, find_all_markers, find_conserved_markers, aggregate_expression,
 )
 
-markers = find_markers(pbmc, ident_1="1")          # an identity is a string
+markers = find_markers(pbmc, ident_1="1")          # ident_1=1 works too
 all_markers = find_all_markers(pbmc, only_pos=True, logfc_threshold=0.25)
 
 # Any of Seurat's nine tests. `negbinom` and `poisson` are its two GLM families

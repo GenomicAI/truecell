@@ -1,8 +1,8 @@
 """Every Python example in the README, the docs and the skills runs, or binds (#216).
 
-The examples are what people and agents copy. The README
-passed `ident_1=1` to `find_markers`, which takes a string, a skill renamed the
-identities with `...`, and nothing failed, because no test ran them.
+The examples are what people and agents copy. A skill renamed the identities with
+`...`, a page used `truecell` without importing it, and nothing failed, because no
+test ran them.
 
 A page's blocks run in order and share their names, as a reader would run them, on
 small made-up data; `PAGES` holds what each page expects to find already there. The
@@ -791,7 +791,7 @@ def test_the_skills_name_every_function_that_returns_a_new_object():
     assert all(result is not obj for result in new.values())
     split = rna.split_layers(list(obj.meta_data["batch"]))
     assert split is not rna and split.join_layers() is not split
-    same = [obj.rename_idents({"a": "b"}), obj.stash_ident("kept"),
+    same = [obj.rename_idents({obj.idents.categories[0]: "b"}), obj.stash_ident("kept"),
             generics.add_meta_data(obj, list(range(60)), "i")]
     assert all(result is obj for result in same)
 

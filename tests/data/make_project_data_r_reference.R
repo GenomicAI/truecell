@@ -35,6 +35,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 nn_helper <- get("NNHelper", envir = asNamespace("Seurat"))
 exact <- function(data, query = data, k, method, ...) {
@@ -125,7 +127,7 @@ clip_run$rare_genes <- I(rare)
 clip_run$values_past_10 <- past_10(clip_cells)
 
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions("uwot"),
   call = paste("ProjectData(full, sketched.assay = 'sketch', sketched.reduction = 'pca',",
                "full.reduction = 'pca.full', refdata = list(type.full = 'type',",
                "object.full = 'object'), umap.model = 'umap', ...) with NNHelper on rann"),

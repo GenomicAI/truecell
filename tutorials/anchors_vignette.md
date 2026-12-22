@@ -292,13 +292,12 @@ never trips sklearn's randomized solver, which needs `max(shape) > 500`; the
 `stdev` formula guard needed *un*-centred scale.data, because the two
 candidate formulas agree exactly once every gene's mean is zero).
 
-Not addressed here:
+Two gaps were left open here and have since closed. For three or more datasets
+Seurat works out an order to combine them in (`BuildSampleTree`), where truecell
+corrected each onto one reference; it now follows Seurat's order (#350). The two
+datasets here are not affected.
 
-- **The guide tree.** truecell integrates reference-to-query; Seurat builds a
-  `BuildSampleTree` merge order for three or more datasets. Two-dataset
-  integration is unaffected.
-
-Seurat's modularity search was on this list until the Frontiers revision. The
+The other was Seurat's modularity search. The
 graphs agreed, and the difference was that Seurat runs 10 restarts of its own
 optimiser where truecell ran one igraph pass. truecell's shallower optimum
 scored better against ifnb's annotations, so the search was left alone. It has

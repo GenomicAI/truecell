@@ -48,12 +48,20 @@ same runs on Linux x86-64.
 truecell's side was run again at d68daee, after the fixes for #302–#311, against the same
 6.0.1 output, and every comparison printed the same numbers.
 
+**`--report` checks these numbers.** Each script declares the range every number has to fall
+in (`BANDS`, with the reason for each) and exits with an error when one is outside it or
+missing. How many cells, genes or proteins were compared has a range too, so a tool that
+loses some fails. The numbers printed without a range are in `NOT_BANDED`, also with the reason.
+Tutorials 6 to 13 run the analysis and compare it with R's saved output in one go; for them
+`--report` makes that comparison required. For Tutorial 5 the script is
+`compare_xenium_anchors.py`.
+
 | # | Tutorial | Dataset | Key Concepts | Seurat 5.5.1 | Seurat 6.0.1 | Complexity |
 |---|----------|---------|--------------|--------------|--------------|-----------|
 | 1 | [PBMC 3k — Guided Clustering](pbmc3k_tutorial.md) | 3,000 PBMCs · 10x Genomics (2016) | QC · Normalization · HVG/VST · PCA · Louvain · UMAP · Markers. **Compared end to end**, both sides running their own pipeline from the same 10x bytes | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9); markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9); markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | Beginner |
 | 2 | [PBMC 8k — Advanced Subclustering](advanced_pbmc8k_subclustering.md) | 8,400 PBMCs · GRCh38 · 10x Genomics | All of Tutorial 1 + subclustering, hierarchical cell-type gating, T/NK annotation. **Both stages compared by barcode**: both stages match Seurat cell for cell | same 7,475 cells after QC; global clusters **ARI 1.0000**, global PC stdev 4.6e-14; T/NK compartment **Jaccard 1.0000** (all 4,635 cells); subclusters **ARI 1.0000** | same 7,475 cells after QC; global clusters **ARI 1.0000**, global PC stdev 9.1e-14; T/NK compartment **Jaccard 1.0000** (all 4,635 cells); subclusters **ARI 1.0000** | Intermediate |
 | 3 | [CBMC CITE-seq — Multimodal](multimodal_citeseq.md) | 8,600 CBMCs · RNA + 13 surface proteins | Multi-assay objects · CLR normalization · Protein feature plots · RNA-protein comparison · WNN joint clustering. **Compared per protein and per cell**. Settled the long-open progenitor question — it was a labelling difference, not a WNN one | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | Advanced |
-| 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes | `detection_rate`/`gmean` to 5.0e-16 · 1.2e-12; intercept and theta **Spearman 1.0000**; the 3,848 non-overdispersed genes the same set; residual variance 0.9986; 2,913/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | `detection_rate`/`gmean` to 5.0e-16 · 1.2e-12; intercept and theta **Spearman 1.0000**; the 3,848 non-overdispersed genes the same set; residual variance 0.9986; 2,913/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | Advanced |
+| 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes | `detection_rate`/`gmean` to 5.0e-16 · 4.6e-14; theta to 4.5e-11 and intercept to 6.5e-14 relative; the 3,848 non-overdispersed genes the same set; residual variance to 9.8e-12; 3,000/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | `detection_rate`/`gmean` to 5.0e-16 · 4.6e-14; theta to 4.5e-11 and intercept to 6.5e-14 relative; the 3,848 non-overdispersed genes the same set; residual variance to 9.8e-12; 3,000/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | Advanced |
 | 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters 19 v 20, niches ARI 0.9991 (stochastic) | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters 19 v 20, niches ARI 0.9991 (stochastic) | Spatial |
 | 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | Advanced |
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` | Mixscape calls **100 %** per cell; LDA 99.99 % (2 cells, where Seurat 5.5.1 and 6.0.1 themselves differ); KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Mixscape calls **100 %** per cell; LDA **100 %**; KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Advanced |
@@ -174,7 +182,7 @@ RPCA. On the Mac today (21 Dec 2026) PBMC 3k and CITE-seq read the same on
 Seurat 5.5.1 and 6.0.1: PBMC 3k reads ARI 0.957, labels 98.33 %, and truecell 3,440 marker rows against Seurat's
 3,470; CITE-seq reads 16 v 16 RNA clusters and labels 99.58 %. Integration reads
 0.9775 · 0.9755 · 0.9145 · 0.9419 on Seurat 5.5.1 and 0.9794 · 0.9744 · 0.9088 · 0.9484 on 6.0.1
-(CCA and RPCA with the anchor order of #230, 22 Dec 2026).
+(CCA and RPCA with the anchor order of #230, 22 Dec 2026), at `find_clusters`' default seed.
 
 truecell moved as well in four places, each a step that turns rounding into a
 different choice:
@@ -428,22 +436,26 @@ python tutorials/generate_sctransform_plots.py    # writes tutorials/figures_sct
 | `06_sct_vs_std_umap.png` | SCTransform vs LogNormalize, side by side |
 
 **Accuracy vs R:** verified against live Seurat 5.5.1 and 6.0.1 runs
-(sctransform 0.4.3) on the same cells, which fit the same model to 7e-13 absolute (1.3e-9 relative) — the
-regularized intercept and theta both match at Spearman 1.0000, residual variance
-at 0.9986, and **2,913 of the 3,000 variable features** agree. Like Seurat 5,
+(sctransform 0.4.3) on the same cells, which fit the same model to 7e-13 absolute (1.3e-9 relative). The
+regularized theta agrees to 4.5e-11, the intercept to 6.5e-14 and residual variance to
+9.8e-12, and **all 3,000 variable features** are R's, in R's order. The step-1 genes
+drawn are R's here, but not on every data set: R's FFT rounds their weights differently,
+and on the first 2,500 cells of PBMC 8k 95 of the 2,000 differ, with theta up to 5.9 %
+off and 2,999 of 3,000 variable features shared, in another order (#263). Like Seurat 5,
 `sctransform` defaults to `vst_flavor="v2"`. Both arms land on R's cluster
 counts: 12 under SCTransform and 11 under LogNormalize.
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at f2eb8de, 22 Dec 2026).**
 
 | Step | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
-| `detection_rate` · `gmean`, max abs diff | 5.0e-16 · 1.2e-12 | 5.0e-16 · 1.2e-12 |
-| Regularized intercept, Spearman | 1.0000 | 1.0000 |
-| Theta, Spearman (8,724 finite) | 1.0000 | 1.0000 |
+| `detection_rate` · `gmean`, max abs diff | 5.0e-16 · 4.6e-14 | 5.0e-16 · 4.6e-14 |
+| Regularized intercept, max relative diff | 6.5e-14 | 6.5e-14 |
+| Theta, max relative diff (8,724 finite) | 4.5e-11 | 4.5e-11 |
 | Non-overdispersed genes (theta = Inf) | 3,848, same set (Jaccard 1.0000) | 3,848, same set (Jaccard 1.0000) |
-| Residual variance, Spearman (Pearson) | 0.9986 (0.9996) | 0.9986 (0.9996) |
-| Variable features shared | 2,913 of 3,000 | 2,913 of 3,000 |
+| Residual variance, max relative diff | 9.8e-12 | 9.8e-12 |
+| Variable features shared | 3,000 of 3,000, same order | 3,000 of 3,000, same order |
+| Corrected counts: sum · non-zero entries | 5,919,506 · 2,192,268, identical | 5,919,506 · 2,192,268, identical |
 | Clusters, SCT arm, truecell v R | 12 v 12 | 12 v 12 |
 | Clusters, LogNormalize arm, truecell v R | 11 v 11 | 11 v 11 |
 
@@ -462,8 +474,13 @@ data, exercising the spatial Seurat-parity layer end to end.
 ```bash
 python tutorials/generate_spatial_plots.py     # auto-downloads ~20 MB → figures_spatial/
 Rscript tutorials/xenium_spatial_verify.R      # R reference figures + r_reference.json
-python tutorials/compare_xenium_anchors.py     # prints the R-vs-Python parity table
+python tutorials/compare_xenium_anchors.py     # the R-vs-Python parity table; exits non-zero on a difference
 ```
+
+`figures_spatial/` is the one folder whose R numbers are in the repository. Its version
+record, `r_versions.json`, was added after `r_reference.json`, and a run on Seurat 6.0.1
+on 22 December 2026 reproduced both files byte for byte. Seurat 5.5.1 writes the same
+`r_reference.json`, so the record's checksum cannot tell which of the two wrote it.
 
 **What you'll learn:**
 - `load_xenium` — build an object with expression **and** centroids, keeping only
@@ -503,6 +520,7 @@ the other tutorials. The niches agree with an adjusted Rand index of 0.9991.
 | Cells with identical niche counts · adjusted Rand index of the 6 niches (22 Dec 2026, #207) | 36,406 of 36,419 · 0.9991 | 36,406 of 36,419 · 0.9991 |
 
 Seurat 5.5.1 and 6.0.1 write a byte-identical `r_reference.json`, so these figures hold for both.
+The committed file's record, `r_versions.json`, names 6.0.1.
 
 ---
 
@@ -520,7 +538,7 @@ real-data check of the CLR-margin fix (#32) and the `clara` default (#34).
 ```bash
 python tutorials/pbmc_hashing_tutorial.py     # downloads ~34 MB, prints the report
 Rscript tutorials/pbmc_hashing_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python tutorials/pbmc_hashing_tutorial.py     # re-run → prints the R-vs-Python concordance
+python tutorials/pbmc_hashing_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python tutorials/generate_hashing_plots.py    # Truecell figures → figures_hashing/py_*.png
 ```
 
@@ -580,7 +598,7 @@ variable-feature basis.
 ```bash
 python tutorials/thp1_mixscape_tutorial.py    # downloads ~66 MB, writes HVGs, prints the report
 Rscript tutorials/thp1_mixscape_verify.R      # Seurat reference → r_calls.csv + r_*.png
-python tutorials/thp1_mixscape_tutorial.py    # re-run → prints the R-vs-Python concordance
+python tutorials/thp1_mixscape_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python tutorials/generate_mixscape_plots.py   # Truecell figures → figures_mixscape/py_*.png
 ```
 
@@ -643,7 +661,7 @@ counts and a shared variable-feature basis.
 Rscript tutorials/export_seuratdata.R ifnb        # one-time counts export (~394 MB pkg)
 python  tutorials/ifnb_integration_tutorial.py    # writes HVGs, prints the scoreboard
 Rscript tutorials/ifnb_integration_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/ifnb_integration_tutorial.py    # re-run → prints the R-vs-Python concordance
+python  tutorials/ifnb_integration_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python  tutorials/generate_integration_plots.py   # Truecell figures → figures_integration/py_*.png
 ```
 
@@ -713,7 +731,7 @@ isolate the transfer machinery from the integration path Tutorial 8 covers.
 Rscript tutorials/export_seuratdata.R panc8            # one-time counts export (~117 MB pkg)
 python  tutorials/panc8_reference_mapping_tutorial.py  # writes HVGs, prints accuracy + per-class recall
 Rscript tutorials/panc8_reference_mapping_verify.R     # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/panc8_reference_mapping_tutorial.py --umap  # re-run → the R-vs-Python concordance, map_query's included
+python  tutorials/panc8_reference_mapping_tutorial.py --report  # re-run → the R-vs-Python concordance, map_query's included
 python  tutorials/generate_refmap_plots.py             # Truecell figures → figures_refmap/py_*.png
 ```
 
@@ -795,7 +813,7 @@ for cell-cycle scoring). Reuses the Mixscape counts; only the raw RNA matters.
 ```bash
 python  tutorials/thp1_cellcycle_tutorial.py    # downloads ~66 MB (shared with Mixscape), writes gene lists
 Rscript tutorials/thp1_cellcycle_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/thp1_cellcycle_tutorial.py    # re-run → prints the R-vs-Python concordance
+python  tutorials/thp1_cellcycle_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python  tutorials/generate_cellcycle_plots.py   # Truecell figures → figures_cellcycle/py_*.png
 ```
 
@@ -849,7 +867,7 @@ real?** Same PBMC 3k object and HVG basis as Tutorial 1.
 ```bash
 python  tutorials/pbmc3k_dimreduc_tutorial.py   # downloads ~8 MB, writes the shared lists
 Rscript tutorials/pbmc3k_dimreduc_verify.R      # slow: 100 PCA refits, ~2 min
-python  tutorials/pbmc3k_dimreduc_tutorial.py   # re-run → the R-vs-Python comparison and bands
+python  tutorials/pbmc3k_dimreduc_tutorial.py --report  # re-run → the R-vs-Python comparison and bands
 python  tutorials/generate_dimreduc_plots.py    # figures + the side-by-side numbers
 ```
 
@@ -882,7 +900,7 @@ python  tutorials/generate_dimreduc_plots.py    # figures + the side-by-side num
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
 | PCs kept, truecell · R | **13 · 14**, band \|Δ\| ≤ 5 | **13 · 14**, band \|Δ\| ≤ 5 |
-| ICA, mean matched \|Pearson r\| over 20 components | **0.9997** (worst pair 0.9984) | **0.9997** (worst pair 0.9984) |
+| ICA, mean matched \|Pearson r\| over 20 components | **1.0000** (every pair) | **1.0000** (every pair) |
 | t-SNE, 30-NN retained from PCA (truecell / R) | 0.477 / 0.482 | 0.477 / 0.481 |
 | t-SNE, 30-NN shared between the two tools | 0.890 | 0.886 |
 
@@ -915,7 +933,7 @@ object from Tutorial 8.
 Rscript tutorials/export_seuratdata.R ifnb      # one-time counts export
 python  tutorials/ifnb_sketch_tutorial.py       # writes the shared lists
 Rscript tutorials/ifnb_sketch_verify.R          # ~3 min
-python  tutorials/ifnb_sketch_tutorial.py       # re-run → prints the R-vs-Python concordance
+python  tutorials/ifnb_sketch_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python  tutorials/generate_sketch_plots.py
 ```
 
@@ -982,7 +1000,7 @@ Tutorial 1.
 ```bash
 python tutorials/pbmc3k_objects_tutorial.py     # downloads ~24 MB on first run
 Rscript tutorials/pbmc3k_objects_verify.R       # writes r_anchors.json
-python tutorials/pbmc3k_objects_tutorial.py     # now prints the side-by-side table
+python tutorials/pbmc3k_objects_tutorial.py --report  # now prints the side-by-side table
 python tutorials/generate_objects_plots.py      # figures
 ```
 
@@ -1506,8 +1524,10 @@ integrate_layers(pbmc, method="cca", group_by="batch", new_reduction="integrated
 run_umap(pbmc, reduction="integrated", dims=range(30))
 ```
 
-**`find_integration_anchors`** is *reference-based*: `objects[reference]` (index
-0 by default) is the anchor every other dataset is corrected onto. **CCA** shines
+**`find_integration_anchors`** links every pair of datasets, and `integrate_data`
+combines them in Seurat's order: the closest pair first, the smaller corrected onto
+the larger. With `reference=` every other dataset is anchored to that one and
+corrected onto it, which is faster with many datasets. **CCA** shines
 when the datasets share structure but differ globally (cross-species, cross-
 technology); **RPCA** is stricter and faster, a better fit when the batches are
 already similar or very large. Both return the same `IntegrationAnchors`, which
@@ -1517,7 +1537,8 @@ objects that each scaled their own variable features go in as they are.
 
 > The correction is applied to the log-normalised `data` of the shared anchor
 > features and stored as an `"integrated"` assay — so `scale_data` + `run_pca`
-> on it is the natural next step. The reference dataset is left untouched.
+> on it is the natural next step. The dataset the others are corrected onto is left
+> untouched.
 
 ### Reference mapping — annotating a query from an atlas
 

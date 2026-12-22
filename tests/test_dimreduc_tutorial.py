@@ -20,6 +20,7 @@ import scipy.sparse as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests._r_outputs import record_r_versions
 import tutorials.pbmc3k_dimreduc_tutorial as tut  # noqa: E402
 from tutorials.pbmc3k_dimreduc_tutorial import (  # noqa: E402
     significant_dims,
@@ -362,6 +363,12 @@ def _write_fake_r_reference(obj, scores, js, dest):
     pd.DataFrame(emp, index=list(obj.reductions["pca"].features()),
                  columns=[f"PC{i + 1}" for i in range(emp.shape[1])]).rename_axis(
         "feature").to_csv(dest / "r_jackstraw_p.csv")
+    for name in ("ica", "tsne"):
+        emb = obj.reductions[name].cell_embeddings
+        pd.DataFrame(emb, index=obj.cell_names(),
+                     columns=[f"{name}_{i + 1}" for i in range(emb.shape[1])]).rename_axis(
+            "cell").to_csv(dest / f"r_{name}.csv")
+    record_r_versions(dest)
 
 
 def test_every_band_is_populated_and_holds_against_an_identical_run(
@@ -382,8 +389,10 @@ def test_every_band_is_populated_and_holds_against_an_identical_run(
 
     missing = [name for name in tut.BANDS if name not in out]
     assert not missing, f"declared but never measured: {missing}"
-    assert out["bands_hold"], [
-        (v.name, v.value) for v in out["band_verdicts"] if not v.ok]
+    # The counts are PBMC 3k's, and this object is smaller; everything else holds
+    counts = {"cells_compared": 300, "pcs_compared": 10, "features_compared": 200,
+              "ica_components_compared": 5}
+    assert {v.name: v.value for v in out["band_verdicts"] if not v.ok} == counts
     # Against itself the two "differences" are zero by construction, which is
     # what makes the previous assertion meaningful rather than lucky.
     assert out["jackstraw_keep_gap"] == 0
@@ -406,6 +415,7 @@ def test_the_report_refuses_an_r_reference_from_a_different_run(
     stale = pd.read_csv(tmp_path / "r_pca.csv")
     stale.loc[0, "cell"] = "CELL_FROM_A_PREVIOUS_RUN"
     stale.to_csv(tmp_path / "r_pca.csv", index=False)
+    record_r_versions(tmp_path)
     summary = tut.summarize(obj, scores, js, verbose=False)
 
     with pytest.raises(StaleReferenceError, match="different cell set"):

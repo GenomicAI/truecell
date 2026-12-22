@@ -63,8 +63,14 @@ def _objects(run):
     return objects
 
 
-def _assert_seurats(anchors, run):
-    ours = anchors.anchors.sort_values(["dataset2", "cell1", "cell2"], ignore_index=True)
+def _assert_seurats(anchors, run, reference=0):
+    """The reference's anchors, listed from its side as the stored ones are."""
+    ours = anchors.anchors
+    back = ours["dataset2"] == reference
+    turned = ours[back].rename(columns={"dataset1": "dataset2", "cell1": "cell2",
+                                        "dataset2": "dataset1", "cell2": "cell1"})
+    ours = pd.concat([ours[ours["dataset1"] == reference], turned])
+    ours = ours.sort_values(["dataset2", "cell1", "cell2"], ignore_index=True)
     for column in ("dataset2", "cell1", "cell2"):
         assert ours[column].tolist() == run[column]
     np.testing.assert_allclose(ours["score"], run["score"], atol=1e-9)
@@ -75,7 +81,7 @@ def test_the_anchors_are_seurats(name):
     run = R["runs"][name]
     anchors = tc.find_integration_anchors(
         _objects(name), anchor_features=FEATURES, reduction="rpca", dims=run["dims"],
-        scale=run["scale"])
+        scale=run["scale"], reference=0)
     _assert_seurats(anchors, run)
     assert anchors.dims == run["dims"]
 
@@ -96,9 +102,10 @@ def test_integrate_layers_is_rpcaintegration(monkeypatch, name):
     """It gives each batch its own PCA on the anchor features, with `dims` components,
     in place of the batch's part of the object's.
 
-    The largest batch is the reference wherever it stands. When it comes after a
-    batch, that one is the first object of the pair, and the order of its anchors
-    was not Seurat's: a cell with more than `k_weight` of them kept other ones.
+    Of two batches the larger is the reference wherever it stands; of three, the one
+    named. When it comes after a batch, that one is the first object of the pair, and
+    the order of its anchors was not Seurat's: a cell with more than `k_weight` of
+    them kept other ones.
     """
     import truecell.anchors as module
 
@@ -113,23 +120,25 @@ def test_integrate_layers_is_rpcaintegration(monkeypatch, name):
         return seen["anchors"]
 
     monkeypatch.setattr(module, "find_integration_anchors", spy)
+    largest = ref["batches"].index("a")
     tc.integrate_layers(merged, method="rpca", group_by="batch", anchor_features=FEATURES,
-                        dims=ref["dims"], k_weight=ref["k_weight"])
-    _assert_seurats(seen["anchors"], ref)
+                        dims=ref["dims"], k_weight=ref["k_weight"],
+                        **({"reference": largest} if name == "three" else {}))
+    _assert_seurats(seen["anchors"], ref, largest)
     np.testing.assert_allclose(np.abs(merged.reductions["rpca"].cell_embeddings),
                                ref["abs_embedding"], atol=1e-7)
     np.testing.assert_array_equal(merged.reductions["pca"].cell_embeddings, before)
 
 
-def test_the_guide_tree_is_not_ported():
-    """Seurat's default for three batches merges along a guide tree over every pair,
-    not onto one reference. When this fails, the documented gap has closed."""
+def test_three_batches_follow_the_guide_tree():
+    """Seurat's default for three batches (#350): anchors for every pair, combined along
+    a guide tree. More of it is in test_guide_tree_vs_seurat.py."""
     ref = R["layers"]["three_tree"]
     merged = _in_order(ref["batches"])
     tc.integrate_layers(merged, method="rpca", group_by="batch", anchor_features=FEATURES,
                         dims=ref["dims"], k_weight=ref["k_weight"])
-    apart = np.abs(np.abs(merged.reductions["rpca"].cell_embeddings) - ref["abs_embedding"])
-    assert apart.max() > 1
+    np.testing.assert_allclose(np.abs(merged.reductions["rpca"].cell_embeddings),
+                               ref["abs_embedding"], atol=1e-7)
 
 
 def test_a_pca_that_cannot_be_used_says_why():
@@ -158,6 +167,16 @@ def test_a_pca_in_another_cell_order_is_read_by_name():
     want = tc.find_integration_anchors(objects, anchor_features=FEATURES, reduction="rpca", dims=20)
     objects[2].reductions["pca"] = objects[2].reductions["pca"].subset(
         cells=objects[2].cell_names()[::-1])
+    got = tc.find_integration_anchors(objects, anchor_features=FEATURES, reduction="rpca", dims=20)
+    pd.testing.assert_frame_equal(got.anchors, want.anchors)
+
+
+def test_projected_loadings_do_not_change_the_anchors():
+    objects = _objects("own")
+    want = tc.find_integration_anchors(objects, anchor_features=FEATURES, reduction="rpca", dims=20)
+    pca = objects[0].reductions["pca"]
+    genes = [f"EXTRA{i}" for i in range(3)] + pca.features()   # as project_dim leaves it
+    pca.set_loadings(np.ones((len(genes), pca.cell_embeddings.shape[1])), feature_names=genes)
     got = tc.find_integration_anchors(objects, anchor_features=FEATURES, reduction="rpca", dims=20)
     pd.testing.assert_frame_equal(got.anchors, want.anchors)
 

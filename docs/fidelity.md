@@ -23,8 +23,11 @@ python tutorials/pbmc3k_de_tutorial.py --report   # compares; exits non-zero if 
 **Order matters, and the tools now enforce it.** Python runs first because it
 writes the handoff the R script reads. The references were taken on
 **Seurat 5.5.1** and every tutorial was re-run on **Seurat 6.0.1** in December 2026;
-[what moved](#what-moved-between-seurat-551-and-601) is below. The comparisons run
-against whatever Seurat is installed, and `tests/test_default_parity.py` pins 6.0.1.
+[what moved](#what-moved-between-seurat-551-and-601) is below. Each R script records the
+versions of R, Seurat, SeuratObject and sctransform it ran on in `r_versions.json`. The
+comparison prints the Seurat it read, and stops when that is neither 5.5.1 nor 6.0.1, or
+when there is no record. The references under `tests/data` carry the same versions, all
+6.0.1, and `renv.lock` lists the R packages behind them.
 
 ### Seurat's own fixes, checked one at a time
 
@@ -169,6 +172,15 @@ exactly, Seurat's own partition depends on the processor: built for arm64, its C
 fuses a multiply-add that flips near-tied moves. truecell follows the x86_64 build,
 as it does for `clara`.
 
+**CCA on small batches can differ when a batch lacks a gene.** A gene that a batch
+does not express has one constant value there in the joint `scale.data`. Seurat leaves
+the gene out if its computed variance is exactly 0, which hangs on the value's last
+digits, and those depend on the processor Seurat was built for. truecell keeps every
+such gene, so its result is the same on every machine. With
+`integrate_layers(method="cca")` on a planted case, one gene absent from a batch of 75
+cells moved that batch, and most of a batch combined with it, by up to 0.4. ifnb is not
+affected ([#361](https://github.com/GenomicAI/truecell/issues/361)).
+
 **`run_umap(graph=)` optimises the layout; Seurat's `RunUMAP.Graph` does
 not.** It passes `n.epochs %||% 0` to umap-learn. In the installed umap-learn
 0.5.12, 0 epochs means no optimisation, so Seurat's layout is the spectral
@@ -224,6 +236,16 @@ to the group, is left out in both tools. On genes with no counts in one group R'
 check can miss a repeated column, and Seurat's p-value is then 0, or 1 to 12 digits, or
 the gene is dropped; truecell gives the p-value of the model without that column.
 
+**`bimod` can give p = 1 where Seurat gives 0 or NaN, on a gene whose detected values
+are all equal in a group.** The test fits a normal distribution to the values of the
+cells that have the gene. If those are all the same, their standard deviation is 0 and
+Seurat's likelihood is infinite. `FindMarkers` then reports a p-value of exactly 0, or
+NaN when the two groups share that one value. truecell uses a standard deviation of 1
+there, on purpose: a few equal values are no evidence of a difference. Between clusters
+0 and 1 of PBMC 3k it is two genes of 13,714. ZSCAN5A is in four cells of one group and
+two of the other, and those two have the same value; CTD-2201I18.1 is in two cells with
+the same value and in one. Seurat gives both p = 0 and truecell gives both p = 1.
+
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,
 the rate two NumPy seeds agree with each other, and the continuous scores
@@ -231,6 +253,33 @@ correlate at Pearson ≥ 0.997. JackStraw permutes.
 Differences here get proved distribution-against-distribution over matched seeds,
 never from a single pair — single-run pairs were actively misleading on the
 sketch composition.
+
+SCTransform is the exception that follows R's generator: it draws its step-1
+cells and genes as R's `sample()` does after Seurat's `set.seed(1448145)`
+(#263). The cells are always R's. **The genes are not, on many data sets.** They
+are weighted by a density that comes out of an FFT, and R's FFT rounds
+differently from NumPy's, so genes whose weights agree to the last bits can
+change places. Measured on one Mac against Seurat 6.0.1:
+
+| Counts | Step-1 genes that differ, of 2,000 | Theta, largest difference | Variable features shared |
+|---|---|---|---|
+| PBMC 3k, PBMC 8k, ifnb | 0 | 2e-9 relative | 3,000 of 3,000, same order |
+| PBMC 8k, first 2,500 cells | 95 | 5.9 % | 2,999 of 3,000, another order |
+| Two rounds of 24 planted sets | more than 0 in 13 and in 23 sets, up to 123 | not measured | not measured |
+
+The computer matters as well: where its FFT rounds the other way, 90 genes
+change on PBMC 3k, which moves theta by up to 1.2 %. With 2,000 candidate genes
+or fewer nothing is drawn, and this does not arise.
+
+A gene whose variance equals its mean exactly is modelled as Poisson or not by the
+last bit of the two. truecell rounds them as R does on an ARM Mac, where 2,000
+planted genes of this kind all fall on R's side. An x86 processor can round R's sum
+once more, so R there may decide some of them differently; that was not measured.
+
+Where a small panel leaves a wide gap in expression between the genes the model is
+estimated on, Seurat returns no model for the genes in the gap, and then no corrected
+counts or variable features at all. truecell interpolates their model and warns.
+Treat those genes' values as rough; the other genes are fitted as usual.
 
 **R's `clara` is architecture-dependent.** It gives different answers on arm64
 and x86_64. The port targets IEEE/x86_64 semantics on purpose rather than
@@ -300,20 +349,32 @@ around 22 of 50 here" — and prose does not fail a build. A regression landing
 inside the expected spread read as normal variation.
 
 `tutorials/bands.py` replaces those caveats with `Band` objects carrying a range
-**and the reason for it**. `--report` prints a verdict per band and exits
-non-zero outside one. Two rules make them worth having:
+**and the reason for it**. Every tutorial declares one for each number it publishes, and
+its `--report` prints a verdict per band and exits non-zero outside one. A number that is
+printed without a band is in the script's `NOT_BANDED` table, with the reason. Three rules
+make them worth having:
 
 - **A band on a number that moves came from a sweep, not from one run.** The
-  JackStraw band is 60 seeds.
+  JackStraw band is 60 seeds. The band ends a little outside the sweep, and its reason
+  quotes the sweep.
+- **A number no seed moves gets the narrowest band its cause allows**: a single value for a
+  count, 1e-11 where only rounding is left, and otherwise the measured value with the cause
+  of the difference.
 - **A missing measurement fails.** `Band.holds(nan)` is `False`, because a
   measurement that quietly vanished is exactly how a stale reference goes
-  unnoticed.
+  unnoticed. So does a lost row: how much was compared has a band of its own.
 
 | Band | Range | Why it is where it is |
 |---|---|---|
 | JackStraw PC cutoff | \|truecell − R\| ≤ 5 | R's `JackRandom` seeds each replicate from its loop index, so R's reference is one fixed draw (14). With those seeds offset 60 ways, R keeps 10/13/14/15/16 PCs for 1/5/19/30/5 runs. truecell over 60 seeds keeps them for 2/9/16/29/4 (Mann-Whitney p = 0.46). Both reach a gap of 4 from the reference, and the band adds one PC. |
 | The eight DE p-value tests | exactly 50 | One dropped gene is a regression. All eight gave 50 of 50 both before and after `find_clusters` began running Seurat's optimiser, which moved cells between the two clusters. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the earlier 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
 | `roc` max ∆AUC | ≤ 5e-4 | Half a unit in Seurat's third decimal. Measured 5.0e-4 (0.0005000000000000004) against both Seurat 5.5.1 and 6.0.1 — bands are inclusive by design, and this one sits on its boundary. |
+| PBMC 3k clusters, ARI | ≥ 0.85 to ≥ 0.91, by resolution | Louvain's seed. The floor sits below the lowest of seeds 0-29; see `CLUSTER_BANDS`. |
+| Harmony clusters, ARI, the best of five `find_clusters` seeds | ≥ 0.95 | 0.974-0.977 over 30 seeds taken five at a time. RPCA's clusters would score 0.77 and CCA's 0.94. At four of Harmony's own seeds 0-10 its embedding gives another near-equal clustering, which splits CD14 Mono on batch, at every clustering seed (0.76-0.78); the default is not one of them. RPCA's embedding has the same two answers and `find_clusters`' seed picks (7 of 30 at 0.79), so its band, ≥ 0.93, is on the best of five as well. |
+| Module scores, Pearson | ≥ 0.996 to ≥ 0.999 | The control genes are drawn at random. truecell is as far from Seurat (0.9972-0.9975 for the S score over 31 seeds) as Seurat is from itself (0.9971-0.9975 over 20). |
+| SCTransform's theta, Pearson | ≥ 0.994 | sctransform fits 2,000 genes it draws: 0.9956-0.9991 over 21 seeds. |
+| ICA components, mean and lowest matched \|r\| | ≥ 0.999999 | `run_ica` takes `icafast`'s steps from `icafast`'s start (#270), so no seed moves it: 1 to 4e-15, and at most 2.9e-10 in a cell's value. |
+| Cells, genes, proteins or anchors compared | one value, or a few either side where a p-value underflows | A row one tool lost, or a NaN, is left out of every correlation, share and largest difference, so each script counts what those rest on. |
 
 `max |Δlog2FC|` is one band over every test, `deseq2` included: all of them
 report Seurat's fold change on the same matrix, so all of them agree to 1.8e-15 against Seurat 5.5.1 and exactly against 6.0.1,
@@ -372,5 +433,6 @@ python tutorials/pbmc3k_de_tutorial.py --report
 ```
 
 Every vignette's header names the datasets it needs and the R packages beyond
-Seurat. Data downloads on first run to `~/.truecell_data/`; the full set is about
+Seurat, and `renv.lock` has the versions the references were made with. That file is
+written from an installed library, and `renv::restore()` has not been tried on it. Data downloads on first run to `~/.truecell_data/`; the full set is about
 770 MB.

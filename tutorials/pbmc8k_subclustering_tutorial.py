@@ -46,6 +46,10 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
+from tutorials.bands import (
+    Band, compared, enforce_bands, in_both, require_files, rounding,
+)
+from tutorials.r_versions import check_r_versions
 
 
 # ---------------------------------------------------------------------------
@@ -371,19 +375,49 @@ def write_anchors(pbmc, sub, all_markers, sub_markers) -> None:
           "  then  python tutorials/pbmc8k_subclustering_tutorial.py --report")
 
 
-def report() -> None:
-    """Compare the two-stage workflow against the R reference."""
+_SAME = ("Same cells, same graph and the same optimiser with the same seed, so the "
+         "partition is Seurat's, cell for cell, on 5.5.1 and 6.0.1 and on x86-64 Linux.")
+
+#: The published numbers, as ranges ``--report`` fails outside of. Nothing here moves:
+#: truecell matches Seurat exactly in both stages.
+BANDS = {
+    "cells kept by one tool only": Band(0, 0, "QC is three thresholds on counts."),
+    "cells compared": compared(7475, "Every cell left after QC, with a cluster and a lineage"),
+    "T/NK cells compared": compared(4635, "The whole compartment, with a subcluster and a subset"),
+    "per-cell QC metrics, largest difference": rounding("nCount, nFeature, percent.mt", "5.3e-15"),
+    "global clusters, ARI": Band(1, 1, _SAME),
+    "broad lineage, cells labelled the same": Band(1, 1, _SAME),
+    "T/NK compartment, Jaccard": Band(1, 1, _SAME),
+    "T/NK subclusters, ARI": Band(1, 1, _SAME),
+    "T/NK subset, cells labelled the same": Band(1, 1, _SAME),
+    "counts that differ": Band(
+        0, 0, "Cells, genes, variable features, graph edges, clusters and marker rows: "
+        "whole numbers that all follow from the same partition."),
+    "SNN weights summed, relative difference": rounding("the shared neighbour graph", "2.7e-12"),
+    "normalised data summed, relative difference": rounding("LogNormalize", "8.2e-13"),
+    "PC standard deviations, largest difference": rounding("the PCA", "9.1e-14"),
+}
+
+
+#: The anchors that are sums of rounded numbers, and the band each is judged by.
+RELATIVE = {"snn_weight_sum": "SNN weights summed, relative difference",
+            "data_sum": "normalised data summed, relative difference"}
+
+
+def report() -> dict[str, float]:
+    """Compare the two-stage workflow against the R reference.
+
+    Returns the numbers :data:`BANDS` judges.
+    """
     import json
 
     from tutorials.pbmc3k_tutorial import match_partitions
 
     need = ["py_cell_meta.csv", "r_cell_meta.csv", "py_tnk_cells.csv",
             "r_tnk_cells.csv", "py_anchors.json", "r_anchors.json"]
-    missing = [f for f in need if not (FIGURES / f).exists()]
-    if missing:
-        print(f"  missing {missing} — run the tutorial and then "
-              f"`Rscript tutorials/pbmc8k_subclustering_verify.R`")
-        return
+    require_files(FIGURES, need, "Run the tutorial and then "
+                  "`Rscript tutorials/pbmc8k_subclustering_verify.R`.")
+    check_r_versions(FIGURES, [f for f in need if f.startswith("r_")])
 
     print("=" * 78)
     print("truecell vs Seurat — PBMC 8k, global clustering then T/NK subclustering")
@@ -401,12 +435,20 @@ def report() -> None:
     p, r = pc.loc[cells], rc.loc[cells]
     print(f"\n  {'per-cell metric':<18}{'max|diff|':>14}")
     print(f"  {'-' * 32}")
+    worst = []
     for col in ("nCount_RNA", "nFeature_RNA", "percent.mt"):
         d = np.abs(p[col].to_numpy() - r[col].to_numpy()).max()
+        worst.append(d)
         print(f"  {col:<18}{d:>14.3e}")
+    seen = {"cells kept by one tool only": len(only_py) + len(only_r),
+            "per-cell QC metrics, largest difference": np.max(worst)}
+
+    seen["cells compared"] = in_both(
+        *(side[col] for side in (p, r) for col in ("global_cluster", "broad_celltype")))
 
     # ---- 2. stage one: the global clusters ---------------------------------
     m = match_partitions(p["global_cluster"], r["global_cluster"])
+    seen["global clusters, ARI"] = m["ari"]
     print(f"\n  Stage 1 — global clusters: truecell {m['n_a']}, R {m['n_b']}")
     print(f"    adjusted Rand index {m['ari']:.4f}   "
           f"best-match concordance {m['concordance']:.4f} "
@@ -436,6 +478,7 @@ def report() -> None:
 
     same = (p["broad_celltype"].astype(str).to_numpy()
             == r["broad_celltype"].astype(str).to_numpy())
+    seen["broad lineage, cells labelled the same"] = same.mean()
     print(f"\n    Broad lineage label, per cell: {same.mean():.4f} "
           f"({same.sum()}/{len(cells)})")
 
@@ -447,12 +490,15 @@ def report() -> None:
     rt = pd.read_csv(FIGURES / "r_tnk_cells.csv", float_precision="round_trip").set_index("cell")
     sp_, sr = set(pt.index), set(rt.index)
     inter, union = sp_ & sr, sp_ | sr
+    seen["T/NK compartment, Jaccard"] = len(inter) / max(len(union), 1)
     print(f"\n  The T/NK compartment — truecell {len(sp_)} cells, R {len(sr)}")
     print(f"    shared {len(inter)}   only truecell {len(sp_ - sr)}   "
           f"only R {len(sr - sp_)}   Jaccard {len(inter) / max(len(union), 1):.4f}")
 
     # ---- 4. stage two: the subclusters, on the shared cells ----------------
     shared = sorted(inter)
+    seen["T/NK cells compared"] = in_both(
+        *(side.loc[shared, col] for side in (pt, rt) for col in ("sub_cluster", "tnk_subset")))
     if len(shared) >= 2:
         ms = match_partitions(pt.loc[shared, "sub_cluster"], rt.loc[shared, "sub_cluster"])
         print(f"\n  Stage 2 — T/NK subclusters on the {len(shared)} shared cells: "
@@ -461,6 +507,8 @@ def report() -> None:
               f"best-match concordance {ms['concordance']:.4f}")
         sub_same = (pt.loc[shared, "tnk_subset"].astype(str).to_numpy()
                     == rt.loc[shared, "tnk_subset"].astype(str).to_numpy())
+        seen["T/NK subclusters, ARI"] = ms["ari"]
+        seen["T/NK subset, cells labelled the same"] = sub_same.mean()
         print(f"    T/NK subset label, per cell: {sub_same.mean():.4f} "
               f"({sub_same.sum()}/{len(shared)})")
         py_n = pt.loc[shared, "tnk_subset"].value_counts()
@@ -475,32 +523,40 @@ def report() -> None:
               for s in ("py", "r"))
     print(f"\n  {'anchor':<22}{'truecell':>20}{'R Seurat':>20}   verdict")
     print(f"  {'-' * 68}")
+    differ = 0
     for k in ("n_cells_raw", "n_cells_qc", "n_genes", "n_hvg", "n_global_clusters",
               "n_markers", "knn_nnz", "snn_nnz", "snn_weight_sum", "data_sum",
               "n_lymphoid_clusters", "n_tnk_cells", "n_tnk_subclusters",
               "n_tnk_markers"):
-        if k not in pa or k not in ra:
-            continue
-        x, y = pa[k], ra[k]
-        if isinstance(x, int) and isinstance(y, int):
-            verdict = "MATCH" if x == y else f"differ by {x - y:+d}"
+        x, y = pa.get(k, np.nan), ra.get(k, np.nan)
+        if k not in RELATIVE:
+            differ += x != y                    # a missing one differs
+            verdict = "MATCH" if x == y else f"differ by {x - y:+}"
             xs, ys = str(x), str(y)
         else:
-            verdict = f"rel {abs(x - y) / max(abs(y), 1e-12):.2e}"
+            seen[RELATIVE[k]] = abs(x - y) / max(abs(y), 1e-12)
+            verdict = f"rel {seen[RELATIVE[k]]:.2e}"
             xs, ys = f"{x:.6f}", f"{y:.6f}"
         print(f"  {k:<22}{xs:>20}{ys:>20}   {verdict}")
     sd = np.abs(np.array(pa["pc_stdev"]) - np.array(ra["pc_stdev"]))
     print(f"  {'pc_stdev[1:10]':<22}{'':>40}   max|Δ| {sd.max():.3e}")
+    seen["counts that differ"] = differ
+    seen["PC standard deviations, largest difference"] = sd.max()
+    return seen
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="PBMC 8k subclustering tutorial")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--report", action="store_true",
                         help="compare against the R reference and exit")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.report:
-        report()
+        enforce_bands(BANDS, report(), "PBMC 8k against its declared bands")
     else:
         pbmc, sub, all_markers, sub_markers, _, _ = run_full(data_dir=args.data_dir)
         write_anchors(pbmc, sub, all_markers, sub_markers)
+
+
+if __name__ == "__main__":
+    main()

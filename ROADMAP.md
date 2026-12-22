@@ -91,7 +91,7 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 382 Seurat arguments, many of which exist under another
+same-named parameter for 378 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
@@ -288,8 +288,8 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   `integrate_data(...)`, with the `IntegrationAnchors` result container. Anchors
   are mutual nearest neighbours in a shared CCA (SVD of the cross-covariance
   `AᵀB`) or reciprocal-PCA space, scored by neighbourhood consistency and
-  filtered against the raw expression space; `integrate_data` corrects each
-  query onto the reference with a Gaussian-weighted sum of anchor correction
+  filtered against the raw expression space; `integrate_data` corrects one
+  dataset of a pair onto the other with a Gaussian-weighted sum of anchor correction
   vectors and returns a merged object carrying an active `"integrated"` assay.
   Verified (`tests/test_integration.py`) to cluster by cell type, not batch.
 - **Anchor features (#174):** `find_integration_anchors` used only the anchor
@@ -309,19 +309,19 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   **0.867** vs Seurat's 0.914; fixed by per-object scaling + Seurat's
   reciprocal-embedding SD/L2 normalization + disabling the RPCA anchor filter, all
   with regression tests). `reduction="cca"` and `run_harmony` match Seurat to three
-  decimals; RPCA now integrates well, ~5% off Seurat on the residual (exact-vs-annoy
-  NN, sklearn-vs-irlba PCA).
+  decimals. RPCA was then about 5 % off; it is within 0.003 since the later fixes in
+  `integration_vignette.md`.
 - **R:** `FindIntegrationAnchors(list, reduction="cca")` → `IntegrateData(anchors)`
 - **Implemented:**
   1. `find_integration_anchors(objects, reduction, dims, k_anchor, k_filter, k_score, reference)` → `IntegrationAnchors`
   2. `integrate_data(anchors, new_assay, k_weight, sd_weight)` → corrected `"integrated"` assay on merged object
   3. CCA: `numpy.linalg.svd` on the cross-covariance; RPCA: reciprocal PCA
      projections, MNN via `sklearn.neighbors`
-- **Note:** *reference-based* — anchors link each dataset to `reference=0`, and
-  every other dataset is corrected onto it (one of Seurat's supported modes).
-  A full guide-tree over all pairwise anchors, Seurat's default for three or more
-  datasets, is a later refinement: on three planted batches a third of the cells of
-  the `integrate_layers(method="rpca")` embedding differ from it.
+- **Order (#350):** by default anchors link every pair of datasets, and the datasets are
+  combined along Seurat's guide tree (`BuildSampleTree`), the smaller of a pair onto the
+  larger; `sample_tree` and `preserve_order` override it. `reference=` anchors every
+  other dataset to one and corrects them onto it, Seurat's other mode. Seurat's several
+  references at once are not offered. Checked in `tests/test_guide_tree_vs_seurat.py`.
 - **Reuse:** the same `IntegrationAnchors` object is what v0.3.0's reference
   mapping (`FindTransferAnchors` / `TransferData`) is built to consume.
 
@@ -1588,8 +1588,8 @@ regime. Don't "simplify" them.
     float32. All four were invisible to `find_clusters`, whose igraph
     conversion takes the strict upper triangle and discarded exactly the
     entries that were missing. `GroupSingletons` is ported alongside them.
-    The guide tree (`BuildSampleTree`, three or more datasets) remains out of
-    scope. **Reversed for the Frontiers revision (2026-09-12):** `find_clusters`
+    The guide tree (`BuildSampleTree`, three or more datasets) was left out of
+    scope until #350 ported it. **Reversed for the Frontiers revision (2026-09-12):** `find_clusters`
     now runs a faithful port of `RunModularityClusteringCpp` by default, because a
     port is judged by returning what Seurat returns. On Seurat's own RPCA graph it
     gives Seurat's 16 clusters exactly, the CD14 Mono batch split included, and
@@ -1741,10 +1741,8 @@ Candidates, not commitments. Each says why it is open.
   say so, if it happens at all. The CITE-seq tutorial's R panel draws the bar to
   match (#138). Group order is no longer part of this: the plots follow a categorical
   column's categories since the fix for #143.
-- **Spatial plots still sort groups alphabetically.** `image_dim_plot` and
-  `spatial_dim_plot` use a plain `sorted()`, so they ignore a categorical's order and
-  put "10" before "2", unlike the other group plots. Changing it would move committed
-  spatial figures.
+- **Spatial plots sorted groups alphabetically — fixed (#364).** `image_dim_plot` and
+  `spatial_dim_plot` now order their groups as the other group plots do.
 - **Seurat 6.0.1 — done (2026-12-18).** Seurat 5.6.0, 6.0.0 and 6.0.1 are out. All 18
   tutorials were re-run on 6.0.1, `tests/data/seurat_formals.json` was refreshed, and
   `docs/parity.md` now lists every Seurat export with what truecell does about it.

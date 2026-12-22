@@ -1,7 +1,23 @@
 """Shared fixtures for truecell tests."""
+import sys
+
 import numpy as np
 import pytest
 import scipy.sparse as sp
+
+
+@pytest.fixture(autouse=True)
+def _close_figures():
+    """Close the figures a test leaves open.
+
+    Matplotlib warns once 20 are open, and only then. A test that turns warnings into
+    errors failed when it happened to draw next, which depends on the files run before
+    it in the same process.
+    """
+    yield
+    pyplot = sys.modules.get("matplotlib.pyplot")
+    if pyplot is not None:
+        pyplot.close("all")
 
 
 @pytest.fixture
