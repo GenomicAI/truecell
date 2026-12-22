@@ -16,6 +16,7 @@ from ._utils import (
     count_detected,
     detached,
     frame_names,
+    ident_name,
     names_from_mapping,
     sanitize_feature_names,
     validate_cell_names,
@@ -552,7 +553,7 @@ class StdAssay(KeyMixin, ABC):
                 raise ValueError("f must have one entry per cell.")
             groups: dict[str, list[str]] = {}
             for g, cell in zip(f, [c for c in self._all_cell_names if c in column]):
-                groups.setdefault(str(g), []).append(cell)
+                groups.setdefault(ident_name(g), []).append(cell)
             new_obj._replace_layers(
                 [name],
                 [(f"{name}{_SPLIT_SEP}{g}", mat[:, [column[c] for c in own]],

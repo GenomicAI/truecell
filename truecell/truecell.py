@@ -173,24 +173,33 @@ class Truecell:
         elif isinstance(value, (list, np.ndarray, pd.Series)):
             self._active_ident = _as_idents(value)
         elif isinstance(value, dict):
-            current = list(ident_labels(self._active_ident))
-            for cell, new_id in value.items():
-                if cell in cells:
-                    idx = cells.index(cell)
-                    current[idx] = _new_ident(new_id)
-            self._active_ident = pd.Categorical(current)
+            known = set(cells)
+            self._assign_idents({c: _new_ident(new) for c, new in value.items() if c in known})
         else:
             raise TypeError(f"Cannot assign idents from {type(value).__name__}.")
 
     def set_ident(self, cells: list[str], ident: str | float) -> None:
-        """Give ``cells`` the identity ``ident`` (a name, or a number for its name)."""
-        current = list(ident_labels(self._active_ident))
+        """Give ``cells`` the identity ``ident`` (a name, or a number for its name).
+
+        As in Seurat, ``ident`` becomes the first level, the others keep their
+        order, and a level no cell has any more is dropped.
+        """
         name = _new_ident(ident)
-        all_cells = self.cell_names()
-        for c in cells:
-            idx = all_cells.index(c)
-            current[idx] = name
-        self._active_ident = pd.Categorical(current)
+        self._assign_idents(dict.fromkeys(cells, name))
+
+    def _assign_idents(self, names: Mapping[str, str | None]) -> None:
+        """Seurat's ``Idents(x, cells = ) <-``: new names go first among the levels."""
+        position = {c: i for i, c in enumerate(self.cell_names())}
+        unknown = [c for c in names if c not in position]
+        if unknown:
+            raise ValueError(f"{len(unknown)} cell(s) not in the object: {unknown[:5]}")
+        current = ident_labels(self._active_ident)
+        for cell, name in names.items():
+            current[position[cell]] = name
+        carried = set(current)
+        levels = dict.fromkeys([*names.values(), *ident_names(self._active_ident.categories)])
+        self._active_ident = pd.Categorical(
+            current, categories=[lv for lv in levels if lv is not None and lv in carried])
 
     def stash_ident(self, save_name: str) -> "Truecell":
         self.meta_data[save_name] = list(self._active_ident)
@@ -245,18 +254,16 @@ class Truecell:
         levels unchanged, so there is no working behaviour to match.
         """
         values = self.fetch_data([var]).iloc[:, 0]
-        idents = pd.Series([str(i) for i in self._active_ident],
-                           index=self.cell_names())
+        labels = ident_labels(self._active_ident)
+        idents = pd.Series(labels, index=self.cell_names(), dtype=object)
         summary = values.groupby(idents.reindex(values.index)).agg(afxn).sort_values()
         levels = list(summary.index)
         if reverse:
             levels = levels[::-1]
         # Levels the summary never saw (an identity with no cells in `values`)
         # would be dropped by `categories=`, turning their cells into NaN.
-        levels += [lv for lv in pd.unique(idents) if lv not in levels]
-        self._active_ident = pd.Categorical(
-            list(self._active_ident), categories=levels, ordered=True
-        )
+        levels += [lv for lv in pd.unique(idents.dropna()) if lv not in levels]
+        self._active_ident = pd.Categorical(labels, categories=levels, ordered=True)
         return self
 
     # ------------------------------------------------------------------
@@ -896,13 +903,11 @@ class Truecell:
 
         # The identities' levels are each object's in turn, as Seurat's merge
         # unions them; sorting them put "10" before "2".
-        ident_vals: list[str] = []
+        ident_vals: list[str | None] = []
         levels: dict[str, None] = {}
         for obj in all_objects:
-            ident = obj._active_ident
-            known = ident.categories if isinstance(ident, pd.Categorical) else pd.unique(ident)
-            levels.update(dict.fromkeys(str(level) for level in known))
-            ident_vals.extend(str(i) for i in ident)
+            levels.update(dict.fromkeys(ident_names(obj._active_ident.categories)))
+            ident_vals.extend(ident_labels(obj._active_ident))
         new_ident = pd.Categorical(ident_vals, categories=list(levels))
 
         return Truecell(
@@ -1199,9 +1204,7 @@ def _set_named_cells(meta: pd.DataFrame, col, supplied: pd.Series) -> None:
     values = held.astype(object)
     text, new_text = (any(isinstance(v, str) for v in s) for s in (values, new))
     if text != new_text:
-        from .aggregate import _r_string
-
-        values, new = (s.map(lambda v: v if pd.isna(v) else _r_string(v)) for s in (values, new))
+        values, new = (s.map(lambda v: v if pd.isna(v) else ident_name(v)) for s in (values, new))
     elif not text:
         truth = [all(isinstance(v, (bool, np.bool_)) for v in s if not pd.isna(v))
                  for s in (values, new)]

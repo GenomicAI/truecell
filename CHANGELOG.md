@@ -469,22 +469,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING: a number names an identity, as in Seurat 6.0.1 (#359).**
   `find_markers(obj, ident_1=1)` stopped with "'int' object is not iterable". Python
   and NumPy numbers, alone or in lists, now stand for the name R gives them: `1` and
-  `1.0` are `"1"`. No Seurat function that takes identities reads one as a position.
+  `1.0` are `"1"`, and `True` is `"TRUE"`. No Seurat function that takes identities
+  reads a number as a position.
   - This holds for `find_markers`, `find_conserved_markers`, `subset`, `which_cells`,
     `cells_by_identities`, `rename_idents`, `set_ident` and `mixscape_heatmap`.
     `rename_idents({1: "B"})` renamed nothing, and `set_ident(cells, 1)` made a second
     identity beside `"1"`. A single name in `cells_by_identities` was read letter by
     letter.
-  - `obj.idents` holds text, as Seurat's factor does. Assigning a column of numbers gave
-    numbers; code that compares `obj.idents` with a number should use its text.
+  - `obj.idents` holds text, as Seurat's factor does. Assigning a column of numbers or
+    booleans kept them as they were. `obj.idents == 1` is now `False` for every cell,
+    without an error, and so is a comparison with a metadata column that `stash_ident`
+    or `obj.meta_data[...] = obj.idents` saved: compare with `"1"`.
+  - Booleans are `"TRUE"` and `"FALSE"`, as in R, where they were `"True"` and
+    `"False"`: in identities, `regroup_idents`, `transfer_data`, `project_data`, the
+    groups and panels of plots, the layers `split_layers` makes, the columns of
+    `find_conserved_markers`, and the spatial neighbour functions. `split_object` and
+    `average_expression` said `"TRUE"` already. In the same places `1.0` is `"1"`.
+  - `set_ident`, and `obj.idents = {cell: identity}`, put the new identity first among
+    the levels and leave the others in their order, as `Idents<-` does. They sorted the
+    levels as text, so `"10"` came before `"2"`, and plots and `average_expression`
+    followed.
+  - `regroup_idents` by numbers stored as objects, as a column with a `None` is, breaks
+    ties in number order and names them `"10"`, not `"10.0"`.
+  - `calc_perturb_sig`, `run_mixscape` and `mixscape_lda` take labels that are numbers,
+    with `nt_class` a number or its text.
   - `find_markers` stops on an identity no cell has, and names it. In a list it was left
     out without a word. `find_conserved_markers` does too, and skips a level that lacks
     any of the identities, where it tested the level with the rest.
   - `rename_idents` warns about an identity the object does not have, and raises
     `KeyError` when it has none of them.
   - `find_all_markers` has no cluster `"nan"` for cells without an identity, and
-    `rename_idents` leaves them without one.
-  - `transfer_data`, `map_query` and `project_data` name a label `1.0` as `"1"`.
+    `rename_idents` and `reorder_ident` leave them without one.
 - **BREAKING: an object keeps its PCA, variable features, layers and names through
   AnnData** (#195), in memory and through an `.h5ad`. Scanpy's names are used where it
   has one, so a file laid out by Scanpy loads the same way. Files from truecell 2.2

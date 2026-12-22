@@ -22,6 +22,8 @@ import pandas as pd
 import scipy.sparse as sp
 from scipy.spatial import cKDTree
 
+from .._utils import ident_name, named_values
+
 
 # ---------------------------------------------------------------------------
 # Coordinate access
@@ -97,6 +99,12 @@ def spatial_knn(
 # Nearest-neighbour distance between groups
 # ---------------------------------------------------------------------------
 
+def _label_column(seurat, group_by: str) -> pd.Series:
+    """The column as text, its numbers named as R names them (``1`` for 1.0)."""
+    column = seurat.meta_data[group_by]
+    return column.astype(str).where(column.isna(), named_values(column))
+
+
 def nearest_neighbor_distance(
     seurat,
     group_by: str,
@@ -112,17 +120,18 @@ def nearest_neighbor_distance(
 
     Returns a DataFrame: ``cell, image, reference, target, distance``.
     """
-    target = reference if target is None else target
-    labels = seurat.meta_data[group_by].astype(str)
-    same = str(target) == str(reference)
+    reference = ident_name(reference)
+    target = reference if target is None else ident_name(target)
+    labels = _label_column(seurat, group_by)
+    same = target == reference
     out = []
     for nm in _image_names(seurat, image):
         coords = seurat.images[nm].get_tissue_coordinates()
         cells = list(coords.index)
         lab = labels.reindex(cells).astype(str).to_numpy()
         xy = coords[["x", "y"]].to_numpy(dtype=float)
-        ref_mask = lab == str(reference)
-        tgt_mask = lab == str(target)
+        ref_mask = lab == reference
+        tgt_mask = lab == target
         if ref_mask.sum() == 0 or tgt_mask.sum() < (2 if same else 1):
             continue
         tree = cKDTree(xy[tgt_mask])
@@ -133,8 +142,8 @@ def nearest_neighbor_distance(
             dist = np.atleast_1d(dist)
         out.append(pd.DataFrame({
             "cell": [c for c, m in zip(cells, ref_mask) if m],
-            "image": nm, "reference": str(reference),
-            "target": str(target), "distance": dist,
+            "image": nm, "reference": reference,
+            "target": target, "distance": dist,
         }))
     if not out:
         return pd.DataFrame(columns=["cell", "image", "reference", "target", "distance"])
@@ -161,7 +170,7 @@ def local_neighborhood(
     ``prop_<reference>`` is the "local density" of that type; the ``n_<group>``
     columns are the raw neighbourhood composition.
     """
-    labels = seurat.meta_data[group_by].astype(str)
+    labels = _label_column(seurat, group_by)
     groups = sorted(labels.dropna().unique())
     out = []
     for nm in _image_names(seurat, image):
@@ -172,7 +181,7 @@ def local_neighborhood(
         lab = labels.reindex(cells).astype(str).to_numpy()
         xy = coords[["x", "y"]].to_numpy(dtype=float)
         ref_idx = (np.arange(len(cells)) if reference is None
-                   else np.where(lab == str(reference))[0])
+                   else np.where(lab == ident_name(reference))[0])
         if ref_idx.size == 0:
             continue
         _, idx = cKDTree(xy).query(xy[ref_idx], k=k + 1)

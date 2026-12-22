@@ -25,6 +25,14 @@ In R::
                                               # 5 2, 0 18, 1 20, 2 20, 10 20
     levels(`Idents<-`(o, value = "dbl"))      # "0" "1" "2" "10"; "half": "0.5" ... "10.5"
 
+    # with Idents(o) <- "int", whose levels are 0 1 2 10:
+    levels(SetIdent(o, cells = "c1", value = 1))        # 1 0 2 10; value = 5: 5 0 1 2 10
+    levels(SetIdent(o, cells = paste0("c", 61:80), value = 0))              # 0 1 2
+    Idents(o, cells = c("c1", "c2", "c3")) <- c(5, 10, 5)                   # 5 10 0 1 2
+    # with o$b <- Idents(o) == "0", in Idents, RegroupIdents, VlnPlot(group.by = ),
+    # names(split(o[["RNA"]], f = o$b)) and FindConservedMarkers' columns:
+    "TRUE" "FALSE"
+
 No function took the number as a position. ``FindConservedMarkers`` was run in an
 environment where ``requireNamespace("metap")`` is TRUE, with Tippett's formula as
 ``meta.method``: 1 and "1" give identical tables, and a level that lacks one of the
@@ -69,6 +77,7 @@ def _sizes(obj) -> dict:
 
 @pytest.mark.parametrize("value, name", [
     (1, "1"), (1.0, "1"), (np.int64(1), "1"), (np.float32(1), "1"), (-1, "-1"),
+    (0, "0"), (-0.0, "0"), (True, "TRUE"), (np.bool_(False), "FALSE"),
     (1.5, "1.5"), (123456, "123456"), ("1", "1"), ("CD4 T", "CD4 T"),
 ])
 def test_a_number_has_the_name_r_gives_it(value, name):
@@ -202,6 +211,27 @@ def test_set_ident_takes_numbers():
     assert _sizes(obj) == {"1": 22, "0": 18, "2": 20, "10": 20}
 
 
+@pytest.mark.parametrize("change, levels", [
+    (lambda o: o.set_ident(["c1"], 1), ["1", "0", "2", "10"]),
+    (lambda o: o.set_ident(["c1"], 5), ["5", "0", "1", "2", "10"]),
+    (lambda o: o.set_ident([f"c{i}" for i in range(61, 81)], 0), ["0", "1", "2"]),
+    (lambda o: setattr(o, "idents", {"c1": 5, "c2": 10, "c3": 5}), ["5", "10", "0", "1", "2"]),
+    (lambda o: setattr(o, "idents", {"no such cell": 5}), NAMES),
+])
+def test_an_identity_given_to_some_cells_comes_first_and_the_rest_keep_their_order(change, levels):
+    """The levels were sorted as text, which put "10" before "2"."""
+    obj = _toy()
+    obj.idents = obj.meta_data["int"]
+    change(obj)
+    assert list(obj.idents.categories) == levels
+    assert not pd.isna(obj.idents).any()
+
+
+def test_set_ident_stops_on_a_cell_the_object_lacks():
+    with pytest.raises(ValueError, match="nope"):
+        _toy().set_ident(["c1", "nope"], 1)
+
+
 # ---------------------------------------------------------------------------
 # Identities from a column of numbers
 # ---------------------------------------------------------------------------
@@ -239,6 +269,56 @@ def test_regroup_idents_by_a_column_of_numbers(column):
     assert _sizes(tc.regroup_idents(obj, column)) == {"10": 20, "2": 20, "1": 20, "0": 20}
 
 
+def test_regroup_idents_by_numbers_stored_as_objects():
+    """They were "0.0" ... "10.0"; numbers tie in number order, 2 before 10."""
+    obj = _toy()
+    obj.meta_data["object"] = [None, *obj.meta_data["dbl"].iloc[1:]]
+    obj.meta_data["object"] = obj.meta_data["object"].astype(object)
+    obj.idents = np.where(np.isin(np.asarray(obj.idents), ["2", "10"]), "tie", np.asarray(obj.idents))
+    assert _sizes(tc.regroup_idents(obj, "object")) == {"0": 20, "1": 20, "2": 40}
+
+
+def test_reorder_ident_and_merge_leave_a_missing_identity_missing():
+    """``reorder_ident`` made it a level called "nan"."""
+    obj = _toy()
+    obj.idents = obj.meta_data["dbl"].where(obj.meta_data["dbl"] != 10)
+    assert list(obj.reorder_ident("int").idents.categories) == ["0", "1", "2"]
+    merged = obj.merge(_toy(), add_cell_ids=["x", "y"])
+    assert list(merged.idents.categories) == NAMES
+    assert pd.isna(merged.idents).sum() == 20
+
+
+# ---------------------------------------------------------------------------
+# Booleans
+# ---------------------------------------------------------------------------
+
+def _with_booleans():
+    obj = _toy()
+    obj.meta_data["b"] = np.asarray(obj.idents) == "0"
+    return obj
+
+
+def test_booleans_have_rs_names():
+    obj = _with_booleans()
+    assert _sizes(tc.regroup_idents(obj, "b")) == {"TRUE": 20, "FALSE": 60}
+    obj = _with_booleans()
+    obj.idents = obj.meta_data["b"]
+    assert obj.which_cells(True) == obj.which_cells("TRUE") == [f"c{i}" for i in range(1, 21)]
+    assert list(tc.split_object(obj, "b")) == list(tc.split_object(obj)) == ["TRUE", "FALSE"]
+    split = obj.assays["RNA"].split_layers(obj.meta_data["b"], layer="counts")
+    assert [n for n in split.layers if n.startswith("counts")] == ["counts.TRUE", "counts.FALSE"]
+
+
+@pytest.mark.parametrize("values, prefixes", [
+    (lambda c: c == "a", {"FALSE", "TRUE"}), (lambda c: np.where(c == "a", 1.0, 2.0), {"1", "2"}),
+])
+def test_conserved_markers_name_the_levels_as_r(values, prefixes):
+    obj = _toy()
+    obj.meta_data["level"] = values(obj.meta_data["cond"])
+    got = tc.find_conserved_markers(obj, 1, "level")
+    assert {c.split("_")[0] for c in got if c.endswith("_p_val")} == prefixes | {"minimump"}
+
+
 # ---------------------------------------------------------------------------
 # Label transfer
 # ---------------------------------------------------------------------------
@@ -269,6 +349,40 @@ def test_projected_numbers_are_named_as_r_names_them():
 # ---------------------------------------------------------------------------
 # Plots
 # ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("column, names", [("dbl", NAMES), ("b", ["FALSE", "TRUE"])])
+def test_plots_name_groups_as_r(column, names):
+    from truecell.plotting import _get_groups, _group_levels, _split_levels
+
+    obj = _with_booleans()
+    groups = _get_groups(obj, column)
+    assert _group_levels(obj, column, groups) == names
+    labels, levels = _split_levels(obj, column)
+    assert levels == names and list(labels) == list(groups)
+    obj.idents = obj.meta_data[column]
+    assert list(_get_groups(obj, None)) == list(groups)
+
+
+def test_mixscape_and_spatial_labels_may_be_numbers():
+    from truecell.spatial import local_neighborhood, nearest_neighbor_distance
+
+    obj = _toy()
+    genes = list(obj.assays["RNA"].features())
+    tc.scale_data(obj, features=genes)
+    tc.run_pca(obj, features=genes, n_pcs=5)
+    tc.calc_perturb_sig(obj, labels="dbl", nt_class=0, num_neighbors=5)
+    tc.run_mixscape(obj, labels="dbl", nt_class=0, min_de_genes=1)
+    assert set(obj.meta_data["mixscape_class.global"]) >= {"NT"}
+    assert (np.asarray(obj.meta_data["mixscape_class"])[:20] == "0").all()
+
+    rng = np.random.default_rng(0)
+    obj.images["fov"] = tc.create_fov(pd.DataFrame(
+        {"x": rng.random(80), "y": rng.random(80), "cell": obj.cell_names()}), type_="centroids")
+    near = nearest_neighbor_distance(obj, "dbl", 1, target=np.int64(2))
+    assert len(near) == 20 and set(near["reference"]) == {"1"} and set(near["target"]) == {"2"}
+    around = local_neighborhood(obj, "dbl", reference=10)
+    assert len(around) == 20 and {f"n_{n}" for n in NAMES} <= set(around)
+
 
 def test_mixscape_heatmap_takes_numbers():
     pytest.importorskip("matplotlib")

@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from ._layers import in_order
-from ._utils import ident_labels, ident_names, ident_sort_key
+from ._utils import ident_labels, ident_name, ident_names, ident_sort_key, named_values
 
 if TYPE_CHECKING:
     # Annotation-only, so matplotlib stays an optional runtime dependency: the
@@ -634,12 +634,20 @@ def _axis_labels(obj, reduction: str) -> tuple[str, str]:
     return f"{key}1", f"{key}2"
 
 
+def _group_text(column: pd.Series) -> np.ndarray:
+    """A column's values as R names them; a missing one as ``astype(str)`` gives it."""
+    text = named_values(column)
+    missing = pd.isna(text)
+    text[missing] = column.astype(str).to_numpy(dtype=object)[missing]
+    return text
+
+
 def _get_groups(obj, group_by: Optional[str]) -> np.ndarray:
     """Return per-cell group labels as an array of strings."""
     if group_by is None:
-        return np.array([str(i) for i in obj.idents])
+        return _group_text(pd.Series(obj.idents))
     if group_by in obj.meta_data.columns:
-        return obj.meta_data[group_by].astype(str).values
+        return _group_text(obj.meta_data[group_by])
     raise KeyError(f"group_by column '{group_by}' not found in meta_data.")
 
 
@@ -664,7 +672,7 @@ def _group_levels(obj, group_by: str | None, groups: np.ndarray) -> list[str]:
     elif isinstance(column.dtype, pd.CategoricalDtype):
         categories = column.cat.categories
     if categories is not None:
-        declared = [str(c) for c in categories]
+        declared = ident_names(categories)
         if declared != sorted(declared):
             # A missing value comes through `astype(str)` as "nan" or as NaN, by pandas
             # version, and no category names it: it goes last, as it always has.
@@ -692,10 +700,10 @@ def _split_levels(obj, split_by: str) -> tuple:
         )
     col = obj.meta_data[split_by]
     if isinstance(col.dtype, pd.CategoricalDtype):
-        levels = [str(c) for c in col.cat.categories]
+        levels = ident_names(col.cat.categories)
     else:
-        levels = sorted({str(v) for v in col}, key=ident_sort_key)
-    return col.astype(str).values, levels
+        levels = sorted(set(ident_names(col)), key=ident_sort_key)
+    return _group_text(col), levels
 
 
 def _shared_limits(emb: np.ndarray, pad: float = 0.04) -> tuple:
@@ -1975,7 +1983,7 @@ def do_heatmap(
     else:
         declared = None
     if declared is not None:
-        everything = np.array(sorted({str(c) for c in declared} | set(drawn)))
+        everything = np.array(sorted(set(ident_names(declared)) | set(drawn)))
         unique = _group_levels(obj, group_by, everything)
     else:
         unique = _group_levels(obj, group_by, drawn)
@@ -2952,6 +2960,7 @@ def plot_perturb_score(
     from scipy.stats import gaussian_kde
     plt = _mpl()
 
+    target_gene_ident = ident_name(target_gene_ident)
     scores = _mixscape_scores(obj, target_gene_ident, assay)
     pvec = scores["pvec"].to_numpy(dtype=float)
     cells = list(scores.index)
@@ -3001,7 +3010,7 @@ def plot_perturb_score(
     else:
         if split_by not in obj.meta_data.columns:
             raise KeyError(f"split_by column {split_by!r} not found in meta_data.")
-        split_vals = obj.meta_data[split_by].reindex(cells).astype(str).to_numpy()
+        split_vals = _group_text(obj.meta_data[split_by].reindex(cells))
         facets = [
             (lvl, np.where(split_vals == lvl)[0])
             for lvl in sorted(set(split_vals))
@@ -3177,7 +3186,7 @@ def mixscape_heatmap(
     rng = np.random.default_rng(seed)
 
     if max_cells_group is not None:
-        sub_klass = sub.meta_data[mixscape_class].astype(str)
+        sub_klass = _group_text(sub.meta_data[mixscape_class])
         picked: list[str] = []
         for lvl in sorted(set(sub_klass)):
             lvl_cells = list(sub.meta_data.index[sub_klass == lvl])

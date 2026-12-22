@@ -144,7 +144,9 @@ def regroup_idents(obj: Truecell, metadata: str) -> Truecell:
     """
     column = _meta_column(obj, metadata)
     categorical = isinstance(column.dtype, pd.CategoricalDtype)
-    numeric = not categorical and pd.api.types.is_numeric_dtype(column.dtype)
+    # A column of numbers may be stored as objects, as one with a None in it is.
+    numeric = not categorical and pd.api.types.infer_dtype(column, skipna=True) in (
+        "integer", "floating", "mixed-integer-float", "boolean")
     values = column.to_numpy(dtype=object)
     current = ident_labels(obj.idents)
     levels = ident_names(obj.idents.categories)
@@ -159,8 +161,8 @@ def regroup_idents(obj: Truecell, metadata: str) -> Truecell:
         elif numeric:
             order = sorted(set(present), key=float)
         else:
-            order = sorted({str(v) for v in present})
-            present = [str(v) for v in present]
+            present = ident_names(present)
+            order = sorted(set(present))
         if not order:
             raise ValueError(f"Cluster {ident} contains only cells with NA values in the "
                              f"'{metadata}' metadata column.")
@@ -428,12 +430,4 @@ def _is_present(value) -> bool:
 
 def _as_r_text(column: pd.Series) -> list[str | None]:
     """Values as R's ``as.character`` gives them, ``None`` for a missing one."""
-    out: list[str | None] = []
-    for v in column.to_numpy(dtype=object):
-        if not _is_present(v):
-            out.append(None)
-        elif isinstance(v, (bool, np.bool_)):
-            out.append("TRUE" if v else "FALSE")
-        else:
-            out.append(ident_name(v))
-    return out
+    return [ident_name(v) if _is_present(v) else None for v in column.to_numpy(dtype=object)]

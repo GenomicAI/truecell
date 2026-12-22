@@ -305,10 +305,15 @@ def ident_name(value) -> str:
 
     Identities are text in Seurat, and a number stands for its name wherever one
     is asked for, never for a position: ``1``, ``1.0`` and ``np.int64(1)`` are
-    all ``"1"``.
+    all ``"1"``, and ``True`` is ``"TRUE"``.
+
+    One departure: R names the double 100000 ``"1e+05"`` and the integer
+    ``"100000"``. Here both are ``"100000"``.
     """
+    if isinstance(value, (bool, np.bool_)):
+        return "TRUE" if value else "FALSE"
     if isinstance(value, (float, np.floating)):
-        return f"{float(value):.15g}"
+        return f"{float(value) + 0.0:.15g}"         # + 0.0 makes -0.0 plain 0.0
     return str(value)
 
 
@@ -324,6 +329,14 @@ def ident_labels(idents) -> np.ndarray:
     factor = idents if isinstance(idents, pd.Categorical) else pd.Categorical(idents)
     # Code -1 is a cell with no identity; it indexes the trailing None.
     return np.array([*ident_names(factor.categories), None], dtype=object)[factor.codes]
+
+
+def named_values(values) -> np.ndarray:
+    """A column's values by name, as :func:`ident_name`; missing ones as they were."""
+    out = np.array(values, dtype=object)
+    present = ~pd.isna(out)
+    out[present] = ident_names(out[present])
+    return out
 
 
 def unknown_idents_message(names: list[str], known) -> str | None:

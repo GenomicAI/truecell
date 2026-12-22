@@ -5,14 +5,21 @@ Mirrors Seurat's FindMarkers() and FindAllMarkers().
 from __future__ import annotations
 
 import warnings
-from typing import Any, Optional, Union
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 from scipy.stats import mannwhitneyu
 
-from ._utils import ident_labels, ident_names, ident_sort_key, unknown_idents_message
+from ._utils import (
+    ident_labels,
+    ident_name,
+    ident_names,
+    ident_sort_key,
+    named_values,
+    unknown_idents_message,
+)
 from .lazy import is_lazy
 
 # Seurat's `pseudocount.use`, added to each group's *summed* un-logged expression
@@ -1184,14 +1191,14 @@ def find_conserved_markers(
         )
         cells = [c for c, keep in zip(cells, has_value) if keep]
         raw_group = raw_group[has_value]
-    group_of = raw_group.astype(str)
+    group_of = pd.Series(named_values(raw_group), index=raw_group.index)
     # Seurat's levels.split is names(sort(table(var))): the smallest level first,
     # ties in the table's own order (factor levels, else sorted). R's sort is
     # stable, and so is Python's.
     present = set(group_of)
     if isinstance(raw_group.dtype, pd.CategoricalDtype):
         base = list(dict.fromkeys(
-            str(c) for c in raw_group.cat.categories if str(c) in present))
+            c for c in ident_names(raw_group.cat.categories) if c in present))
     else:
         # R's table() sorts the column's own values, so numbers go in number order.
         values = list(dict.fromkeys(raw_group))
@@ -1199,7 +1206,7 @@ def find_conserved_markers(
             values = sorted(values)
         except TypeError:                       # mixed types have no order of their own
             values = sorted(values, key=str)
-        base = list(dict.fromkeys(str(v) for v in values))
+        base = list(dict.fromkeys(ident_name(v) for v in values))
     size = group_of.value_counts()
     levels = sorted(base, key=lambda lv: int(size[lv]))
 
