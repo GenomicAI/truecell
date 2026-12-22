@@ -192,6 +192,15 @@ def test_map_query_imputes_without_writing_metadata():
     assert "ref.umap" in query.reductions
 
 
+def test_map_query_refuses_a_matrix_of_another_width():
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query, dims=20)
+    before = list(query.reductions)
+    with pytest.raises(ValueError, match=f"but the reference has {len(reference)} cells"):
+        map_query(anchors, refdata=np.ones((2, len(reference) + 3)))
+    assert list(query.reductions) == before
+
+
 # ----------------------------------------------------------------------
 # #173: the reference's statistics, missing genes, IntegrateEmbeddings,
 # and ProjectUMAP's neighbour search
