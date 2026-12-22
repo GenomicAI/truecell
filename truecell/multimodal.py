@@ -81,6 +81,10 @@ def find_multi_modal_neighbors(
     sd_scale       : scaling on the per-cell kernel bandwidth (R's ``sd.scale``)
     cross_constant : denominator guard in the modality score; default 1e-4
     smooth         : average each cell's modality score over its neighbours
+    seed           : has no effect. The neighbour searches are exact, so every
+                     seed gives the same weights and graphs; Seurat's
+                     ``FindMultiModalNeighbors`` takes no seed. Kept so that
+                     calls passing it still run.
 
     Notes
     -----

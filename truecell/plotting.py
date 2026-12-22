@@ -1373,7 +1373,7 @@ def feature_scatter(
 def variable_feature_plot(
     obj,
     assay: Optional[str] = None,
-    log: bool = True,
+    log: bool | None = None,
     label: bool = True,
     n_label: int = 10,
     figsize: tuple = (9, 5),
@@ -1386,7 +1386,9 @@ def variable_feature_plot(
 
     Parameters
     ----------
-    log     : use log10 axes
+    log     : draw the x axis (the average expression) on a log10 scale; the y
+              axis stays linear, as in Seurat. ``None`` (default) takes Seurat's
+              choice: log for vst and SCT statistics, linear for mvp and disp.
     label   : annotate the top *n_label* HVGs by name
     n_label : number of top HVGs to label
     raster  : draw the points as a raster layer instead of vector paths.
@@ -1406,32 +1408,38 @@ def variable_feature_plot(
     top_labeled = assay_obj.variable_features[:n_label]
     is_hvg = np.array([f in hvg_set for f in feat_names])
 
-    # Prefer the statistics find_variable_features stored, whichever method
-    # ran. `VariableFeaturePlot` picks its y axis off the column names the same
-    # way: `variance.standardized` for vst, `mvp.dispersion` for the dispersion
-    # methods -- and the axis label is the only thing on the figure that says
-    # which one you are looking at.
+    # Prefer the statistics find_variable_features (or sctransform) stored,
+    # whichever method ran. `VariableFeaturePlot` picks its axes off the HVFInfo
+    # columns the same way: `variance.standardized` for vst, the raw
+    # `mvp.dispersion` (not the scaled one the cutoff tests) for mvp and disp,
+    # `residual_variance` against `gmean` for SCT -- and the axis label is the
+    # only thing on the figure that says which one you are looking at. Seurat
+    # draws every value as it is, the most variable genes included (#211).
     md = getattr(assay_obj, "meta_data", None)
     stored = set(md.columns) if md is not None else set()
-    use_std_var = {"mean", "variance.standardized"} <= stored
-    use_mvp = not use_std_var and {"mvp.mean", "mvp.dispersion"} <= stored
+    use_sct = {"gmean", "residual_variance"} <= stored
+    use_std_var = not use_sct and {"mean", "variance.standardized"} <= stored
+    use_mvp = not (use_sct or use_std_var) and {"mvp.mean", "mvp.dispersion"} <= stored
 
-    if md is not None and use_std_var:
+    x_label = "Average Expression"
+    if md is not None and use_sct:
+        means = md["gmean"].values
+        y_vals = md["residual_variance"].values
+        x_label = "Geometric Mean of Expression"
+        y_label = "Residual Variance"
+    elif md is not None and use_std_var:
         means = md["mean"].values
         y_vals = md["variance.standardized"].values
         y_label = "Standardized Variance"
-        # clip extreme standardized values for readability
-        y_vals = np.clip(y_vals, 0, np.percentile(y_vals[y_vals > 0], 99.5))
-        log = False  # standardized variance on linear scale matches R
     elif md is not None and use_mvp:
-        # Seurat plots columns 1 and 2 of the mvp HVFInfo -- the mean and the
-        # *raw* dispersion, not the scaled one that the cutoff tests -- and
-        # leaves `log` off, both axes already being logarithms.
+        # Both columns are already logarithms (Seurat's ExpMean and
+        # LogVMR), so Seurat's NULL leaves the axis linear.
         means = md["mvp.mean"].values
         y_vals = md["mvp.dispersion"].values
         y_label = "Dispersion"
-        log = False
     else:
+        # Nothing stored: Seurat stops here. truecell draws the variance of the
+        # data layer instead, with the log x axis it has always had by default.
         mat = _get_data_matrix(assay_obj)
         if sp.issparse(mat):
             means = np.array(mat.mean(axis=1)).flatten()
@@ -1441,7 +1449,11 @@ def variable_feature_plot(
             means = d.mean(axis=1)
             sq_means = (d ** 2).mean(axis=1)
         y_vals = sq_means - means ** 2
-        y_label = "Dispersion (log)" if log else "Dispersion"
+        y_label = "Dispersion"
+    if log is None:
+        # Seurat: `log %||% any(c("variance.standardized", "residual_variance")
+        # %in% colnames(hvf.info))`.
+        log = not use_mvp
 
     rast = _should_raster(raster, len(feat_names))
     fig, ax = plt.subplots(figsize=figsize)
@@ -1471,12 +1483,10 @@ def variable_feature_plot(
                 ax.annotate(gene, xy, fontsize=_fs("tiny"), xytext=(3, 3),
                             textcoords="offset points", color="#333333")
 
-    if log and not use_std_var:
+    if log:
+        # `scale_x_log10()`: the x axis only.
         ax.set_xscale("log")
-        ax.set_yscale("log")
-        ax.set_xlabel("Average Expression (log)")
-    else:
-        ax.set_xlabel("Average Expression")
+    ax.set_xlabel(x_label)
 
     ax.set_ylabel(y_label)
     ax.set_title(f"Highly Variable Features  ({len(hvg_set):,} selected)",

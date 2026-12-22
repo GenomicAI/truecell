@@ -351,10 +351,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
 
     # -- Not yet fixed.
-    ("truecell.variable_feature_plot", "log"):
-        "Not yet fixed (#211): Seurat's NULL draws a log10 x-axis for vst and SCT "
-        "statistics; truecell's True is overruled to a linear axis for vst and mvp, "
-        "and holds only when neither statistic is stored.",
     ("truecell.viz_dim_loadings", "n_features"):
         "Not yet fixed (#281): truecell's 15 counts per direction, 15 most positive and 15 "
         "most negative, which is Seurat's balanced = TRUE; Seurat's default "

@@ -50,6 +50,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
   batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.917, and all three are within
   0.001 of Seurat's, as the README says.
+- **`seed` is documented as having no effect where it has none.**
+  `find_neighbors`, `find_integration_anchors` and `find_multi_modal_neighbors`
+  described `seed` as seeding their PCA or neighbour steps, but only handed it to
+  helpers that ignore it: the PCA is an exact SVD and the neighbour searches are
+  exact, so every seed gives the same result. Seurat 6.0.1's `FindNeighbors`,
+  `FindIntegrationAnchors`, `FindTransferAnchors` and `FindMultiModalNeighbors` take
+  no seed. The docstrings of these three and of `find_transfer_anchors` now say so,
+  and that the argument is kept so calls passing it still run. Results do not change.
+  `tools/find_dead_args.py` now follows a parameter into the helpers it is handed to,
+  and reports one that only reaches helpers that never read it, naming them. (#214)
 
 ### Added
 
@@ -310,6 +320,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     process; checked against Seurat 6.0.1 on two synthetic sets (equal and unequal
     levels), with Fisher's method passed as `meta.method`, row for row;
   - `LogMap.__or__` takes its keys in order of first appearance, not a set's order.
+- **A FOV keeps its default boundary when its cells are renamed or subset.**
+  `FOV.rename_cells`, `FOV.subset` and `FOV.crop` built the new FOV with the first
+  boundary as its default, so a FOV set to `segmentation` came back as `centroids`.
+  Since #189 `merge` renames image cells when names repeat or `add_cell_ids` is
+  given, so a merge did the same. SeuratObject 5.4.0's `RenameCells`, `subset` and
+  `merge` leave `DefaultBoundary` as it was; the new FOV now keeps it too, and so
+  does a `VisiumV2`, which also takes it from the FOV it is built from (#249).
+- **BREAKING: an empty `subset` raises, and a missing identity stays missing
+  after one (#261).** Both now follow Seurat 6.0.1, checked in R on ten cells.
+  - `subset(idents=[])`, `subset(cells=[])`, `obj[[]]` and
+    `subset(cells=["c5"], idents="A")` when c5 is not an A returned an object
+    with no cells, which then failed later, in normalisation, PCA or a plot.
+    They now raise `ValueError("No cells found")`, as Seurat's `subset` stops.
+    One caller can still reach it: `integrate_layers` with a missing value in
+    `group_by`, which failed before too, later and less clearly.
+  - A cell with no identity came out of a subset with a real `"nan"` level, so
+    `which_cells("nan")` raised on the object but selected cells after any
+    subset of it. The identity now stays missing, as `NA` stays `NA` in R,
+    where `WhichCells(idents = NA)` stops.
+- **BREAKING: `hto_demux` uses `init` as given and stops where Seurat's
+  `HTODemux` stops** (#247). It capped `init` at the number of cells and ran:
+  six cells with `init=6` or `init=10` gave six singlets. Seurat 6.0.1 clusters
+  with exactly `init` centres. Now, as in R:
+  - `kmeans` stops when `init` is above the number of distinct cells ("more
+    cluster centers than distinct data points") or, for `init > 1`, not below
+    the number of cells ("number of cluster centres must lie between 1 and
+    nrow(x)").
+  - `clara` stops when `init` is above the number of cells less one, as before,
+    now with R's message.
+  - Either stops when a hashtag's background cluster holds one cell ("data must
+    be a numeric vector of length greater than 1", from fitdistrplus); truecell
+    fitted it. Six cells with `init=4` or `5` now stop with either `kfunc`.
+  - `init=1` runs, every cell then being the background, where truecell refused
+    it ("Too few cells to cluster"). Six cells give six negatives, as in R.
+- **BREAKING: `variable_feature_plot` honours `log` and draws the most variable
+  genes at their own value, as Seurat's `VariableFeaturePlot`** (#211). It set a
+  linear x axis for vst and mvp statistics whatever `log` said, and cut the
+  standardized variance at its 99.5 % quantile: on PBMC 3k 69 genes, the ten it
+  labels among them, were drawn at 2.9 though they reach 11.3. Seurat 6.0.1 draws
+  every value and resolves `log = NULL` to a log10 x axis for vst and SCT
+  statistics, a linear one for mvp and disp.
+  `tutorials/figures/03_variable_features.png` is redrawn and now has the log axis
+  of the vignette's figure; `tools/compare_defaults.py` no longer lists `log`. Now:
+  - `log` defaults to `None`, Seurat's choice; `True` or `False` is used as given.
+  - `log` scales the x axis only, as `scale_x_log10()` does, and the x label stays
+    "Average Expression" either way.
+  - An SCT assay draws `residual_variance` against `gmean` ("Residual Variance",
+    "Geometric Mean of Expression"), as Seurat does; it used to fall through to the
+    variance of the data layer.
+  - With no statistics stored, where Seurat stops, truecell still draws the
+    variance of the data layer, on a log x axis by default as before, but now on
+    a linear y axis labelled "Dispersion".
+
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected

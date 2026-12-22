@@ -706,9 +706,11 @@ def test_subset_puts_a_reduction_stored_backwards_in_the_objects_order(order):
                                   pca.cell_embeddings[rows])
 
 
-def test_an_empty_subset_keeps_the_reductions_empty():
+def test_an_empty_subset_stops_as_seurat_does():
+    # Seurat 6.0.1: subset(x, cells = character(0)) stops, "No cells found" (#261).
     obj = _with_pca("alone")
-    assert obj.subset(cells=[]).reductions["pca"].cell_embeddings.shape == (0, 3)
+    with pytest.raises(ValueError, match="No cells found"):
+        obj.subset(cells=[])
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.int64, np.bool_])
