@@ -23,7 +23,9 @@
 #   python  tutorials/ifnb_integration_tutorial.py      # writes the shared HVGs
 # then
 #   Rscript tutorials/ifnb_integration_verify.R
-# Override the data folder with the IFNB_DATA environment variable.
+# Override the data folder with the IFNB_DATA environment variable. IFNB_EXACT_NN=1
+# makes every neighbour search exact, as truecell's are: some of these functions
+# take no nn.method, so the helper they all call is replaced.
 #
 # Needs: Seurat, ggplot2, Matrix, harmony.
 suppressPackageStartupMessages({
@@ -34,6 +36,11 @@ set.seed(42)
 # ifnb layers exceed future's default 500 MiB per-export cap (RPCAIntegration
 # alone needs ~1.6 GiB), so raise the ceiling. Not a correctness knob.
 options(future.globals.maxSize = 3 * 1024^3)
+if (nzchar(Sys.getenv("IFNB_EXACT_NN"))) {
+  nn_helper <- Seurat:::NNHelper
+  assignInNamespace("NNHelper", function(..., method) nn_helper(..., method = "rann"),
+                    "Seurat")
+}
 
 .args <- commandArgs(trailingOnly = FALSE)
 .script <- sub("^--file=", "", .args[grep("^--file=", .args)])
@@ -41,6 +48,8 @@ HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_integration")
 DATA <- Sys.getenv("IFNB_DATA", path.expand("~/.truecell_data/ifnb"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 
 HVG_TXT <- file.path(FIG, "hvg_features.txt")
 if (!file.exists(file.path(DATA, "matrix.mtx.gz")))
@@ -157,4 +166,5 @@ try({
          width = 7, height = 5, dpi = 150)
 }, silent = FALSE)
 
+write_r_versions(FIG, c("harmony", "irlba", "RcppAnnoy", "uwot"))
 cat("\nDONE — wrote r_calls.csv + figures to", FIG, "\n")

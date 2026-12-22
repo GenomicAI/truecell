@@ -95,7 +95,7 @@ def _signed(a, b):
 
 
 def test_the_reference_is_seurat_6():
-    assert _r()["seurat"] == "6.0.1"
+    assert _r()["versions"]["Seurat"] == "6.0.1"
 
 
 def test_the_nn_graph_is_directed():

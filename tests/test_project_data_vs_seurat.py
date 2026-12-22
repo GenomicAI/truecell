@@ -99,7 +99,7 @@ def test_the_runs_cover_the_cases():
 
 
 def test_the_reference_was_recorded_on_seurat_6_0_1():
-    assert R["seurat_version"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 def test_the_sketchs_pca_is_seurats(projected):
@@ -138,6 +138,32 @@ def test_labels_and_scores_are_seurats(projected, column):
                                run["labels"][f"{column}.score"], atol=1e-8)
 
 
+@pytest.mark.parametrize("which", ["full", "sketch", "both"])
+def test_split_data_layers_give_what_one_layer_does(full_object, sketches, which):
+    """ProjectCellEmbeddings projects each ``data`` layer of the full object, with
+    the means and SDs over all of the sketch's; Seurat's result does not move (#231)."""
+    seurat = R["split"]
+    assert seurat["layers"] == seurat["sketch_layers"] == ["data.reference", "data.query"]
+    assert seurat["same_labels"]
+    assert max(seurat["largest_move"], seurat["largest_score_move"]) < 1e-9
+    run = R["runs"]["default"]
+    sketch, sign = sketches[tuple(_sketch_of(run)[0])]
+    full, sketch = (o.subset(cells=o.cell_names()) for o in (full_object, sketch))
+    # By position in the cell, so that the layers do not follow the cells' order.
+    for obj in {"full": [full], "sketch": [sketch], "both": [full, sketch]}[which]:
+        batch = [f"b{i % 3}" for i in range(len(obj))]
+        obj.assays[obj.active_assay] = obj.get_assay().split_layers(batch, layer="data")
+        assert "data" not in obj.get_assay().layers
+    project_data(full, sketch, k_weight=50, project_umap=False,
+                 refdata={"type.full": "type", "object.full": "object"})
+    np.testing.assert_allclose(full.reductions["pca.full"].cell_embeddings * sign,
+                               np.column_stack(run["pca_full"]), atol=1e-9)
+    for column in ("type.full", "object.full"):
+        assert list(full.meta_data[column].astype(str)) == run["labels"][column]
+        np.testing.assert_allclose(full.meta_data[f"{column}.score"],
+                                   run["labels"][f"{column}.score"], atol=1e-8)
+
+
 def test_the_object_labels_are_not_trivial():
     scores = R["runs"]["default"]["labels"]["object.full.score"]
     assert min(scores) < 0.6
@@ -152,7 +178,7 @@ def test_umap_neighbours_are_transfersketchlabels_neighbours(projected):
     k = min(run["params"]["k_weight"], R["umap_n_neighbors"])
     assert ours.shape == (len(full), k)
     assert all(set(a) == set(b[:k]) for a, b in zip(ours.tolist(), run["neighbours"]))
-    placed_from = [str(w.message) for w in caught if "nearest reference cells" in str(w.message)]
+    placed_from = [str(w.message) for w in caught if "nearest sketch cells" in str(w.message)]
     assert len(placed_from) == (1 if name == "fewer" else 0)
     assert len(caught) == len(placed_from)
 

@@ -23,6 +23,8 @@ suppressPackageStartupMessages({
   library(Matrix)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 here <- dirname(normalizePath(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE))))
 d <- file.path(here, "transfer")
@@ -70,7 +72,7 @@ one_value <- stops(ScaleData(obj, features = features, vars.to.regress = "one", 
 sct_absent <- stops(SCTransform(obj, vars.to.regress = c("nCount_RNA", "no_such"), verbose = FALSE))
 
 write_json(
-  list(seurat_version = as.character(packageVersion("Seurat")),
+  list(versions = r_versions(),
        features = features, cells = colnames(obj),
        score_na = unname(obj$score_na), runs = out,
        unregressed = unname(lapply(seq_len(nrow(plain)), function(i) plain[i, ])),

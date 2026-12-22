@@ -11,6 +11,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 args <- commandArgs(trailingOnly = FALSE)
 here <- dirname(normalizePath(sub("^--file=", "", args[grep("^--file=", args)])))
@@ -45,6 +47,6 @@ calls <- function(m) {
        auto_multi_id = as.character(auto$MULTI_ID))
 }
 
-out <- list(seurat = as.character(packageVersion("Seurat")),
+out <- list(versions = r_versions(),
             panels = list(distinct = calls(panel(54)), ties = calls(panel(58))))
 write_json(out, file.path(here, "multiseq_r_reference.json"), auto_unbox = TRUE)

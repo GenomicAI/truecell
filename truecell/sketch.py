@@ -56,12 +56,14 @@ against the full dataset costs precisely what sketching is for.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Hashable
 from typing import Optional, Union
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import in_order, layer_names
 from .dimreduc import DimReduc
 from .reduction import _default_features, _get_scaled_data, _layer_feature_names
 
@@ -122,7 +124,9 @@ def leverage_score(
 
     # (n_features × n_cells), left sparse when it already is: sketching exists to
     # keep large data cheap, and densifying here would give that away up front.
-    A = _leverage_matrix(assay_obj, feats, layer)
+    A = in_order(_leverage_matrix(assay_obj, feats, layer, assay_name),
+                 layer_names(assay_obj, layer),
+                 cells=obj.cell_names(), what=f"Layer {layer!r} of assay {assay_name!r}")
     n_cells = A.shape[1]
 
     if n_cells < nsketch * 1.5:
@@ -230,7 +234,7 @@ def project_data(
     full_reduction: str = "pca.full",
     umap_reduction: str = "umap",
     full_umap_reduction: str = "ref.umap",
-    refdata: Optional[Union[str, dict]] = None,
+    refdata: Optional[Union[str, list[str], dict]] = None,
     project_umap: bool = True,
     dims: Optional[Union[list[int], range]] = None,
     k_weight: int = 50,
@@ -249,7 +253,9 @@ def project_data(
        ``dims``; stored as ``full.reductions[full_reduction]``. The full object
        needs no ``scale.data``, its cells go through in blocks, and the sketch's
        own cells land on their sketch-PCA coordinates. Genes of the sketch's
-       PCA that the full object lacks are left out with a warning.
+       PCA that the full object lacks are left out with a warning. ``data`` may
+       be split into layers (``data.<batch>``) in either object: each layer is
+       projected, as in Seurat, and the result is the same as for one layer.
     2. **Neighbours** (``TransferSketchLabels``). Each cell's ``k_weight``
        nearest sketch cells in that projection (Euclidean, exact, at exact
        distances; Seurat's default search, annoy, is approximate), the sketch
@@ -306,17 +312,20 @@ def project_data(
     full_umap_reduction : storage key for the projected UMAP on ``full``.
     refdata             : sketch metadata to transfer, as in Seurat: a ``dict``
                           ``{new_col: sketch_col}`` writes each label under
-                          ``new_col`` plus ``new_col.score``, and a bare ``str``
-                          is shorthand for ``{col: col}``. Must name a column on
-                          the *sketch* — like R, raw label arrays are not taken.
+                          ``new_col`` plus ``new_col.score``. A bare ``str`` is
+                          shorthand for ``{col: col}``, and a list of names for
+                          the same with each (Seurat 6.0.1 stops on an unnamed
+                          list of several). Must name a column on the *sketch* —
+                          like R, raw label arrays are not taken.
                           ``None`` skips transfer.
     project_umap        : also project the sketch's UMAP when a fitted model exists.
-    dims                : the sketch reduction's dimensions to project on (0-based;
-                          default: all). The projection holds these, and the
+    dims                : the sketch reduction's dimensions to project on: a list
+                          or range, 0-based (default: all). The projection holds these, and the
                           neighbours are found over them.
     k_weight            : neighbours each cell votes over (Seurat's ``k.weight``);
                           at least 2, and at most the sketch's cells.
-    sd_weight           : bandwidth of the distance kernel (Seurat fixes this at 1).
+    sd_weight           : bandwidth of the distance kernel, above 0 (Seurat fixes
+                          this at 1).
     layer               : no longer used; passing it gives a ``FutureWarning``.
 
     Returns
@@ -327,7 +336,6 @@ def project_data(
     from .mapping import (
         _checked_dims,
         _place_from_neighbours,
-        _project_with_reference_stats,
         _trained_k,
         _umap_cells,
     )
@@ -344,8 +352,10 @@ def project_data(
         raise KeyError(
             f"Sketch reduction {reduction!r} not found; run run_pca(sketch) first."
         )
+    from .assay5 import _is_sct_assay
+
     for role, obj in (("sketch", sketch), ("full object", full)):
-        if (getattr(obj.get_assay(), "misc", None) or {}).get("SCTModel.list"):
+        if _is_sct_assay(obj.get_assay()):
             raise ValueError(
                 f"The {role}'s active assay ({obj.active_assay!r}) is an "
                 "SCTransform assay. project_data scales its 'data' as "
@@ -365,8 +375,13 @@ def project_data(
         )
     n_components = np.asarray(sketch_pca.cell_embeddings).shape[1]
     dims = _checked_dims(
-        range(n_components) if dims is None else dims, n_components, reduction
+        range(n_components) if dims is None else dims, n_components, reduction,
+        role="sketch",
     )
+    if isinstance(sd_weight, bool) or not isinstance(
+            sd_weight, (int, float, np.integer, np.floating)) \
+            or not np.isfinite(sd_weight) or sd_weight <= 0:
+        raise ValueError(f"sd_weight must be a positive number, not {sd_weight!r}.")
     sketch_cells = list(sketch.cell_names())
     position = {c: i for i, c in enumerate(full.cell_names())}
     missing = [c for c in sketch_cells if c not in position]
@@ -397,7 +412,7 @@ def project_data(
     if project_umap and umap_reduction in sketch.reductions:
         model = sketch.reductions[umap_reduction].misc.get("umap_model")
     if model is not None:
-        umap_cells = _umap_cells(sketch, umap_reduction, model)
+        umap_cells = _umap_cells(sketch, umap_reduction, model, role="sketch")
         in_sketch, in_umap = set(sketch_cells), set(umap_cells)
         stray = [c for c in umap_cells if c not in in_sketch]
         lacking = [c for c in sketch_cells if c not in in_umap]
@@ -411,8 +426,7 @@ def project_data(
                 "Run run_umap(sketch, dims=...) again."
             )
 
-    full_pca = _project_with_reference_stats(full, sketch, reduction, dims=dims,
-                                             stacklevel=3)
+    full_pca = _project_onto_sketch(full, sketch, reduction, dims, stacklevel=3)
     ref_rows = [position[c] for c in sketch_cells]
     distances, neighbours = _sketch_neighbours(full_pca, full_pca[ref_rows], k_weight)
 
@@ -431,6 +445,7 @@ def project_data(
             hint=f"pass k_weight={trained_k} or more to place from as many as "
             "the model was trained with",
             stacklevel=3,
+            role="sketch",
         )
 
     # Every step has run: only now is ``full`` changed.
@@ -439,8 +454,8 @@ def project_data(
     full.reductions[full_reduction] = DimReduc(
         cell_embeddings=full_pca,
         cell_names=full.cell_names(),
-        feature_loadings=loadings[:, dims] if loadings.ndim == 2 else None,
-        feature_names=list(sketch_pca.features()),
+        feature_loadings=loadings[:, dims] if loadings.shape[0] else None,
+        feature_names=list(sketch_pca.features(projected=False)),
         assay_used=full.active_assay,
         key=key,
         misc={"projected_from": reduction, "sketch_reduction": reduction,
@@ -475,9 +490,9 @@ def project_data(
 _EXACT_NDIMS = 50
 
 
-def _leverage_matrix(assay_obj, features: list[str], layer: str):
+def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | None = None):
     """The ``(features × cells)`` matrix to score, sparse if the layer is sparse."""
-    from .assay5 import Assay5
+    from .assay5 import Assay5, read_layer
     from .reduction import _select_features
 
     # Which names label the layer's rows is `_layer_feature_names`'s business —
@@ -489,12 +504,13 @@ def _leverage_matrix(assay_obj, features: list[str], layer: str):
         mat = assay_obj.layers[layer]
         stored = _layer_feature_names(assay_obj, layer, "leverage_score")
     elif not isinstance(assay_obj, Assay5) and layer in ("data", "counts"):
-        mat = assay_obj.data if layer == "data" else assay_obj.counts
+        mat = read_layer(assay_obj, layer, "leverage_score", assay)[1]
         stored = list(assay_obj._feature_names)
     else:
         # Anything else (notably "scale.data") goes through the shared accessor,
         # which stops when the layer is missing and returns dense.
-        return np.asarray(_get_scaled_data(assay_obj, features, layer, "leverage_score"), dtype=float)
+        return np.asarray(
+            _get_scaled_data(assay_obj, features, layer, "leverage_score", assay), dtype=float)
 
     idx, _ = _select_features(stored, features, layer, action="score")
     if sp.issparse(mat):
@@ -692,11 +708,135 @@ def _sketch_weights(dist, sd_weight: float):
     return w / total
 
 
+def _data_layers(obj, role: str) -> list[str]:
+    """The layers ``obj``'s ``data`` is in: ``["data"]``, or its parts when split.
+
+    A layer named ``data`` is used alone, as Seurat's ``Layers(search = "data")``
+    does. Together the layers must hold each of the object's cells once.
+    """
+    from ._sparse import is_matrix_empty
+    from .assay5 import Assay5
+
+    assay = obj.get_assay()
+    if isinstance(assay, Assay5):
+        parts = ["data"] if "data" in assay.layers else [
+            name for name in assay.layers if name.startswith("data.")]
+    else:
+        parts = [] if is_matrix_empty(assay.data) else ["data"]
+    if not parts:
+        raise ValueError(
+            f"project_data reads the 'data' layer of the full object and the sketch, "
+            f"and the {role} has none; run normalize_data() on it first."
+        )
+    if not isinstance(assay, Assay5):
+        return parts
+    held = [c for name in parts for c in assay.cells(layer=name)]
+    lacking = set(obj.cell_names()) - set(held)
+    if parts == ["data"]:
+        if lacking:
+            raise ValueError(
+                f"The {role}'s 'data' layer lacks {len(lacking)} of its cells; "
+                "project_data needs every cell in it. Normalize those too, or leave "
+                "them out of the object."
+            )
+        return parts
+    if lacking or len(held) != len(set(held)):
+        raise ValueError(
+            f"The {role}'s 'data' is split into {', '.join(parts)}, which "
+            + (f"lack {len(lacking)} of its cells" if lacking
+               else "hold some of its cells more than once")
+            + "; project_data needs each cell in one of them."
+        )
+    return parts
+
+
+def _project_onto_sketch(full, sketch, reduction: str, dims: list[int],
+                         stacklevel: int) -> np.ndarray:
+    """Seurat's ``ProjectCellEmbeddings``: every full cell in the sketch's PCA.
+
+    ``full``'s ``data`` is scaled with the per-gene means and SDs of the sketch's,
+    clipped above at 10, and multiplied by the sketch's loadings. Either ``data``
+    may be split into layers: the sketch's statistics are over all its layers'
+    cells, and the full object's layers are projected one by one.
+    """
+    from .mapping import _row_mean_sd
+    from .transfer import _data_rows, _named, _project_rows
+
+    sketch_pca = sketch.reductions[reduction]
+    genes = list(sketch_pca.features(projected=False))
+    loadings = np.asarray(sketch_pca.feature_loadings)       # (genes × PCs)
+    if loadings.ndim != 2 or loadings.shape[0] != len(genes) or not genes:
+        raise ValueError(
+            f"Sketch reduction {reduction!r} carries no feature loadings, so the "
+            "full object cannot be projected onto it. Use run_pca(sketch)."
+        )
+    sketch_layers = _data_layers(sketch, "sketch")
+    full_layers = _data_layers(full, "full object")
+
+    def held(obj, layers):
+        return set.intersection(*(
+            set(_layer_feature_names(obj.get_assay(), name, "project_data"))
+            for name in layers))
+
+    in_both = held(sketch, sketch_layers) & held(full, full_layers)
+    keep = [i for i, g in enumerate(genes) if g in in_both]
+    if not keep:
+        raise ValueError(
+            f"The full object shares none of the {len(genes)} genes of the "
+            f"sketch's {reduction!r} in its 'data'."
+        )
+    if len(keep) < len(genes):
+        warnings.warn(
+            f"{len(genes) - len(keep)} of the {len(genes)} genes of the sketch's "
+            f"{reduction!r} are not in the 'data' of the full object (or the "
+            "sketch) and are left out of the projection: "
+            f"{_named([g for g in genes if g not in in_both])}.",
+            stacklevel=stacklevel,
+        )
+    features = [genes[i] for i in keep]
+    loadings = loadings[np.ix_(keep, dims)]
+
+    def rows(obj, name):
+        if name == "data":
+            return _data_rows(obj, features)
+        return obj.get_assay().layer_data(name, features=features)
+
+    parts = [rows(sketch, name) for name in sketch_layers]
+    if len(parts) == 1:
+        stats = parts[0]
+    elif any(sp.issparse(p) for p in parts):
+        stats = sp.hstack(parts, format="csr")
+    else:
+        stats = np.hstack(parts)
+    mean, sd = _row_mean_sd(stats, True)
+    if full_layers == ["data"]:          # _data_rows gives it in the object's cell order
+        return _project_rows(rows(full, "data"), mean, sd, loadings)
+    assay = full.get_assay()
+    row = {c: i for i, c in enumerate(full.cell_names())}
+    out = np.empty((len(row), len(dims)))
+    for name in full_layers:
+        at = [row[c] for c in assay.cells(layer=name)]
+        out[at] = _project_rows(rows(full, name), mean, sd, loadings)
+    return out
+
+
 def _refdata_columns(sketch, refdata) -> list[tuple[str, str]]:
     """``refdata`` as ``(output column, sketch column)`` pairs, checked."""
     if refdata is None:
         return []
-    items = refdata.items() if isinstance(refdata, dict) else [(str(refdata), refdata)]
+    if isinstance(refdata, dict):
+        items = list(refdata.items())
+    elif isinstance(refdata, (list, tuple)):
+        items = [(col, col) for col in refdata]
+    else:
+        items = [(refdata, refdata)]
+    for _, src in items:
+        if not isinstance(src, Hashable):
+            raise TypeError(
+                "refdata must be the name of a column in the sketch's meta_data, a "
+                "list of names, or a dict {new column: sketch column}; got a "
+                f"{type(src).__name__}."
+            )
     columns = [(str(out), src) for out, src in items]
     for _, src in columns:
         if src not in sketch.meta_data.columns:

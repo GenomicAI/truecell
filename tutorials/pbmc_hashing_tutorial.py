@@ -74,6 +74,7 @@ from truecell.assay5 import create_assay5_object
 from truecell.preprocessing import normalize_data
 from truecell.hto import hto_demux
 from truecell.multiseq import multiseq_demux
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_hashing"
 
@@ -247,6 +248,7 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
                   "`Rscript tutorials/pbmc_hashing_verify.R` first.")
         return None
 
+    check_r_versions(path.parent, [path.name], verbose=verbose)
     r = pd.read_csv(path, float_precision="round_trip").set_index("cell")
     cells = obj.cell_names()
     r = r.reindex(cells)

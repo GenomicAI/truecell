@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Optional, Sequence, Union
 
 import pandas as pd
 
+from .._utils import detached, new_cell_names
+from ..io import _make_unique
 from .base import SpatialImage
 from .centroids import Centroids, create_centroids
 from .molecules import Molecules, create_molecules
@@ -103,27 +106,32 @@ class FOV(SpatialImage):
                     result.append(c)
         return result
 
-    def rename_cells(self, new_names: list[str]) -> "FOV":
-        """A copy with ``new_names[i]`` for the i-th of :meth:`all_cells`.
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "FOV":
+        """A copy with ``new_names[i]`` for the i-th of :meth:`all_cells`, or renamed
+        by a mapping ``{old: new}``.
 
         Every boundary, and the molecules assigned to those cells, take the new
         names, as Seurat's ``RenameCells`` renames ``Cells(fov, boundary = NA)``.
+        A repeated new name is made unique as it is there, by R's
+        ``make.unique``: ``a``, ``a.1``, ``a.2``. The copy shares nothing with
+        this FOV.
         """
         old_names = self.all_cells()
-        if len(new_names) != len(old_names):
-            raise ValueError("new_names length must match number of cells.")
-        mapping = dict(zip(old_names, new_names))
+        new_names = new_cell_names(old_names, new_names)
+        mapping = dict(zip(old_names, _make_unique(new_names)))
         new_boundaries = {
             k: b.rename_cells([mapping.get(c, c) for c in b.cells()])
             for k, b in self.boundaries.items()
         }
         new_molecules = {
-            k: m.rename_cells([mapping.get(c, c) for c in m.cells()] if m.cells() else [])
+            k: m.rename_cells([mapping.get(c, c) for c in m.cells()])
             if m.cells()
-            else m
+            else detached(m)
             for k, m in self.molecules.items()
         }
-        return self._like(new_boundaries, new_molecules)
+        out = self._like(new_boundaries, new_molecules)
+        out.misc = detached(self.misc)
+        return out
 
     def subset(self, cells: list[str]) -> "FOV":
         new_boundaries = {k: b.subset(cells) for k, b in self.boundaries.items()}

@@ -126,7 +126,7 @@ def test_dropping_a_layer_repoints_the_default_by_name(obj):
     """`default` is an index into the layer list, not a name.
 
     Drop a layer that sits before it and the index silently addresses a
-    different layer — which is what `layer_data()` with no argument returns.
+    different layer.
     """
     assay = obj.assays["RNA"]
     assay.default_layer = "data"
@@ -192,6 +192,10 @@ def test_v3_assay_cannot_lose_both_counts_and_data():
         feature_names=[f"g{i}" for i in range(30)],
         cell_names=[f"c{i}" for i in range(20)])
     tc.normalize_data(o)
+    # As DietSeurat 6.0.1, which has nothing to keep until the object is scaled.
+    with pytest.raises(ValueError, match="None of the requested layers found"):
+        diet_truecell(o, layers="scale.data")
+    tc.scale_data(o, features=o.feature_names())
     with pytest.raises(ValueError, match="Cannot remove both 'counts' and 'data'"):
         diet_truecell(o, layers="scale.data")
 

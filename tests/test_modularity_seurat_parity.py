@@ -1,4 +1,4 @@
-"""Seurat's modularity optimiser, ported: partitions against Seurat 5.5.1, label for label.
+"""Seurat's modularity optimiser, ported: partitions against Seurat 6.0.1, label for label.
 
 ``find_clusters`` with algorithm 1, 2 or 3 runs ``truecell/_modularity.py``, a translation
 of the C++ behind Seurat's ``RunModularityClusteringCpp``. Every expected partition here

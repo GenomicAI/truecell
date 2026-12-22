@@ -11,6 +11,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 stopifnot(!requireNamespace("glmGamPoi", quietly = TRUE))
 # RegroupIdents breaks ties through table(), which sorts by the collation locale.
 invisible(Sys.setlocale("LC_COLLATE", "C"))
@@ -45,7 +47,7 @@ q <- function(expr) suppressWarnings(suppressMessages(expr))
 named_cells <- function(lst) lapply(lst, function(x) I(as.character(x)))
 top <- function(x) if (is.list(x)) lapply(x, function(v) I(v)) else I(x)
 
-out <- list(seurat = as.character(packageVersion("Seurat")))
+out <- list(versions = r_versions())
 
 out$split_object <- list(
   ident = pieces(SplitObject(obj)),

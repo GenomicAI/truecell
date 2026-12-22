@@ -21,7 +21,7 @@ import scipy.sparse as sp
 import truecell as tc
 
 R = json.loads((Path(__file__).parent / "data" / "orig_ident_r_reference.json").read_text())
-CASES = [k for k in R if k != "seurat"]
+CASES = [k for k in R if k != "versions"]
 
 
 def _make(args, use_v5=True):
@@ -42,7 +42,7 @@ def _make(args, use_v5=True):
 
 
 def test_the_reference_is_seurat_6():
-    assert R["seurat"] == ["6.0.1"]
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -96,8 +96,7 @@ def test_names_field_counts_from_one():
 # on 8 cells, celltype T/B alternating, donor d1 d1 d2 d2 repeated, identities
 # x x x x y y y y: Idents are the group labels, orig.ident the labels or, with
 # "ident" in group.by, the identity field, and the project "Aggregate" or
-# "Average". (Seurat's AverageExpression also renames the pseudo-cells
-# Cell_1..; truecell keeps the labels.)
+# "Average". The cells are the labels too; see test_orig_ident_sources.py.
 PSEUDOBULK_R = {
     ("celltype", "donor"): (["B_d1", "B_d2", "T_d1", "T_d2"], ["B_d1", "B_d2", "T_d1", "T_d2"]),
     ("donor", "ident"): (["d1_x", "d1_y", "d2_x", "d2_y"], ["x", "y", "x", "y"]),

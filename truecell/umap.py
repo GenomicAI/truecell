@@ -9,6 +9,7 @@ from typing import Optional, Union
 import numpy as np
 import scipy.sparse as sp
 
+from ._layers import by_cell_name, in_order
 from .dimreduc import DimReduc
 from .mixins.key_mixin import update_key
 
@@ -26,6 +27,7 @@ def run_umap(
     reduction_key: str | None = None,
     seed: int = 42,
     assay: Optional[str] = None,
+    n_epochs: int | None = None,
 ) -> None:
     """Compute a UMAP embedding.
 
@@ -71,9 +73,34 @@ def run_umap(
                      ``"umap"`` gives ``umap_1`` and ``umap_2``, and
                      ``"wnn_umap"`` gives ``wnnumap_1``.
     seed           : random seed
+    n_epochs       : Seurat's ``n.epochs``. ``None`` leaves it to umap-learn in
+                     reduction mode (500 up to 10,000 cells, else 200), and
+                     gives 200 in graph mode; see the graph-mode notes.
+
+    Notes
+    -----
+    Graph mode follows Seurat 6.0.1's ``RunUMAP.Graph``: the graph's diagonal
+    is set to zero, the graph is laid out as given (an asymmetric ``<assay>_nn``
+    is not symmetrized), from a spectral start, and the embedding is centred,
+    each coordinate's mean taken off. One deliberate difference: Seurat passes
+    ``n.epochs %||% 0``. In the installed umap-learn 0.5.12, 0 epochs means no
+    optimisation, only the spectral start rescaled to a 10 × 10 box. truecell
+    optimises for 200 epochs unless given ``n_epochs``; ``n_epochs=0`` gives Seurat's layout.
+    (Seurat 6.0.1's own call does not run on umap-learn 0.5.12, which does not
+    accept its ``approx_pow``.)
+
+    With SciPy 1.13, laying out an asymmetric graph such as ``<assay>_nn`` twice in
+    one session mostly gives two layouts, whatever ``seed`` is: umap-learn's spectral
+    start uses a solver for symmetric matrices. ``<assay>_snn`` is not affected, and
+    with SciPy 1.18 both repeat.
+
+    A graph of many separate components (isolated cells count) is laid out from
+    the components' centroids, which umap-learn holds as a dense components ×
+    cells array, about 16 bytes × components × cells with ``metric="cosine"``:
+    1.5 GB for 100,000 cells in 1,000 components. Seurat's call costs the same.
+    A graph with no edges raises.
     """
     assay_name = assay or seurat.active_assay
-    cells = seurat.cell_names()
     # RunUMAP.Seurat: `reduction.key %||% Key(object = reduction.name, quiet = TRUE)`.
     key = reduction_key if reduction_key is not None else update_key(reduction_name)
     dim_names = [f"{key}{i + 1}" for i in range(n_components)]
@@ -86,7 +113,8 @@ def run_umap(
                "; Seurat has no default dims for RunUMAP.")
         )
     if graph is not None:
-        coords = _umap_from_graph(seurat, graph, n_components, min_dist, seed, metric)
+        coords, cells = _umap_from_graph(seurat, graph, n_components, min_dist, seed,
+                                         metric, 200 if n_epochs is None else n_epochs)
         seurat.reductions[reduction_name] = DimReduc(
             cell_embeddings=coords,
             assay_used=assay_name,
@@ -102,10 +130,14 @@ def run_umap(
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
 
-    from .neighbors import _dims_columns, _require_object_order
+    from .neighbors import _dims_columns, _rows_by_cell
 
-    _require_object_order(seurat, reduction, "run_umap")
-    embeddings = seurat.reductions[reduction].cell_embeddings  # (cells × n_dims)
+    # Each cell's own row, by name, in the object's order (#291); on a reduction
+    # over some of the cells, the UMAP is over those cells, as Seurat's RunUMAP.
+    rows, cells = _rows_by_cell(seurat, reduction, "run_umap")
+    # RunUMAP.Seurat with dims: assay <- DefaultAssay(object = object[[reduction]]).
+    assay_name = seurat.reductions[reduction].assay_used or assay_name
+    embeddings = np.asarray(seurat.reductions[reduction].cell_embeddings)[rows]
 
     columns = _dims_columns(dims, embeddings.shape[1], "run_umap")
     if len(columns) < n_components:
@@ -121,6 +153,7 @@ def run_umap(
         min_dist=min_dist,
         metric=metric,
         random_state=seed,
+        n_epochs=n_epochs,
     )
     umap_coords = reducer.fit_transform(emb)  # (cells × n_components)
 
@@ -141,8 +174,14 @@ def _umap_from_graph(
     min_dist: float,
     seed: int,
     metric: str = "cosine",
-) -> np.ndarray:
-    """Embed a precomputed affinity graph with UMAP's simplicial_set_embedding."""
+    n_epochs: int = 200,
+) -> tuple[np.ndarray, list[str]]:
+    """Embed a precomputed affinity graph with UMAP's simplicial_set_embedding.
+
+    Returns the coordinates and their cells: the graph's, in the object's order,
+    as Seurat assigns the embedding (#291). A graph over some of the cells embeds
+    those, as ``RunUMAP.Graph`` does.
+    """
     from sklearn.utils import check_random_state
     from umap.umap_ import find_ab_params, simplicial_set_embedding
 
@@ -153,35 +192,40 @@ def _umap_from_graph(
         )
     g = seurat.graphs[graph]
     mat = g.tocsr() if hasattr(g, "tocsr") else sp.csr_matrix(g)
+    names = list(g.cells()) if hasattr(g, "cells") else seurat.cell_names()
+    # The graph's cells that the object has, in the object's order (#291).
+    at, cells = by_cell_name(names, seurat.cell_names(), f"Graph {graph!r}")
+    if at is not None:
+        mat = in_order(mat, (names, names), features=cells, cells=cells,
+                       what=f"Graph {graph!r}")
     # RunUMAP.Graph opens with `diag(x = object) <- 0`. An SNN graph carries a
     # diagonal of 1 (every cell shares its neighbourhood with itself), and a
     # self-edge is a zero-length attraction the layout cannot use.
     mat = (mat - sp.diags(mat.diagonal())).tocsr()
     mat.eliminate_zeros()
-    # The graph is also the data, as in RunUMAP.Graph (`data <- object`): the
-    # diagonal-zeroed graph as given, not symmetrized (#307). With more
-    # components than twice n_components, umap-learn lays the components out
-    # from their centroids in `data`; given no data it guessed them with
-    # numpy's global random state, so `seed` did not fix the result (#200).
-    # The graph laid out is symmetrized; RunUMAP.Graph lays out the graph as
-    # given (#274). umap-learn zeroes weak edges of `graph` in place before it
-    # takes the centroids, which Seurat computes from the unpruned graph; `sym`
-    # is a new matrix, so that pruning cannot reach `mat`, and umap-learn only
-    # reads `data`. No copy is needed.
-    data = mat
-    sym = mat.maximum(mat.T)
-
+    if mat.nnz == 0:
+        raise ValueError(
+            f"run_umap: graph {graph!r} has no edges between different cells, so "
+            "there is nothing to lay out.")
+    # The graph is both the data and the graph laid out, as in RunUMAP.Graph
+    # (`data <- object`): the diagonal-zeroed graph as given, not symmetrized
+    # (#274). With more components than twice n_components, umap-learn lays the
+    # components out from their centroids in `data`; given no data it guessed
+    # them with numpy's global random state, so `seed` did not fix the result
+    # (#200). umap-learn zeroes weak edges of `graph` in place before it takes
+    # those centroids, which Seurat takes from the unpruned graph, so it gets a
+    # copy.
     a, b = find_ab_params(1.0, min_dist)
     coords, _ = simplicial_set_embedding(
-        data=data,
-        graph=sym.tocoo(),
+        data=mat,
+        graph=mat.tocoo(copy=True),
         n_components=n_components,
         initial_alpha=1.0,
         a=a,
         b=b,
         gamma=1.0,
         negative_sample_rate=5,
-        n_epochs=200,
+        n_epochs=int(n_epochs),
         init="spectral",
         random_state=check_random_state(seed),
         metric=metric,
@@ -192,4 +236,7 @@ def _umap_from_graph(
         output_metric="euclidean",
         output_metric_kwds={},
     )
-    return np.asarray(coords)
+    # RunUMAP.Graph: embeddings <- scale(embeddings, scale = FALSE).
+    coords = np.asarray(coords, dtype=float)
+    coords = coords - coords.mean(axis=0)
+    return np.asarray(coords), cells

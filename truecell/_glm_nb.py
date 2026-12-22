@@ -28,8 +28,8 @@ to 1.2e-9 relative on PBMC 3k. Theta itself agrees to 2e-6 where it is above 100
 score is there a small difference of large terms, which magnifies last-bit differences
 in the digamma values, in the fitted means (about 4e-14 apart, from another QR solver)
 and in the order of the arithmetic. No one of the three explains it alone. With
-covariates, rounding can also decide whether the alternation runs one round more, which
-moved one of 11,348 p-values by 5e-6. Where a rare gene's alternation never settles, in
+covariates, rounding can also make the alternation stop a few rounds earlier or later
+than R's, which moved six of 11,348 p-values by more than 5e-8, at most 5e-6. Where a rare gene's alternation never settles, in
 very small groups, the 25th round can differ visibly.
 """
 from __future__ import annotations

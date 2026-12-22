@@ -16,6 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import tutorials.pbmc3k_de_tutorial as de  # noqa: E402
+from tests._r_outputs import record_r_versions
 from tutorials.bands import check_bands  # noqa: E402
 
 
@@ -239,6 +240,7 @@ def test_report_concordance_refuses_a_stale_r_run(tmp_path, monkeypatch):
         _marker_csv(tmp_path / f"py_{test}.csv", [0.500, 0.400], [0.300, 0.200])
         _marker_csv(tmp_path / f"r_{test.lower()}.csv", [0.500, 0.400], [0.300, 0.200])
     _marker_csv(tmp_path / "r_mast.csv", [0.500, 0.470], [0.300, 0.200])
+    record_r_versions(tmp_path)
 
     with pytest.raises(StaleReferenceError, match="not computed on the current"):
         de.report_concordance()
@@ -256,6 +258,7 @@ def test_report_concordance_accepts_a_reference_within_r_s_rounding(tmp_path,
     for test in de.TEST_MAP:
         _marker_csv(tmp_path / f"py_{test}.csv", [0.50049, 0.4], [0.3, 0.2])
         _marker_csv(tmp_path / f"r_{test.lower()}.csv", [0.500, 0.4], [0.3, 0.2])
+    record_r_versions(tmp_path)
 
     table = de.report_concordance()
     assert list(table.index) == list(de.TEST_MAP)

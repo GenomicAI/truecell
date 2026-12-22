@@ -10,6 +10,8 @@
 # labels with missing values, an image of 300 of the cells in another order, and a
 # neighbourhood larger than the image.
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_niche_reference.R <out.json>")
 
@@ -47,9 +49,9 @@ run <- function(group, fov = "all", k = 20, niches = 4) {
 cases <- list(run("text"), run("factor"), run("number"), run("gaps"), run("text", fov = "part"),
               run("text", k = 1), run("text", fov = "part", k = 301, niches = 2))
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   x = x, y = y, type = type, missing = missing, part = part,
   factor_levels = levels(obj$factor), number = unname(obj$number), cases = cases
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 15, na = "null", null = "null"), args[1])
-cat(sprintf("wrote %s: Seurat %s\n", args[1], out$seurat_version))
+cat(sprintf("wrote %s: Seurat %s\n", args[1], out$versions$Seurat))

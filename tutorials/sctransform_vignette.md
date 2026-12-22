@@ -314,7 +314,9 @@ Seurat 5.5.1 and 6.0.1 runs (sctransform 0.4.3) on the same cells,
 to 5e-11 and the intercept to 7e-14, the 3,848 genes v2 declares
 non-overdispersed are *exactly* the same genes on both sides, all 3,000 variable
 features are the same and in the same order, and both arms of the workflow land on the same
-cluster counts — **12** under SCTransform, **11** under LogNormalize.
+cluster counts — **12** under SCTransform, **11** under LogNormalize. `residual_mean`
+agrees to 7.8e-13; it is what a query's residuals are centred on when it is mapped
+onto this object (`find_transfer_anchors(normalization_method="SCT")`).
 
 **Where it can differ, and why.** `vst` estimates its model on 2,000 genes drawn
 at random, weighted by a density estimate. truecell draws them as R's

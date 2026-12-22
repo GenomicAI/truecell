@@ -1,7 +1,7 @@
 """The spatial loaders read each platform's files the way Seurat's readers do.
 
 `tests/data/loaders/` holds one synthetic bundle per file layout, and
-`loader_r_reference.json` records what Seurat 5.5.1's `LoadNanostring`,
+`loader_r_reference.json` records what Seurat 6.0.1's `LoadNanostring`,
 `LoadVizgen` and `LoadXenium` built from the same files
 (`make_loader_r_reference.R`). The bundles plant the rows R's readers treat
 specially: the background row each CosMx FOV carries, cells with no counts, cells
@@ -49,7 +49,8 @@ def loaded(request):
 
 
 def test_the_reference_is_seurat_s():
-    assert (REFERENCE["seurat"], REFERENCE["seurat_object"]) == ("5.5.1", "5.4.0")
+    versions = REFERENCE["versions"]
+    assert (versions["Seurat"], versions["SeuratObject"]) == ("6.0.1", "5.4.0")
     assert set(LOADERS) <= set(REFERENCE)
 
 

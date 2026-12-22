@@ -52,6 +52,7 @@ from truecell import (  # noqa: E402
     scale_data,
 )
 from truecell.datasets import visium_mouse_brain  # noqa: E402
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_visium"
 ASSAY = "Spatial"
@@ -292,6 +293,8 @@ def report_concordance(py_anchors=None, r_anchors=None):
     if not r_path.exists():
         raise SystemExit("figures_visium/r_anchors.json missing — run "
                          "`Rscript tutorials/visium_verify.R` first.")
+    read = (r_path.name, "r_variable_features.txt")
+    check_r_versions(FIGURES, [f for f in read if (FIGURES / f).exists()])
     r_anchors = r_anchors or json.loads(r_path.read_text())
     # jsonlite's I() boxes every scalar in a 1-element array; unwrap so a string
     # or bool prints as itself rather than ['Spatial'].

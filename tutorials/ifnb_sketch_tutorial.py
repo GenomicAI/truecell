@@ -188,6 +188,7 @@ from truecell.neighbors import find_neighbors
 from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.sketch import leverage_score, sketch_data, project_data
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_sketch"
 
@@ -528,6 +529,10 @@ def report_concordance(summary, figures=FIGURES):
         print("\n  R reference not found — run `Rscript tutorials/ifnb_sketch_verify.R`")
         print("  for the side-by-side numbers. Python-side results above stand alone.")
         return None
+    # the sketch and the exact projection are read by project_on_r_sketch
+    check_r_versions(figures, [f for f in (
+        "r_leverage.csv", "r_sketch_composition.csv", "r_projection.csv", "r_sketch_cells.csv",
+        "r_projection_exact.csv") if (figures / f).exists()])
 
     cells = summary["cells"]
     out = {"leverage": {}}

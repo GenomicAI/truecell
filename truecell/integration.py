@@ -66,11 +66,17 @@ def run_harmony(
         raise KeyError(
             f"Reduction '{reduction}' not found. Run run_pca() first."
         )
-    from .neighbors import _require_object_order
+    from .neighbors import _rows_by_cell
 
-    _require_object_order(seurat, reduction, "run_harmony")
+    # Harmony's RunHarmony.Seurat records the assay of the reduction it
+    # corrected, DefaultAssay(object[[reduction.use]]), not the active one.
+    assay_name = seurat.reductions[reduction].assay_used or assay_name
+
+    # The reduction's rows by cell name, in the object's order (#291). Harmony's
+    # RunHarmony works on the reduction's cells, with their metadata; so does this.
+    rows, cells = _rows_by_cell(seurat, reduction, "run_harmony")
     dr = seurat.reductions[reduction]
-    embeddings = dr.cell_embeddings  # (cells × dims)
+    embeddings = np.asarray(dr.cell_embeddings)[rows]  # (cells × dims)
 
     if dims is not None:
         embeddings = embeddings[:, list(dims)]
@@ -81,7 +87,7 @@ def run_harmony(
         raise KeyError(
             f"group_by column(s) {missing} not found in meta_data."
         )
-    meta = seurat.meta_data[group_vars]
+    meta = seurat.meta_data.loc[cells, group_vars]
 
     n_cells = embeddings.shape[0]
 
@@ -103,7 +109,6 @@ def run_harmony(
     if corrected.shape[0] != n_cells and corrected.shape[1] == n_cells:
         corrected = corrected.T
 
-    cells = seurat.cell_names()
     dim_names = [f"{reduction_key}{i + 1}" for i in range(corrected.shape[1])]
 
     seurat.reductions[reduction_name] = DimReduc(
@@ -146,7 +151,12 @@ def integrate_layers(
                      anchors in this assay, whichever assay is active; the
                      object's active assay is left as it was.
     **kwargs       : passed to ``run_harmony`` (Harmony) or to
-                     ``find_integration_anchors`` (CCA, RPCA). ``seed`` changes
+                     ``find_integration_anchors`` (CCA, RPCA), which also take
+                     ``k_weight``, ``sd_weight``, ``dims_to_integrate``,
+                     ``sample_tree`` and ``preserve_order`` of
+                     ``integrate_embeddings``. Batches are numbered in the order
+                     they first appear in ``group_by``; ``reference=0`` corrects
+                     every batch onto the first. ``seed`` changes
                      the result only with Harmony: the anchor methods are
                      exact, as in Seurat, whose ``IntegrateLayers`` takes no seed.
     """
@@ -215,9 +225,9 @@ def _integrate_anchor_reduction(
 
     * ``k.filter`` is ``NA`` for **both** methods here, so the expression-space
       anchor filter never runs (v4 applies it to CCA);
-    * ``RPCAIntegration`` runs ``ScaleData`` on each batch, on the anchor
-      features, while ``CCAIntegration`` slices the object's *existing*
-      ``scale.data``. Scaling
+    * ``RPCAIntegration`` runs ``ScaleData`` and ``RunPCA`` (``dims``
+      components) on each batch, on the anchor features, while
+      ``CCAIntegration`` slices the object's *existing* ``scale.data``. Scaling
       per batch centres each on its own mean, which is what reciprocal PCA
       needs and what CCA is deliberately not given.
     """
@@ -230,6 +240,7 @@ def _integrate_anchor_reduction(
         select_integration_features,
     )
     from .preprocessing import scale_data
+    from .reduction import run_pca
 
     # `integrate_layers` accepts Harmony's list of covariates; the anchor path
     # takes exactly one. A local, so `column` is a str from here down.
@@ -253,6 +264,10 @@ def _integrate_anchor_reduction(
     k_weight = kwargs.pop("k_weight", 100)
     sd_weight = kwargs.pop("sd_weight", 1.0)
     dims_to_integrate = kwargs.pop("dims_to_integrate", None)
+    # Without a reference the anchors cover every pair of batches, and
+    # integrate_embeddings combines them in Seurat's order. For two batches that
+    # is the smaller onto the larger.
+    order = {k: kwargs.pop(k) for k in ("sample_tree", "preserve_order") if k in kwargs}
     # CCAIntegration and RPCAIntegration both call FindIntegrationAnchors with
     # k.filter = NA. v4's default of 200 only applies to the object-list API.
     kwargs.setdefault("k_filter", None)
@@ -294,23 +309,31 @@ def _integrate_anchor_reduction(
     # scale.data, and subsetting already carried that slice through, so CCA is
     # left alone.
     if reduction == "rpca":
+        n_dims = kwargs.setdefault("dims", 30)
+        fewest = min(range(len(objects)), key=lambda i: len(objects[i].cell_names()))
+        n_cells = len(objects[fewest].cell_names())
+        if n_cells <= n_dims:
+            raise ValueError(
+                f"Batch {groups[fewest]!r} has {n_cells} cells, too few for dims={n_dims}: "
+                "RPCA needs more cells than dimensions in every batch; pass a smaller "
+                "`dims`."
+            )
         wanted = kwargs.get("anchor_features", 2000)
         if wanted is None or isinstance(wanted, (int, np.integer)):
             wanted = select_integration_features(objects, nfeatures=int(wanted or 2000))
         kwargs["anchor_features"] = list(dict.fromkeys(wanted))
         for obj in objects:
             held = set(obj.get_assay().features())
-            scale_data(obj, assay=assay,
-                       features=[f for f in kwargs["anchor_features"] if f in held])
+            present = [f for f in kwargs["anchor_features"] if f in held]
+            if len(present) <= n_dims:
+                raise ValueError(
+                    f"{len(present)} anchor features are too few for dims={n_dims}: RPCA "
+                    "needs more features than dimensions; pass a smaller `dims`."
+                )
+            scale_data(obj, assay=assay, features=present)
+            # Replaces the batch's part of the object's own "pca".
+            run_pca(obj, n_pcs=n_dims, features=present, assay=assay)
 
-    # Seurat corrects the SMALLER dataset onto the larger one:
-    # PairwiseIntegrateReference reverses the merge pair whenever the second
-    # object has more cells, so the reference is whichever batch is biggest.
-    # Taking the first batch instead is invisible on equal splits and pulls the
-    # wrong way on real ones — ifnb is CTRL 6,548 vs STIM 7,451.
-    reference = kwargs.pop(
-        "reference", int(np.argmax([len(o.cell_names()) for o in objects]))
-    )
     # CCAIntegration and RPCAIntegration call FindIntegrationAnchors with
     # scale = FALSE: each batch's scale.data is already set above. truecell's
     # own warnings are given again here, at the caller's line; the one about
@@ -321,8 +344,7 @@ def _integrate_anchor_reduction(
         warnings.simplefilter("always")
         try:
             anchors = find_integration_anchors(
-                objects, reduction=reduction, reference=reference, seed=seed,
-                scale=False, **kwargs
+                objects, reduction=reduction, seed=seed, scale=False, **kwargs
             )
         except ValueError as err:
             if _SCALE_HINT not in str(err):
@@ -342,6 +364,7 @@ def _integrate_anchor_reduction(
         dims_to_integrate=dims_to_integrate,
         k_weight=k_weight,
         sd_weight=sd_weight,
+        **order,
     )
 
     # Reindex the corrected embedding back to the original cell order.

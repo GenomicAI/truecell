@@ -1,4 +1,4 @@
-"""select_integration_features against Seurat 5.5.1's SelectIntegrationFeatures.
+"""select_integration_features against Seurat 6.0.1's SelectIntegrationFeatures.
 
 `tests/data/r_select_integration_features.json` is written by
 `tests/data/make_select_integration_features_reference.R`: three hand-built

@@ -104,6 +104,7 @@ from truecell.reduction import run_pca
 from truecell.umap import run_umap
 from truecell.transfer import find_transfer_anchors, transfer_data
 from truecell.mapping import map_query
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_refmap"
 
@@ -297,6 +298,7 @@ def run_mapping(reference, query, features, do_umap=False, k_anchor=K_ANCHOR,
     """
     anchors = find_transfer_anchors(
         reference, query, anchor_features=list(features), reduction="pcaproject",
+        reference_reduction="pca",
         dims=n_pcs, k_anchor=k_anchor, k_filter=k_filter, seed=seed,
     )
     predictions = transfer_data(anchors, refdata=CELLTYPE, k_weight=k_weight)
@@ -366,6 +368,7 @@ def report_concordance(query, predictions, r_calls_path=None, verbose=True) -> d
                   "`Rscript tutorials/panc8_reference_mapping_verify.R` first.")
         return None
 
+    check_r_versions(path.parent, [path.name], verbose=verbose)
     r = pd.read_csv(path, float_precision="round_trip").set_index("cell")
     cells = query.cell_names()
     r = r.reindex(cells)
@@ -421,6 +424,7 @@ def report_map_query(reference, query, figures=None, verbose=True) -> dict | Non
                   "`Rscript tutorials/panc8_reference_mapping_verify.R` to compare "
                   "with MapQuery.")
         return None
+    check_r_versions(fig, names, verbose=verbose)
     cells = query.cell_names()
 
     def read(name):
