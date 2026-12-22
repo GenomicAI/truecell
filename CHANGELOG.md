@@ -519,6 +519,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `subset` drops an assay that has none of the cells kept (#396).** It
+  stayed, with no cells, and the steps after stopped or warned from inside NumPy.
+  It now goes, with Seurat's warning, "ADT assay doesn't leave any cells, so it is
+  removed". When it is the active assay `subset` stops and asks for another, as
+  Seurat does. `split_object` follows.
 - **A split layer with one part left is read as the layer (#398).** Splitting by sample
   and subsetting to one leaves `counts.a` and `data.a`. `find_markers`,
   `find_conserved_markers`, `sctransform`, `do_heatmap`, `leverage_score` and

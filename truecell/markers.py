@@ -4,6 +4,7 @@ Mirrors Seurat's FindMarkers() and FindAllMarkers().
 """
 from __future__ import annotations
 
+import copy
 import warnings
 from typing import Any, Optional
 
@@ -1357,6 +1358,9 @@ def find_conserved_markers(
     if message:
         raise ValueError(message)
 
+    view = copy.copy(seurat)
+    view.active_assay = assay or seurat.active_assay
+    held = set(assay_obj.cells())
     per_level: dict[str, pd.DataFrame] = {}
     for level in levels:
         level_cells = [c for c, g in zip(cells, group_of) if g == level]
@@ -1368,7 +1372,13 @@ def find_conserved_markers(
                 f"{', '.join(absent)}", RuntimeWarning, stacklevel=2
             )
             continue
-        sub = seurat.subset(cells=level_cells)
+        if held.isdisjoint(level_cells):
+            warnings.warn(
+                f"Skipping {grouping_var}={level!r}: No cells with ident {names[0]} in "
+                f"assay {view.active_assay!r}", RuntimeWarning, stacklevel=2
+            )
+            continue
+        sub = view.subset(cells=level_cells)
         try:
             df = find_markers(
                 sub,

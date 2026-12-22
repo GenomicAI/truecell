@@ -825,7 +825,9 @@ class Truecell:
         ``nCount`` with another cell's counts and Moran's I with another cell's
         coordinates.
 
-        An image that none of the kept cells is on is dropped, as in Seurat.
+        An image that none of the kept cells is on is dropped, as in Seurat. So is
+        an assay that has none of them, with a warning; if it is the active assay,
+        ``ValueError`` is raised.
 
         Identities are carried by cell name, keep their level order, and drop the
         levels no retained cell carries (``Idents(x, drop = TRUE)``).
@@ -877,6 +879,13 @@ class Truecell:
         for name, a in self.assays.items():
             own_cells, own_features = set(a.cells()), set(a.features())
             misnamed = bool(own_cells) and own_cells.isdisjoint(index)
+            if own_cells and not misnamed and own_cells.isdisjoint(cells):
+                if name == self.active_assay:
+                    raise ValueError(
+                        f"No cells left in the default assay, {name!r}: please change the "
+                        "default assay (active_assay)")
+                _warn_user(f"{name} assay doesn't leave any cells, so it is removed")
+                continue
             new_assays[name] = a.subset(
                 cells=cells if misnamed else [c for c in cells if c in own_cells],
                 features=None if features is None else

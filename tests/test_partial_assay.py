@@ -187,9 +187,17 @@ def test_subset_keeps_the_cells_each_assay_has(order, use_v5):
     merged = _merged(order, use_v5)
     held = set(R["cells_with"])
     for cells in (merged.cell_names()[15:95], R["cells_without"][:5]):
+        want = [c for c in cells if c in held]
+        if not want:
+            with pytest.warns(UserWarning, match="ADT assay doesn't leave any cells"):
+                sub = merged.subset(cells=cells)
+            assert list(sub.assays) == ["RNA"]
+            merged.active_assay = "ADT"
+            with pytest.raises(ValueError, match="No cells left in the default assay, 'ADT'"):
+                merged.subset(cells=cells)
+            continue
         sub = merged.subset(cells=cells)
         assert sub.assays["RNA"].cells() == sub.cell_names() == cells
-        want = [c for c in cells if c in held]
         assert sub.assays["ADT"].cells() == want
         column = {c: i for i, c in enumerate(R["cells_with"])}
         np.testing.assert_array_equal(
@@ -205,7 +213,8 @@ def test_a_merge_split_by_object_merges_again(use_v5):
     without = set(R["cells_without"])
     merged.meta_data["half"] = [f"M1{i % 2}" if c in without else "M2"
                                 for i, c in enumerate(merged.cell_names())]
-    parts = tc.split_object(merged, "half")
+    with pytest.warns(UserWarning, match="ADT assay doesn't leave any cells"):
+        parts = tc.split_object(merged, "half")
     again = parts["M10"].merge([parts["M2"], parts["M11"]])
     assert again.assays["ADT"].cells() == R["cells_with"]
     assert again.assays["ADT"].features() == PROTEINS
@@ -213,9 +222,7 @@ def test_a_merge_split_by_object_merges_again(use_v5):
         np.testing.assert_array_equal(
             again.assays["ADT"].layer_data(layer).toarray(),
             merged.assays["ADT"].layer_data(layer).toarray())
-    both_without = parts["M10"].merge(parts["M11"])
-    assert both_without.assays["ADT"].cells() == []
-    assert both_without.assays["ADT"].features() == PROTEINS
+    assert list(parts["M10"].merge(parts["M11"]).assays) == ["RNA"]
     pd.testing.assert_frame_equal(
         tc.find_markers(_labelled(again), "x", "y", **EVERY),
         tc.find_markers(_merged("alone"), "x", "y", **EVERY))

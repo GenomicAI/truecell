@@ -5,6 +5,7 @@ IntegrateLayers() dispatch API.
 """
 from __future__ import annotations
 
+import copy
 import warnings
 from typing import Optional, Union
 
@@ -302,12 +303,12 @@ def _integrate_anchor_reduction(
 
     all_cells = seurat.cell_names()
     labels = seurat.meta_data[column]
+    view = copy.copy(seurat)
+    view.active_assay = assay
     objects = [
-        seurat.subset(cells=[c for c in all_cells if labels.loc[c] == g])
+        view.subset(cells=[c for c in all_cells if labels.loc[c] == g])
         for g in groups
     ]
-    for obj in objects:
-        obj.active_assay = assay
 
     # RPCAIntegration re-scales each batch on the anchor features
     # (`VariableFeatures <- features`, then ScaleData per object → per-object
