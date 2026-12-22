@@ -1,4 +1,4 @@
-"""Every Python example in the README, the docs, the skills and the guided tour runs (#216).
+"""Every Python example in the README, the docs and the skills runs, or binds (#216).
 
 The examples are what people and agents copy. The README
 passed `ident_1=1` to `find_markers`, which takes a string, a skill renamed the
@@ -12,12 +12,14 @@ Not run, and why:
 
 - a statement that uses a package truecell does not depend on (`ABSENT`). The
   truecell calls in it still have their arguments bound to the real signatures;
-- the guided tour's code cells, whose text is about the real PBMC 3k. Their calls are
-  bound here, and `TRUECELL_TUTORIAL_SMOKE=1` runs them on the cached dataset;
+- the guided tour's code cells and the vignettes' blocks, which are about real
+  datasets. Their calls are bound here; `test_tutorial_smoke.py` runs the tour and
+  the vignettes' scripts on the datasets;
 - `reference/api-map.md`, which holds signatures, not examples:
   `test_api_map_signatures.py` compares those with the code.
 """
 import ast
+import builtins
 import copy
 import gzip
 import importlib
@@ -28,8 +30,6 @@ import re
 import shutil
 import sys
 import textwrap
-import types
-import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,7 +39,7 @@ import pandas as pd
 import pytest
 import scipy.io as sio
 import scipy.sparse as sp
-from test_api_page_examples import ROOT
+from test_api_page_examples import ROOT, python_blocks
 
 import truecell
 from truecell import generics
@@ -52,10 +52,12 @@ OBJECT_MODEL = "skills/truecell/reference/object-model.md"
 #: Packages the recipes hand an object to. truecell neither needs nor installs them.
 ABSENT = {"scanpy", "spatialdata", "geopandas", "shapely"}
 
-# `run_docs_snippet.python_blocks` sees blocks that start at the margin. The quickstart's
-# are indented, inside its Python / R tabs.
-_BLOCK = re.compile(r"^(?P<indent> *)```python[ \t]*\n(?P<code>.*?)^(?P=indent)```[ \t]*$",
-                    re.MULTILINE | re.DOTALL)
+# `run_docs_snippet.python_blocks` sees blocks that start at the margin and say
+# ```python and no more. The quickstart's are indented, inside its Python / R tabs, and
+# a fence may also be written ```py, ~~~python, ```python title="x.py" or ```{.python}.
+_FENCE = r"(?:`{3,}|~{3,}) *\{? *\.?(?:python3?|py)(?!\w)"
+_BLOCK = re.compile(rf"^(?P<indent> *)(?=(?P<fence>`+|~+)){_FENCE}[^\n]*\n"
+                    r"(?P<code>.*?)^(?P=indent)(?P=fence)[ \t]*$", re.MULTILINE | re.DOTALL)
 
 
 def blocks_of(text: str) -> list[tuple[int, str]]:
@@ -430,12 +432,41 @@ def is_signatures(code: str) -> bool:
     return bool(re.search(r"^\w+\.\w+\(.*\) *->", code, re.MULTILINE))
 
 
+def pages_with_blocks(*folders: str) -> list[str]:
+    """The Markdown files in these folders and theirs that have a python block.
+
+    Links are not followed: docs/tutorials, docs/CHANGELOG.md and docs/ROADMAP.md point
+    out of docs/."""
+    files = [Path(folder) / name for top in folders for folder, _, names in os.walk(ROOT / top)
+             for name in sorted(names) if name.endswith(".md")]
+    return [file.relative_to(ROOT).as_posix() for file in files
+            if not file.is_symlink() and blocks_of(file.read_text(encoding="utf-8"))]
+
+
 def test_every_page_with_examples_is_here():
-    written = [ROOT / "README.md", *(ROOT / "docs").glob("*.md"), *(ROOT / "skills").rglob("*.md")]
-    with_blocks = {str(page.relative_to(ROOT)) for page in written
-                   if not page.is_symlink() and blocks_of(page.read_text(encoding="utf-8"))}
-    assert with_blocks - {API_MAP} == set(PAGES) - {"tutorials/truecell_guided_tour.ipynb"}
+    written = {"README.md", *pages_with_blocks("docs", "skills")}
+    api = {page for page in written if page.startswith("docs/api/")}
+    assert written - api - {API_MAP} == set(PAGES) - {"tutorials/truecell_guided_tour.ipynb"}
     assert all(source_of(page) for page in PAGES)
+    # test_api_page_examples.py runs those, and sees only the plainest fence.
+    for page in api:
+        text = (ROOT / page).read_text(encoding="utf-8")
+        assert blocks_of(text) == python_blocks(text), page
+
+
+def test_no_block_is_overlooked():
+    """An unclosed fence, or one in a quotation, is no block to `blocks_of`."""
+    for page in ("README.md", *pages_with_blocks("docs", "skills", "tutorials")):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        assert len(re.findall(rf"^[ >\t]*{_FENCE}", text, re.MULTILINE)) == len(blocks_of(text)), page
+
+
+@pytest.mark.parametrize("fence", ["```python", "```py", '```python title="a.py"', "~~~python",
+                                   "```{.python .annotate}", "````python", "```python3"])
+def test_each_way_to_write_a_fence_is_read(fence):
+    closing = re.match("`+|~+", fence)[0]
+    page = f"text\n\n    {fence}\n    x = 1\n    {closing}\n\n```pycon\n>>> 1\n```\n"
+    assert blocks_of(page) == [(4, "x = 1\n")]
 
 
 # ---------------------------------------------------------------------------
@@ -515,7 +546,7 @@ def run_page(page: str, spec: Page, not_run: list | None = None) -> None:
                 missing |= _assigned(node)
                 if not_run is not None:
                     not_run.append(text)
-                bind_the_calls(node, here)
+                bind_the_calls(node, {**dict.fromkeys(missing), **here})
                 continue
             missing -= _assigned(node)
             statement = compile(ast.Module([node], []), f"<{page}>", "exec")
@@ -548,6 +579,21 @@ def test_the_examples_run(page, workplace):
 # Binding the ones that cannot run
 # ---------------------------------------------------------------------------
 
+_OBJECTS = (truecell.Truecell, truecell.Assay5)
+#: What an unrun call gives back, as far as the methods called on it are concerned.
+_GIVE_AN_OBJECT = {"create_truecell_object", "load_xenium", "load_visium", "sketch_data", "build",
+                   "load_ifnb_sketch_object", "subset", "merge"}
+_GIVE_AN_ASSAY = {"get_assay", "split_layers", "join_layers"}
+
+
+def _made_by(function, names: Names):
+    """A stand-in for what a call returns, or None: ``names["obj"]``, or its assay."""
+    name, owner = getattr(function, "__name__", ""), getattr(function, "__self__", None)
+    if name in _GIVE_AN_ASSAY and owner is not None:
+        return names["obj"].get_assay()
+    return names["obj"] if name in _GIVE_AN_OBJECT else None
+
+
 def _resolve(func: ast.expr, names: Names):
     """The truecell callable a call names, or None when it is something else."""
     if isinstance(func, ast.Name):
@@ -557,20 +603,30 @@ def _resolve(func: ast.expr, names: Names):
         if owner is None:
             return None
         found = getattr(owner, func.attr, None)
-        if found is None and getattr(owner, "__name__", "").startswith("truecell"):
+        if not hasattr(owner, func.attr):
             raise AssertionError(f"{ast.unparse(func)} does not exist")
-        if isinstance(owner, truecell.Truecell):
+        if isinstance(owner, _OBJECTS):
             return found if callable(found) else None
+    elif isinstance(func, ast.Call):                       # obj.get_assay("RNA").layer_data(...)
+        return _made_by(_resolve(func.func, names), names)
+    elif isinstance(func, ast.Subscript) and isinstance(func.value, ast.Attribute):
+        owner = _resolve(func.value.value, names)          # obj.assays["RNA"].layer_data(...)
+        return owner.get_assay() if func.value.attr == "assays" and owner is not None else None
     else:
         return None
     module = getattr(found, "__module__", None) or getattr(found, "__name__", "")
-    return found if str(module).startswith("truecell") or isinstance(found, truecell.Truecell) else None
+    return found if str(module).startswith(("truecell", "tutorials")) else None
 
 
 def bind_the_calls(node, names: Names) -> int:
-    """Bind the arguments of every truecell call in ``node``; how many there were."""
+    """Bind the arguments of every truecell call in ``node``; how many there were.
+
+    ``names`` holds every name a reader has by then, None for a value not known here."""
     bound = 0
     for call in (n for n in ast.walk(node) if isinstance(n, ast.Call)):
+        if isinstance(call.func, ast.Name) and call.func.id not in names \
+                and not hasattr(builtins, call.func.id):
+            raise AssertionError(f"line {call.lineno}: {call.func.id} is not defined")
         target = _resolve(call.func, names)
         if not callable(target) or any(isinstance(a, ast.Starred) for a in call.args):
             continue
@@ -590,35 +646,102 @@ def _tour_cells() -> list[ast.Module]:
             for cell in cells if cell["cell_type"] == "code"]
 
 
-def test_the_guided_tour_s_calls_match_the_signatures():
-    names: Names = {"truecell": truecell,
-                    "pbmc": truecell.create_truecell_object(matrix()[0], feature_names=matrix()[1])}
+def read_names(tree: ast.Module, names: Names, obj) -> None:
+    """Add what a block defines to ``names``: imports from truecell and the tutorials as
+    they are, a variable that holds an object as ``obj``, and anything else as None."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            names[node.name] = None
+        elif isinstance(node, ast.arg):
+            names.setdefault(node.arg, None)
+        elif isinstance(node, ast.Import):
+            for a in node.names:
+                ours = a.name.split(".")[0] == "truecell"
+                names[(a.asname or a.name).split(".")[0]] = truecell if ours else None
+        elif isinstance(node, ast.ImportFrom):
+            ours = (node.module or "").split(".")[0] in ("truecell", "tutorials")
+            module = importlib.import_module(node.module) if ours else None
+            for a in node.names:
+                names[a.asname or a.name] = getattr(module, a.name) if ours else None
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            made = _made_by(_resolve(node.value.func, names), {"obj": obj})
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    names[target.id] = made
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.setdefault(node.id, None)
+
+
+@pytest.fixture(scope="module")
+def small():
+    counts, genes, cells, _ = matrix(60)
+    return truecell.create_truecell_object(counts, feature_names=genes, cell_names=cells)
+
+
+def test_the_guided_tour_s_calls_match_the_signatures(small):
+    names: Names = {}
     bound = 0
     for tree in _tour_cells():
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module.split(".")[0] == "truecell":
-                module = importlib.import_module(node.module)
-                names.update({a.asname or a.name: getattr(module, a.name) for a in node.names})
+        read_names(tree, names, small)
         bound += bind_the_calls(tree, names)
     assert bound > 35
 
 
-@pytest.mark.skipif(os.environ.get("TRUECELL_TUTORIAL_SMOKE") != "1",
-                    reason="set TRUECELL_TUTORIAL_SMOKE=1 to run the guided tour on PBMC 3k")
-@pytest.mark.filterwarnings("ignore")
-def test_the_guided_tour_runs_on_pbmc3k(monkeypatch):
+VIGNETTES = pages_with_blocks("tutorials")
+
+#: Functions a vignette uses from its own script, without importing them.
+FROM_ITS_SCRIPT = {
+    "tutorials/de_vignette.md": ("pbmc3k_de_tutorial", ["build", "shared_groups"]),
+    "tutorials/objects_vignette.md": ("pbmc3k_objects_tutorial", ["batch_labels", "ident_anchor"]),
+}
+
+
+def bind_vignette(text: str, names: Names, obj) -> int:
+    """A vignette's blocks go on from each other, and do not repeat each import: a public
+    truecell name counts as known."""
+    names = {**{name: getattr(truecell, name) for name in truecell.__all__},
+             "truecell": truecell, "G": generics,
+             **dict.fromkeys(["obj", "pbmc", "reference", "query"], obj), **names}
+    bound = 0
+    for first_line, code in blocks_of(text):
+        tree = ast.increment_lineno(ast.parse(code), first_line - 1)
+        read_names(tree, names, obj)
+        bound += bind_the_calls(tree, names)
+    return bound
+
+
+@pytest.mark.parametrize("page", VIGNETTES)
+def test_a_vignette_s_calls_match_the_signatures(page, small):
     pytest.importorskip("matplotlib").use("Agg")
-    display = types.ModuleType("IPython.display")
-    display.display = lambda figure: None
-    ipython = types.ModuleType("IPython")
-    ipython.get_ipython = lambda: None      # matplotlib asks both when it opens a figure
-    ipython.version_info = (9, 0, 0)
-    monkeypatch.setitem(sys.modules, "IPython", ipython)
-    monkeypatch.setitem(sys.modules, "IPython.display", display)
-    names: Names = {}
-    with warnings.catch_warnings():
-        for tree in _tour_cells():
-            exec(compile(tree, "<guided tour>", "exec"), names)  # noqa: S102
+    script, helpers = FROM_ITS_SCRIPT.get(page, ("", []))
+    names = {name: getattr(importlib.import_module(f"tutorials.{script}"), name) for name in helpers}
+    assert bind_vignette((ROOT / page).read_text(encoding="utf-8"), names, small) > 0
+
+
+def test_the_vignettes_are_found():
+    assert len(VIGNETTES) >= 15
+
+
+@pytest.mark.parametrize("code,said", [
+    ("normalise_data(obj)", "normalise_data is not defined"),
+    ("truecell.run_pcaa(obj)", "truecell.run_pcaa does not exist"),
+    ("obj.subsett(cells=[])", "obj.subsett does not exist"),
+    ("sub = obj.subset(cells=[])\nsub.stash('x')", "sub.stash does not exist"),
+    ("obj.get_assay('RNA').layer_dat('data')", "layer_dat does not exist"),
+    ("obj.assays['RNA'].layer_dat('data')", "layer_dat does not exist"),
+    ("obj = truecell.load_xenium('folder')\nobj.imagenames()", "obj.imagenames does not exist"),
+    ("run_pca(obj, npcs=10)", "unexpected keyword argument 'npcs'"),
+    ("a = obj.get_assay()\nfig = plot(a)", "plot is not defined"),
+])
+def test_a_mistake_in_a_bound_block_is_caught(code, said, small):
+    with pytest.raises(AssertionError, match=re.escape(said)):
+        bind_vignette(f"```python\n{code}\n```\n", {}, small)
+
+
+def test_a_misspelt_name_is_caught_where_a_statement_is_not_run(small):
+    call = ast.parse("obj = from_anndatax(sc.pp.neighbors(adata))")
+    with pytest.raises(AssertionError, match="from_anndatax is not defined"):
+        bind_the_calls(call, {"sc": None, "adata": None, "obj": small})
 
 
 def test_the_notebook_is_what_its_script_builds():

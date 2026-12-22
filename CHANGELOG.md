@@ -50,12 +50,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
   batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.917, and all three are within
   0.001 of Seurat's, as the README says.
-- **Every Python example in the README, the docs, the skills and the guided tour is
+- **Every Python example in the README, the docs, the skills and the tutorials is
   tested (#216).** `tests/test_doc_examples.py` runs each page's blocks in order on
   small synthetic data. Calls in the Scanpy, SpatialData, geopandas and shapely
   recipes, which need packages truecell does not install, have their arguments
-  checked against the signatures instead. `TRUECELL_TUTORIAL_SMOKE=1` also runs the
-  tour's code cells on PBMC 3k. The examples that failed are corrected:
+  checked against the signatures instead, and so do the vignettes' blocks. The tour's
+  code cells run on PBMC 3k in `tests/test_tutorial_smoke.py`, which CI's tutorial job
+  selects. The examples that failed are corrected:
   - README: `find_markers(ident_1=1)` is `ident_1="1"`, the object is created with its
     gene and cell names, and the DESeq2 example sets the identities it compares.
   - The workflow skill computed `percent.mt` with the human pattern and then

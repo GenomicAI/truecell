@@ -76,7 +76,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `RenameCells(obj, add.cell.id = "s1")` | `obj.rename_cells(add_cell_id="s1")` — rebind |
 | `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`). For variable features per sample, as Seurat picks them after `merge`, `split_layers(sample, layer="counts")` first |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
-| `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
+| `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)`, in place. R's `reverse` is a no-op; truecell's actually reverses |
 | `DefaultAssay(obj) <- "ADT"` | `obj.default_assay = "ADT"`, or pass `assay="ADT"` to the call |
 | `Read10X(dir)` | `truecell.io.read_10x(dir)` |
 | `Read10X_h5(file)` | `truecell.io.read_10x_h5(file)` |

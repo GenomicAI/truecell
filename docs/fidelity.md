@@ -145,9 +145,7 @@ the issue is fixed. The comparison is with Seurat 6.0.1.
 
 | Where | What differs | Issue |
 |---|---|---|
-| `integrate_layers` (`cca`, `rpca`), `integrate_data` | Three or more batches are all corrected onto one of them. Seurat merges them along a guide tree unless it is given a reference. Two batches are not affected | [#350](https://github.com/GenomicAI/truecell/issues/350) |
 | `integrate_layers(method="harmony")` | Runs when there is only one batch, where Seurat stops | [#175](https://github.com/GenomicAI/truecell/issues/175) |
-| `sctransform` (v2) | On data with strongly planted cell types, some genes' theta is far from Seurat's, and PC 1's SD came out 11 % larger. On PBMC 3k it is within 0.9 % | [#263](https://github.com/GenomicAI/truecell/issues/263) |
 | `find_markers`, `find_all_markers`, `find_conserved_markers` | A group of one or two cells is tested. Seurat stops, or leaves the cluster out | [#178](https://github.com/GenomicAI/truecell/issues/178) |
 | `find_markers(max_cells_per_ident=)` | The fold change and `pct.1` / `pct.2` come from the sampled cells. Seurat samples for the test only | [#177](https://github.com/GenomicAI/truecell/issues/177) |
 | `transfer_data`, `map_query` | A `refdata` matrix whose columns are not the reference's cells is used as it is. Seurat reorders it by name, or skips it with a warning | [#224](https://github.com/GenomicAI/truecell/issues/224) |

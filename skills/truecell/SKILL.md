@@ -39,11 +39,12 @@ Applies to `normalize_data`, `find_variable_features`, `scale_data`,
 `glm_pca`, `find_neighbors`, `find_multi_modal_neighbors`, `find_clusters`,
 `run_umap`, `run_harmony`, `integrate_layers`.
 
-Rebind **only** for the functions that build a new object. They leave yours
-unchanged, so a call without rebinding does nothing:
+Rebind **only** for the functions that build a new object. Without rebinding, the
+result is lost:
 `subset`, `merge`, `rename_cells`, `diet_truecell`, `split_object` (a dict of objects),
 `sketch_data`, `integrate_data`; and on an assay, `split_layers`, `join_layers`,
-as in `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`.
+as in `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`. (`sketch_data` also
+writes the `leverage.score` column to the object you pass in.)
 
 A third group mutates in place *and* returns the same object it mutated
 (`sctransform`, `prep_sct_find_markers`, `add_module_score`, `cell_cycle_scoring`,
