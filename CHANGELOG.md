@@ -490,6 +490,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the Sheather-Jones bandwidth is the point where R's root search stops, not the exact
     root (up to 0.3 % away), and samples above 500 genes are binned first, as in R;
   - a cell's depth counts every gene, including those `min_cells` drops;
+  - a gene whose variance equals its mean is or isn't modelled as Poisson by the last bit
+    of the two, which are now rounded as R rounds them on an ARM Mac: 2,000 planted genes
+    of this kind all fall on R's side. R on an x86 processor may decide some differently;
   - the step-1 cells and genes are drawn as R's `sample()` draws them; `seed` is Seurat's
     `seed.use` and defaults to 1448145 (it was NumPy's, 42).
 
@@ -508,8 +511,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variable features. truecell interpolates their model and warns.
 
   `vst_flavor="v1"` changes too: its draw, its cell depths and its bandwidth are the new
-  ones. On PBMC 3k its theta moves by up to 62 %. It shares 2,992 variable features with
-  R (2,961 before), but its median theta error is 12 % (9 % before).
+  ones. On PBMC 3k its theta moves by up to 62 %. It shares about 2,990 variable features
+  with R (2,961 before), but its median theta error is 12 % (9 % before).
 - **Every R reference says which Seurat it came from, and `--report` checks it (#218).** 17
   of the 18 `tutorials/*_verify.R` scripts recorded no version, and no `--report` stopped
   for one. Each now ends by writing `r_versions.json`: the versions of R, Seurat,

@@ -23,6 +23,9 @@ The end-to-end numbers are not asserted here: they need the cached PBMC 3k
 download and take minutes (see tests/test_tutorial_smoke.py). What these pin are
 the numerical primitives that made the model wrong, each against R directly.
 """
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 import scipy.sparse as sp
@@ -36,7 +39,7 @@ from truecell.sctransform import (
     _fit_nb_offset,
     _ksmooth_normal,
     _row_gmean,
-    _row_var,
+    _row_mean_var,
     _theta_from_dispersion_par,
     _theta_ml,
     sctransform,
@@ -233,10 +236,41 @@ def test_row_gmean_differs_from_arithmetic_mean_on_sparse_counts():
     assert gm[1] == pytest.approx(am[1])   # a constant row: the two agree
 
 
-def test_row_var_matches_dense_ddof1():
+def test_row_mean_and_var_match_dense():
     rng = np.random.default_rng(4)
     m = rng.poisson(0.7, size=(30, 80)).astype(float)
-    assert _row_var(sp.csr_matrix(m)) == pytest.approx(m.var(axis=1, ddof=1), rel=1e-10)
+    mean, var = _row_mean_var(sp.csr_matrix(m))
+    np.testing.assert_array_equal(mean, m.sum(axis=1) / 80)
+    assert var == pytest.approx(m.var(axis=1, ddof=1), rel=1e-10)
+
+
+def _tied_counts():
+    """200 genes whose variance equals their mean exactly, and 100 overdispersed ones."""
+    rng, n, tied = np.random.default_rng(263), 30, []
+    while len(tied) < 200:
+        x = rng.poisson(np.exp(rng.uniform(-1.0, 1.8, 5000))[:, None], (5000, n))
+        total, squares = x.sum(axis=1), (x * x).sum(axis=1)
+        tied += list(x[(n * squares == total * (total + n - 1)) & ((x > 0).sum(axis=1) > 5)])
+    mean = np.exp(rng.uniform(0.0, 3.0, 100))[:, None] * rng.lognormal(0.0, 0.3, n)
+    return np.vstack([*tied[:200], rng.negative_binomial(1.0, 1.0 / (1.0 + mean))]).astype(float)
+
+
+def test_genes_whose_variance_equals_their_mean():
+    """v2 models a gene as Poisson unless its variance is above its mean. For these the
+    last bit decides, so the sums are rounded as R rounds them (#263)."""
+    r = json.loads((Path(__file__).parent / "data" / "sct_ties_r_reference.json").read_text())
+    counts = _tied_counts()
+    mean, var = _row_mean_var(sp.csr_matrix(counts))
+    np.testing.assert_array_equal(var[:200], [float.fromhex(v) for v in r["variance"][:200]])
+    above = var[:200] > mean[:200]
+    assert 50 < above.sum() < 150
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(counts), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(300)], cell_names=[f"c{i}" for i in range(30)])
+    sctransform(obj, min_cells=0)
+    theta = np.array([float(v) for v in r["theta"]])
+    np.testing.assert_allclose(obj.assays["SCT"].meta_data["theta"], theta, rtol=1e-6)
+    np.testing.assert_array_equal(np.isinf(theta[:200]), ~above)
 
 
 # ----------------------------------------------------------------------
