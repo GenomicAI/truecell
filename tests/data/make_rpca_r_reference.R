@@ -22,7 +22,7 @@
 #   smaller_first  b then a: b again, now the first object of the pair
 #   three          c, b, a with reference = 3: the two smaller ones onto a
 #   three_tree     the same without a reference: Seurat's default, a guide tree over
-#                  every pair, which truecell does not have (reduction only)
+#                  every pair (reduction only)
 
 suppressPackageStartupMessages({
   library(Seurat)

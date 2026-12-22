@@ -225,7 +225,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 384
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 380
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 32 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -654,8 +654,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that truecell keeps, as the last digits of its value decide.
   - A gene with one value above 0 in every cell now scales to 0 in
     `find_transfer_anchors`, `map_query` and Mixscape. Rounding could scale it to ±1.
-  - Not changed: for three or more batches Seurat's default merges along a guide tree;
-    truecell corrects each onto the largest, as Seurat does given that `reference`.
+- **BREAKING: three or more batches are combined along Seurat's guide tree** (#350).
+  `integrate_layers` (`cca`, `rpca`) corrected every batch onto the largest one, and
+  `integrate_data` onto the first object. Seurat 6.0.1's default finds anchors between
+  every pair, combines the closest two, the smaller onto the larger, and goes on with
+  the result. Close means many anchors for the cells of the smaller batch.
+  - truecell now does this when no `reference` is given. On three planted batches 240 of
+    720 cells of the `integrate_layers` embedding move, by up to 2.1 (cca) and 1.7 (rpca).
+    `tests/test_guide_tree_vs_seurat.py` compares three and four batches with Seurat, for
+    `integrate_layers` and `integrate_data`: at most 1e-7 apart.
+  - `find_integration_anchors(reference=)` defaults to `None`, Seurat's `NULL`, in place
+    of 0. For two objects `integrate_data` therefore corrects the smaller onto the larger,
+    where it corrected the second onto the first. Pass `reference=0` for the earlier
+    result. Calls that pass `reference=` give the same values as before, and so does
+    `integrate_layers` on two batches.
+  - Without a reference, `anchors.anchors` lists each pair of objects once, from the
+    earlier one's side, and the keys of `anchors.weight_embeddings` are pairs.
+  - `integrate_data`, `integrate_embeddings` and `integrate_layers` take `sample_tree` and
+    `preserve_order`, Seurat's `sample.tree` and `preserve.order`. The tree is written as
+    in R: `[[-2, -3], [1, -1]]` combines objects 2 and 3, then the first with those.
+  - Every pair takes time: 3 pairs for three batches, 45 for ten. `reference=` anchors each
+    batch to one.
+  - A gene that one batch does not express can still make a small batch differ from
+    Seurat with `cca`: whether Seurat keeps it hangs on the last digits of its value.
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's

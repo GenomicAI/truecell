@@ -18,8 +18,8 @@ assumes the datasets share a coordinate system to begin with. Instead it
      how much of their neighbourhood the two members share (a consistent anchor
      sits in coherent local structure). The order matters: the score is rescaled
      against the percentiles of whatever set it is given;
-  4. **corrects** each query dataset onto the reference by adding, to every
-     query cell, a distance-weighted average of the anchor *correction vectors*
+  4. **corrects** one dataset of a pair (the query) onto the other (the
+     reference) by adding, to every query cell, a distance-weighted average of the anchor *correction vectors*
      ``expr_ref − expr_query`` — pulling matched populations on top of each
      other while leaving genuinely reference-only structure alone. The weights
      are found in a fresh PCA of the merged pair, not in the anchor space.
@@ -29,18 +29,16 @@ The output of :func:`integrate_data` is a merged object carrying an
 anchor features — exactly what you then ``scale_data`` + ``run_pca`` on to get
 an embedding that clusters by cell type rather than by batch.
 
-Only the anchor pairs and the reference-facing bookkeeping are Seurat-specific;
-the same :class:`IntegrationAnchors` object is what v0.3.0's reference mapping
-(``FindTransferAnchors`` / ``TransferData``) is built to reuse.
-
-This is a *reference-based* implementation: anchors are found between the
-reference (``reference=0`` by default) and each other dataset, and every other
-dataset is corrected onto the reference. That is one of Seurat's supported
-integration modes and keeps the guide-tree bookkeeping out of the first cut.
+By default anchors are found between every pair of datasets, and the datasets are
+combined along Seurat's guide tree: the closest pair first, the smaller corrected
+onto the larger, then that result with the next. With ``reference=`` anchors are
+found between that dataset and each other one, and every other one is corrected
+onto it. Seurat has both modes.
 """
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable, Sequence
 from typing import Optional
 
 import numpy as np
@@ -58,21 +56,24 @@ REDUCTIONS = ("cca", "rpca")
 
 
 class IntegrationAnchors:
-    """Anchors linking a reference dataset to one or more query datasets.
+    """Anchors linking datasets to each other, or to a reference dataset.
 
     Slots
     -----
     - ``anchors`` — DataFrame with columns ``dataset1, cell1, dataset2,
-      cell2, score``. ``dataset1`` is always the reference; the
-      cell columns hold *within-dataset* 0-based row indices.
+      cell2, score``. ``dataset1`` is the reference, or without one the
+      dataset that comes first in the list; each pair of datasets is
+      listed once. The cell columns hold *within-dataset* 0-based row indices.
     - ``objects`` — the list of Truecell objects passed to
       :func:`find_integration_anchors` (order preserved).
-    - ``reference`` — index into ``objects`` of the reference dataset.
+    - ``reference`` — index into ``objects`` of the reference dataset; ``None``
+      when every pair of datasets has anchors.
     - ``reduction`` — ``"cca"`` or ``"rpca"`` — how the shared space was built.
     - ``anchor_features`` — the features the anchors (and correction) run on.
     - ``dims`` — number of shared dimensions used.
     - ``weight_embeddings`` — ``{query_index: (n_query_cells × dims) array}`` — each
-      query dataset's cells in the shared anchor space. Kept for
+      query dataset's cells in the shared anchor space; without a
+      reference the keys are ``(dataset1, dataset2)``. Kept for
       inspection; :func:`integrate_data` does *not* weight with
       it, because Seurat weights in a fresh PCA of the merged
       pair instead.
@@ -92,11 +93,11 @@ class IntegrationAnchors:
         self,
         anchors: pd.DataFrame,
         objects: list,
-        reference: int,
+        reference: int | None,
         reduction: str,
         anchor_features: list[str],
         dims: int,
-        weight_embeddings: dict[int, np.ndarray],
+        weight_embeddings: dict,
     ) -> None:
         self.anchors = anchors
         self.objects = objects
@@ -585,8 +586,9 @@ def _integration_features(
 
 
 def _pair_features(
-    objects, features: list[str], reference: int, layer: str, stacklevel: int = 3
-) -> dict[int, list[str]]:
+    objects, features: list[str], pairs: list[tuple[int, int]], layer: str,
+    stacklevel: int = 3,
+) -> dict[tuple[int, int], list[str]]:
     """With ``scale=False``, each pair's anchor features: those both objects hold in ``layer``.
 
     ``FindIntegrationAnchors(scale = FALSE)`` runs each pair's ``RunCCA`` (or
@@ -604,18 +606,16 @@ def _pair_features(
     def layers_of(indices) -> str:
         return f"the {layer!r} layer"
 
-    pairs = {}
-    for d in range(len(objects)):
-        if d == reference:
-            continue
-        pairs[d] = [f for f in features if f in present[reference] and f in present[d]]
-        if not pairs[d]:
+    shared = {}
+    for a, b in pairs:
+        shared[a, b] = [f for f in features if f in present[a] and f in present[b]]
+        if not shared[a, b]:
             raise ValueError(
                 f"None of the {len(features)} anchor features is in "
-                f"{layers_of([reference, d])} of both objects {reference} and {d}."
+                f"{layers_of([a, b])} of both objects {a} and {b}."
                 + _SCALE_HINT
             )
-    dropped = [f for f in features if any(f not in set(v) for v in pairs.values())]
+    dropped = [f for f in features if any(f not in set(v) for v in shared.values())]
     if dropped:
         warnings.warn(
             f"{len(dropped)} of the {len(features)} anchor features are not in "
@@ -624,7 +624,7 @@ def _pair_features(
             UserWarning,
             stacklevel=stacklevel,
         )
-    return pairs
+    return shared
 
 
 def _rescaled_feature_matrix(obj, features: list[str]) -> np.ndarray:
@@ -689,17 +689,22 @@ def find_integration_anchors(
     k_anchor: int = 5,
     k_filter: int = 200,
     k_score: int = 30,
-    reference: int = 0,
+    reference: int | None = None,
     layer: str = "scale.data",
     seed: int = 42,
     scale: bool = True,
 ) -> IntegrationAnchors:
-    """Find anchors linking each dataset to the reference (Seurat's ``FindIntegrationAnchors``).
+    """Find anchors between datasets (Seurat's ``FindIntegrationAnchors``).
 
     Mirrors ``FindIntegrationAnchors(object.list, reduction = "cca")``. Anchors
     are mutual nearest neighbours in a shared CCA (or reciprocal-PCA) space,
     scored by neighbourhood consistency and filtered against the original
     expression space.
+
+    By default every pair of datasets gets anchors, and :func:`integrate_data`
+    combines the datasets pair by pair, the closest first. With many datasets
+    that is many pairs: ``reference=`` anchors each of the others to one dataset
+    alone, and corrects them onto it.
 
     With ``scale=True`` (the default, as in Seurat) each object's ``data`` is
     scaled on the anchor features first, as ``ScaleData`` would, whatever its
@@ -728,8 +733,6 @@ def find_integration_anchors(
     Parameters
     ----------
     objects         : list of Truecell objects, each normalized.
-                      ``objects[reference]`` is treated as the reference every
-                      other dataset is anchored to.
     anchor_features : the features to integrate on, or how many to choose with
                       :func:`select_integration_features`. 2000 by default, as
                       Seurat's ``anchor.features``; ``None`` means the default.
@@ -740,7 +743,10 @@ def find_integration_anchors(
     k_filter        : neighbourhood size for the feature-space anchor filter
                       (set to 0 or None to skip filtering). CCA only.
     k_score         : neighbourhood size for anchor scoring.
-    reference       : index of the reference dataset in ``objects``.
+    reference       : index in ``objects`` of the dataset to anchor every other
+                      one to. ``None`` (the default, Seurat's ``NULL``) anchors
+                      every pair. Seurat also takes several references; here it
+                      is one.
     layer           : with ``scale=False``, the layer to draw the scaled
                       expression from, on v3 and v5 assays alike; a layer an
                       object lacks is an error.
@@ -763,8 +769,15 @@ def find_integration_anchors(
         )
     if len(objects) < 2:
         raise ValueError("find_integration_anchors needs at least two objects.")
-    if not 0 <= reference < len(objects):
+    if reference is None:
+        # Seurat's order: every earlier object with the second, with the third, ...
+        pairs_of = [(a, b) for b in range(len(objects)) for a in range(b)]
+    elif not isinstance(reference, (int, np.integer)):
+        raise TypeError(f"reference must be one index or None, not {reference!r}.")
+    elif not 0 <= reference < len(objects):
         raise IndexError(f"reference index {reference} out of range.")
+    else:
+        pairs_of = [(reference, d) for d in range(len(objects)) if d != reference]
 
     if scale:
         sct = [i for i, obj in enumerate(objects)
@@ -782,13 +795,13 @@ def find_integration_anchors(
             )
     features = _integration_features(objects, anchor_features)
     pcas: list[tuple[np.ndarray, pd.DataFrame]] = []
-    pair_features: dict[int, list[str]] = {}
+    pair_features: dict[tuple[int, int], list[str]] = {}
     if reduction == "rpca":
         pcas = [_own_pca(obj, i, dims) for i, obj in enumerate(objects)]
     elif scale:
-        pair_features = {d: features for d in range(len(objects)) if d != reference}
+        pair_features = dict.fromkeys(pairs_of, features)
     else:
-        pair_features = _pair_features(objects, features, reference, layer)
+        pair_features = _pair_features(objects, features, pairs_of, layer)
 
     cache: dict[tuple[int, tuple[str, ...]], np.ndarray] = {}
 
@@ -825,19 +838,19 @@ def find_integration_anchors(
     # them per cell inside _cca; reciprocal PCA multiplies them by the other
     # object's PCA loadings.
     rows = []
-    weight_embeddings: dict[int, np.ndarray] = {}
-    n_ref = len(objects[reference].cell_names())
+    weight_embeddings: dict = {}
+    n_cells = [len(obj.cell_names()) for obj in objects]
     if reduction == "rpca":
         used_dims = dims
     else:
-        used_dims = min(dims, n_ref - 1, min(len(f) for f in pair_features.values()))
+        used_dims = min(dims, (min(n_cells) if reference is None else n_cells[reference]) - 1,
+                        min(len(f) for f in pair_features.values()))
 
-    for d in range(len(objects)):
-        if d == reference:
-            continue
+    for ref, d in pairs_of:
+        n_ref = n_cells[ref]
         if reduction == "cca":
-            pair_feats = pair_features[d]
-            ref_raw = scaled(reference, pair_feats)
+            pair_feats = pair_features[ref, d]
+            ref_raw = scaled(ref, pair_feats)
             query_raw = scaled(d, pair_feats)
             used = min(dims, n_ref - 1, len(pair_feats), query_raw.shape[1] - 1)
             # CheckFeatures: RunCCA drops anchor features that are constant in
@@ -846,11 +859,11 @@ def find_integration_anchors(
             keep = _check_features([ref_raw, query_raw])
             emb_ref, emb_query, loadings = _cca(ref_raw[keep], query_raw[keep], used)
             nbrs = _neighbor_sets(emb_ref, emb_query, max(k_anchor, k_score))
-            pairs = _anchors_in_list_order(nbrs, k_anchor, reference < d)
+            pairs = _anchors_in_list_order(nbrs, k_anchor, ref < d)
             filter_feats = [pair_feats[keep[t]] for t in _top_dim_features(loadings)]
             weight_emb = emb_query
         else:  # rpca — reciprocal PCA projections (Seurat's ReciprocalProject)
-            emb_ref, load_ref = pcas[reference]
+            emb_ref, load_ref = pcas[ref]
             emb_query, load_query = pcas[d]
             # Each object in its own unnormalized PCA — Seurat's plain "pca"
             # reduction, which is what the within-dataset neighbour tables use.
@@ -868,7 +881,7 @@ def find_integration_anchors(
             ref_space = _standardize_and_l2(np.vstack(
                 [emb_ref, project(d, shared, load_ref)]))[:, :dims]
             query_space = _standardize_and_l2(np.vstack(
-                [project(reference, shared, load_query), emb_query]))[:, :dims]
+                [project(ref, shared, load_query), emb_query]))[:, :dims]
             ref_in_ref, query_in_ref = ref_space[:n_ref], ref_space[n_ref:]
             ref_in_query, query_in_query = query_space[:n_ref], query_space[n_ref:]
 
@@ -888,7 +901,7 @@ def find_integration_anchors(
                 "ab": _nearest(ref_in_query, query_in_query, k_neighbor),
                 "ba": _nearest(query_in_ref, ref_in_ref, k_neighbor),
             }
-            pairs = _anchors_in_list_order(nbrs, k_anchor, reference < d)
+            pairs = _anchors_in_list_order(nbrs, k_anchor, ref < d)
             filter_feats = None
             weight_emb = query_in_ref
 
@@ -906,9 +919,9 @@ def find_integration_anchors(
         # The filter has a direction: the first object's cells look for their
         # partners among the second's, in list order, whichever is the reference.
         if k_filter and filter_feats:
-            ref_data = _data_matrix(objects[reference], filter_feats)
+            ref_data = _data_matrix(objects[ref], filter_feats)
             query_data = _data_matrix(objects[d], filter_feats)
-            if reference < d:
+            if ref < d:
                 pairs = _filter_anchors(pairs, ref_data, query_data, k_filter)
             else:
                 turned = _filter_anchors(
@@ -917,9 +930,9 @@ def find_integration_anchors(
                 pairs = [(i, j) for j, i in turned]
         scores = _score_anchors(pairs, nbrs, n_ref, k_score)
 
-        weight_embeddings[d] = weight_emb
+        weight_embeddings[(ref, d) if reference is None else d] = weight_emb
         for (i, j), s in zip(pairs, scores):
-            rows.append((reference, int(i), d, int(j), float(s)))
+            rows.append((ref, int(i), d, int(j), float(s)))
 
     anchors = pd.DataFrame(
         rows, columns=["dataset1", "cell1", "dataset2", "cell2", "score"]
@@ -942,14 +955,22 @@ def integrate_data(
     sd_weight: float = 1.0,
     add_cell_ids: Optional[list[str]] = None,
     seed: int = 42,
+    sample_tree: Sequence[Sequence[int]] | None = None,
+    preserve_order: bool = False,
 ) -> "object":
-    """Batch-correct query datasets onto the reference (Seurat's ``IntegrateData``).
+    """Batch-correct datasets onto each other (Seurat's ``IntegrateData``).
 
-    Mirrors ``IntegrateData(anchors)``. For every query dataset, each cell is
-    corrected by a distance-weighted sum of anchor correction vectors
-    (``expr_ref − expr_query``); the reference is left unchanged. The corrected
+    Mirrors ``IntegrateData(anchors)``. Each cell of the dataset being corrected
+    is moved by a distance-weighted sum of anchor correction vectors
+    (``expr_ref − expr_query``); the other dataset is left unchanged. The corrected
     expression of the anchor features is stored as the ``data`` layer of a new
     ``"integrated"`` assay on a merged object, which becomes the active assay.
+
+    Anchors found with a ``reference`` correct every other dataset onto it.
+    Without one the datasets are combined in Seurat's order: the pair with the
+    most anchors for the cells of its smaller dataset comes first, the smaller
+    of the two is corrected onto the larger, and the result counts as one
+    dataset from then on.
 
     Downstream: ``scale_data`` + ``run_pca`` on the integrated assay yields an
     embedding that clusters by cell type rather than by batch.
@@ -964,6 +985,14 @@ def integrate_data(
     sd_weight    : bandwidth of the anchor kernel; enters as ``(2/sd_weight)²``.
     add_cell_ids : optional per-object prefixes for the merged cell names.
     seed         : random seed for the per-pair weight PCA.
+    sample_tree  : the order to combine the datasets in, for anchors found without
+                   a ``reference``: one row of two numbers for each step, as in
+                   Seurat's ``sample.tree`` and R's ``hclust(...)$merge``. −1 is
+                   the first dataset, 1 the result of the first step:
+                   ``[[-2, -3], [1, -1]]`` combines the second and third datasets,
+                   then the first with those. ``None`` works it out from the anchors.
+    preserve_order : correct the second of each pair onto the first, whichever is
+                   larger (Seurat's ``preserve.order``).
 
     Returns
     -------
@@ -977,52 +1006,25 @@ def integrate_data(
     ref = anchors.reference
     features = anchors.anchor_features
 
-    # Merge order: reference first, then the remaining datasets in list order.
-    order = [ref] + [d for d in range(len(objects)) if d != ref]
-    ref_obj = objects[ref]
-    others = [objects[d] for d in order[1:]]
+    # Cells in list order, after the reference's if there is one.
+    order = [d for d in range(len(objects)) if d != ref]
+    if ref is not None:
+        order.insert(0, ref)
+    ids = None if add_cell_ids is None else [add_cell_ids[d] for d in order]
+    merged = objects[order[0]].merge([objects[d] for d in order[1:]], add_cell_ids=ids)
 
-    if add_cell_ids is not None:
-        ordered_ids = [add_cell_ids[d] for d in order]
-    else:
-        ordered_ids = None
-
-    merged = ref_obj.merge(others, add_cell_ids=ordered_ids)
-
-    ref_data = _data_matrix(ref_obj, features)  # features × cells_ref (unchanged)
-    corrected_blocks = [ref_data]
-
-    for d in order[1:]:
-        query_data = _data_matrix(objects[d], features)  # features × cells_q
-        pair = anchors.anchors[anchors.anchors["dataset2"] == d]
-
-        if len(pair) == 0:
-            # No anchors to this dataset — leave it uncorrected.
-            corrected_blocks.append(query_data)
-            continue
-
-        i_idx = pair["cell1"].to_numpy()
-        j_idx = pair["cell2"].to_numpy()
-        anchor_scores = pair["score"].to_numpy()
-
-        # Correction vectors in feature space: reference minus query at anchors.
-        bv = ref_data[:, i_idx] - query_data[:, j_idx]  # features × n_anchor
-
+    def weight_space(left: np.ndarray, right: np.ndarray) -> np.ndarray:
         # The weights live in a PCA of *this pair*, not in the anchor space.
         # RunIntegration merges the reference and query, re-scales on the anchor
         # features and runs a fresh PCA, and FindWeights searches there. Reusing
         # the CCA embedding instead measures distances in a space built to make
         # the batches overlap, which is not the same neighbourhood.
-        query_emb = _pair_weight_embedding(
-            ref_obj, objects[d], features, anchors.dims, seed
-        )
-        weights = _anchor_weights(
-            query_emb, j_idx, anchor_scores, k_weight, sd_weight
-        )
-        correction = bv @ weights           # features × cells_q
-        corrected_blocks.append(query_data + correction)
+        return _pair_weight_embedding(left, right, anchors.dims, seed)
 
-    integrated = np.hstack(corrected_blocks)  # features × total_cells
+    blocks = _corrected_blocks(
+        anchors, [_data_matrix(obj, features) for obj in objects], weight_space,
+        k_weight, sd_weight, sample_tree, preserve_order)
+    integrated = np.hstack([blocks[d] for d in order])  # features × total_cells
     cell_names = merged.cell_names()
 
     integrated_assay = Assay(
@@ -1044,6 +1046,8 @@ def integrate_embeddings(
     dims_to_integrate: Optional[list[int]] = None,
     k_weight: int = 100,
     sd_weight: float = 1.0,
+    sample_tree: Sequence[Sequence[int]] | None = None,
+    preserve_order: bool = False,
 ) -> DimReduc:
     """Batch-correct an existing reduction (Seurat's ``IntegrateEmbeddings``).
 
@@ -1072,11 +1076,14 @@ def integrate_embeddings(
     dims_to_integrate : which dimensions to correct (0-indexed; default all).
     k_weight          : anchors used to weight each query cell's correction.
     sd_weight         : bandwidth of the anchor kernel; enters as ``(2/sd)²``.
+    sample_tree, preserve_order : the order to combine the datasets in, as in
+                        :func:`integrate_data`.
 
     Returns
     -------
     DimReduc
-        The corrected embedding, cells in merged order (reference first).
+        The corrected embedding, cells in merged order (the reference's first,
+        if the anchors have one).
     """
     objects = anchors.objects
     ref = anchors.reference
@@ -1099,23 +1106,12 @@ def integrate_embeddings(
         cells = objects[d].cell_names()
         return emb[[pos[c] for c in cells]][:, dims].T
 
-    order = [ref] + [d for d in range(len(objects)) if d != ref]
-    ref_block = block(ref)
-    blocks = {ref: ref_block}
-
-    for d in order[1:]:
-        query_block = block(d)
-        pair = anchors.anchors[anchors.anchors["dataset2"] == d]
-        if len(pair) == 0:
-            blocks[d] = query_block
-            continue
-        i_idx = pair["cell1"].to_numpy()
-        j_idx = pair["cell2"].to_numpy()
-        bv = ref_block[:, i_idx] - query_block[:, j_idx]  # dims × n_anchor
-        weights = _anchor_weights(
-            query_block.T, j_idx, pair["score"].to_numpy(), k_weight, sd_weight
-        )
-        blocks[d] = query_block + bv @ weights
+    order = [d for d in range(len(objects)) if d != ref]
+    if ref is not None:
+        order.insert(0, ref)
+    blocks = _corrected_blocks(
+        anchors, [block(d) for d in range(len(objects))], lambda left, right: right.T,
+        k_weight, sd_weight, sample_tree, preserve_order)
 
     corrected = np.hstack([blocks[d] for d in order]).T  # cells × dims
     cells = [c for d in order for c in objects[d].cell_names()]
@@ -1133,30 +1129,157 @@ def integrate_embeddings(
     )
 
 
+def _sample_tree(anchors: IntegrationAnchors, sizes: list[int]) -> list[tuple[int, int]]:
+    """The order Seurat combines the datasets in (``BuildSampleTree``).
+
+    Two datasets are as close as the number of anchors between them over the
+    cells of the smaller (``CountAnchors``). Complete-linkage clustering of the
+    inverse gives the steps, written as ``hclust`` writes its ``merge``. It joins
+    the first of equally close pairs, which SciPy's ``linkage`` does not always.
+    """
+    n = len(sizes)
+    apart = np.full((n, n), np.inf)
+    counts = anchors.anchors.groupby(["dataset1", "dataset2"]).size()
+    for b in range(n):
+        for a in range(b):
+            count = counts.get((a, b), 0)
+            if not count:
+                raise ValueError(
+                    f"There are no anchors between objects {a} and {b}, so the order to "
+                    "combine the objects in cannot be worked out. Pass `sample_tree`, or "
+                    "find the anchors with a `reference`."
+                )
+            apart[a, b] = 1 / (count / min(sizes[a], sizes[b]))
+    label = [-(d + 1) for d in range(n)]
+    steps: list[tuple[int, int]] = []
+    for step in range(1, n):
+        a, b = divmod(int(np.argmin(apart)), n)
+        # A dataset comes before the result of a step; of two datasets, and of
+        # two results, the earlier comes first.
+        first, second = sorted((label[a], label[b]), key=lambda k: (k > 0, abs(k)))
+        steps.append((first, second))
+        label[a] = step
+        for other in range(n):
+            if other not in (a, b):
+                to_a, to_b = tuple(sorted((a, other))), tuple(sorted((b, other)))
+                apart[to_a] = max(apart[to_a], apart[to_b])
+        apart[b, :] = apart[:, b] = np.inf
+    return steps
+
+
+def _checked_tree(sample_tree, n: int) -> list[tuple[int, int]]:
+    """A caller's ``sample_tree``, if it combines all ``n`` datasets into one."""
+    tree = np.asarray(sample_tree)
+    if tree.shape != (n - 1, 2) or not np.array_equal(tree, tree.astype(int)):
+        raise ValueError(
+            f"sample_tree must be {n - 1} row(s) of two whole numbers for {n} objects."
+        )
+    steps = [(int(a), int(b)) for a, b in tree]
+    left = {-(d + 1) for d in range(n)}
+    for step, (a, b) in enumerate(steps, 1):
+        if a == b or a not in left or b not in left:
+            raise ValueError(
+                f"Step {step} of sample_tree combines {a} and {b}, but only "
+                f"{sorted(left)} are there to combine: -1 to -{n} are the objects, and a "
+                "positive number is the result of that step."
+            )
+        left = left - {a, b} | {step}
+    return steps
+
+
+def _corrected_blocks(
+    anchors: IntegrationAnchors,
+    blocks: list[np.ndarray],
+    weight_space: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    k_weight: int,
+    sd_weight: float,
+    sample_tree,
+    preserve_order: bool,
+) -> list[np.ndarray]:
+    """Each dataset's block (rows × cells), corrected (``PairwiseIntegrateReference``).
+
+    ``weight_space(left, right)`` gives the cells of ``right`` in the space their
+    distances to its anchor cells are measured in (cells × dimensions).
+    """
+    table = anchors.anchors
+
+    def correct(left, right, i_idx, j_idx, scores):
+        vectors = left[:, i_idx] - right[:, j_idx]  # rows × n_anchor
+        weights = _anchor_weights(weight_space(left, right), j_idx, scores, k_weight, sd_weight)
+        return right + vectors @ weights
+
+    if anchors.reference is not None:
+        if sample_tree is not None or preserve_order:
+            raise ValueError(
+                "sample_tree and preserve_order say how to combine the objects when every "
+                "pair has anchors; these anchors were found with a reference."
+            )
+        out = list(blocks)
+        for d in range(len(blocks)):
+            pair = table[table["dataset2"] == d]
+            if d == anchors.reference or len(pair) == 0:
+                continue  # No anchors to this dataset — leave it uncorrected.
+            out[d] = correct(blocks[anchors.reference], blocks[d], pair["cell1"].to_numpy(),
+                             pair["cell2"].to_numpy(), pair["score"].to_numpy())
+        return out
+
+    sizes = [block.shape[1] for block in blocks]
+    steps = (_sample_tree(anchors, sizes) if sample_tree is None
+             else _checked_tree(sample_tree, len(blocks)))
+    # What is left to combine: the datasets in it, in the order of its columns.
+    members = {-(d + 1): [d] for d in range(len(blocks))}
+    values = {-(d + 1): block for d, block in enumerate(blocks)}
+
+    def columns(datasets, dataset, cell):
+        """Where each ``cell`` of ``dataset`` stands in a block of ``datasets``."""
+        start, at = np.zeros(len(blocks), dtype=int), 0
+        for d in datasets:
+            start[d], at = at, at + sizes[d]
+        return start[dataset.to_numpy()] + cell.to_numpy()
+
+    for step, (a, b) in enumerate(steps, 1):
+        if not preserve_order and values[b].shape[1] > values[a].shape[1]:
+            a, b = b, a
+        first, second = members.pop(a), members.pop(b)
+        left, right = values.pop(a), values.pop(b)
+        # Seurat's table lists every anchor from both sides, all rows from the
+        # earlier dataset's side first.
+        there = table[table["dataset1"].isin(first) & table["dataset2"].isin(second)]
+        back = table[table["dataset1"].isin(second) & table["dataset2"].isin(first)]
+        if len(there) + len(back) == 0:
+            raise ValueError(
+                f"There are no anchors between objects {first} and {second}, which step "
+                f"{step} combines."
+            )
+        i_idx = np.r_[columns(first, there["dataset1"], there["cell1"]),
+                      columns(first, back["dataset2"], back["cell2"])]
+        j_idx = np.r_[columns(second, there["dataset2"], there["cell2"]),
+                      columns(second, back["dataset1"], back["cell1"])]
+        scores = np.r_[there["score"].to_numpy(), back["score"].to_numpy()]
+        values[step] = np.hstack([left, correct(left, right, i_idx, j_idx, scores)])
+        members[step] = first + second
+
+    (whole,), (datasets,) = values.values(), members.values()
+    ends = np.cumsum([sizes[d] for d in datasets])
+    return [part for _, part in sorted(zip(datasets, np.split(whole, ends[:-1], axis=1)),
+                                       key=lambda pair: pair[0])]
+
+
 def _pair_weight_embedding(
-    ref_obj, query_obj, features: list[str], dims: int, seed: int
+    ref_data: np.ndarray, query_data: np.ndarray, dims: int, seed: int
 ) -> np.ndarray:
-    """The query half of ``RunIntegration``'s weight PCA.
+    """The query half of ``RunIntegration``'s weight PCA (cells × ``dims``).
 
     Seurat merges the reference and query, re-runs ``ScaleData`` over the pair
     on the anchor features, runs a PCA of ``max(dims)`` components and hands
-    *that* to ``FindWeights``. Returns the merged embedding restricted to the
-    query cells, in the query object's own cell order.
+    *that* to ``FindWeights``. Both blocks are features × cells.
     """
-    from .preprocessing import scale_data
-    from .reduction import run_pca
+    from .preprocessing import _scale_rows
+    from .reduction import _truncated_svd
 
-    # Prefixed, so a barcode both objects use names two cells, not one.
-    with warnings.catch_warnings():
-        # A scale.data only one of them has is dropped, and made again below.
-        warnings.filterwarnings("ignore", message=r"Layer\(s\) .* are not in every assay")
-        merged = ref_obj.merge([query_obj], add_cell_ids=["ref", "query"])
-    scale_data(merged, features=features)
-    run_pca(merged, n_pcs=dims, features=features, reduction_name="_weights", seed=seed)
-    weights = merged.reductions["_weights"]
-    emb = weights.cell_embeddings
-    order = {c: i for i, c in enumerate(weights.cells())}
-    return emb[[order[f"query_{c}"] for c in query_obj.cell_names()], :]
+    scaled = _scale_rows(np.hstack([ref_data, query_data])).T
+    u, d, _ = _truncated_svd(scaled, min(dims, min(scaled.shape) - 1), seed)
+    return (u * d)[ref_data.shape[1]:]
 
 
 def _anchor_weights(

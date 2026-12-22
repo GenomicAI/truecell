@@ -1506,8 +1506,10 @@ integrate_layers(pbmc, method="cca", group_by="batch", new_reduction="integrated
 run_umap(pbmc, reduction="integrated", dims=range(30))
 ```
 
-**`find_integration_anchors`** is *reference-based*: `objects[reference]` (index
-0 by default) is the anchor every other dataset is corrected onto. **CCA** shines
+**`find_integration_anchors`** links every pair of datasets, and `integrate_data`
+combines them in Seurat's order: the closest pair first, the smaller corrected onto
+the larger. With `reference=` every other dataset is anchored to that one and
+corrected onto it, which is faster with many datasets. **CCA** shines
 when the datasets share structure but differ globally (cross-species, cross-
 technology); **RPCA** is stricter and faster, a better fit when the batches are
 already similar or very large. Both return the same `IntegrationAnchors`, which
@@ -1517,7 +1519,8 @@ objects that each scaled their own variable features go in as they are.
 
 > The correction is applied to the log-normalised `data` of the shared anchor
 > features and stored as an `"integrated"` assay — so `scale_data` + `run_pca`
-> on it is the natural next step. The reference dataset is left untouched.
+> on it is the natural next step. The dataset the others are corrected onto is left
+> untouched.
 
 ### Reference mapping — annotating a query from an atlas
 

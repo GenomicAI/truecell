@@ -264,13 +264,9 @@
     "features": null,
     "features.to.integrate": null,
     "normalization.method": null,
-    "preserve.order": null,
-    "sample.tree": null,
     "weight.reduction": null
   },
   "truecell.integrate_embeddings": {
-    "preserve.order": null,
-    "sample.tree": null,
     "weight.reduction": null
   },
   "truecell.integrate_layers": {

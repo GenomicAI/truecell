@@ -96,7 +96,7 @@ def anchored(request, any_batches):
         warnings.simplefilter("always")
         anchors = tc.find_integration_anchors(
             any_batches, anchor_features=150, dims=len(p["dims"]), k_filter=p["k_filter"],
-            scale=p["scale"])
+            scale=p["scale"], reference=0)
     left_out = [w for w in caught if "anchor features" in str(w.message)]
     # Nothing is left out when scaling; scale=False names what each pair lacks.
     assert len(left_out) == (0 if p["scale"] else 1)
@@ -178,8 +178,8 @@ def test_without_scaling_each_pair_uses_the_features_both_batches_scaled(batches
     left out, at the caller's line."""
     from truecell.anchors import _pair_features
 
-    pairs = _pair_features(batches, R["integration_features"], 0, "scale.data")
-    assert {d: len(f) for d, f in pairs.items()} == {1: 65, 2: 62}
+    pairs = _pair_features(batches, R["integration_features"], [(0, 1), (0, 2)], "scale.data")
+    assert {d: len(f) for d, f in pairs.items()} == {(0, 1): 65, (0, 2): 62}
     with pytest.warns(UserWarning, match=r"92 of the 150 anchor features .*scale=True") as w:
         anchors = tc.find_integration_anchors(batches, anchor_features=150, dims=10,
                                               scale=False)

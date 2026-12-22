@@ -258,9 +258,6 @@ EQUIVALENT: dict[tuple[str, str], str] = {
 #: (function, argument) -> why truecell's default differs from Seurat's.
 KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     # -- Kept on purpose.
-    ("truecell.find_integration_anchors", "reference"):
-        "Seurat's NULL integrates every pair along a guide tree (BuildSampleTree), "
-        "which truecell does not port; for two datasets both defaults take the one pair.",
     ("truecell.sctransform", "seed"):
         "R's random-number stream cannot be reproduced in Python, so no seed makes the "
         "cell subsample match Seurat's; 42 is truecell's convention.",
