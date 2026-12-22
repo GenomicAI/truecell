@@ -630,13 +630,15 @@ relied on the defaults are unaffected.
 - **Python dep:** `pydeseq2` (pip, optional `[deseq2]` extra)
 
 ### MAST — ✅ delivered
-- Implemented as the `test_use="mast"` branch of `find_markers` (`_mast_pvalue` in
-  `truecell/markers.py`): a pure-Python two-part hurdle LRT — a logistic model of
+- Implemented as the `test_use="mast"` branch of `find_markers`
+  (`truecell/_mast.py`): a pure-Python two-part hurdle LRT — a logistic model of
   detection (`expr > 0`) plus a Gaussian model of magnitude among detected cells,
   each `~ group (+ latent)`. The combined statistic is the sum of the two
   components' LR statistics on the sum of their df (components with no signal
-  drop out). No R dep — `statsmodels` is already present. Pass the cellular
-  detection rate via `latent_vars` to match Seurat's CDR covariate
+  drop out), with the two priors MAST uses by default: one on the genes' variances,
+  estimated from all genes tested, and a weak one on the logistic coefficients
+  (#374). P-values agree with Seurat 6.0.1's to 5.2e-5 relative on PBMC 3k. Seurat
+  adds no cellular detection rate; pass it via `latent_vars` for the MAST paper's model
   (`tests/test_mast_de.py`).
 - **R:** `FindMarkers(obj, test.use = "MAST")`
 
@@ -1427,7 +1429,8 @@ regime. Don't "simplify" them.
     rather than silently substituting (superseded in the Frontiers Revision 1 fix
     release: `deseq2` now runs Seurat's per-cell test, and `sample_col` is
     optional); `mast` is a hand-rolled hurdle model
-    (Spearman 0.9993 on detected genes) because MAST has no Python equivalent;
+    (Spearman 0.9993 on detected genes) because MAST has no Python equivalent
+    (superseded: with MAST's default priors every p-value agrees to 5.2e-5, #374);
     Seurat rounds `myAUC` to 3 dp inside `DifferentialAUC`, so ROC agrees only to
     5e-4 by construction. Also corrected: the docstring advised passing CDR "to
     match Seurat's default CDR covariate", but `MASTDETest` fits `~ condition`

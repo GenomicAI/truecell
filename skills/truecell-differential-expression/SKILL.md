@@ -48,7 +48,7 @@ with `avg_log2FC` agreeing to 1.8e-15.
 | `"LR"` | Logistic-regression LRT | You need covariates: pass `latent_vars=["percent.mt"]`. |
 | `"negbinom"` | Negative-binomial GLM Wald test **on counts**, fitted as `MASS::glm.nb` fits it, including where it stops short on rare genes | UMI counts directly, no normalization assumption. Slow. |
 | `"poisson"` | Poisson GLM Wald test **on counts** | Counts, when speed matters more than calibration. Anti-conservative on overdispersed UMIs — prefer `negbinom`. |
-| `"mast"` | MAST two-part hurdle LRT | The hurdle model — detection and magnitude tested jointly. Supports `latent_vars`. |
+| `"mast"` | MAST two-part hurdle LRT with MAST's default priors, as Seurat runs it | The hurdle model — detection and magnitude tested jointly. Supports `latent_vars`. The variance prior is estimated from the genes tested, so the filters and `features=` move its p-values. |
 | `"deseq2"` | DESeq2 as Seurat runs it, on counts | Reproducing a Seurat DESeq2 result (every cell a replicate), or sample-level inference with `sample_col=`. Needs `pip install truecell[deseq2]`. |
 | `"roc"` | AUC classifier power | Ranking markers by how well they separate, with no p-value at all. |
 

@@ -467,6 +467,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `test_use="mast"` runs MAST with its default priors, as Seurat does (#374).**
+  Both parts of the hurdle model were fitted by plain maximum likelihood, so on PBMC 3k,
+  cluster 0 against 1, 11,886 of 13,714 p-values were more than 1 % off, 33 genes were
+  significant (adjusted p < 0.05) in truecell only, and very rare genes could get tiny
+  p-values: 3e-7 for a gene in three cells where Seurat gives 0.55. Now:
+  - Each gene's variance is shrunk towards one estimated from all genes tested. The
+    filters and `features` therefore move every p-value a little, in Seurat too.
+  - The logistic coefficients have a weak prior around 0.
+  - The detected values are tested only with two or more residual degrees of freedom, so
+    not for a gene in three cells.
+  - Every p-value there is within 5.2e-5 of Seurat's, relative, on 5.5.1 and 6.0.1, and
+    the same genes are significant. With two covariates, on another comparison, they are
+    within 7.8e-5. A random split of one cluster gives no p below 1e-4; 0.2 % of the
+    genes had one before.
+  - It takes 0.3 s for 13,714 genes instead of 24 s, and no longer needs statsmodels.
+  - A missing value in a covariate is an error for this test. It used to give every gene
+    p = 1.
+  - `docs/fidelity.md` lists what can still differ. The code is written from the published
+    methods and MAST's output, not from its source, which is GPL.
+
 - **BREAKING: `test_use="bimod"` no longer depends on the value when a group's detected
   values are all equal (#375).** Such values have a standard deviation of 0 and truecell
   uses 1 instead, but it compared NumPy's result with exactly 0. For three or more equal
@@ -479,7 +499,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Every tutorial's `--report` can fail (part of #219).** Three of the scripts that compare
   truecell with Seurat stopped when a number left its range. The others printed whatever
   they measured and exited 0, also when R's output was not there.
-  - All 18 now declare a range for each number they publish (`BANDS`, 225 numbers), with
+  - All 18 now declare a range for each number they publish (`BANDS`, 224 numbers), with
     the reason for it, and exit with an error when one is outside its range or missing. A
     number printed without a range is listed with the reason (`NOT_BANDED`).
   - How many cells, genes, proteins or anchors were compared has a range too. The tables are

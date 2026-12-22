@@ -228,6 +228,21 @@ there, on purpose: a few equal values are no evidence of a difference. Between c
 two of the other, and those two have the same value; CTD-2201I18.1 is in two cells with
 the same value and in one. Seurat gives both p = 0 and truecell gives both p = 1.
 
+**`mast`'s p-values agree to about 1e-4, and depend on which genes are tested.** Seurat
+runs MAST with its defaults: each gene's variance is shrunk towards one estimated from
+every gene tested, and the logistic coefficients have a weak prior. truecell does the
+same, written from the published methods, MAST's help pages and its output, not its GPL
+source (#374). On PBMC 3k every p-value is within 5.2e-5 of Seurat's, relative; the rest
+comes from where MAST's optimiser stops. Three cases can differ by more:
+
+- When the genes' variances are no more spread than chance makes them, the prior has no
+  finite best value, and each tool returns the large number it stopped at.
+- A gene whose detected values are all equal has no variance to learn from. truecell
+  leaves it out of the prior. MAST does so only when the variance it computes is exactly
+  0, which depends on rounding.
+- With one gene left to test, `FindMarkers` stops with an error and truecell gives its
+  p-value.
+
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,
 the rate two NumPy seeds agree with each other, and the continuous scores
