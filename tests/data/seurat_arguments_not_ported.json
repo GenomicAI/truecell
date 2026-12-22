@@ -142,7 +142,6 @@
     "group.by": null,
     "latent.vars": null,
     "max.cells.per.ident": null,
-    "meta.method": null,
     "min.cells.feature": null,
     "min.cells.group": null,
     "min.diff.pct": null,
@@ -259,8 +258,6 @@
     "crop": null,
     "dark.background": null,
     "flip_xy": null,
-    "max.cutoff": null,
-    "min.cutoff": null,
     "molecules": null,
     "mols.cols": null,
     "mols.size": null,
@@ -464,8 +461,6 @@
     "information": null,
     "interactive": null,
     "keep.scale": null,
-    "max.cutoff": null,
-    "min.cutoff": null,
     "plot_segmentations": null,
     "shape": null,
     "stroke": null,
@@ -491,10 +486,8 @@
     "selection.method": null
   },
   "truecell.viz_dim_loadings": {
-    "balanced": null,
     "col": null,
-    "combine": null,
-    "projected": null
+    "combine": null
   },
   "truecell.vln_plot": {
     "add.noise": null,

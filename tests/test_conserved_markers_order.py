@@ -11,8 +11,8 @@ The R orders below come from Seurat 6.0.1 (R 4.6.1) on the same data, written
 to CSV from ``_toy``. metap is not installed, so ``FindConservedMarkers`` was
 run from its own source with the metap checks taken out and
 ``meta.method = function(p) list(p = pchisq(-2 * sum(log(p)), 2 * length(p),
-lower.tail = FALSE))``, Fisher's method as truecell combines; then
-``FindConservedMarkers(o, ident.1 = "A", grouping.var = "stim",
+lower.tail = FALSE))``, Fisher's method, which is ``meta_method="sumlog"`` here;
+then ``FindConservedMarkers(o, ident.1 = "A", grouping.var = "stim",
 min.pct = 0, logfc.threshold = 0)`` after ``NormalizeData`` and
 ``Idents(o) <- "ident"``.
 """
@@ -80,11 +80,12 @@ R_UNEQUAL = _genes(
 FIELDS = ["p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj"]
 
 
-def _conserved(obj, **kw):
+def _conserved(obj, meta_method="sumlog", **kw):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return tc.find_conserved_markers(obj, ident_1="A", grouping_var="stim",
-                                         min_pct=0.0, logfc_threshold=0.0, **kw)
+                                         min_pct=0.0, logfc_threshold=0.0,
+                                         meta_method=meta_method, **kw)
 
 
 def test_equal_levels_order_matches_seurat():
@@ -92,8 +93,8 @@ def test_equal_levels_order_matches_seurat():
     res = _conserved(_toy((40, 40)))
     assert list(res.index) == R_EQUAL
     assert list(res.columns) == ([f"s1_{f}" for f in FIELDS] + [f"s2_{f}" for f in FIELDS]
-                                 + ["max_pval", "combined_p_val"])
-    assert res.loc["g40", "combined_p_val"] == res.loc["g41", "combined_p_val"]
+                                 + ["max_pval", "sumlog_p_val"])
+    assert res.loc["g40", "sumlog_p_val"] == res.loc["g41", "sumlog_p_val"]
 
 
 def test_the_smaller_level_comes_first_as_in_seurat():
@@ -101,11 +102,11 @@ def test_the_smaller_level_comes_first_as_in_seurat():
     res = _conserved(_toy((44, 30)))
     assert list(res.index) == R_UNEQUAL
     assert list(res.columns) == ([f"s2_{f}" for f in FIELDS] + [f"s1_{f}" for f in FIELDS]
-                                 + ["max_pval", "combined_p_val"])
+                                 + ["max_pval", "sumlog_p_val"])
 
 
 def test_ties_follow_the_smallest_level(monkeypatch):
-    """Two genes whose Fisher p-values tie exactly, ranked one way in each level:
+    """Two genes whose combined p-values tie exactly, ranked one way in each level:
     the result follows the smaller level, whatever the names sort to."""
     obj = _toy((44, 30))
     frames = {

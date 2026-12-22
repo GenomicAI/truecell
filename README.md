@@ -67,7 +67,7 @@ dimensionality reduction, clustering, and marker detection — entirely in Pytho
 - **Clustering** — `find_clusters` runs Seurat's own modularity optimiser (Louvain, Louvain with multilevel refinement, smart local moving), translated from its C++ with the same restarts and random stream, so the same graph gives Seurat's partition label for label; Leiden via leidenalg
 - **UMAP** — `run_umap` (via umap-learn; embeds a reduction or a precomputed graph)
 - **PC significance** — `jack_straw`, `score_jackstraw` (JackStraw permutation test)
-- **Differential expression** — `find_markers`, `find_all_markers` and `find_conserved_markers` (cross-condition, Fisher-combined), with **all nine** of Seurat's tests: `wilcox` (tie-corrected, the default), `t`, `bimod`, `LR`, `negbinom`, `poisson`, `mast` hurdle, `deseq2`, and `roc`. Eight of them — every p-value test — reproduce Seurat's top 50 genes exactly on PBMC 3k, and `roc` agrees within Seurat's own 3-dp AUC rounding. `deseq2` is Seurat's `DESeq2DETest`, every cell a replicate, and `sample_col` makes it a pseudobulk test. `poisson` and `negbinom` are Seurat's two `GLMDETest` families and both run on the **counts** layer — prefer `negbinom`, since fixing the dispersion at 1 makes `poisson` anti-conservative on overdispersed UMI counts
+- **Differential expression** — `find_markers`, `find_all_markers` and `find_conserved_markers` (cross-condition, with Seurat's combined p-value), with **all nine** of Seurat's tests: `wilcox` (tie-corrected, the default), `t`, `bimod`, `LR`, `negbinom`, `poisson`, `mast` hurdle, `deseq2`, and `roc`. Eight of them — every p-value test — reproduce Seurat's top 50 genes exactly on PBMC 3k, and `roc` agrees within Seurat's own 3-dp AUC rounding. `deseq2` is Seurat's `DESeq2DETest`, every cell a replicate, and `sample_col` makes it a pseudobulk test. `poisson` and `negbinom` are Seurat's two `GLMDETest` families and both run on the **counts** layer — prefer `negbinom`, since fixing the dispersion at 1 makes `poisson` anti-conservative on overdispersed UMI counts
 - **Pseudobulk** — `aggregate_expression` (sum counts per group → matrix or one-cell-per-group object), pseudobulk DESeq2 via `find_markers(test_use="deseq2", sample_col=...)`
 - **Plotting** — `dim_plot`, `feature_plot`, `vln_plot`, `dot_plot`, `elbow_plot`, `do_heatmap`, `dim_heatmap`, `feature_scatter`, `variable_feature_plot`, `ridge_plot`, `plot_perturb_score`, `mixscape_heatmap` (matplotlib/seaborn)
 - **AnnData interoperability** — `truecell.compat.anndata.as_anndata` and `from_anndata`, with spatial coordinates, FOVs and Visium images in the layout Scanpy and Squidpy read, plus recipes for SpatialData ([AnnData, Scanpy and SpatialData](https://genomicai.github.io/truecell/interop/))
@@ -350,7 +350,7 @@ all_markers = find_all_markers(pbmc, only_pos=True, logfc_threshold=0.25)
 markers = find_markers(pbmc, ident_1=1, test_use="poisson")
 markers = find_markers(pbmc, ident_1=1, test_use="LR", latent_vars=["percent.mt"])
 
-# Markers up in cluster 1 across every condition (Fisher-combined p per gene).
+# Markers up in cluster 1 across every condition (one combined p per gene).
 conserved = find_conserved_markers(pbmc, ident_1=1, grouping_var="condition")
 
 # Pseudobulk counts summed per (cell type × donor) — input for sample-level DE.

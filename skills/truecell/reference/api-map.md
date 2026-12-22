@@ -208,7 +208,8 @@ find_all_markers(seurat, assay=None, layer=None, test_use="wilcox", only_pos=Fal
                  fc_layer="data") -> pd.DataFrame
 find_conserved_markers(seurat, ident_1, grouping_var, ident_2=None, assay=None,
                        layer=None, test_use="wilcox", only_pos=False, min_pct=0.01,
-                       logfc_threshold=0.1, features=None, fc_layer="data") -> pd.DataFrame
+                       logfc_threshold=0.1, features=None, fc_layer="data",
+                       meta_method="minimump") -> pd.DataFrame
 aggregate_expression(seurat, group_by="ident", assays=None, features=None,
                      layer="counts", return_object=False,
                      normalization_method="LogNormalize", scale_factor=10000.0)

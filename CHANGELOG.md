@@ -201,7 +201,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 397
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 390
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -250,6 +250,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   came before `"2"`). Reductions and graphs are still dropped, as by Seurat's
   default `merge.dr = FALSE`. `integrate_data`'s weight step now prefixes the
   reference and query cells, so a barcode both use no longer breaks it.
+
+- **BREAKING: `aggregate_expression` and `average_expression` group, name and
+  read assays as Seurat does.** They read only the active assay; Seurat reads
+  every assay, so on an object with RNA and ADT they now return a dict of two
+  frames unless `assays=` says otherwise. One missing `group_by` value raised
+  `TypeError`; the cell is now left out. As in Seurat 6.0.1's
+  `PseudobulkExpression`, each with Seurat's message as a warning:
+  - a `group_by` column with one value is ignored, and with none left every
+    cell is in one group, `"all"`;
+  - the groups follow the columns' levels (a categorical's categories, numbers
+    as numbers), where they were sorted as text;
+  - an `_` in a value becomes `-`;
+  - a name that does not start with a letter gets a `g`, so clusters `0`, `1`,
+    … come back as `g0`, `g1`, …;
+  - numbers are named as R writes them (`1`, not `1.0`);
+  - an assay is warned about the `features` it lacks, and one with none of
+    them is skipped;
+  - a v5 assay's layer is found as `Layers(search =)` finds it, so split
+    layers (`counts.x`, `counts.y`) are summed together over their own cells;
+    split `data` layers stop `average_expression` with an error saying to
+    join them, as Seurat averages them without undoing the `log1p`, and so
+    does a search that finds another layer (`scale.data` for `data`);
+  - a v5 assay without the layer gives zeros and a v3 assay with it empty is
+    skipped; the layer was read from another one, so `average_expression` on
+    an ADT assay never normalised applied `expm1` to its counts;
+  - `features` come back in a v5 assay's own order and, from a v3 assay, in
+    the order asked;
+  - with `return_object=True`, the identities keep the groups' order and each
+    `group_by` column holds the name's field (`g0`, `d-3`), not the original
+    value; the identities get no metadata column of their own.
+  Checked against Seurat 6.0.1 on an object with two assays
+  (`tests/data/make_aggregate_groups_reference.R`). The guided tour's `FCER1A`
+  cell looks its clusters up by the new names (#212).
 
 - **The macOS canary retries legs that never got a runner.** Every red canary run
   so far was GitHub capacity: a leg left without a macOS arm64 runner is cancelled
@@ -304,8 +337,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own list and stops unless it is the one truecell scored; on THP-1 per-cell
   phase agreement with R is 95.98 % (it was 95.86 %).
 
+- **BREAKING: `viz_dim_loadings` draws the genes `VizDimLoadings` draws (#281).**
+  It drew the `n_features=15` most positive and 15 most negative genes of each
+  PC. Seurat's default draws the 30 largest by magnitude, whatever their sign,
+  so a PC whose large loadings are mostly of one sign showed other genes: on
+  PBMC 3k, PC 1's 30 are MALAT1 and 29 positive, myeloid genes, where truecell showed 15
+  T-cell genes at the negative end. `n_features` now counts every gene drawn
+  and defaults to Seurat's 30, and the genes are `top_features`' (Seurat's
+  `TopFeatures`), bottom of the y axis first, as ggplot lays out
+  `VizDimLoadings`. They equal Seurat 6.0.1's on synthetic loadings and on
+  PBMC 3k, balanced or not. The bars stay coloured by sign, where Seurat draws
+  a blue point per gene. A call that passed `n_features=15` now draws 15 genes
+  in all. The PBMC 3k tutorial's loadings figure is redrawn with the default.
+  New arguments:
+  - `balanced=False`, Seurat's `balanced`: `True` takes `round(n_features / 2)`
+    from each end, the most positive at the bottom, so `n_features=30,
+    balanced=True` draws the genes the old default drew, now in Seurat's order;
+  - `projected=False`, Seurat's `projected`, to draw the projected loadings
+    (#281).
+
 ### Fixed
 
+- **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
+  combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's
+  `FindConservedMarkers`.
+  - When no gene passed the filters in one level, that level was dropped without a
+    word and the other levels' genes came back as conserved. Now the table has no
+    rows and a warning names the level. When that was every level, it raised a
+    `ValueError`; it now returns the empty table too.
+  - The new `meta_method` chooses how the per-level p-values are combined. Its
+    default is Seurat's, `"minimump"` (Tippett's `1 - (1 - min(p))^k`); it was
+    Fisher's method. The column is named after the method, `minimump_p_val`, so
+    **`combined_p_val` is gone**, and the rows are sorted by the new column. For the
+    old values pass `meta_method="sumlog"` and read `sumlog_p_val`.
+  - With a single level tested there is nothing to combine: it warns and returns that
+    level's `find_markers` table, without `max_pval`, a combined p-value or, for
+    `test_use="roc"`, `min_power`.
+  - Cells with no value in `grouping_var` made a level called `nan` or `None`. They
+    are now left out, with a warning. Seurat drops them too, but then pairs the
+    values left with the wrong cells, so truecell matches Seurat run without them.
+  - Checked against Seurat 6.0.1 on synthetic data with two and three levels. metap
+    is not installed and was not run: its two formulas were passed to Seurat's own
+    function in its place. metap's `sumlog` leaves out p-values of exactly 0, by its
+    source; truecell gives such a gene 0, not a missing value.
+- **RC normalisation is Seurat's `RelativeCounts` bit for bit** (#237). Seurat
+  6.0.1 adds each cell's counts in stored order (`Matrix::colSums`), divides each
+  value by that total, then multiplies by `scale.factor`. truecell differed in two
+  ways, each in the last bit:
+  - On sparse counts it multiplied by `scale_factor / total`. On the transfer
+    bundle about a third of the stored values differed, by at most 3.4e-16
+    relative, which made or broke ties: G044 had 314 distinct values over the Tc
+    and Mono cells where Seurat has 312, and its Wilcoxon p-value was 0.72 % off.
+  - The totals were summed pairwise (scipy's and numpy's `sum`), which rounds
+    differently from R once counts are not whole numbers, as after ambient-RNA
+    correction. This touched sparse, column-major dense and on-disk counts.
+  Now every input form adds in order and divides first. RC `data` is identical to
+  Seurat's (R 4.6.1 on aarch64) on the transfer bundle and on synthetic integer
+  and fractional counts, at scale factors 1e4, 1e6 and 3.7, from CSC, CSR, dense
+  and on-disk counts. An on-disk layer is now normalised a
+  block of cells at a time into a sparse matrix rather than read whole into a
+  dense one (Seurat refuses RC on a BPCells matrix). RC Wilcoxon p-values on the
+  transfer bundle agree with Seurat's to 1e-11. LogNormalize and CLR are unchanged.
 - **BREAKING: `find_conserved_markers` orders its rows and columns as Seurat does**
   (#243). The genes conserved in every level were gathered in a set, and the sort
   after it was not stable, so genes with tied p-values came back in a different
@@ -1058,6 +1150,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cells are all 0 is still grey when other panels have higher values, as in
   Seurat. Checked against the colours of Seurat 6.0.1's plots
   (`tests/data/make_feature_plot_reference.R`, which now records them).
+- **BREAKING: `image_feature_plot` and `spatial_feature_plot` start the colour
+  scale at the feature's minimum, and take `min_cutoff` / `max_cutoff` (#278).**
+  Both started it at 0, so a module score, a residual or a PC drew every cell or
+  spot at or below 0 in one colour, and `nFeature_Spatial`'s scale spent its lower
+  part on values no spot has. The values are now clipped to the cutoffs, a number
+  or a quantile such as `"q05"`, and the limits are those of Seurat's own spatial
+  functions, which differ from `FeaturePlot`'s. A gene in `data` that some cells
+  do not express, drawn on a single image, looks as before. Checked against the
+  limits and colours of Seurat 6.0.1's plots
+  (`tests/data/make_spatial_feature_plot_reference.R`).
+  - `image_feature_plot`: each image has the range of its own cells, as in
+    `ImageFeaturePlot`. The images shared one scale.
+  - `spatial_feature_plot`: each panel runs from its own spots' minimum to the
+    maximum of all the spots drawn, as in `SpatialFeaturePlot`.
+  - Each panel has its own colour bar, since the limits can differ.
+  - An image whose cells have one value gets Seurat's warning from
+    `image_feature_plot`, and is drawn in the bottom colour for a 0 and in the
+    middle one otherwise (Seurat misses this when another cell of the image has no
+    value; truecell does not). `spatial_feature_plot` draws a feature with one value in
+    the middle colour, 0 included, and warns only when the cutoffs are the cause,
+    where Seurat says nothing.
+  - A NaN is left out by `image_feature_plot`, now with Seurat's warning, and drawn
+    dark grey by `spatial_feature_plot`, which left it out. With a NaN on one of
+    several images Seurat's `SpatialFeaturePlot` loses the shared maximum;
+    truecell keeps it.
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
@@ -1422,11 +1539,11 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
     `FindAllMarkers` does through presto. With `logfc_threshold=1` that is
     Seurat's 162 rows, where truecell returned 28.
   - Every other call on log-normalised data at the default layer is unchanged.
-  The same runs found three differences left open: the negative-binomial
-  p-values differ from Seurat's `glm.nb` on rare genes (#235); Wilcoxon
-  p-values follow base R's `wilcox.test` where Seurat uses presto, up to 0.36 %
-  apart where values tie (#236); and RC normalisation rounds differently from
-  Seurat's, which moves tied Wilcoxon p-values by up to 0.72 % (#237).
+  The same runs found three differences: the negative-binomial p-values differ
+  from Seurat's `glm.nb` on rare genes (#235); Wilcoxon p-values follow base
+  R's `wilcox.test` where Seurat uses presto, up to 0.36 % apart where values
+  tie (#236); and RC normalisation rounded differently from Seurat's, which
+  moved tied Wilcoxon p-values by up to 0.72 % (#237, since fixed: see above).
   `max_cells_per_ident` still subsamples before the fold change and the
   percentages, where Seurat subsamples only for the test (#177).
 
