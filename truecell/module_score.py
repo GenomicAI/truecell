@@ -19,31 +19,17 @@ from .lazy import is_lazy
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _assay_data(seurat, assay: Optional[str], layer: str = "data"):
+def _assay_data(seurat, assay: Optional[str], layer: str, needed_by: str):
     """Return (matrix features×cells, feature_names, cell_names) from an assay layer.
 
-    The cells are the layer's own, which after ``merge`` may be only some of the
-    object's (#304).
+    The features and cells are the layer's own: ``scale.data`` holds only the
+    features that were scaled, and after ``merge`` a layer may hold only some of
+    the object's cells (#304). A layer the assay lacks is an error (#289).
     """
-    from .assay5 import Assay5
-    from ._sparse import is_matrix_empty
+    from .markers import _get_expression_layer
 
-    assay_obj = seurat.assays[assay or seurat.active_assay]
-    if isinstance(assay_obj, Assay5):
-        key = layer if layer in assay_obj.layers else (
-            "data" if "data" in assay_obj.layers else "counts")
-        # The layer's own features: scale.data holds only the ones that were
-        # scaled, so the assay's list names the wrong rows of it.
-        feats = assay_obj._layer_features.get(key, assay_obj._all_feature_names)
-        cells = assay_obj._layer_cells.get(key, assay_obj._all_cell_names)
-        return assay_obj.layers[key], feats, list(cells)
-    else:
-        feats = assay_obj._feature_names
-        cells = list(assay_obj.cells())
-        if layer == "counts":
-            return assay_obj.counts, feats, cells
-        data = assay_obj.data
-        return (data if not is_matrix_empty(data) else assay_obj.counts), feats, cells
+    name = assay or seurat.active_assay
+    return _get_expression_layer(seurat.assays[name], layer, needed_by, name)
 
 
 def _scores_by_cell(seurat, assay: str | None, layer_cells: list[str]):
@@ -241,6 +227,9 @@ def add_module_score(
     the controls are drawn and the scores computed over those cells, and every
     other cell gets NaN, as Seurat gives it ``NA`` (#304).
 
+    A ``layer`` the assay lacks raises ``ValueError``, as Seurat stops: run
+    ``normalize_data`` first, or pass ``layer="counts"`` to score raw counts.
+
     Parameters
     ----------
     features : a single gene list, a list of gene lists, or a name->list dict.
@@ -270,7 +259,7 @@ def add_module_score(
         programs = [list(features)]
         labels = [f"{name}1"]
 
-    mat, feat_names, layer_cells = _assay_data(seurat, assay, layer)
+    mat, feat_names, layer_cells = _assay_data(seurat, assay, layer, "add_module_score")
     by_cell = _scores_by_cell(seurat, assay, layer_cells)
     matched = _match_programs(programs, labels, feat_names, search)
     feat_idx = {f: i for i, f in enumerate(feat_names)}
@@ -417,7 +406,7 @@ def cell_cycle_scoring(
     value where TRUE/FALSE needed"). This stops before scoring, with the object
     unchanged; cut the object down to the assay's cells first (#304).
     """
-    _, _, layer_cells = _assay_data(seurat, assay, layer)
+    _, _, layer_cells = _assay_data(seurat, assay, layer, "cell_cycle_scoring")
     if _scores_by_cell(seurat, assay, layer_cells) is not None:
         name = assay or seurat.active_assay
         lacking = len(set(seurat.cell_names()) - set(layer_cells))
