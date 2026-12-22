@@ -65,8 +65,7 @@ named and listed, so one person taking the four together is simplest. #197 touch
 1. **Wrong or lost results, first:** label transfer (#172), integration anchors
    (#174), fold change on CLR data and other layers (#176), conserved markers
    (#179), the regression that turns itself off (#183), `rename_cells` (#188),
-   `merge` (#189, #190), `hto_demux` (#203), the default `dims` (#198), and
-   `fetch_data`'s speed (#213).
+   `merge` (#189, #190), `hto_demux` (#203), and the default `dims` (#198).
 2. **Then the rest of the issues by lane.**
 3. **Make silent fallbacks loud** (#182, #197 and the input checks in #181, #194,
    #201): raise where Seurat stops, warn where it warns.
@@ -157,7 +156,7 @@ Done: readers (#163), object helpers (#164), and the fixes in #165 to #171.
 threadpoolctl, joblib); threaded normalise, vst and scale; PCA on an implicitly
 centred sparse operator; approximate neighbours as an option, exact stays the
 default; a one-pass Wilcoxon for `find_all_markers` (now 60 to 80 times slower than
-Seurat with presto); parallel modularity starts; `fetch_data` (#213).
+Seurat with presto); parallel modularity starts.
 
 **Gate:** each step's wall time at or below Seurat 6.0.1's on PBMC 3k and on a named
 dataset of more than 100,000 cells, with the thread setting stated for both tools,

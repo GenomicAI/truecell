@@ -508,15 +508,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `layer="scale.data"`; for a v5 assay, `ValueError`). It raises `KeyError` when
   nothing asked for is found, and, like Seurat, when genes were asked for and the
   layer holds none of them.
+- **`fetch_data` finds the other names Seurat's does** (#255): `"ident"` for the active
+  identities, a gene with an assay's key in front (`"adt_CD3"`), and a gene that only one
+  other assay has, which comes under its keyed name with a warning. All three raised
+  `KeyError`.
 - **`features` and `generics.layers` answer for the layers an assay has** (#255).
   - **BREAKING:** `features(layer)` raises `KeyError` for a layer the assay lacks, as
-    `layer_data` does; it returned every gene. The scaled layer of an `Assay5` is
-    `"scale.data"`, not `"scale_data"`.
+    `layer_data` does; it returned every gene. An empty `counts` or `data` slot of a v3
+    assay still gives every gene, where Seurat's `Features` gives none. The scaled
+    layer of an `Assay5` is `"scale.data"`, not `"scale_data"`.
   - `generics.layers` lists a v3 assay's layers (`counts`, `data`, `scale.data`, those
     that are not empty), as `Layers` does. It gave `[]` for a v3 object and raised
     `NotImplementedError` for a v3 `Assay`.
 - **BREAKING: both assay classes look cells and features up in linear time, and
-  raise the same error for a missing one** (#255).
+  raise the same error for a missing one** (#255, #213).
   - `Assay5.layer_data` scanned the names once per cell asked for, and so did the v3
     `Assay.subset`. At 40,000 cells, reading one gene in every cell took 4.2 s and
     now takes 6 ms.

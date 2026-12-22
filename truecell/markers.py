@@ -315,10 +315,10 @@ def _latent_columns(
             table[name] = seurat.meta_data.loc[cells, name]
         else:                                       # a gene or a component, as FetchData's
             found = seurat.fetch_data([name], cells=cells)
-            if list(found.columns) != [name]:
+            if found.shape[1] != 1:
                 raise KeyError(f"latent_vars: {name!r} is several columns "
                                f"({', '.join(found.columns)}); name the ones to use.")
-            table[name] = found[name]
+            table[name] = found.iloc[:, 0]          # named by its key, from another assay
 
     used = np.ones(len(cells), dtype=bool)
     if test_use == "LR":

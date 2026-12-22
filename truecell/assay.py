@@ -475,7 +475,9 @@ def _positions(names: list[str], within: list[str], kind: str, layer: str) -> li
     """Positions of ``names`` in ``within``; a name not there is an error.
     Repeated names give repeated positions, in the order asked."""
     names = list(names)  # walked twice: a generator would be empty the second time
-    where = {n: i for i, n in enumerate(within)}
+    where: dict[str, int] = {}
+    for i, n in enumerate(within):
+        where.setdefault(n, i)
     missing = [n for n in names if n not in where]
     if missing:
         raise KeyError(

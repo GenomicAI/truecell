@@ -51,6 +51,23 @@ def _new_ident(value: Any) -> str | None:
     return None if pd.api.types.is_scalar(value) and pd.isna(value) else ident_name(value)
 
 
+def _features_in(assay, layer: str) -> set[str]:
+    """The features ``layer`` holds; a split layer holds what any of its parts does."""
+    from .assay5 import split_parts
+
+    return {f for part in split_parts(assay, layer) or [layer] for f in assay.features(part)}
+
+
+def _first_ten(names: list[str]) -> str:
+    names = list(dict.fromkeys(names))
+    return ", ".join(names[:10]) + (f" (10 of {len(names)} shown)" if len(names) > 10 else "")
+
+
+def _warn_user(message: str) -> None:
+    """A warning that points at the user's line, not at one inside truecell."""
+    warnings.warn(message, skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+
+
 class Truecell:
     """Top-level Truecell single-cell data object.
 
@@ -413,22 +430,21 @@ class Truecell:
         cells: Optional[list[str]] = None,
         layer: Optional[str] = None,
     ) -> pd.DataFrame:
-        """Metadata columns, genes of the active assay and reduction columns, by
-        name, as one frame (Seurat's ``FetchData``).
+        """Metadata columns, genes, reduction columns and ``"ident"`` (the active
+        identities), by name, as one frame (Seurat's ``FetchData``).
 
-        A name found nowhere, or a gene ``layer`` does not hold (``scale.data``
-        has only the scaled genes), is left out with a warning, as in Seurat.
+        A gene is read from the active assay; ``"adt_CD3"``, with an assay's key in
+        front, from that one. A name only one other assay has comes from it, under
+        its keyed name and with a warning. A name found nowhere, or a gene ``layer``
+        does not hold (``scale.data`` has only the scaled genes), is left out with a
+        warning. All of this is as in Seurat.
         ``KeyError`` is raised when nothing asked for is found, or when genes were
         asked for and the layer holds none of them.
         """
-        from .assay5 import split_parts
-
         cells = cells or self.cell_names()
         assay = self.get_assay()
         all_features = set(assay.features())
-        if any(v in all_features or v in self.reductions
-               or self._reduction_column(v) is not None
-               for v in vars if v not in self.meta_data.columns):
+        if any(v not in self.meta_data.columns for v in vars):
             # An assay or a reduction lacking a cell gives it NaN; a cell the
             # object lacks is a mistake, as it is for a metadata column.
             known = set(self.meta_data.index)
@@ -439,20 +455,37 @@ class Truecell:
         missing = []
         genes = [v for v in vars if v in all_features and v not in self.meta_data.columns]
         read = (layer or self._fetch_layer(assay)) if genes else ""
-        in_layer: set[str] = set()
-        if genes:
-            # A split layer holds what any of its parts holds.
-            for part in split_parts(assay, read) or [read]:
-                in_layer.update(assay.features(part))
+        in_layer = _features_in(assay, read) if genes else set()
+        if genes and in_layer.isdisjoint(genes):
+            # Seurat stops here whatever else was found.
+            raise KeyError(f"None of the requested variables were found in layer {read!r} of "
+                           f"assay {self.active_assay!r}: {_first_ten(genes)}")
+        held: dict[tuple[str, str], set[str]] = {}
 
+        def read_from(name: str, feature: str) -> np.ndarray | None:
+            """``feature`` from assay ``name``, or None if the layer read lacks it."""
+            other = self.assays[name]
+            if feature not in own_features.setdefault(name, set(other.features())):
+                return None
+            source = layer or self._fetch_layer(other)
+            if (name, source) not in held:
+                try:
+                    held[name, source] = _features_in(other, source)
+                except KeyError:                # this assay has no such layer
+                    held[name, source] = set()
+            if feature not in held[name, source]:
+                return None
+            return self._fetch_feature(other, feature, cells, source, name)
+
+        own_features: dict[str, set[str]] = {self.active_assay: all_features}
         for v in vars:
             if v in self.meta_data.columns:
                 result[v] = self.meta_data.loc[cells, v]
-            elif v in all_features:
-                if v in in_layer:
-                    result[v] = self._fetch_feature(assay, v, cells, read)
-                else:
-                    missing.append(v)
+            elif v in in_layer:
+                result[v] = self._fetch_feature(assay, v, cells, read, self.active_assay)
+            elif v == "ident":
+                row = {c: i for i, c in enumerate(self.cell_names())}
+                result[v] = self._active_ident[[row[c] for c in cells]]
             elif v in self.reductions:
                 # Columns are named by the reduction's Key, as R's `Embeddings`
                 # names them — `PC_1`, not `pca_1`. That is what `Key()` is for,
@@ -466,27 +499,40 @@ class Truecell:
                 dr, dim = found
                 result[v] = _embedding_rows(dr, cells)[:, dim]
             else:
+                # With an assay's key in front, from that assay.
+                keyed = [(n, v[len(a.key):]) for n, a in self.assays.items()
+                         if a.key and v.startswith(a.key)]
+                values = next((x for n, g in keyed if (x := read_from(n, g)) is not None), None)
+                if values is not None:
+                    result[v] = values
+                    continue
+                # Else from the one other assay that has it, under its keyed name.
+                found_in = {n: x for n in self.assays if n != self.active_assay
+                            and (x := read_from(n, v)) is not None}
+                if len(found_in) == 1:
+                    (name, values), = found_in.items()
+                    result[f"{self.assays[name].key}{v}"] = values
+                    _warn_user(f"Could not find {v!r} in the default search locations, found in "
+                               f"{name!r} assay instead")
+                    continue
+                if found_in:
+                    _warn_user(f"{v!r} is in more than one assay ({', '.join(found_in)}) and not "
+                               "in the active one, so it is left out; put an assay's key in "
+                               f"front, as in \"{self.assays[next(iter(found_in))].key}{v}\"")
                 missing.append(v)
 
         if missing:
-            missing = list(dict.fromkeys(missing))
-            shown = ", ".join(missing[:10])
-            if len(missing) > 10:
-                shown += f" (10 of {len(missing)} shown)"
             where = (f"the metadata, layer {read!r} of assay {self.active_assay!r} "
                      f"or the reductions" if genes else
                      f"the metadata, assay {self.active_assay!r} or the reductions")
-            # Seurat also stops when the layer holds none of the genes asked for,
-            # whatever else was found.
-            if not result or (genes and in_layer.isdisjoint(genes)):
+            shown = _first_ten(missing)
+            if not result:
                 raise KeyError(f"None of the requested variables were found in {where}: {shown}")
-            warnings.warn(
-                f"The following requested variables were not found in {where}: {shown}",
-                skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+            _warn_user(f"The following requested variables were not found in {where}: {shown}")
         return pd.DataFrame(result, index=cells)
 
     def _fetch_feature(self, assay, feature: str, cells: list[str],
-                       layer: str) -> np.ndarray:
+                       layer: str, name: str) -> np.ndarray:
         """``feature``'s values in ``cells``, found in the layer by cell name.
 
         After ``merge`` an assay may hold only some of the object's cells, and a
@@ -508,11 +554,11 @@ class Truecell:
             if own:
                 from .markers import _cells_held
 
-                _cells_held(self, self.active_assay)  # stops for an assay named unlike the object
+                _cells_held(self, name)  # stops for an assay named unlike the object
             # Seurat 6.0.1's FetchData stops here too, rather than give all NA.
             raise ValueError(
                 f"None of the cells requested found in this assay: assay "
-                f"{self.active_assay!r} holds {len(own)} of the object's "
+                f"{name!r} holds {len(own)} of the object's "
                 f"{len(self.meta_data)} cells, none of the {len(cells)} asked for."
             )
         if joined is not None:

@@ -196,3 +196,81 @@ def test_fetch_data_reads_a_split_layer_and_leaves_out_what_no_part_holds():
     with pytest.warns(UserWarning, match=": zz$"):
         got = obj.fetch_data(["g1", "zz"])
     np.testing.assert_allclose(got["g1"], [0.1, 0.5, 0.9, 1.3, 1.7, 2.1])
+
+
+# FetchData on counts 1 to 24 (assay RNA) and an ADT assay of p1 and g1, 100 times the
+# first two rows; identities x and y in turn. SeuratObject 5.4.0; v3 and v5 agree.
+
+def _two_assays(use_v5):
+    obj = tc.create_truecell_object(sp.csc_matrix(COUNTS), feature_names=FEATURES,
+                                    cell_names=CELLS, use_v5=use_v5)
+    make = tc.create_assay5_object if use_v5 else tc.create_assay_object
+    adt = sp.csc_matrix(COUNTS[:2] * 100)
+    obj.assays["ADT"] = make(counts=adt, feature_names=["p1", "g1"],
+                             cell_names=CELLS, key="adt_")
+    obj.idents = ["x", "y"] * 3
+    return obj
+
+
+@both
+def test_fetch_data_gives_the_identities(use_v5, recwarn):
+    got = _two_assays(use_v5).fetch_data(["ident", "g1"], cells=["c4", "c1"], layer="counts")
+    assert list(got.columns) == ["ident", "g1"] and list(got.index) == ["c4", "c1"]
+    assert got["ident"].tolist() == ["y", "x"] and got["g1"].tolist() == [13, 1]
+    assert list(got["ident"].cat.categories) == ["x", "y"]
+    assert not recwarn.list
+
+
+@both
+@pytest.mark.parametrize("asked, first", [
+    (["rna_g1", "g2"], [1, 2]), (["adt_g1", "g1"], [200, 1]), (["adt_p1", "rna_g3"], [100, 3])])
+def test_fetch_data_reads_a_keyed_name_from_its_assay(use_v5, asked, first, recwarn):
+    got = _two_assays(use_v5).fetch_data(asked, layer="counts")
+    assert list(got.columns) == asked and got.iloc[0].tolist() == first
+    assert not recwarn.list
+
+
+@both
+def test_fetch_data_looks_in_the_other_assay_and_says_so(use_v5):
+    with pytest.warns(UserWarning, match="'p1' in the default .* found in 'ADT' assay") as seen:
+        got = _two_assays(use_v5).fetch_data(["p1", "g1"], layer="counts")
+    assert list(got.columns) == ["adt_p1", "g1"] and got.iloc[0].tolist() == [100, 1]
+    assert len(seen) == 1 and seen[0].filename == __file__
+
+
+def test_fetch_data_leaves_out_a_gene_two_other_assays_have():
+    obj = _two_assays(True)
+    obj.assays["HTO"] = tc.create_assay5_object(
+        counts=sp.csc_matrix(COUNTS[:1]), feature_names=["p1"], cell_names=CELLS, key="hto_")
+    with pytest.warns(UserWarning) as seen:
+        got = obj.fetch_data(["p1", "g1"], layer="counts")
+    assert list(got.columns) == ["g1"]
+    assert "more than one assay (ADT, HTO)" in str(seen[0].message)
+    assert "not found" in str(seen[1].message)
+
+
+@both
+def test_fetch_data_leaves_out_a_keyed_name_its_assay_lacks(use_v5):
+    with pytest.warns(UserWarning, match=": rna_zz$"):
+        got = _two_assays(use_v5).fetch_data(["rna_zz", "g1"], layer="counts")
+    assert list(got.columns) == ["g1"]
+
+
+def test_a_gene_of_another_assay_can_be_a_covariate():
+    rng = np.random.default_rng(0)
+    obj = tc.create_truecell_object(sp.csc_matrix(rng.poisson(2.0, (5, 60)).astype(float)),
+                                    feature_names=[f"g{i}" for i in range(5)],
+                                    cell_names=[f"c{i}" for i in range(60)])
+    tc.normalize_data(obj)
+    protein = rng.random((1, 60))
+    obj.assays["ADT"] = tc.create_assay5_object(
+        data=sp.csc_matrix(protein), feature_names=["p1"], cell_names=obj.cell_names(), key="adt_")
+    obj.idents = ["x", "y"] * 30
+    obj.meta_data["same"] = protein[0]
+    ask = {"test_use": "LR", "min_pct": 0, "logfc_threshold": 0}
+    want = tc.find_markers(obj, "x", "y", latent_vars="same", **ask)["p_val"]
+    got = tc.find_markers(obj, "x", "y", latent_vars="adt_p1", **ask)["p_val"]
+    np.testing.assert_allclose(got[want.index], want)
+    with pytest.warns(UserWarning, match="found in 'ADT' assay"):
+        got = tc.find_markers(obj, "x", "y", latent_vars="p1", **ask)["p_val"]
+    np.testing.assert_allclose(got[want.index], want)
