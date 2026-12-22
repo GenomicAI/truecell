@@ -148,6 +148,10 @@ PLANTED = [
     ("pbmc3k_tutorial", "marker pct.1 and pct.2, largest difference, same cells", 0.99),
     ("pbmc3k_sctransform_tutorial", "genes compared, fewest of the columns", 10572),
     ("pbmc3k_sctransform_tutorial", "genes with a finite theta in both", 7384),
+    ("pbmc3k_sctransform_tutorial", "theta, largest relative difference", 0.3),       # x1.3
+    ("pbmc3k_sctransform_tutorial", "intercept, largest relative difference", 0.025),  # +0.1
+    ("pbmc3k_sctransform_tutorial", "variable features in R's place, of 3,000", 2998),  # 2 swapped
+    ("pbmc3k_sctransform_tutorial", "sum of the corrected counts, truecell - R", 1),
     ("ifnb_integration_tutorial", "harmony: clusters, best ARI with Seurat", 0.7657),  # RPCA's
     ("ifnb_integration_tutorial", "harmony: clusters, best ARI with Seurat", 0.9435),  # CCA's
     ("ifnb_integration_tutorial", "harmony: clusters, best ARI with Seurat", 0.8076),  # 10 % shuffled

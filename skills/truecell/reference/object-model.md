@@ -45,16 +45,19 @@ obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; u
 obj.rename_cells(new_names=None, add_cell_id=None) -> Truecell   # RenameCells(); NEW object, unique names; a list, {old: new}, or a prefix
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
-obj.rename_idents(mapping)           -> Truecell           # RenameIdents()
+obj.rename_idents(mapping)           -> Truecell           # RenameIdents(); new names first, in the order given
 obj.reorder_ident(var, reverse=False, afxn=np.mean) -> Truecell  # ReorderIdent()
-obj.stash_ident(save_name)           -> Truecell
+obj.stash_ident(save_name)           -> Truecell           # StashIdent(); a categorical column, order kept
 obj.get_tissue_coordinates(image=None) -> pd.DataFrame
 obj.tool(key) / obj.set_tool(key, value)
 len(obj)      # number of cells
 obj[key]      # assay by name
 ```
 
-`obj.idents` is a property — the active identity, a pandas Series over cells.
+`obj.idents` is a property — the active identity, a `pd.Categorical` over cells whose
+levels are text, as in Seurat. Wherever an identity is asked for, a number stands for
+its name: `idents=[0, 3]` is `idents=["0", "3"]`. To compare by hand, use the text:
+`obj.idents == "0"`.
 `obj.default_assay` is a property too.
 
 `fetch_data` accepts metadata columns, feature names, and reduction columns

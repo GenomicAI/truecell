@@ -69,8 +69,8 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `VariableFeatures(obj)` | `truecell.generics.variable_features(obj)` |
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
-| `WhichCells(obj, idents=)` | `obj.which_cells(ident=)` |
-| `RenameIdents(obj, ...)` | `obj.rename_idents({...})` — rebind |
+| `WhichCells(obj, idents=)` | `obj.which_cells(ident=)`; numbers work, as in Seurat |
+| `RenameIdents(obj, ...)` | `obj.rename_idents({0: "T cell", ...})` — rebind; levels in Seurat's order, new names first |
 | `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`). For variable features per sample, as Seurat picks them after `merge`, `split_layers(sample, layer="counts")` first |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
 | `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |

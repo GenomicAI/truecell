@@ -14,22 +14,12 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._utils import ident_name
 from .markers import _cells_held, _get_expression_layer
 
 # Metadata keys that resolve to the object's active identities rather than a
 # meta_data column, matching Seurat's group.by = "ident".
 _IDENT_KEYS = ("ident", "idents", "seurat_annotations")
-
-
-def _r_string(value) -> str:
-    """A value as R's ``as.character`` writes it: ``1`` for 1.0, ``TRUE`` for True."""
-    if isinstance(value, (bool, np.bool_)):
-        return "TRUE" if value else "FALSE"
-    if isinstance(value, (int, np.integer)):
-        return str(int(value))
-    if isinstance(value, (float, np.floating)):
-        return format(float(value), ".15g")
-    return str(value)
 
 
 def _levels(values: pd.Series) -> tuple[list[str], pd.Series]:
@@ -40,12 +30,12 @@ def _levels(values: pd.Series) -> tuple[list[str], pd.Series]:
     as text, by code point, which is R's order in the C locale.
     """
     if isinstance(values.dtype, pd.CategoricalDtype):
-        levels = [_r_string(c) for c in values.cat.categories]
+        levels = [ident_name(c) for c in values.cat.categories]
     elif pd.api.types.is_bool_dtype(values) or pd.api.types.is_numeric_dtype(values):
-        levels = [_r_string(v) for v in sorted(values.unique())]
+        levels = [ident_name(v) for v in sorted(values.unique())]
     else:
-        levels = sorted({_r_string(v) for v in values})
-    return levels, values.astype(object).map(_r_string)
+        levels = sorted({ident_name(v) for v in values})
+    return levels, values.astype(object).map(ident_name)
 
 
 def _groups(seurat, group_by: list[str]):
