@@ -354,6 +354,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     fitted it. Six cells with `init=4` or `5` now stop with either `kfunc`.
   - `init=1` runs, every cell then being the background, where truecell refused
     it ("Too few cells to cluster"). Six cells give six negatives, as in R.
+- **BREAKING: `multiseq_demux` makes the same calls as Seurat's `MULTIseqDemux`,
+  cell for cell** (#204). On the 39,842 barcodes of the hashing tutorial 2,125
+  calls differed (94.67 % agreement); now none does, against Seurat 5.5.1 and
+  6.0.1, nor with `autothresh=True` against 6.0.1. The docs blamed scipy's density
+  against R's `density()`, which Seurat does not call. Now, as in Seurat:
+  - The positive mode is the rightmost peak of a barcode's density, and the
+    background the tallest peak in the lower half of the span between the leftmost
+    and the rightmost. truecell took the two tallest peaks; with only the other
+    rules followed, 2,077 of the calls still differ.
+  - The density is `KernSmooth::bkde`'s, ported, not scipy's `gaussian_kde`.
+  - It is read between a barcode's 0.1 % and 99.9 % quantiles, not its minimum and
+    maximum, where a few outlying cells would be the rightmost peak.
+  - A cell exactly on a threshold is positive.
+  - `MULTI_classification` names a doublet by its two highest barcodes
+    (`"BatchA_BatchD"`). It was a copy of `MULTI_ID`. Seurat gives some doublets
+    another cell's barcodes: after a cell whose second-highest value is shared by
+    several barcodes the names shift, and with `autoThresh` they are read from a
+    matrix that has lost its negatives. That is 48 of the tutorial's 2,223
+    doublets, and 4,628 of 4,789 with `autoThresh`. truecell names each doublet by
+    its own.
 - **BREAKING: `variable_feature_plot` honours `log` and draws the most variable
   genes at their own value, as Seurat's `VariableFeaturePlot`** (#211). It set a
   linear x axis for vst and mvp statistics whatever `log` said, and cut the
