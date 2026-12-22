@@ -411,8 +411,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   NA. `run_tsne`, WNN and the plots still stop there, as `RunTSNE` does.
   `integrate_data`'s weight PCA of each merged pair is read by its own cells,
   not the merge's order, which it matched only while the layer's order did.
-  Reductions and graphs over
-  every cell, in the object's order, give the same results as before.
+  `as_anndata` places each graph in `obsp` by cell name, with empty rows for
+  cells it lacks, as it places reductions in `obsm`: a graph over some of the
+  cells raised, and one in another order was written misaligned. Reductions and
+  graphs over every cell, in the object's order, give the same results as before.
 
 - **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
   combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's

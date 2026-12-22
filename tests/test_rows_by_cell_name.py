@@ -149,3 +149,29 @@ def test_a_reduction_with_cells_the_object_lacks_stops():
                                         cell_names=["x"] + CELLS[1:], key="PC_")
     with pytest.raises(ValueError, match="holds 1 cells the object does not have"):
         tc.find_neighbors(obj, dims=range(3), k_param=10)
+
+
+def test_as_anndata_places_each_graph_by_cell_name():
+    """obsp is row for row with obs_names, as obsm is: a graph over some of the
+    cells gets empty rows for the rest, and one in another order is reordered."""
+    pytest.importorskip("anndata")
+    from truecell.compat.anndata import as_anndata
+
+    keep = [i for i in SHUFFLED if i < 20 or i >= 40]
+    obj = _object(keep)
+    tc.find_neighbors(obj, dims=range(3), k_param=10)
+    on_them = [CELLS.index(c) for c in obj.graphs["RNA_snn"].cells()]
+    want = obj.graphs["RNA_snn"].toarray()
+    back = np.arange(80)[::-1]
+    full = _object(IN_ORDER)
+    tc.find_neighbors(full, dims=range(3), k_param=10)
+    g = full.graphs["RNA_snn"]
+    obj.graphs["reversed"] = tc.Graph(g.toarray()[np.ix_(back, back)],
+                                      [CELLS[i] for i in back], assay_used="RNA")
+    ad = as_anndata(obj)
+    assert list(ad.obs_names) == CELLS
+    snn = ad.obsp["RNA_snn"].toarray()
+    np.testing.assert_array_equal(snn[np.ix_(on_them, on_them)], want)
+    missing = sorted(set(range(80)) - set(on_them))
+    assert not snn[missing].any() and not snn[:, missing].any()
+    np.testing.assert_array_equal(ad.obsp["reversed"].toarray(), g.toarray())
