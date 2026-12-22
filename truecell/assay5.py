@@ -702,7 +702,7 @@ class StdAssay(KeyMixin, ABC):
             cell_names=new_cells,
             assay_orig=self.assay_orig,
             meta_data=new_meta,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
             key=self._key,
             default=0 if default is None else list(new_layers).index(default),
             layer_features=new_layer_features,
@@ -711,7 +711,7 @@ class StdAssay(KeyMixin, ABC):
         new._var_features = [f for f in self._var_features if f in keep_feat]
         new._scaled_features = [f for f in self._scaled_features if f in keep_feat]
         if cells is not None and self.misc.get("SCTModel.list"):
-            kept = _subset_sct_models(self.misc["SCTModel.list"], keep_cell)
+            kept = _subset_sct_models(new.misc["SCTModel.list"], keep_cell)
             if kept:
                 new.misc["SCTModel.list"] = kept
                 held = {c for model in kept.values() for c in model["cell_attributes"].index}

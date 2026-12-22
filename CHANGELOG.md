@@ -519,6 +519,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A subset's records are its own (#399).** `subset` copied `misc` and `tools` one
+  level deep, so `calc_perturb_sig` or `hto_demux` on a subset changed what the object
+  it came from had stored, and a later `run_mixscape` there used the subset's
+  neighbours without a word. They are now copied whole, the assays' `misc` included,
+  as `rename_cells` and `diet_truecell` copy them.
 - **`fetch_data` reads v3 assays with an empty slot (#397).** After
   `diet_truecell(layers="counts")` it stopped with "Layer 'data' is empty in this
   assay"; the counts now stand for the empty `data`, as in truecell's other readers

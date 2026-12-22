@@ -940,10 +940,10 @@ class Truecell:
             reductions=new_reductions,
             images=new_images,
             project_name=self.project_name,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
             version=self.version,
             commands=list(self.commands),
-            tools=dict(self.tools),
+            tools=detached(self.tools),
         )
 
     # ------------------------------------------------------------------
