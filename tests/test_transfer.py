@@ -452,3 +452,31 @@ def test_a_constant_row_scales_to_zero_whatever_its_value():
     assert not mixscape_scale(rows).any()
     for mat in (rows, sp.csr_matrix(rows)):
         assert (_row_mean_sd(mat, True)[1] == 1).all()
+
+
+@pytest.mark.parametrize("blank", [None, np.nan, pd.NA])
+@pytest.mark.parametrize("as_column", [True, False])
+def test_unlabelled_reference_cells_are_no_class(blank, as_column):
+    """As in Seurat, their anchors add no score to any class (#405)."""
+    reference, query, ct_ref, ct_query = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    labels = np.array(ct_ref, dtype=object)
+    labels[::3] = blank
+    if as_column:
+        reference.meta_data["part"] = labels
+    pred = transfer_data(anchors, refdata="part" if as_column else labels)
+    scores = [c for c in pred if c.startswith("prediction.score.") and not c.endswith(".max")]
+    assert sorted(scores) == ["prediction.score.A", "prediction.score.B"]
+    assert set(pred["predicted.id"]) == {"A", "B"}
+    assert _accuracy(pred["predicted.id"], ct_query) > 0.85
+    # What is left of each score is the weight of the labelled anchors of its class.
+    whole = transfer_data(anchors, refdata=ct_ref)
+    assert (pred[scores] <= whole[scores] + 1e-12).all().all()
+    assert (pred[scores].sum(axis=1) < 1 - 1e-6).any()
+
+
+def test_a_reference_without_any_label_raises():
+    reference, query, ct_ref, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    with pytest.raises(ValueError, match="None of the .* reference cells has a label"):
+        transfer_data(anchors, refdata=np.full(len(ct_ref), None))

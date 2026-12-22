@@ -519,6 +519,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A reference cell without a label is of no class (#405).** `transfer_data` and
+  `map_query` made a cell type called `nan` of such cells, with its own score column,
+  and predicted query cells to be it. Their anchors now add no score to any class, as
+  in Seurat, so a query cell's scores sum to less than 1 where some of its anchors
+  have no label. `project_data` leaves such sketch cells out of its vote too; Seurat
+  stops there. A reference with no labels at all raises `ValueError`.
 - **CCA, RPCA and sketching work when only some cells have the assay (#404).** After a
   `merge` with an object that lacks it, `integrate_layers` stopped for `cca` and
   `rpca`, and `leverage_score` and `sketch_data` stopped too. The assay's cells are now

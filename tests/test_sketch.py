@@ -1135,3 +1135,20 @@ def test_a_umap_holding_cells_the_sketch_lacks_is_refused():
     with pytest.raises(ValueError, match="holds cells the sketch does not"):
         project_data(obj, sk)
     assert set(obj.reductions) == set()
+
+
+@pytest.mark.parametrize("categorical", [True, False])
+def test_an_unlabelled_sketch_cell_votes_for_nothing(categorical):
+    """It used to be a class called "nan" (#405)."""
+    obj, _ = _clustered_object(sizes=(60, 60))
+    sk = sketch_data(obj, ncells=60, seed=0)
+    run_pca(sk, n_pcs=10)
+    whole = sk.meta_data["celltype"].astype(str)
+    part = whole.where(np.arange(len(whole)) % 3 > 0)
+    sk.meta_data["part"] = pd.Categorical(part) if categorical else part
+    project_data(obj, sk, refdata={"all": "celltype", "some": "part"}, project_umap=False)
+    assert obj.meta_data["some"].astype(str).tolist() == obj.meta_data["all"].astype(str).tolist()
+    assert (obj.meta_data["some.score"] <= obj.meta_data["all.score"] + 1e-12).all()
+    sk.meta_data["none"] = None
+    with pytest.raises(ValueError, match="No sketch cell has a value in 'none'"):
+        project_data(obj, sk, refdata={"n": "none"}, project_umap=False)

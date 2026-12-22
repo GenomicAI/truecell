@@ -1221,18 +1221,23 @@ def _transfer_labels(
             )
 
     labels = labels.astype(object)
+    # A reference cell without a label is of no class, and as an anchor it adds no score.
+    known = ~pd.isna(labels)
+    if not known.any():
+        raise ValueError(f"None of the {len(labels)} reference cells has a label in refdata.")
     # TransferData's classes are `unique(refdata)`: the order in which the labels
     # first appear among the reference cells, not alphabetical. The order sets
     # the score columns and which class wins a tie (`which.max` takes the first).
-    classes = list(dict.fromkeys(ident_names(labels)))
+    classes = list(dict.fromkeys(ident_names(labels[known])))
     class_index = {c: i for i, c in enumerate(classes)}
 
     # One-hot the anchor reference cells' labels: (n_anchor × n_classes).
-    anchor_labels = labels[ref_cell1]
-    onehot = np.zeros((len(anchor_labels), len(classes)))
-    onehot[np.arange(len(anchor_labels)), [class_index[x] for x in ident_names(anchor_labels)]] = 1.0
+    labelled = np.flatnonzero(known[ref_cell1])
+    onehot = np.zeros((len(ref_cell1), len(classes)))
+    onehot[labelled, [class_index[x] for x in ident_names(labels[ref_cell1][labelled])]] = 1.0
 
-    scores = weights @ onehot  # (n_query × n_classes), rows sum to 1
+    # (n_query × n_classes); a row sums to 1, less the weight of its unlabelled anchors.
+    scores = weights @ onehot
     predicted = [classes[i] for i in scores.argmax(axis=1)]
     score_max = scores.max(axis=1)
 

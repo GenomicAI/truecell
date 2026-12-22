@@ -895,15 +895,22 @@ def _vote(sketch, columns, weights, neighbours) -> dict:
     out: dict = {}
     n = weights.shape[0]
     for out_col, src_col in columns:
-        labels = ident_names(sketch_meta.loc[sketch.cell_names(), src_col])
+        values = sketch_meta.loc[sketch.cell_names(), src_col]
+        # A sketch cell without a label votes for nothing. Seurat stops on one.
+        known = values.notna().to_numpy()
+        if not known.any():
+            raise ValueError(f"No sketch cell has a value in {src_col!r}.")
+        labels = ident_names(values[known])
         classes = sorted(set(labels))
         index = {c: i for i, c in enumerate(classes)}
-        code = np.array([index[x] for x in labels])
+        code = np.zeros(len(values), dtype=int)
+        code[known] = [index[x] for x in labels]
+        weights_known = weights * known[neighbours]
 
         # Weighted vote: sum each neighbour's weight into its label's column.
         scores = np.zeros((n, len(classes)))
         for j in range(neighbours.shape[1]):
-            np.add.at(scores, (np.arange(n), code[neighbours[:, j]]), weights[:, j])
+            np.add.at(scores, (np.arange(n), code[neighbours[:, j]]), weights_known[:, j])
 
         predicted = np.asarray(classes, dtype=object)[scores.argmax(axis=1)]
         source = sketch_meta[src_col]
