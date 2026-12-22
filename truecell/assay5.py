@@ -45,7 +45,7 @@ def missing_layer_message(layer: str, present, needed_by: str) -> str:
     return msg
 
 
-def _layer_positions(names, within: list[str]) -> Union[list[int], slice]:
+def _layer_positions(names, within: list[str]) -> list[int] | slice:
     """Positions of ``names`` in ``within``, in the order asked, repeats kept.
 
     One pass over each list. A ``list.index`` per name made this quadratic in
