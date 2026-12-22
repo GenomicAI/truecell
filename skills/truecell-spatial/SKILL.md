@@ -166,7 +166,8 @@ approximation trading that for O(nk); reach for it only when the slide is too
 large to wait on, and say which you used.
 
 `method="markvariogram"` gives Seurat's values and ranks, and is the faster of the two on
-a large slide; it has no p-value. Lower is more structured, and about 1 is none. Its
+a large slide; it has no p-value. On a regular grid of spots with the default `r_metric`,
+rounding noise in R can move a value slightly (5.5e-4 on 1,050 spots, two genes swapped). Lower is more structured, and about 1 is none. Its
 `r_metric=5.0` is **in the units of the coordinates**, as Seurat's `r.metric` is: 5 µm on
 Xenium, 5 full-resolution pixels on Visium, closer than neighbours usually are, so the
 default compares each cell with those next to it. For a larger scale pass a distance, such

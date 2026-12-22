@@ -91,18 +91,18 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 392 Seurat arguments, many of which exist under another
+same-named parameter for 388 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
 
 ### M0 leftovers
 
-- **Seurat 5.6 and 6.0 fixes with no recorded result:** the `FindConservedMarkers`
-  column name (#179), `IntegrateLayers` on fewer than two layers (#175),
-  `PercentageFeatureSet`'s layer fix, `FindSpatiallyVariableFeatures`'s `nfeatures`,
-  SCT `variable.features.rv.th`, `GetResidual` with several models, the SCT query
-  variance floor, and per-feature `RunMarkVario`.
+- **Seurat 5.6 and 6.0 fixes with no recorded result:** `IntegrateLayers` on fewer
+  than two layers (#175), `PercentageFeatureSet`'s layer fix,
+  `FindSpatiallyVariableFeatures`'s `nfeatures`, SCT `variable.features.rv.th`,
+  `GetResidual` with several models, the SCT query variance floor, and per-feature
+  `RunMarkVario`.
 - **Handled in code or tests, not recorded in `docs/fidelity.md`:** `LeverageScore`
   under 50 features, SCT `clip.range`, `AddModuleScore` on on-disk assays.
 - **Not done:** the remaining "Seurat 5.5.1" statements (#216), and the benchmark
@@ -631,10 +631,11 @@ relied on the defaults are unaffected.
 - Implemented as `find_conserved_markers(...)` in `truecell/markers.py`. Runs
   `find_markers` independently within each level of `grouping_var`, keeps genes
   that are markers in *every* level, and combines their per-level p-values with
-  Fisher's method (`scipy.stats.combine_pvalues`). Output has per-level prefixed
-  stats plus `max_pval` and `combined_p_val` (sorted by the latter); levels
-  lacking a comparison group are skipped with a warning
-  (`tests/test_pseudobulk_conserved.py`).
+  `meta_method`: Seurat's default `minimump`, or `sumlog`, Fisher's method (#179).
+  Output has per-level prefixed stats plus `max_pval` and `minimump_p_val` or
+  `sumlog_p_val` (sorted by the latter); levels lacking a comparison group are
+  skipped with a warning (`tests/test_pseudobulk_conserved.py`,
+  `tests/test_conserved_markers_every_level.py`).
 - **R:** `FindConservedMarkers(obj, ident.1, grouping.var)`
 
 ### `bimod` test (likelihood-ratio on bimodal model) — ✅ delivered
@@ -868,14 +869,15 @@ variogram has no closed-form null, and R does not offer one either.
 - **`multiseq_demux` — ✅ delivered** (`truecell/multiseq.py`): the MULTI-seq
   chemistry (McGinnis et al.). Reuses `hto_demux`'s CLR extraction, then thresholds
   each barcode straight off its distribution shape rather than a background fit — a
-  Gaussian KDE over a 100-point grid exposes the background and positive modes as
-  the two tallest local maxima and the cutoff sits a fraction `quantile` (0.7)
-  between them. Cells clearing zero / one / many barcodes are singlet / doublet /
+  Gaussian KDE over a 100-point grid exposes the modes, the positive one its
+  rightmost local maximum and the background the tallest in the lower half (#204),
+  and the cutoff sits a fraction `quantile` (0.7) between them. Cells clearing zero / one / many barcodes are singlet / doublet /
   negative. `autothresh=True` runs McGinnis's iterative `deMULTIplex` sweep — pick
   the `q` maximising the singlet rate, peel off negatives, re-threshold the
   remainder up to `maxiter` rounds. Writes `MULTI_ID` (also the active identity)
   and `MULTI_classification`; thresholds stashed in `obj.misc["multiseq_demux"]`.
-  KDE via `scipy.stats.gaussian_kde` — no new dependency.
+  KDE is an in-tree port of `KernSmooth::bkde`, the one Seurat calls — no new
+  dependency.
 - **`kfunc="clara"` — ✅ delivered** (`truecell/_clara.py`): Seurat's default
   clustering for `HTODemux`, a port of the `clara` C routine in R's **cluster**
   package (2.1.8.2). CLARA is k-medoids for data too big for PAM: it draws
@@ -1195,9 +1197,9 @@ regime. Don't "simplify" them.
     on GSE108313 (`hashing_vignette.md`). Result: `HTODemux` is **99.81 %**
     call-concordant with Seurat on identical input — the first real-data
     confirmation of the CLR fix (#32) and `clara` default (#34). `MULTIseqDemux`
-    lands at 94.67 %; the gap is a real KDE-implementation difference (scipy
-    `gaussian_kde` vs R `density()` — bandwidth *and* grid), logged not papered
-    over. No defect found — the demuxers hold up.
+    landed at 94.67 %, put down at the time to scipy's KDE against R's
+    `density()`. That was a defect: truecell picked the wrong peak as the positive
+    mode. Fixed in #204, after which every call is Seurat's.
   - **T9 Mixscape — ✅ delivered (#40).** `calc_perturb_sig` / `run_mixscape`
     / `mixscape_lda` on GSE153056 (`mixscape_vignette.md`). On a shared
     variable-feature basis, per-cell class concordance is **97.45 %** (KO/NP/NT and
@@ -1249,7 +1251,7 @@ regime. Don't "simplify" them.
     Pearson ≥ 0.998. Both functions sample control genes at random and NumPy's RNG
     is not R's, so the scores are not bit-identical by construction — the residual
     is purely that RNG (the discrete Phase is robust to it), the same "don't chase
-    the RNG" story as `clara` (hashing) and the MULTI-seq KDE. No defect found.
+    the RNG" story as `clara` (hashing). No defect found.
   - **T-dr dim-reduction extras — ✅ delivered (#45). Two more defects.**
     `jack_straw` / `score_jackstraw` / `run_ica` / `run_tsne` on pbmc3k
     (`dimreduc_vignette.md`). ICA reproduces R's subspace (Hungarian-matched

@@ -83,7 +83,7 @@ def test_conserved_markers_basic(small_seurat):
     for pref in ("x_", "y_"):
         assert f"{pref}p_val" in res.columns
         assert f"{pref}avg_log2FC" in res.columns
-    assert "max_pval" in res.columns and "combined_p_val" in res.columns
+    assert "max_pval" in res.columns and "minimump_p_val" in res.columns
 
     # Genes must be markers in BOTH levels.
     x_only = find_markers(small_seurat.subset(
@@ -92,9 +92,9 @@ def test_conserved_markers_basic(small_seurat):
         ident_1="A", min_pct=0.0, logfc_threshold=0.0)
     assert set(res.index).issubset(set(x_only.index))
 
-    # combined_p_val is a valid probability and sorted ascending.
-    assert ((res["combined_p_val"] >= 0) & (res["combined_p_val"] <= 1)).all()
-    assert res["combined_p_val"].is_monotonic_increasing
+    # minimump_p_val is a valid probability and sorted ascending.
+    assert ((res["minimump_p_val"] >= 0) & (res["minimump_p_val"] <= 1)).all()
+    assert res["minimump_p_val"].is_monotonic_increasing
     # max_pval is the worst of the per-level p-values.
     np.testing.assert_allclose(
         res["max_pval"].to_numpy(),
@@ -114,12 +114,9 @@ def test_conserved_markers_skips_level_without_comparison_group(small_seurat):
             min_pct=0.0, logfc_threshold=0.0,
         )
 
-    # Only the "together" level survives; combined == that level's p_val.
-    assert any(c.startswith("together_") for c in res.columns)
-    assert not any(c.startswith("lonely_") for c in res.columns)
-    np.testing.assert_allclose(
-        res["combined_p_val"].to_numpy(), res["together_p_val"].to_numpy()
-    )
+    # Only the "together" level survives, so there is nothing to combine.
+    assert len(res)
+    assert all(c.startswith("together_") for c in res.columns)
 
 
 def test_conserved_markers_unknown_grouping_var_raises(small_seurat):

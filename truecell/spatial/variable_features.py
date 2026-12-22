@@ -394,13 +394,17 @@ def _ranked(res: pd.DataFrame, column: str, key: np.ndarray) -> pd.DataFrame:
 
 
 def _default_image(seurat, assay_name: str) -> str | None:
-    """The first image of the assay, Seurat's default.
+    """The first image of the assay that has cells, Seurat's default.
 
-    When no image names the assay (it was built without one, or the assay was
-    derived from another) it is the first image, where Seurat stops.
+    An image of the assay this one was derived from counts too, as in Seurat's
+    ``Images(assay = )``: an SCT assay takes the images of the assay it was made
+    from. When no image names either (they were built without an assay) it is the
+    first image, where Seurat stops.
     """
-    images = getattr(seurat, "images", None) or {}
-    own = [name for name, fov in images.items() if getattr(fov, "assay", "") == assay_name]
+    images = {name: fov for name, fov in (getattr(seurat, "images", None) or {}).items()
+              if len(fov.cells())}
+    names = {assay_name, getattr(seurat.assays.get(assay_name), "assay_orig", None)} - {None, ""}
+    own = [name for name, fov in images.items() if getattr(fov, "assay", "") in names]
     return next(iter(own or images), None)
 
 
@@ -500,7 +504,7 @@ def find_spatially_variable_features(
     ``spatstat``'s ``markvario`` at the distance nearest ``r_metric``, to 1.1e-11 on
     2,000 Xenium cells, with the same rank for all 248 genes. ``r_metric`` is not
     scale-free, so the same call reads a different distance on a slide in pixels
-    and on one in microns, in Seurat too. On a regular lattice with many cells and
+    and on one in microns, in Seurat too. On a regular lattice with
     ``r_metric`` far below its spacing, R's ``density()`` returns rounding noise
     where the kernel's tail should be; the value here is the one it is meant to give.
     """

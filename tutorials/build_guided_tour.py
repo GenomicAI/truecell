@@ -548,12 +548,13 @@ print("loadings   :", pca.feature_loadings.shape, "(genes x PCs)")
 code(r"""
 from truecell import viz_dim_loadings
 
-show(viz_dim_loadings(pbmc, reduction="pca", dims=[1, 2], n_features=15, figsize=(10, 6)))
+show(viz_dim_loadings(pbmc, reduction="pca", dims=[1, 2], n_features=30, balanced=True,
+                      figsize=(10, 6)))
 """)
 
 md(r"""
 **Read PC1 as a sentence.** At one end: `CST3`, `LYZ`, `TYROBP`, `FCN1` — the myeloid
-programme. At the other: `MALAT1`, `LTB`, `IL32`, `CD3D` — lymphocytes. PC1 is not an
+programme. At the other: `MALAT1`, `LTB`, `IL32`, `IL7R` — lymphocytes. PC1 is not an
 abstract axis. It is *myeloid versus lymphoid*, the deepest split in this sample,
 discovered without being told that such a division exists.
 
@@ -900,8 +901,8 @@ saved = pbmc.idents                       # keep the annotated labels
 for col in ["res_0.1", "res_0.3", "res_0.5", "res_1.0", "res_1.5"]:
     pbmc.idents = pbmc.meta_data[col]
     fcer1a = average_expression(pbmc, features=["FCER1A"]).loc["FCER1A"]
-    top = fcer1a.idxmax()
-    size = (pbmc.meta_data[col] == top).sum()
+    top = fcer1a.idxmax()                 # "g3": Seurat names a numbered cluster g0, g1, ...
+    size = (pbmc.meta_data[col].astype(str) == top.removeprefix("g")).sum()
     print(f"  {col}: FCER1A highest in a {size:>3}-cell cluster, "
           f"{fcer1a[top]:5.2f} against at most {fcer1a.drop(top).max():.2f} elsewhere")
 
