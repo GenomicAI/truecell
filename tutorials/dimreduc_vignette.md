@@ -333,11 +333,11 @@ the same 1e-5 to 1e-3.
 
 ---
 
-## ICA — the same components, differently named
+## ICA — the same components
 
 Independent components are defined only up to sign and order, so a column-wise
-comparison is meaningless: component 3 in R may be component 11, negated, in
-Python. The components are matched one-to-one by \|Pearson r\| with the Hungarian
+comparison proves nothing by itself: component 3 of one run may be component 11,
+negated, of another. The components are matched one-to-one by \|Pearson r\| with the Hungarian
 algorithm, which asks the question that *is* well posed.
 
 <table>

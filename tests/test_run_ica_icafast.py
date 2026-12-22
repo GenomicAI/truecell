@@ -34,8 +34,8 @@ import truecell as tc
 R_IC1_FIRST_CELLS = [1.085443, 0.04972258, 0.09801981]
 R_NO_VARIABLE_FEATURES = ("No variable features, run FindVariableFeatures() or "
                           "provide a vector of features")
-# R stops with "Too many components. Set nc <= min(dim(X))"; truecell says so
-# in its own words.
+# R stops here too, when more components are asked for than features or cells;
+# truecell says so in its own words.
 TOO_MANY = "independent components cannot be found"
 R_NO_VARIANCE = "None of the requested features have any variance"
 R_COMMANDS = ["NormalizeData.RNA", "FindVariableFeatures.RNA", "ScaleData.RNA",
