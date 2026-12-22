@@ -298,8 +298,8 @@ second is worse than before.
 for 48 of the 2,223 doublets, on purpose. Seurat lines these names up with the
 cells by position, and one droplet, with counts for a single hashtag, has a
 seven-way tie for second place. It contributes seven names instead of one, so
-doublets after it are given another cell's barcodes. truecell names each doublet by
-its own two highest.
+doublets after it are given another cell's second barcode. truecell names each
+doublet by its own two highest.
 
 ---
 

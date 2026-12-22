@@ -31,6 +31,9 @@ of each barcode's distribution:
    (``quantile=0.7`` sits 70 % toward the positive peak). A cell is positive for
    the barcode when its CLR value reaches that threshold. Barcodes with fewer than
    two modes get no threshold and mark no cells (Seurat likewise skips them).
+   One cell far above all the others leaves a stretch of zero density, where
+   rounding noise can pass for the rightmost peak. Calls can then differ from
+   Seurat's, and Seurat's own change with the order of the cells.
 3. **Classify.** Count how many barcodes each cell clears: zero → ``Negative``,
    one → that barcode (``Singlet``), more than one → ``Doublet``.
 
@@ -247,9 +250,10 @@ def _name_doublets(calls: np.ndarray, data: np.ndarray, feats) -> np.ndarray:
 
     Seurat pairs these names with the cells by position, and the positions slip in
     two cases: a cell whose second-highest value is shared by several barcodes adds
-    one name for each, and ``autoThresh`` drops the negatives from the matrix the
-    names come from. Its doublets then carry other cells' barcodes. Here each
-    doublet gets its own; of barcodes that tie, the first in the assay is taken.
+    one name for each, so later doublets get another cell's second barcode, and
+    ``autoThresh`` drops the negatives from the matrix the names come from, so they
+    get another cell's barcodes or ``NA``. Here each doublet gets its own; of
+    barcodes that tie, the first in the assay is taken.
     """
     named = calls.copy()
     top2 = np.argsort(-data, axis=0, kind="stable")[:2]

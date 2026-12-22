@@ -134,8 +134,9 @@ peak) and positive mode (the rightmost peak). Writes `MULTI_ID` (tag, `Doublet` 
 `Negative`), which it sets as the identity, and `MULTI_classification`, where a
 doublet is named by its two highest tags (`TagA_TagB`); thresholds in
 `obj.misc["multiseq_demux"]`. Seurat's own `MULTI_classification` can give a doublet
-another cell's tags, above all with `autoThresh = TRUE`; `MULTI_ID` is the same in
-both tools.
+another cell's tags, above all with `autoThresh = TRUE`. `MULTI_ID` follows Seurat's
+rules (every one of the hashing tutorial's 39,842 cells agrees). With one cell far
+above all the others it can differ (and Seurat's own calls then change with the order of the cells).
 
 ```python
 truecell.multiseq_demux(obj, autothresh=True, maxiter=5)   # sweep for the best singlet rate
