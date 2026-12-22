@@ -123,26 +123,34 @@ class FOV(SpatialImage):
             else m
             for k, m in self.molecules.items()
         }
-        return FOV(
-            boundaries=new_boundaries,
-            molecules=new_molecules,
-            coords_x_orientation=self.coords_x_orientation,
-            assay=self.assay,
-            key=self._key,
-            misc=dict(self.misc),
-        )
+        return self._like(new_boundaries, new_molecules)
 
     def subset(self, cells: list[str]) -> "FOV":
         new_boundaries = {k: b.subset(cells) for k, b in self.boundaries.items()}
         new_molecules = {k: m.subset(cells) for k, m in self.molecules.items()}
-        return FOV(
-            boundaries=new_boundaries,
-            molecules=new_molecules,
+        return self._like(new_boundaries, new_molecules)
+
+    def _like(
+        self,
+        boundaries: dict[str, BoundaryType],
+        molecules: dict[str, Molecules],
+    ) -> FOV:
+        """A FOV with this one's settings and default boundary, and new contents.
+
+        Seurat's ``RenameCells`` and ``subset`` change the boundaries in place,
+        so ``DefaultBoundary`` (the first boundary) stays as it was.
+        """
+        out = FOV(
+            boundaries=boundaries,
+            molecules=molecules,
             coords_x_orientation=self.coords_x_orientation,
             assay=self.assay,
             key=self._key,
             misc=dict(self.misc),
         )
+        if self._default_boundary in boundaries:
+            out._default_boundary = self._default_boundary
+        return out
 
     # ------------------------------------------------------------------
     # Boundary / molecule accessors

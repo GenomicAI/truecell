@@ -342,10 +342,12 @@ def test_an_argument_in_a_later_spec_is_not_unknown(monkeypatch):
 
 def test_a_renamed_argument_has_its_default_compared(reference):
     """The renames this check gained in #217 each bring a default into the comparison,
-    and three of them a difference nobody had written down."""
+    and three of them a difference nobody had written down. One, viz_dim_loadings's
+    15 against 30, is fixed (#281): its default is compared and now agrees."""
     mismatches, stats = cd.compare(reference)
     compared = {m.key for m in mismatches}
-    assert ("truecell.viz_dim_loadings", "n_features") in compared        # 15 against 30
+    assert ("truecell.viz_dim_loadings", "n_features") not in compared    # 30 against 30
+    assert ("truecell.viz_dim_loadings", "nfeatures") not in set(stats["not_ported"])
     assert ("truecell.calc_perturb_sig", "labels") in compared            # "gene" against "guide_ID"
     # Compared under its other name, and Seurat's since #282.
     svf = "truecell.find_spatially_variable_features"

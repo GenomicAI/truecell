@@ -31,8 +31,6 @@
     "disp.min": null,
     "fast": null,
     "legend.position": null,
-    "nfeatures": "Not ported: truecell always shows the 10 highest- and 10 lowest-loading genes, 20 in all; Seurat's default nfeatures = 30 shows 15 of each.",
-    "projected": null,
     "raster": null,
     "slot": null
   },
@@ -142,7 +140,6 @@
     "group.by": null,
     "latent.vars": null,
     "max.cells.per.ident": null,
-    "meta.method": null,
     "min.cells.feature": null,
     "min.cells.group": null,
     "min.diff.pct": null,
@@ -487,10 +484,8 @@
     "selection.method": null
   },
   "truecell.viz_dim_loadings": {
-    "balanced": null,
     "col": null,
-    "combine": null,
-    "projected": null
+    "combine": null
   },
   "truecell.vln_plot": {
     "add.noise": null,

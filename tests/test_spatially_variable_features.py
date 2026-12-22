@@ -156,3 +156,47 @@ def test_moransi_weights_need_the_moransi_method(spatial_obj):
     names its weights but not its method must not get another statistic quietly."""
     with pytest.raises(ValueError, match="method='moransi'"):
         find_spatially_variable_features(spatial_obj, layer="data", weights="knn")
+
+
+# ---------------------------------------------------------------------------
+# The default image (#206)
+# ---------------------------------------------------------------------------
+
+def _sections(assays=("RNA", "RNA")):
+    """Two sections of 40 cells, "one" and "two", each image naming its assay."""
+    rng = np.random.default_rng(3)
+    cells = [f"c{i}" for i in range(80)]
+    obj = create_truecell_object(sp.csc_matrix(rng.poisson(4, (6, 80)).astype(float)),
+                                 feature_names=[f"g{i}" for i in range(6)], cell_names=cells)
+    xy = pd.DataFrame({"x": rng.uniform(0, 9, 80), "y": rng.uniform(0, 9, 80), "cell": cells})
+    obj.images = {}
+    for name, part, assay in zip(("one", "two"), (slice(0, 40), slice(40, 80)), assays):
+        obj.images.update(create_fovs(xy.iloc[part], assay=assay, default_name=name))
+    normalize_data(obj)
+    return obj
+
+
+def _svf(obj, **kwargs):
+    return find_spatially_variable_features(obj, method="moransi", layer="data", **kwargs)
+
+
+def test_a_subset_to_a_later_section_scores_that_section():
+    """Seurat's subset drops the emptied image, so the default is the one left."""
+    obj = _sections()
+    second = obj.subset(cells=[f"c{i}" for i in range(40, 80)])
+    assert list(second.images) == ["two"]
+    pd.testing.assert_frame_equal(_svf(second), _svf(obj, image="two"))
+
+
+def test_the_default_image_is_never_an_empty_one():
+    obj = _sections()
+    obj.images["one"] = obj.images["one"].subset([])
+    pd.testing.assert_frame_equal(_svf(obj), _svf(obj, image="two"))
+
+
+def test_a_derived_assay_takes_the_images_of_the_assay_it_came_from():
+    """R: Images(object, assay = "SCT") also takes the images of the SCT assay's own."""
+    obj = _sections(assays=("OTH", "RNA"))
+    obj.assays["SCT"] = obj.assays["RNA"].subset()
+    obj.assays["SCT"].assay_orig = "RNA"
+    pd.testing.assert_frame_equal(_svf(obj, assay="SCT"), _svf(obj, assay="SCT", image="two"))

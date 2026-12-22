@@ -433,7 +433,7 @@ pbmc <- RunPCA(
   npcs     = 50
 )
 
-# Top positive/negative loading genes per PC
+# The 30 genes with the largest loadings per PC
 VizDimLoadings(pbmc, dims = 1:2, reduction = "pca")
 
 # PCA scatter
@@ -448,11 +448,9 @@ hvg = pbmc.assays["RNA"].variable_features
 run_pca(pbmc, n_pcs=50, features=hvg,
         reduction_name="pca")
 
-# Top positive/negative loading genes per PC
-# viz_dim_loadings mirrors VizDimLoadings exactly
-fig = viz_dim_loadings(
-    pbmc, reduction="pca", dims=[1, 2], n_features=15
-)
+# The 30 genes with the largest loadings per PC
+# viz_dim_loadings draws the genes VizDimLoadings draws
+fig = viz_dim_loadings(pbmc, reduction="pca", dims=[1, 2])
 
 # PCA scatter
 fig = dim_plot(pbmc, reduction="pca", label=False)
@@ -470,9 +468,11 @@ fig = dim_plot(pbmc, reduction="pca", label=False)
 </tr>
 </table>
 
-> Both show horizontal bar charts of top loading genes per PC.
-> The same myeloid genes dominate PC1 positively (CST3, TYROBP, LST1, AIF1)
-> and T-cell genes dominate PC1 negatively (IL7R, LTB, IL32).
+> Both draw the 30 genes with the largest loadings per PC, in the same order;
+> Seurat draws a point per gene, truecell a bar coloured by sign. Myeloid genes
+> dominate PC1 (CST3, TYROBP, LST1, AIF1), with MALAT1 the one negative gene
+> among its 30. `balanced=True`, as in Seurat, draws 15 from each end instead,
+> which brings in the T-cell genes at the negative end (LTB, IL32, IL7R).
 
 ---
 
@@ -1035,7 +1035,7 @@ fig = ridge_plot(
 | `FeatureScatter(pbmc, feature1, feature2)` | `feature_scatter(pbmc, feature1, feature2)` | same |
 | `VariableFeaturePlot(pbmc)` | `variable_feature_plot(pbmc)` | same |
 | `VizDimLoadings(pbmc, dims, reduction)` | `viz_dim_loadings(pbmc, dims, reduction)` | same |
-| `DimHeatmap(pbmc, dims, cells, balanced)` | `dim_heatmap(pbmc, dims, cells, balanced)` | not the same: truecell draws 20 genes per PC (10 from each end) and has no `nfeatures`; Seurat draws 30, and `balanced` picks genes as well as cells (#301) |
+| `DimHeatmap(pbmc, dims, cells, balanced)` | `dim_heatmap(pbmc, dims, cells, balanced)` | same, `nfeatures` too; with `balanced=False` truecell draws all `nfeatures` genes, where Seurat 6.0.1 draws two |
 | `DoHeatmap(pbmc, features)` | `do_heatmap(pbmc, features)` | same |
 | `RidgePlot(pbmc, features, ncol)` | `ridge_plot(pbmc, features, ncol)` | same |
 
