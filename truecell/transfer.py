@@ -1261,10 +1261,12 @@ def _reference_columns(refdata, reference_cells: list[str]):
         return refdata
     if set(names) != set(reference_cells):
         known = set(reference_cells)
-        other = [n for n in names if n not in known] or [n for n in names if names.count(n) > 1]
+        other = [n for n in names if n not in known]
+        reason = (f"for example {other[0]!r}" if other
+                  else f"{next(n for n in names if names.count(n) > 1)!r} is there twice")
         raise ValueError(
-            "The column names of refdata are not the reference's cells "
-            f"(for example {other[0]!r}). Pass refdata.to_numpy() to match them by position."
+            f"The column names of refdata are not the reference's cells ({reason}). "
+            "Pass refdata.to_numpy() to match them by position."
         )
     return refdata[reference_cells]
 
