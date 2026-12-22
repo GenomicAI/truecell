@@ -236,6 +236,32 @@ Differences here get proved distribution-against-distribution over matched seeds
 never from a single pair — single-run pairs were actively misleading on the
 sketch composition.
 
+SCTransform is the exception that follows R's generator: it draws its step-1
+cells and genes as R's `sample()` does after Seurat's `set.seed(1448145)`
+(#263). The cells are always R's. **The genes are not, on many data sets.** They
+are weighted by a density that comes out of an FFT, and R's FFT rounds
+differently from NumPy's, so genes whose weights agree to the last bits can
+change places. Measured on one Mac against Seurat 6.0.1:
+
+| Counts | Step-1 genes that differ, of 2,000 | Theta, largest difference | Variable features shared |
+|---|---|---|---|
+| PBMC 3k, PBMC 8k, ifnb | 0 | 2e-9 relative | 3,000 of 3,000, same order |
+| PBMC 8k, first 2,500 cells | 95 | 5.9 % | 2,999 of 3,000, another order |
+| Two rounds of 24 planted sets | more than 0 in 13 and in 23 sets, up to 123 | not measured | not measured |
+
+The computer matters as well: where its FFT rounds the other way, 90 genes
+change on PBMC 3k, which moves theta by up to 1.2 %. With 2,000 candidate genes
+or fewer nothing is drawn, and this does not arise.
+
+A gene whose variance equals its mean exactly is modelled as Poisson or not by the
+last bit of the two. truecell rounds them as R does on an ARM Mac, where 2,000
+planted genes of this kind all fall on R's side. An x86 processor can round R's sum
+once more, so R there may decide some of them differently; that was not measured.
+
+Where a small panel leaves a wide gap in expression between the genes the model is
+estimated on, Seurat returns no model for the genes in the gap, and then no corrected
+counts or variable features at all. truecell interpolates their model and warns.
+
 **R's `clara` is architecture-dependent.** It gives different answers on arm64
 and x86_64. The port targets IEEE/x86_64 semantics on purpose rather than
 emulating whichever one a given laptop produces.

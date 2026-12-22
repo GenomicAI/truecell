@@ -5,14 +5,21 @@ Mirrors Seurat's FindMarkers() and FindAllMarkers().
 from __future__ import annotations
 
 import warnings
-from typing import Optional, Union
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 from scipy.stats import mannwhitneyu
 
-from ._utils import ident_sort_key
+from ._utils import (
+    group_order,
+    ident_labels,
+    ident_name,
+    ident_names,
+    named_values,
+    unknown_idents_message,
+)
 from .lazy import is_lazy
 
 # Seurat's `pseudocount.use`, added to each group's *summed* un-logged expression
@@ -508,8 +515,8 @@ def _check_test_use(test_use: str) -> None:
 
 def find_markers(
     seurat,
-    ident_1: Union[str, list[str]],
-    ident_2: Optional[Union[str, list[str]]] = None,
+    ident_1: str | float | list[Any],
+    ident_2: str | float | list[Any] | None = None,
     assay: Optional[str] = None,
     layer: Optional[str] = None,
     test_use: str = "wilcox",
@@ -530,8 +537,11 @@ def find_markers(
 
     Parameters
     ----------
-    ident_1         : cluster label(s) for group 1
-    ident_2         : cluster label(s) for group 2 (None = all others)
+    ident_1         : cluster label(s) for group 1, alone or in a list. A number
+                      stands for the cluster of that name, as in Seurat:
+                      ``1`` and ``"1"`` are the same cluster
+    ident_2         : cluster label(s) for group 2 (None = all others). A label
+                      in either that no cell has is an error
     assay           : the assay to test (default: the active one). If it holds
                       only some of the object's cells, as after a merge where
                       only one object had it, only those are compared, as in
@@ -639,21 +649,22 @@ def find_markers(
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
-    idents = list(seurat.idents)
+    idents = ident_labels(seurat.idents)
 
-    # Resolve ident strings
-    ident_1_set = {str(ident_1)} if isinstance(ident_1, str) else {str(i) for i in ident_1}
-    if ident_2 is None:
-        ident_2_set = {str(i) for i in set(idents) if str(i) not in ident_1_set}
-    else:
-        ident_2_set = {str(ident_2)} if isinstance(ident_2, str) else {str(i) for i in ident_2}
+    # Identities are compared by name, so 1 finds cluster "1". One the object does
+    # not have is an error, as Seurat's WhichCells(idents = ) stops.
+    names_1 = ident_names(ident_1) if ident_1 is not None else []
+    if not names_1:
+        raise ValueError("At least 1 ident must be specified in ident_1")
+    names_2 = ident_names(ident_2) if ident_2 is not None else None
+    message = unknown_idents_message(names_1 + (names_2 or []), set(idents) - {None})
+    if message:
+        raise ValueError(message)
+    in_1 = set(names_1)
+    in_2 = set(idents) - in_1 if names_2 is None else set(names_2)
+    cells_1 = [c for c, i in zip(cells, idents) if i in in_1]
+    cells_2 = [c for c, i in zip(cells, idents) if i in in_2]
 
-    # Cell indices for each group
-    cells_1 = [c for c, i in zip(cells, idents) if str(i) in ident_1_set]
-    cells_2 = [c for c, i in zip(cells, idents) if str(i) in ident_2_set]
-
-    if not cells_1:
-        raise ValueError(f"No cells found with ident {ident_1}.")
     if not cells_2:
         # `ident_2=None` means "every other ident", so name what was searched
         # rather than a parameter the caller never passed.
@@ -914,7 +925,8 @@ def find_all_markers(
 
     Mirrors R's FindAllMarkers(pbmc, only.pos = TRUE).
 
-    Returns a single DataFrame with an extra 'cluster' column. ``layer`` and
+    Returns a single DataFrame with an extra 'cluster' column, the clusters in the
+    order of the identity levels, as in the plots. ``layer`` and
     ``fc_layer`` are passed to :func:`find_markers`: the fold change and the
     percentages come from ``fc_layer`` (``data``), whichever layer is tested.
     On a layer that holds only some genes (``layer="scale.data"``), only those
@@ -958,7 +970,9 @@ def find_all_markers(
     """
     _check_test_use(test_use)
     _check_fc_layer(seurat, assay, fc_layer, test_use)
-    clusters = sorted(set(str(i) for i in seurat.idents), key=ident_sort_key)
+    # Seurat's sort(unique(Idents(object))): the order of the levels.
+    clusters = group_order(set(ident_labels(seurat.idents)) - {None},
+                           ident_names(seurat.idents.categories))
     _cells_held(seurat, assay or seurat.active_assay)
     not_tested: list[tuple[str, str]] = []
     all_results = []
@@ -1083,9 +1097,9 @@ def _combine_pvalues(p: np.ndarray, method: str) -> np.ndarray:
 
 def find_conserved_markers(
     seurat,
-    ident_1: Union[str, list[str]],
+    ident_1: str | float | list[Any],
     grouping_var: str,
-    ident_2: Optional[Union[str, list[str]]] = None,
+    ident_2: str | float | list[Any] | None = None,
     assay: Optional[str] = None,
     layer: Optional[str] = None,
     test_use: str = "wilcox",
@@ -1111,7 +1125,7 @@ def find_conserved_markers(
 
     Parameters
     ----------
-    ident_1      : cluster label(s) for group 1.
+    ident_1      : cluster label(s) for group 1, as text or numbers.
     grouping_var : metadata column whose levels define the independent
                    comparisons (e.g. condition, batch, donor).
     ident_2      : cluster label(s) for group 2 (None = all other cells).
@@ -1137,7 +1151,8 @@ def find_conserved_markers(
     Only genes that are markers in all levels tested are returned. When no gene
     passes the filters in one of them, nothing is conserved: the table has no
     rows, and a warning names the level. A level that cannot be tested, such as one
-    without ``ident_1``, is skipped with a warning. When that leaves a single
+    without one of the clusters in ``ident_1`` or ``ident_2``, is skipped with a
+    warning; a cluster that no cell of the object has is an error. When that leaves a single
     level, its markers come back as :func:`find_markers` gives them, with a
     warning and without the summary columns, as in Seurat. Cells with no value in
     ``grouping_var`` are left out, with a warning.
@@ -1179,14 +1194,14 @@ def find_conserved_markers(
         )
         cells = [c for c, keep in zip(cells, has_value) if keep]
         raw_group = raw_group[has_value]
-    group_of = raw_group.astype(str)
+    group_of = pd.Series(named_values(raw_group), index=raw_group.index)
     # Seurat's levels.split is names(sort(table(var))): the smallest level first,
     # ties in the table's own order (factor levels, else sorted). R's sort is
     # stable, and so is Python's.
     present = set(group_of)
     if isinstance(raw_group.dtype, pd.CategoricalDtype):
         base = list(dict.fromkeys(
-            str(c) for c in raw_group.cat.categories if str(c) in present))
+            c for c in ident_names(raw_group.cat.categories) if c in present))
     else:
         # R's table() sorts the column's own values, so numbers go in number order.
         values = list(dict.fromkeys(raw_group))
@@ -1194,7 +1209,7 @@ def find_conserved_markers(
             values = sorted(values)
         except TypeError:                       # mixed types have no order of their own
             values = sorted(values, key=str)
-        base = list(dict.fromkeys(str(v) for v in values))
+        base = list(dict.fromkeys(ident_name(v) for v in values))
     size = group_of.value_counts()
     levels = sorted(base, key=lambda lv: int(size[lv]))
 
@@ -1204,9 +1219,23 @@ def find_conserved_markers(
     _check_sct_depths(assay_obj, recorrect_umi)
     _check_layers_present(assay_obj, assay or seurat.active_assay, test_use, layer, fc_layer)
 
+    names = ident_names(ident_1) + (ident_names(ident_2) if ident_2 is not None else [])
+    ident_of = dict(zip(seurat.cell_names(), ident_labels(seurat.idents)))
+    message = unknown_idents_message(names, set(ident_of.values()))
+    if message:
+        raise ValueError(message)
+
     per_level: dict[str, pd.DataFrame] = {}
     for level in levels:
         level_cells = [c for c, g in zip(cells, group_of) if g == level]
+        here = {ident_of[c] for c in level_cells}
+        absent = [n for n in dict.fromkeys(names) if n not in here]
+        if absent:
+            warnings.warn(
+                f"Skipping {grouping_var}={level!r}: it has no cells with ident "
+                f"{', '.join(absent)}", RuntimeWarning, stacklevel=2
+            )
+            continue
         sub = seurat.subset(cells=level_cells)
         try:
             df = find_markers(

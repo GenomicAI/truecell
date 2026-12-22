@@ -929,10 +929,10 @@ list.
 
 ### One more thing worth knowing about `rename_idents`
 
-It maps **by name**, and it never complains. A cluster the dictionary doesn't mention keeps its
-number; a key the clustering didn't produce is ignored. So a map written for one clustering and
-applied to another doesn't fail — it names whatever now carries each number, and your figure is
-confidently, invisibly wrong.
+It maps **by name**, and it says little. A cluster the dictionary doesn't mention keeps its
+number; a key the clustering didn't produce is skipped with only a warning. So a map written for
+one clustering and applied to another doesn't fail — it names whatever now carries each number,
+and your figure is confidently, invisibly wrong.
 
 This is not hypothetical. Exactly that shipped in this project: a nine-entry map applied to
 eight clusters captioned the platelets as "DC" in a published figure. Cluster numbers are not
@@ -941,6 +941,9 @@ population. That's why truecell's own tutorial has a test asserting the map's ke
 clusters the pipeline produced, and why the annotation cell above asserts the same before it
 draws anything. **If you take one operational habit from this notebook: after renaming, look
 at the plot and check a marker.**
+
+The order you write the names in matters too. They come first among the identities, in the
+dictionary's order, and every plot and table after this one follows it, as in Seurat.
 """)
 
 code(r"""

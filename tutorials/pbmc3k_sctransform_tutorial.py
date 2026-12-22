@@ -98,7 +98,7 @@ def load_object(data_dir=None):
 
 def run_sct_workflow(pbmc, dims=range(30), resolution=0.8, seed=0):
     """SCTransform workflow (mirrors the vignette: regress percent.mt, dims 1:30)."""
-    sctransform(pbmc, vars_to_regress=["percent.mt"], n_features=3000, seed=42)
+    sctransform(pbmc, vars_to_regress=["percent.mt"], n_features=3000)
     run_pca(pbmc, n_pcs=50, features=pbmc.assays["SCT"].variable_features)
     find_neighbors(pbmc, dims=dims, k_param=20)
     find_clusters(pbmc, resolution=resolution, algorithm=1, random_seed=seed)
@@ -282,6 +282,8 @@ def write_anchors(sct, n_sct, n_std):
         "clip_sct_hi": float(np.sqrt(n_cells / 30.0)),
         "n_poisson_genes": int(np.isinf(md["theta"].to_numpy()).sum()),
         "residual_variance_sum": float(md["residual_variance"].sum()),
+        "corrected_counts_sum": float(assay.layers["counts"].sum()),
+        "corrected_counts_nonzero": int(assay.layers["counts"].count_nonzero()),
         "n_clusters_sct": int(n_sct),
         "n_clusters_std": int(n_std),
     }
@@ -292,8 +294,9 @@ def write_anchors(sct, n_sct, n_std):
           "  then  python tutorials/pbmc3k_sctransform_tutorial.py --report")
 
 
-_FIT = ("sctransform estimates theta on 2,000 genes it draws, and truecell's generator is not "
-        "R's. Over seeds 0-19 and 42 of sctransform: ")
+_FIT = ("Both sides fit the same 2,000 genes and stop by the same rules (at most {} on Seurat "
+        "5.5.1 and 6.0.1). R's FFT and NumPy's can round the weights of the draw differently: "
+        "on such a computer 90 of the 2,000 differ, theta moves by up to 1.2 % and this fails.")
 _CLIP = "A clip range is a formula of the number of cells, the same double on both sides."
 
 #: The published numbers, as ranges ``--report`` fails outside of. Both Seurats use
@@ -305,25 +308,22 @@ BANDS = {
     "genes with a finite theta in both": compared(
         8724, "Every gene modelled but the 3,848 Poisson ones, whose theta is infinite"),
     "detection rate, largest difference": rounding("a share of the cells", "5.0e-16"),
-    "gmean, largest difference": rounding("a geometric mean", "1.2e-12"),
+    "gmean, largest difference": rounding("a geometric mean", "4.6e-14"),
     "log_umi, largest difference": rounding("log(10) for every gene", "1.6e-14"),
-    "theta, Spearman": Band(0.99998, 1, _FIT + "0.999992-0.999999.", ".6f"),
-    "theta, Pearson": Band(0.994, 1, _FIT + "0.9956-0.9991, median 0.9980.", ".4f"),
-    "intercept, Spearman": Band(0.9999, 1, _FIT + "0.999972-0.999994.", ".6f"),
-    "intercept, Pearson": Band(0.9998, 1, _FIT + "0.999871-0.999982.", ".6f"),
-    "residual variance, Spearman": Band(0.998, 1, _FIT + "0.9986-0.9999.", ".4f"),
-    "residual variance, Pearson": Band(0.9994, 1, _FIT + "0.9996-0.9999.", ".4f"),
-    "residual variance summed, relative difference": Band(
-        0, 0.022, _FIT + "0.003-0.017.", ".4f"),
-    "residual mean, Pearson": Band(0.991, 1, _FIT + "0.9926-0.9994.", ".4f"),
+    "theta, largest relative difference": Band(0, 1e-9, _FIT.format("4.5e-11"), ".1e"),
+    "intercept, largest relative difference": rounding("a smoothed GLM intercept", "6.5e-14"),
+    "residual variance, largest relative difference": Band(
+        0, 1e-9, _FIT.format("9.8e-12"), ".1e"),
+    "residual mean, largest difference": rounding("a mean of residuals", "7.8e-13"),
     "Poisson genes, Jaccard": Band(1, 1, "The rule for them reads no random number.", ".4f"),
-    "variable features shared, of 3,000": Band(2895, 3000, _FIT + "2,913-2,979, median 2,950.", ".0f"),
-    "variable features shared, top 100": Band(96, 100, _FIT + "97-99.", ".0f"),
-    "variable features shared, top 500": Band(479, 500, _FIT + "483-497, median 493.", ".0f"),
-    "variable features shared, top 1000": Band(934, 1000, _FIT + "945-989, median 970.", ".0f"),
+    "variable features in R's place, of 3,000": Band(
+        3000, 3000, "The same genes in the same order, by the residual variance above.", ".0f"),
+    "sum of the corrected counts, truecell - R": Band(
+        0, 0, "Whole numbers, and every entry is R's.", ".0f"),
+    "corrected counts above 0, truecell - R": Band(
+        0, 0, "Whole numbers, and every entry is R's.", ".0f"),
     "SCT clusters, truecell - R": Band(
-        0, 1, "13 or 12, where Seurat finds 12, over seeds 0-29 of find_clusters and over "
-        "the seeds of sctransform."),
+        0, 0, "Over seeds 0-29 of find_clusters there are always 12, as in Seurat."),
     "LogNormalize clusters, truecell - R": Band(
         0, 0, "Over seeds 0-29 of find_clusters there are always 11, as in Seurat."),
     "clip ranges and counts that differ": Band(
@@ -333,11 +333,14 @@ BANDS = {
 
 #: Printed and not judged.
 NOT_BANDED = {
-    "residual_mean, Spearman": "0.71-0.94 over the seeds, and it ranks numerical dust: most of "
-    "the genes have a residual mean near 1e-3 or below. Nothing reads the column.",
-    "theta, largest difference": "one gene decides it, 0.07-0.60 over the seeds; both "
-    "correlations have bands.",
+    "Spearman and Pearson of each column": "the largest difference has a band, and is stricter.",
+    "variable features shared, in all and in the top 100, 500 and 1,000": "each one's place has "
+    "a band.",
+    "residual variance summed": "every gene's has a band.",
 }
+
+#: The columns whose size differs so much between genes that a difference says little.
+_RELATIVE = ("theta", "(Intercept)", "residual_variance")
 
 #: What write_anchors records that no seed moves.
 _FIXED_ANCHORS = ("clip_sct_hi", "clip_sct_lo", "clip_vst_hi", "clip_vst_lo", "n_cells",
@@ -378,8 +381,8 @@ def report() -> dict[str, float]:
     print(f"  genes modelled: truecell {len(py)}  R {len(r)}  shared {len(shared)}\n")
 
     print(f"  {'quantity':<20}{'spearman':>10}{'pearson':>10}"
-          f"{'max|diff|':>12}{'note':>18}")
-    print(f"  {'-' * 70}")
+          f"{'max|diff|':>12}{'relative':>12}{'note':>18}")
+    print(f"  {'-' * 82}")
     n_finite = {}
     for col in _MODEL_COLS:
         a, b = py[col].to_numpy(float), r[col].to_numpy(float)
@@ -389,6 +392,15 @@ def report() -> dict[str, float]:
         if not finite.all():
             note = f"{(~finite).sum()} non-finite"
         max_diff = np.abs(a[finite] - b[finite]).max() if finite.any() else np.nan
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rel = np.where(a == b, 0, np.abs(a - b) / np.abs(b))[finite]
+        rel = rel.max() if finite.any() else np.nan
+        name = {"detection_rate": "detection rate", "(Intercept)": "intercept"}.get(
+            col, col if col == "log_umi" else col.replace("_", " "))
+        if col in _RELATIVE:
+            seen[f"{name}, largest relative difference"] = rel
+        else:
+            seen[f"{name}, largest difference"] = max_diff
         # A correlation is undefined when either side is constant, which is not
         # a failure — `log_umi` is pinned at log(10) for every gene under v2, so
         # it is *supposed* to be constant. Say so instead of printing nan.
@@ -400,26 +412,11 @@ def report() -> dict[str, float]:
 
         if finite.sum() < 2 or _flat(a[finite]) or _flat(b[finite]):
             const = "constant" if finite.sum() >= 2 else "too few"
-            print(f"  {col:<20}{const:>10}{'':>10}{max_diff:>12.3e}{note:>18}")
-            seen[f"{col}, largest difference"] = max_diff
+            print(f"  {col:<20}{const:>10}{'':>10}{max_diff:>12.3e}{rel:>12.3e}{note:>18}")
             continue
         sp_ = spearmanr(a[finite], b[finite]).statistic
         pe_ = pearsonr(a[finite], b[finite]).statistic
-        print(f"  {col:<20}{sp_:>10.4f}{pe_:>10.4f}{max_diff:>12.3e}{note:>18}")
-        name = {"detection_rate": "detection rate", "(Intercept)": "intercept"}.get(
-            col, col.replace("_", " "))
-        if col in ("detection_rate", "gmean"):
-            seen[f"{name}, largest difference"] = max_diff
-            continue
-        seen[f"{name}, Pearson"] = min(pe_, 1.0)
-        if col != "residual_mean":
-            seen[f"{name}, Spearman"] = min(sp_, 1.0)
-
-    print("\n  residual_mean is the one column that does not track by rank."
-          "\n  Pearson ~0.99 says the large values agree; the rank disagreement"
-          "\n  sits in genes whose residual mean is ~1e-3 or smaller, where it is"
-          "\n  numerical dust. Features are selected on residual_variance;"
-          "\n  residual_mean only centres a query mapped with SCTransform.")
+        print(f"  {col:<20}{sp_:>10.4f}{pe_:>10.4f}{max_diff:>12.3e}{rel:>12.3e}{note:>18}")
 
     seen["genes with a finite theta in both"] = n_finite.pop("theta")
     seen["genes compared, fewest of the columns"] = min(n_finite.values())
@@ -437,11 +434,12 @@ def report() -> dict[str, float]:
     py_vf = (FIGURES / "py_variable_features.txt").read_text().split()
     r_vf = (FIGURES / "r_variable_features.txt").read_text().split()
     print(f"\n  Variable features: {len(set(py_vf) & set(r_vf))}/{len(r_vf)} shared")
-    seen["variable features shared, of 3,000"] = len(set(py_vf) & set(r_vf))
     for n in (100, 500, 1000):
         overlap = len(set(py_vf[:n]) & set(r_vf[:n]))
         print(f"    top {n:<5} {overlap}/{n} ({100 * overlap / n:.1f}%)")
-        seen[f"variable features shared, top {n}"] = overlap
+    in_place = sum(a == b for a, b in zip(py_vf, r_vf))
+    print(f"    in the same place: {in_place}/{len(r_vf)}")
+    seen["variable features in R's place, of 3,000"] = in_place
 
     pa = json.loads((FIGURES / "py_anchors.json").read_text())
     ra = json.loads((FIGURES / "r_anchors.json").read_text())
@@ -462,9 +460,10 @@ def report() -> dict[str, float]:
     for key, name in (("n_clusters_sct", "SCT"), ("n_clusters_std", "LogNormalize")):
         if key in verdicts:
             seen[f"{name} clusters, truecell - R"] = pa[key] - ra[key]
-    if "residual_variance_sum" in verdicts:
-        a, b = pa["residual_variance_sum"], ra["residual_variance_sum"]
-        seen["residual variance summed, relative difference"] = abs(a - b) / b
+    for key, name in (("corrected_counts_sum", "sum of the corrected counts"),
+                      ("corrected_counts_nonzero", "corrected counts above 0")):
+        if key in verdicts:
+            seen[f"{name}, truecell - R"] = pa[key] - ra[key]
     return seen
 
 
