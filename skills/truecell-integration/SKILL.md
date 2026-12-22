@@ -201,7 +201,10 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
   NA`). `layer=` is deprecated and ignored.
 - `refdata` is a metadata column name on the reference, or an array/Series
   aligned to its cells. Pass `refdata_features=` and an expression matrix to
-  **impute** reference expression onto the query instead of labels.
+  **impute** reference expression onto the query instead of labels. The matrix is
+  features × reference cells, in the reference's cell order; a `DataFrame` with the
+  cells as column names is matched by name. Another width, or other names, raises
+  `ValueError`.
 - `transfer_data` returns a DataFrame — assign the columns you want yourself.
 - `map_query` needs the reference to carry a fitted UMAP model
   (`run_umap` on the reference, before mapping).
@@ -248,6 +251,7 @@ biology; cell-type ARI alone is maximised by not integrating at all.
 |---|---|
 | Integration "does nothing" | Downstream `find_neighbors` / `run_umap` still on `reduction="pca"`. |
 | `TypeError` / missing batch | `group_by=` omitted — required for all three `integrate_layers` methods. |
+| `< 2 levels; nothing to integrate` | Every cell is in one batch of `group_by`. All three methods stop, as Seurat's do. |
 | Anchor finding crashes or is empty | No shared variable features, or `scale=False` with objects scaled on different genes (the warning names the features each pair leaves out). |
 | Cell types merge that shouldn't | CCA over-correcting; try `rpca`, or reduce `k_anchor`. |
 | Query cells confidently mislabelled | A type missing from the reference. Check `prediction.score.max`. |

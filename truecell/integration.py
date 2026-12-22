@@ -145,7 +145,8 @@ def integrate_layers(
     new_reduction  : storage key for the integrated reduction
                      (defaults to '{method}')
     group_by       : batch column identifying the layers/batches to integrate
-                     (required for every method)
+                     (required for every method). It must hold at least two
+                     batches, or ``ValueError`` is raised, as in Seurat.
     assay          : assay to integrate (default: the active assay). As in
                      ``IntegrateLayers(assay = ...)``, CCA and RPCA find their
                      anchors in this assay, whichever assay is active; the
@@ -166,6 +167,7 @@ def integrate_layers(
     if method in ("harmony", "harmonyintegration"):
         if group_by is None:
             raise ValueError("method='harmony' requires group_by (batch column).")
+        _check_two_batches(seurat, group_by, orig_reduction)
         run_harmony(
             seurat,
             group_by=group_by,
@@ -179,6 +181,7 @@ def integrate_layers(
             raise ValueError(
                 f"method={method!r} requires group_by (batch column)."
             )
+        _check_two_batches(seurat, group_by, orig_reduction)
         reduction = "rpca" if method.startswith("rpca") else "cca"
         _integrate_anchor_reduction(
             seurat,
@@ -194,6 +197,21 @@ def integrate_layers(
             f"Unknown integration method {method!r}. "
             "Supported: 'harmony', 'cca', 'rpca'."
         )
+
+
+def _check_two_batches(seurat, group_by: str | list[str], reduction: str) -> None:
+    """Stop when ``group_by`` puts every cell in one batch, as ``IntegrateLayers`` does
+    for every method. Only the cells of ``reduction``, the one corrected, count. Of
+    several columns, Harmony's covariates, one must vary."""
+    columns = [group_by] if isinstance(group_by, str) else list(group_by)
+    missing = [c for c in columns if c not in seurat.meta_data.columns]
+    if missing:
+        raise KeyError(f"group_by column(s) {missing} not found in meta_data.")
+    batches = seurat.meta_data[columns]
+    if reduction in seurat.reductions:
+        batches = batches[batches.index.isin(seurat.reductions[reduction].cells())]
+    if len(batches.dropna(how="all").drop_duplicates()) < 2:
+        raise ValueError(f"group_by={group_by!r} has < 2 levels; nothing to integrate.")
 
 
 def _integrate_anchor_reduction(
@@ -252,8 +270,6 @@ def _integrate_anchor_reduction(
         column = group_by[0]
     else:
         column = group_by
-    if column not in seurat.meta_data.columns:
-        raise KeyError(f"group_by column {column!r} not found in meta_data.")
 
     if orig_reduction not in seurat.reductions:
         raise KeyError(
@@ -273,10 +289,6 @@ def _integrate_anchor_reduction(
     kwargs.setdefault("k_filter", None)
 
     groups = list(pd.unique(seurat.meta_data[column]))
-    if len(groups) < 2:
-        raise ValueError(
-            f"group_by={column!r} has < 2 levels; nothing to integrate."
-        )
 
     # IntegrateLayers hands `object[[assay]]` to the method (the default assay
     # when `assay` is NULL), so the anchors come from the assay named. Each

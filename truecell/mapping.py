@@ -320,7 +320,8 @@ def map_query(
                           ``query.reductions``.
     reduction_key       : prefix for the projected dimension names.
     k_weight, sd_weight : anchor weighting, for the transfer and the correction.
-    refdata_features    : row names for imputation output (2-D ``refdata``).
+    refdata_features    : row names for imputation output (2-D ``refdata``); by
+                          default a ``DataFrame``'s own.
     layer               : no longer used; passing it gives a ``FutureWarning``.
     new_reduction_name  : storage key for the corrected projection (default
                           ``"ref." + reference_reduction``). Not used with cca
