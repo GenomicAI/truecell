@@ -296,6 +296,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: an empty `subset` raises, and a missing identity stays missing
+  after one (#261).** Both now follow Seurat 6.0.1, checked in R on ten cells.
+  - `subset(idents=[])`, `subset(cells=[])`, `obj[[]]` and
+    `subset(cells=["c5"], idents="A")` when c5 is not an A returned an object
+    with no cells, which then failed later, in normalisation, PCA or a plot.
+    They now raise `ValueError("No cells found")`, as Seurat's `subset` stops.
+    The internal callers (markers, plotting, mixscape, integration,
+    `split_object`, sketch, diet) never ask for an empty subset on valid input.
+  - A cell with no identity came out of a subset with a real `"nan"` level, so
+    `which_cells("nan")` raised on the object but selected cells after any
+    subset of it. The identity now stays missing, as `NA` stays `NA` in R,
+    where `WhichCells(idents = NA)` stops.
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected
