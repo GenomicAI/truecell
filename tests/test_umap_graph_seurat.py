@@ -65,11 +65,25 @@ def _seurats_call(g, n_epochs, seed=42, min_dist=0.3, metric="cosine"):
     return emb - emb.mean(axis=0)
 
 
+def _seurats_layout(g, n_epochs):
+    """The call's layout, if it has one.
+
+    With SciPy 1.13 (the oldest supported) the spectral start of an asymmetric graph
+    mostly differs when the same call is made twice, whatever the seed: ``eigsh`` is
+    for symmetric matrices. SciPy 1.18 repeats it. Without a layout that repeats
+    there is nothing to compare with.
+    """
+    want = _seurats_call(g, n_epochs)
+    if np.abs(_seurats_call(g, n_epochs) - want).max() > 1e-6:
+        pytest.skip("umap-learn's own call does not repeat with this SciPy")
+    return want
+
+
 @pytest.mark.parametrize("graph", ["RNA_snn", "RNA_nn"])
 def test_zero_epochs_is_seurats_layout(obj, graph):
     tc.run_umap(obj, graph=graph, n_epochs=0)
     np.testing.assert_allclose(obj.reductions["umap"].cell_embeddings,
-                               _seurats_call(obj.graphs[graph].toarray(), 0),
+                               _seurats_layout(obj.graphs[graph].toarray(), 0),
                                rtol=0, atol=1e-6)
 
 
@@ -78,7 +92,7 @@ def test_the_default_is_seurats_call_optimised_for_200_epochs(obj, graph):
     """The asymmetric RNA_nn is laid out as given, not as max(G, Gᵀ)."""
     tc.run_umap(obj, graph=graph)
     np.testing.assert_allclose(obj.reductions["umap"].cell_embeddings,
-                               _seurats_call(obj.graphs[graph].toarray(), 200),
+                               _seurats_layout(obj.graphs[graph].toarray(), 200),
                                rtol=0, atol=1e-6)
 
 
