@@ -296,6 +296,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `hto_demux` uses `init` as given and stops where Seurat's
+  `HTODemux` stops** (#247). It capped `init` at the number of cells and ran:
+  six cells with `init=6` or `init=10` gave six singlets. Seurat 6.0.1 clusters
+  with exactly `init` centres. Now, as in R:
+  - `kmeans` stops when `init` is above the number of distinct cells ("more
+    cluster centers than distinct data points") or, for `init > 1`, not below
+    the number of cells ("number of cluster centres must lie between 1 and
+    nrow(x)").
+  - `clara` stops when `init` is above the number of cells less one, as before,
+    now with R's message.
+  - Either stops when a hashtag's background cluster holds one cell ("data must
+    be a numeric vector of length greater than 1", from fitdistrplus); truecell
+    fitted it. Six cells with `init=4` or `5` now stop with either `kfunc`.
+  - `init=1` runs, every cell then being the background, where truecell refused
+    it ("Too few cells to cluster"). Six cells give six negatives, as in R.
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected

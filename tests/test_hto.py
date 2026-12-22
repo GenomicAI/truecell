@@ -487,3 +487,75 @@ def test_a_background_with_no_counts_stops_rather_than_cutting_at_zero(kfunc):
     obj.get_assay("HTO").set_layer_data("data", sp.csc_matrix(_clr_normalize(counts + 1, margin=1)))
     with pytest.raises(ValueError, match="background cluster for hashtag .* has no counts"):
         hto_demux(obj, assay="HTO", kfunc=kfunc, normalize=False, verbose=False)
+
+
+# ----------------------------------------------------------------------
+# init larger than the cells allow (#247)
+# ----------------------------------------------------------------------
+# truecell capped init at the number of cells and ran; Seurat 6.0.1 clusters
+# with exactly init centres and stops. Every expectation below is what
+#   o <- CreateSeuratObject(CreateAssay5Object(counts = <matrix>), assay = "HTO")
+#   o <- NormalizeData(o, assay = "HTO", normalization.method = "CLR", margin = 1)
+#   HTODemux(o, kfunc = <kfunc>, init = <init>)
+# gives in Seurat 6.0.1 (R 4.6.1) for the six-cell matrices below.
+
+_SIX = np.array([[150, 140, 160, 3, 2, 4], [2, 3, 1, 155, 145, 150]], dtype=float)
+_SIX_TWO_DISTINCT = np.array([[150, 150, 150, 3, 3, 3], [2, 2, 2, 155, 155, 155]], dtype=float)
+
+
+def _six_cells(counts):
+    obj = create_truecell_object(sp.csc_matrix(counts), feature_names=["T1", "T2"],
+                                 cell_names=[f"c{i}" for i in range(1, 7)], assay="HTO")
+    normalize_data(obj, normalization_method="CLR", margin=1)
+    return obj
+
+
+@pytest.mark.parametrize("counts, init, r_error", [
+    # kmeans(nstart = 100) draws its starting centres from the distinct cells.
+    (_SIX, 10, "more cluster centers than distinct data points"),
+    (_SIX_TWO_DISTINCT, 3, "more cluster centers than distinct data points"),
+    # Hartigan-Wong then needs init < number of cells.
+    (_SIX, 6, r"number of cluster centres must lie between 1 and nrow\(x\)"),
+    # Enough cells to cluster, but one tag's background is a single cell.
+    (_SIX, 5, "data must be a numeric vector of length greater than 1"),
+    (_SIX, 4, "data must be a numeric vector of length greater than 1"),
+])
+def test_kmeans_init_beyond_the_cells_stops_as_seurat_does(counts, init, r_error):
+    """truecell gave 6 Singlet for each of these; Seurat 6.0.1 stops with r_error."""
+    with pytest.raises(ValueError, match=r_error):
+        hto_demux(_six_cells(counts), kfunc="kmeans", init=init)
+
+
+@pytest.mark.parametrize("init, r_error", [
+    (6, "The number of cluster should be at least 1 and at most n-1"),
+    (5, "data must be a numeric vector of length greater than 1"),
+    (4, "data must be a numeric vector of length greater than 1"),
+])
+def test_clara_init_beyond_the_cells_stops_as_seurat_does(init, r_error):
+    """clara with init=5 or 4 on six cells leaves a one-cell background, which
+    truecell fitted and Seurat 6.0.1 refuses in fitdistrplus."""
+    with pytest.raises(ValueError, match=r_error):
+        hto_demux(_six_cells(_SIX), kfunc="clara", init=init)
+
+
+@pytest.mark.parametrize("kfunc", ["kmeans", "clara"])
+@pytest.mark.parametrize("init, calls", [(1, {"Negative": 6}), (2, {"Singlet": 6}),
+                                         (3, {"Singlet": 6})])
+def test_init_the_cells_allow_runs_as_seurat_does(kfunc, init, calls):
+    """Seurat 6.0.1 runs these: one cluster makes every cell the background, so
+    nothing clears the cutoff (6 Negative); two or three give 6 Singlet.
+    truecell refused init=1 ("Too few cells to cluster")."""
+    obj = hto_demux(_six_cells(_SIX), kfunc=kfunc, init=init)
+    assert obj.meta_data["HTO_classification.global"].value_counts().to_dict() == calls
+    assert obj.misc["hto_demux"]["HTO"]["ncenters"] == init
+
+
+def test_kmeans_init_matching_the_distinct_cells_runs():
+    """Two distinct cells (each three times) take init=2; Seurat 6.0.1 gives 6 Singlet."""
+    obj = hto_demux(_six_cells(_SIX_TWO_DISTINCT), kfunc="kmeans", init=2)
+    assert obj.meta_data["HTO_classification.global"].value_counts().to_dict() == {"Singlet": 6}
+
+
+def test_init_below_one_is_refused():
+    with pytest.raises(ValueError, match="init must be at least 1"):
+        hto_demux(_six_cells(_SIX), init=0)
