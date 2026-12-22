@@ -912,6 +912,23 @@ class Assay5(StdAssay):
 # Factory
 # ------------------------------------------------------------------
 
+def stop_if_empty(shape, given, min_cells: int, min_features: int) -> None:
+    """Raise when no gene or no cell is left, as Seurat's constructors stop.
+
+    ``shape`` and ``given`` are (genes, cells) after and before the filters.
+    """
+    if shape[0] and shape[1]:
+        return
+    kind, n = ("cells", given[1]) if not shape[1] else ("genes", given[0])
+    if not n:
+        raise ValueError(f"The matrix has no {kind}; an object needs at least one.")
+    rule = (f"min_features={min_features} keeps none of the {n} cells"
+            if kind == "cells" else
+            f"min_cells={min_cells} keeps none of the {n} genes"
+            + (f" in the cells min_features={min_features} keeps" if min_features > 0 else ""))
+    raise ValueError(f"No {kind} left: {rule}. Lower the threshold.")
+
+
 def create_assay5_object(
     counts=None,
     data=None,
@@ -976,6 +993,8 @@ def create_assay5_object(
         keep_feat = np.where(detected_per_feat >= min_cells)[0]
         mat = mat[keep_feat, :]
         feature_names = [feature_names[i] for i in keep_feat]
+
+    stop_if_empty(mat.shape, (n_features, n_cells), min_cells, min_features)
 
     layer_name = "counts" if counts is not None else "data"
     return Assay5(

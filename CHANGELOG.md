@@ -358,6 +358,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `create_truecell_object` stops when nothing is left, and never adds a
+  column of missing values for metadata that names no cell** (#252), checked against
+  Seurat 6.0.1 (`tests/data/make_create_object_rules_reference.R`).
+  - Thresholds that leave no gene or no cell raise a `ValueError` that names the
+    threshold; the object came back with 0 genes. An empty matrix raises too, and so
+    does `create_assay5_object`. `create_assay_object` still returns an empty v3
+    assay, as `CreateAssayObject` does. One gene or one cell left is kept, where
+    Seurat fails on it.
+  - `meta_data` whose index matches no cell is left out with a warning. Seurat does the
+    same for one column, but adds two or more by position, without a word, when there
+    are as many rows as cells. truecell does not, as cells could get each other's values.
+  - `meta_data` for some of the cells keeps the other cells' values in a column the
+    object already has (`orig.ident`, `nCount_RNA`), as Seurat does; it blanked them.
+  - `create_assay_object(data=...)` keeps every cell and gene, with Seurat's warning
+    "No filtering performed if passing to data rather than counts"; it applied
+    `min_cells` and `min_features`. `create_assay5_object(data=...)` still filters, as
+    `CreateAssay5Object` does.
 - **`rename_cells` renames in Seurat's other ways, and its copy is independent**
   (#240), checked against SeuratObject 5.4.0's `RenameCells`.
   - `rename_cells(add_cell_id="P")` prefixes every name (`P_c1`), and a mapping

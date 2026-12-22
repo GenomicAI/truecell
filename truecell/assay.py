@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from typing import Optional, Union
 
 import numpy as np
@@ -455,7 +456,12 @@ def create_assay_object(
     cell_names: Optional[list[str]] = None,
     key: str = "rna_",
 ) -> Assay:
-    """Create an Assay, optionally filtering by min_cells / min_features."""
+    """Create an Assay, optionally filtering by min_cells / min_features.
+
+    The thresholds apply to ``counts`` only: with ``data`` alone every cell and
+    gene is kept, with a warning, as Seurat's ``CreateAssayObject(data=)`` does.
+    (``create_assay5_object`` filters ``data`` too, as ``CreateAssay5Object``.)
+    """
     matrix = counts if counts is not None else data
 
     if matrix is None:
@@ -477,6 +483,11 @@ def create_assay_object(
         feature_names = sanitize_feature_names(feature_names)
     if cell_names is None:
         cell_names = [f"cell_{i}" for i in range(n_cells)]
+
+    if counts is None and (min_cells != 0 or min_features != 0):
+        warnings.warn("No filtering performed if passing to data rather than counts",
+                      UserWarning, stacklevel=2)
+        min_cells = min_features = 0
 
     # Cells first, by min_features, then features by min_cells over the cells
     # that are left, in Seurat's order. Both count entries > 0, as

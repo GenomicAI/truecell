@@ -12,7 +12,7 @@ from packaging.version import Version
 
 from ._utils import detached, names_from_mapping
 from .assay import Assay, create_assay_object
-from .assay5 import Assay5, create_assay5_object
+from .assay5 import Assay5, create_assay5_object, stop_if_empty
 from .command import TruecellCommand
 from .dimreduc import DimReduc
 from .graph import Graph
@@ -966,11 +966,21 @@ def create_truecell_object(
                    greater than zero, so a zero stored in a sparse matrix or
                    a negative entry is not detected; for counts on disk (a
                    ``LazyMatrix``, a BPCells matrix in R), stored entries, as
-                   BPCells counts them
+                   BPCells counts them. Thresholds that leave no gene or no
+                   cell raise a ``ValueError``, as Seurat stops. One gene or
+                   one cell left is kept, where Seurat 6.0.1 fails
     project      : project name
     feature_names: optional list of feature (gene) names
     cell_names   : optional list of cell barcodes
-    meta_data    : optional per-cell metadata DataFrame
+    meta_data    : optional per-cell metadata DataFrame, matched to the cells by
+                   its index. A cell it does not name gets a missing value in a
+                   new column and keeps its value in one the object already has
+                   (``orig.ident``, ``nCount_RNA``), as in Seurat. One that
+                   names no cell is left out with a warning. Seurat does that
+                   too, except that a data frame of two or more columns and as
+                   many rows as cells is added by position without a word;
+                   truecell never matches by position here, as the values could
+                   go to the wrong cells
     use_v5       : if True, create Assay5 (v5); else Assay (v3). Counts on
                    disk (a ``LazyMatrix``) always give an Assay5, with a
                    ``UserWarning`` when ``use_v5=False``, as Seurat builds a
@@ -1041,6 +1051,10 @@ def create_truecell_object(
         )
         cells = v3._cell_names
         assay_obj = v3
+        # CreateAssayObject returns an empty v3 assay, and CreateSeuratObject
+        # then stops on it.
+        stop_if_empty((len(v3.features()), len(cells)), np.shape(counts),
+                      min_cells, min_features)
 
     # Build metadata. Both assay classes define `calc_n`, so the
     # `hasattr(assay_obj, "calc_n")` fallback that used to stand here was
@@ -1062,10 +1076,7 @@ def create_truecell_object(
     base_meta.insert(0, "orig.ident", idents.copy())
 
     if meta_data is not None:
-        # Align user-supplied metadata to filtered cells
-        supplied = meta_data.reindex(cells)
-        for col in supplied.columns:
-            base_meta[col] = supplied[col].values
+        _add_supplied_meta(base_meta, meta_data)
 
     # The identities stay those from the names even when meta_data brings its
     # own orig.ident column, as in Seurat (AddMetaData runs after Idents<-).
@@ -1079,6 +1090,31 @@ def create_truecell_object(
         project_name=project,
     )
     return obj
+
+
+def _add_supplied_meta(base_meta: pd.DataFrame, meta_data: pd.DataFrame) -> None:
+    """Add ``create_truecell_object``'s ``meta_data`` to ``base_meta``, by cell name."""
+    if not len(meta_data.columns):
+        return
+    named = base_meta.index.isin(meta_data.index)
+    if not named.any():
+        warnings.warn(
+            f"No cell overlap between new meta data and the object, so "
+            f"{', '.join(map(repr, meta_data.columns[:5]))}"
+            f"{', ...' if len(meta_data.columns) > 5 else ''} not added: none of the "
+            f"{len(meta_data)} index entries is a cell name (e.g. "
+            f"{list(meta_data.index[:3])}). Index meta_data by cell name.",
+            UserWarning, stacklevel=3)
+        return
+    supplied = meta_data.reindex(base_meta.index)
+    for col in supplied.columns:
+        if col in base_meta.columns and not named.all():
+            # `[[<-` writes the named cells into the existing column.
+            values = base_meta[col].astype(object)
+            values[named] = supplied[col].astype(object).to_numpy()[named]
+            base_meta[col] = values.infer_objects()
+        else:
+            base_meta[col] = supplied[col].values
 
 
 def _r_strsplit(string: str, pattern: str) -> list[str]:
