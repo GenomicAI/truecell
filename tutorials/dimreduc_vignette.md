@@ -30,12 +30,12 @@ are shown side by side.
 
 ## Headline
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | Metric | Seurat 5.5.1 | Seurat 6.0.1 | Band |
 |---|---|---|---|
-| **PCs kept** (run before the drop-off) | **truecell 13 · R 14** | **truecell 13 · R 14** | \|Δ\| ≤ **5** |
-| PCs significant at α = 0.05 | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | ≥ **0.70** |
+| **PCs kept** (run before the drop-off) | **truecell 14 · R 14** | **truecell 14 · R 14** | Δ = **0** |
+| PCs significant at α = 0.05 | 1-14 + 19 in both (Jaccard **1.00**) | 1-14 + 19 in both (Jaccard **1.00**) | = **1** |
 | PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | through PC **20** of 20, min \|r\| **1.0000** | through ≥ PC **14**; median \|r\| ≥ **0.999999** |
 | ICA, matched \|Pearson r\| over 20 components | **1.0000**, every pair, in R's order¹ | **1.0000**, every pair, in R's order¹ | mean and lowest \|r\| ≥ **0.999999**; largest difference ≤ **1e-6** |
 | t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.482** | truecell **0.477** · R **0.481** | \|Δ\| ≤ **0.02** |
@@ -52,11 +52,10 @@ agree because both take the same steps. With `FastICA`'s own defaults, before
 #270, the mean was 0.9997 and the worst pair 0.9984.
 
 The **Band** column is the range each number has to fall in: the tutorial's run
-after the R script checks every row and exits non-zero outside it. The numbers a seed
-moves (the PCs kept, the PCs significant and both t-SNE rows) have ranges from a sweep
-of seeds, 60 of each tool for the cutoff; PCA and ICA have no seed in them and get no
-room beyond rounding. Two more bands hold the p-values of the 2,000 features (Spearman
-≥ 0.98 on every PC) and how much was compared: 2,700 cells, 20 PCs, 2,000 features and
+after the R script checks every row and exits non-zero outside it. JackStraw's
+permutations are R's (#407), and PCA and ICA have no seed in them, so these get no room
+beyond rounding. The t-SNE rows have a range, and so does the number of PCs that match in order. Two more bands hold the p-values of
+the 2,000 features (Spearman ≥ 0.99999 on every PC) and how much was compared: 2,700 cells, 20 PCs, 2,000 features and
 20 components. The reason for each is in `BANDS` in `pbmc3k_dimreduc_tutorial.py`.
 
 ---
@@ -172,7 +171,7 @@ js = jack_straw(obj, dims=20, num_replicate=100)
 scores = score_jackstraw(obj, dims=20)
 
 significant_dims(scores, alpha=0.05)
-#> array([ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 15, 20])
+#> array([ 1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 19])
 ```
 
 </td>
@@ -183,25 +182,22 @@ The R columns are the same under Seurat 5.5.1 and 6.0.1:
 
 | PC | truecell score | R score | truecell features ≤ 1e-5 | R features ≤ 1e-5 |
 |---:|---:|---:|---:|---:|
-| 1 | 9.8e-185 | 4.0e-136 | 696 | 536 |
-| 5 | 2.7e-106 | 4.3e-124 | 430 | 494 |
-| 9 | 7.1e-11 | 2.1e-05 | 44 | 20 |
-| 13 | 4.4e-03 | 5.0e-04 | 10 | 14 |
-| **14** | **0.248** | **8.6e-04** | 3 | 13 |
-| 15 | 7.6e-03 | 0.133 | 9 | 4 |
-| 16 | 0.133 | 0.073 | 4 | 5 |
+| 1 | 4.0e-136 | 4.0e-136 | 536 | 536 |
+| 5 | 4.3e-124 | 4.3e-124 | 494 | 494 |
+| 9 | 2.1e-05 | 2.1e-05 | 20 | 20 |
+| 13 | 5.0e-04 | 5.0e-04 | 14 | 14 |
+| **14** | **8.6e-04** | **8.6e-04** | 13 | 13 |
+| 15 | 0.133 | 0.133 | 4 | 4 |
+| 16 | 0.073 | 0.073 | 5 | 5 |
 | 17 | 1.000 | 1.000 | 1 | 1 |
-| 19 | 1.000 | 0.013 | 0 | 8 |
-| 20 | 0.023 | 0.479 | 7 | 2 |
+| 19 | 0.013 | 0.013 | 8 | 8 |
+| 20 | 0.479 | 0.479 | 2 | 2 |
 
-Both tools fall off the same cliff around PC 14-15. At the tutorial's own seed
-(42) truecell's PC 14 draws only 3 features past the null maximum and scores
-0.248, so it keeps **13** where R keeps 14. That single-PC gap is the seed
-scatter measured below, and it is asserted rather than described. R's 14 is one
-draw too: offset R's seeds and PC 14 scores 0.023 at the median. Past the cliff
-each tool has stray PCs that clear alpha on their own (truecell's 15 and 20, R's
-19). They are noise-tail draws, which is why the significant-set Jaccard is
-banded loosely.
+All 20 scores agree to 2e-13 of their value, and 38,417 of the 40,000 per-feature
+p-values are the same. The rest are on PCs 17-20 and differ by at most 0.002, where R's
+`irlba` stops short of the exact SVD. Both tools fall off the cliff after PC 14, and both
+have the same stray PC past it, 19: a noise-tail draw, which is why the number to act on
+is the run before the first drop-off.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -211,25 +207,24 @@ banded loosely.
 </tr>
 </table>
 
-The `features ≤ 1e-5` column is the like-for-like one: it is computed the same
-way from either tool's per-feature p-value matrix, so it separates a difference
-in the *null* (these counts move) from a difference in the *aggregation* (only
-the scores move). That distinction is what located both defects.
+The `features ≤ 1e-5` column is computed the same way from either tool's per-feature
+p-value matrix, so it separates a difference in the *null* from a difference in the
+*aggregation*, which moves only the scores. That distinction is what located the first
+two defects below.
 
 ![features below threshold, per PC](figures_dimreduc/py_02_nsig_compare.png)
 
-### The residual is permutation scatter
+### What the draw is worth
 
 R's `JackRandom` seeds each replicate from its loop index, so `JackStraw` in R is
 **deterministic** — verified here: `set.seed(1)` and `set.seed(999)` give
-byte-identical scores. Truecell seeds from its `seed` argument instead, so its
-answer moves a little from run to run.
+byte-identical scores. truecell's default, `seed=0`, uses those same seeds (#407);
+another `seed` offsets them.
 
-That makes R's reference **one draw**, not R's answer, and comparing a
-distribution against one draw cannot tell scatter from a defect. So R was swept
-too. Its internals were called directly, with replicate *x* seeded from
-*x* + 1000*k* for *k* = 1..60 (*k* = 0 reproduces the reference exactly). Same
-object, `dims = 20`, `num.replicate = 100`:
+So R's answer is one draw of many. Until #407 truecell drew with NumPy's generator, and
+the two were compared over seeds: R's internals were called directly, with replicate *x*
+seeded from *x* + 1000*k* for *k* = 1..60 (*k* = 0 reproduces the reference exactly), and
+truecell run at 60 seeds of its own. Same object, `dims = 20`, `num.replicate = 100`:
 
 | PCs kept | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
 |---|---|---|---|---|---|---|---|
@@ -244,20 +239,9 @@ fix they did not. Truecell's mode was 13 against R's 15 (p = 1e-8), and PCs
 on PC 14: 5.3 against R's 9.3 on average)
 ([finding 3](#3-the-null-was-refit-with-a-different-pca)).
 
-`BANDS["jackstraw_keep_gap"]` asserts how far one run may sit from R's reference
-draw: `|truecell − R| ≤ 5`. Both sweeps reach 4 (their runs at 10), and the band
-adds one PC of margin. The tutorial exits non-zero if the band is exceeded. Note
-what the band could *not* do: before the fix the gap also peaked at 4. A
-one-run band against a one-draw reference only bounds scatter, and the defect
-showed up only when the two distributions were compared. The guard for it is a
-unit test on the refit.
-
-The PCs where the significance *calls* differ are all after the drop-off. R's own
-significant set on the reference is 1–14 plus stray 19, which is why the
-Jaccard band (`≥ 0.70`; measured 0.765 worst and 0.875 median, identical for
-truecell and for R's own offset seeds) sits lower than the cutoff band is tight:
-that number moves with R's noise tail as well as truecell's, and the cutoff is
-the thing an analyst acts on.
+Read the table as the uncertainty of the cutoff itself: with other permutations the same
+data keep 10 to 16 PCs, most often 15, in either tool. A run of `jack_straw` at a few
+seeds shows it for your own data.
 
 ---
 

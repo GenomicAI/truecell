@@ -103,8 +103,8 @@ approximate, search). An SCTransform sketch or full object is refused, and
   knob; the default is fine unless leverage looks degenerate.
 
 Measured against Seurat: exact-regime Spearman **1.000000**; projected label
-accuracy 0.8985 in truecell and 0.9070 in Seurat 6.0.1, each from its own
-sketch (the draws differ), and 0.9067 in both from Seurat's sketch.
+accuracy 0.9067 in truecell and 0.9070 in Seurat 6.0.1. Both sample the same cells
+at the same seed; the 0.0003 is Seurat's approximate neighbour search.
 
 **Cautionary note from this feature's own history.** `project_data` scored
 *above* Seurat while it was broken. A divergence that flatters the port is a

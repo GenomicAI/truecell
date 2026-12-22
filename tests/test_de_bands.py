@@ -52,7 +52,7 @@ def _clean_table() -> pd.DataFrame:
          for k, v in rows.items()]).set_index("test")
     table["n_python"] = 13714
     table["n_compared"] = pd.Series({
-        "wilcox": 13714, "t": 13268, "bimod": 13709, "LR": 13711, "negbinom": 11357,
+        "wilcox": 13714, "t": 13268, "bimod": 13712, "LR": 13714, "negbinom": 11357,
         "poisson": 11357, "roc": 13714, "mast": 13714, "deseq2": 13108})
     table["p_log10_slope"] = pd.Series({"deseq2": 0.99935})
     table["p_median_log10_ratio"] = pd.Series({"deseq2": 0.0012})

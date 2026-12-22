@@ -8,9 +8,8 @@
 # report_concordance() reads — the references for truecell.cell_cycle_scoring /
 # add_module_score. Also writes the R-side figures.
 #
-# Both AddModuleScore and CellCycleScoring sample control genes at random, and
-# R's RNG is not NumPy's, so the per-cell SCORES are not expected to be identical
-# across tools — only to correlate tightly, with the discrete Phase concordant.
+# Both AddModuleScore and CellCycleScoring sample control genes at random. truecell
+# draws with R's generator and Seurat's seed (#407), so the scores agree to rounding.
 # The S / G2M lists start from Seurat's own cc.genes.updated.2019, kept to the
 # genes this assay has, and the script stops unless they are exactly the lists
 # the Python run resolved from truecell's CC_GENES (figures_cellcycle/*.txt):
@@ -91,14 +90,11 @@ obj <- AddModuleScore(obj, features = list(ifn_genes), name = "IFN.Response",
 # AddModuleScore appends the program index to `name`; a single program -> "...1".
 ifn_col <- if ("IFN.Response1" %in% colnames(obj[[]])) "IFN.Response1" else "IFN.Response"
 
-# ---- 2b. The same function with the RNG taken out of it ----------------------
+# ---- 2b. The same function with no draw in it -------------------------------
 #
-# Every comparison above is correlation-based, and has to be: AddModuleScore
-# picks its control genes with `sample()`, R's RNG is not NumPy's, so the two
-# tools cannot produce the same score for the same cell. Pearson 0.998 is a real
-# result but it is the *RNG-limited* one — it cannot distinguish a faithful port
-# from one whose binning is subtly wrong, because binning error and sampling
-# noise both land in the same residual.
+# AddModuleScore picks its control genes with `sample()`. While truecell drew its own
+# with NumPy (until #407), the comparisons above could not tell a faithful port from
+# one whose binning is subtly wrong. This one has no draw to blame.
 #
 # `nbin = 1` puts every gene in one bin, and `ctrl` equal to the pool size then
 # draws the entire bin. `sample(n, n)` is a permutation, so the control *set* is

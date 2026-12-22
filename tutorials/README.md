@@ -58,18 +58,18 @@ Tutorials 6 to 13 run the analysis and compare it with R's saved output in one g
 
 | # | Tutorial | Dataset | Key Concepts | Seurat 5.5.1 | Seurat 6.0.1 | Complexity |
 |---|----------|---------|--------------|--------------|--------------|-----------|
-| 1 | [PBMC 3k — Guided Clustering](pbmc3k_tutorial.md) | 3,000 PBMCs · 10x Genomics (2016) | QC · Normalization · HVG/VST · PCA · Louvain · UMAP · Markers. **Compared end to end**, both sides running their own pipeline from the same 10x bytes | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9); markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9); markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | Beginner |
+| 1 | [PBMC 3k — Guided Clustering](pbmc3k_tutorial.md) | 3,000 PBMCs · 10x Genomics (2016) | QC · Normalization · HVG/VST · PCA · Louvain · UMAP · Markers. **Compared end to end**, both sides running their own pipeline from the same 10x bytes | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9), and **1.000** on Seurat's own variable features; markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9), and **1.000** on Seurat's own variable features; markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | Beginner |
 | 2 | [PBMC 8k — Advanced Subclustering](advanced_pbmc8k_subclustering.md) | 8,400 PBMCs · GRCh38 · 10x Genomics | All of Tutorial 1 + subclustering, hierarchical cell-type gating, T/NK annotation. **Both stages compared by barcode**: both stages match Seurat cell for cell | same 7,475 cells after QC; global clusters **ARI 1.0000**, global PC stdev 4.6e-14; T/NK compartment **Jaccard 1.0000** (all 4,635 cells); subclusters **ARI 1.0000** | same 7,475 cells after QC; global clusters **ARI 1.0000**, global PC stdev 9.1e-14; T/NK compartment **Jaccard 1.0000** (all 4,635 cells); subclusters **ARI 1.0000** | Intermediate |
-| 3 | [CBMC CITE-seq — Multimodal](multimodal_citeseq.md) | 8,600 CBMCs · RNA + 13 surface proteins | Multi-assay objects · CLR normalization · Protein feature plots · RNA-protein comparison · WNN joint clustering. **Compared per protein and per cell**. Settled the long-open progenitor question — it was a labelling difference, not a WNN one | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | Advanced |
+| 3 | [CBMC CITE-seq — Multimodal](multimodal_citeseq.md) | 8,600 CBMCs · RNA + 13 surface proteins | Multi-assay objects · CLR normalization · Protein feature plots · RNA-protein comparison · WNN joint clustering. **Compared per protein and per cell**. Settled the long-open progenitor question — it was a labelling difference, not a WNN one | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**, and **100 %** with exact neighbours and Seurat's variable genes; 21 v 21 WNN and 16 v 16 RNA clusters | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**, and **100 %** with exact neighbours and Seurat's variable genes; 21 v 21 WNN and 16 v 16 RNA clusters | Advanced |
 | 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes | `detection_rate`/`gmean` to 5.0e-16 · 4.6e-14; theta to 4.5e-11 and intercept to 6.5e-14 relative; the 3,848 non-overdispersed genes the same set; residual variance to 9.8e-12; 3,000/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | `detection_rate`/`gmean` to 5.0e-16 · 4.6e-14; theta to 4.5e-11 and intercept to 6.5e-14 relative; the 3,848 non-overdispersed genes the same set; residual variance to 9.8e-12; 3,000/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | Advanced |
 | 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters 19 v 20, niches ARI 0.9991 (stochastic) | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters 19 v 20, niches ARI 0.9991 (stochastic) | Spatial |
 | 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | Advanced |
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` | Mixscape calls **100 %** per cell; LDA 99.99 % (2 cells, where Seurat 5.5.1 and 6.0.1 themselves differ); KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Mixscape calls **100 %** per cell; LDA **100 %**; KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Advanced |
-| 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch, and now that `find_clusters` runs Seurat's own optimiser RPCA's clusters include that split | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.990, CCA **0.992** / 0.991, RPCA **0.914** / 0.917; cluster ARI with Seurat 0.9755 · 0.9128 · 0.9457 (Harmony · CCA · RPCA) | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.991, CCA **0.992** / 0.991, RPCA **0.914** / 0.916; cluster ARI with Seurat 0.9744 · 0.9065 · 0.9486 (Harmony · CCA · RPCA) | Advanced |
+| 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch, and now that `find_clusters` runs Seurat's own optimiser RPCA's clusters include that split | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.990, CCA **0.992** / 0.991, RPCA **0.914** / 0.917; cluster ARI with Seurat 0.9755 · 0.9145 · 0.9419 (Harmony · CCA · RPCA); with exact neighbours CCA 0.988, RPCA 0.788 | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.991, CCA **0.992** / 0.991, RPCA **0.914** / 0.916; cluster ARI with Seurat 0.9744 · 0.9088 · 0.9484 (Harmony · CCA · RPCA); with exact neighbours CCA and RPCA **1.0000** | Advanced |
 | 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap`, with exact neighbours | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within 8e-2, 2,392 of 2,394 cells placed from the same 30 reference cells (the gap is Seurat 5.5.1 against 6.0.1) | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within **1.1e-7**, **2,394 of 2,394** cells placed from the same 30 reference cells | Advanced |
-| 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase | `Phase` **95.98 %** per-cell concordant; S / G2M / IFN scores Pearson 0.9973 / 0.9990 / 0.9995 | `Phase` **95.98 %** per-cell concordant; S / G2M / IFN scores Pearson 0.9973 / 0.9990 / 0.9995 | Advanced |
-| 11 | [Dimensional-Reduction Extras](dimreduc_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | PC significance (`JackStraw`/`ScoreJackStraw` ↔ `jack_straw`/`score_jackstraw`) · `RunICA` ↔ `run_ica` · `RunTSNE` ↔ `run_tsne` — **caught three JackStraw bugs, all fixed** (a too-tight null, the wrong aggregation test, and a null refit with a different PCA estimator) | JackStraw keeps truecell **13** · Seurat **14** PCs, inside the seed band \|Δ\| ≤ 5; ICA matched \|r\| **1.0000**; t-SNE 30-NN shared 0.890 | JackStraw keeps truecell **13** · Seurat **14** PCs, inside the seed band \|Δ\| ≤ 5; ICA matched \|r\| **1.0000**; t-SNE 30-NN shared 0.886 | Advanced |
-| 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer); a review later found a third, `project_data` scaling with the full data's own means and SDs, also fixed (#205) | exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; `project_data` **100 %** on R's sketch (93.7 % with each tool's own) | exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; `project_data` **100 %** on R's sketch (94.4 % with each tool's own) | Advanced |
+| 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase | `Phase` the same for **100 %** of cells; S / G2M / IFN scores Pearson **1.0000** | `Phase` the same for **100 %** of cells; S / G2M / IFN scores Pearson **1.0000** | Advanced |
+| 11 | [Dimensional-Reduction Extras](dimreduc_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | PC significance (`JackStraw`/`ScoreJackStraw` ↔ `jack_straw`/`score_jackstraw`) · `RunICA` ↔ `run_ica` · `RunTSNE` ↔ `run_tsne` — **caught three JackStraw bugs, all fixed** (a too-tight null, the wrong aggregation test, and a null refit with a different PCA estimator) | JackStraw keeps **14** PCs in both, all 20 scores to 2e-13; ICA matched \|r\| **1.0000**; t-SNE 30-NN shared 0.890 | JackStraw keeps **14** PCs in both, all 20 scores to 2e-13; ICA matched \|r\| **1.0000**; t-SNE 30-NN shared 0.886 | Advanced |
+| 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer); a review later found a third, `project_data` scaling with the full data's own means and SDs, also fixed (#205) | exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; `project_data` **100 %** on R's sketch (94.7 % with each tool's own) | exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; `project_data` **100 %** on R's sketch (99.7 % with each tool's own); the same 2,000 sketch cells | Advanced |
 | 13 | [The Object Model Itself](objects_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | The **container**, not an algorithm: `Cells`/`Features` · the v5 layered assay (`Layers`/`LayerData`/`split`/`JoinLayers`) · `Key` · `Embeddings`/`Loadings`/`Stdev` · `Graphs` · `FetchData` · `Idents`/`WhichCells`/`RenameIdents`/`subset` · `Command` — **caught eleven bugs, all fixed** (a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log) | **91 of 91 anchors match** (the two neighbour-graph anchors closed by PR #55); `RNA_snn` 198,616 edges on both | **91 of 91 anchors match**; `RNA_snn` 198,616 edges on both | Advanced |
 | 14 | [Spatial Statistics & the Spatial Container](svf_vignette.md) | 36,602 cells · 248 genes · 10x Xenium mouse brain | The spatial **container** and the one spatial **statistic** never checked against R: `LoadXenium` ↔ `load_xenium` · `CreateFOV`/`CreateCentroids`/`CreateSegmentation` ↔ `create_fov`/`create_centroids`/`create_segmentation` · `GetTissueCoordinates` · `Radius` · `FindSpatiallyVariableFeatures` ↔ `find_spatially_variable_features`, on a slide R cannot hold in memory — **caught three bugs, all fixed** (Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons) | **39 of 39 anchors match exactly**; Moran's I to **1.6e-14**; 10 / 10 of Seurat's top genes | **39 of 39 anchors match exactly**; Moran's I to **1.6e-14**; 10 / 10 of Seurat's top genes | Advanced |
 | 15 | [The Differential-Expression Test Suite](de_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | All **nine** `find_markers` tests against `FindMarkers` — `wilcox` · `t` · `bimod` · `LR` · `negbinom` · `poisson` · `roc` · `MAST` · `DESeq2` — on a shared cell assignment so no clustering difference can pose as a DE difference; `DESeq2` runs Seurat's per-cell test. **Caught two bugs, both fixed** (Seurat's pseudocount on the group mean instead of the sum, which also changed which genes `logfc_threshold` returned; and a moment-dispersion LRT where Seurat runs an ML-dispersion Wald test) | **all 8** p-value tests reproduce Seurat's top 50 exactly; `avg_log2FC` to **1.8e-15**; `wilcox` p-values to **1.4e-13**, `negbinom` to **1.2e-9**, `mast` to **5.2e-5**; `DESeq2` calls 718 of Seurat's 720 genes | **all 8** p-value tests reproduce Seurat's top 50 exactly; `avg_log2FC` **0** (bit-identical); `wilcox` p-values to **1.4e-13**, `negbinom` to **1.2e-9**, `mast` to **5.2e-5**; `DESeq2` calls 718 of Seurat's 720 genes | Advanced |
@@ -189,13 +189,13 @@ different choice:
 
 - **Sketching** (12): the leverage-weighted sketch drew different cells. Before
   #205 its projected labels were 90.7 % accurate on the Mac and 91.0 % on Linux;
-  Seurat's sketch, and its 90.3 %, were the same on both. On the current code
-  the Mac gives truecell 89.85 % against Seurat 90.70 % (6.0.1) and 89.91 %
-  (5.5.1); Linux not re-measured.
+  Seurat's sketch, and its 90.3 %, were the same on both. With Seurat 6.0.1's draws
+  (#407) the Mac gives truecell 90.67 % against Seurat's 90.70 % (89.91 % on
+  5.5.1); Linux not re-measured.
 - **JackStraw** (11): the permutation p-values moved in both tools. Before #165
   and #166 truecell kept 14 PCs on the Mac and 13 on Linux, and Seurat 13 on
-  both. On the current code the Mac keeps 13 (truecell) and 14 (Seurat 5.5.1
-  and 6.0.1); Linux not re-measured.
+  both. With Seurat's permutations (#407) both keep 14 on the Mac; Linux not
+  re-measured.
 - **Anchors** (18): each tool chose a different anchor set on each machine, since
   near-tied neighbours break differently. On each machine truecell still found
   nearly all of Seurat's: 2,811 of 2,814 CCA anchors on the Mac and 2,791 of 2,792
@@ -271,7 +271,11 @@ Over 30 clustering seeds the medians are 0.968 / 0.957 / 0.909 / 0.943 at
 0.4 / 0.5 / 0.8 / 1.2 (one offline sweep of seeds 0–29 at c0fea0e, #169, 19 Dec;
 not re-measured on 21 Dec).
 
-What is left is the Naive CD4 T / CD8 T boundary (683/297 cells here, 711/270 in
+The tied gene is the whole difference: on Seurat's 2,000 variable features
+(`--seurat-genes`) every cluster at the four resolutions is Seurat's, ARI 1, with the same
+3,470 marker rows ([Accuracy](pbmc3k_tutorial.md)).
+
+What is left on each tool's own features is the Naive CD4 T / CD8 T boundary (683/297 cells here, 711/270 in
 Seurat), downstream of the one tied variable feature. The 32-cell dendritic-cell
 population, which used to sit on a boundary, holds the same 32 cells in both
 runs. In Tutorial 2, a harder dataset, both stages match Seurat cell for cell.
@@ -393,6 +397,19 @@ Run `Rscript tutorials/cbmc_citeseq_verify.R` then
 | Mean ADT weight, whole panel | 0.5539 against 0.5556, relative 3.1e-03 | 0.5539 against 0.5556, relative 3.1e-03 |
 | Cell-type label, per cell | **99.58 %** (8,581 / 8,617) | **99.58 %** (8,581 / 8,617) |
 | RNA clusters · WNN clusters | 16 v 16 · 21 v 21 | 16 v 16 · 21 v 21 |
+
+**What is left is two choices of Seurat's.** Its default neighbour search (`annoy`) is
+approximate, and its list of variable genes ends in an exact tie: 21 genes with the same
+variance compete for the last 19 places, and rounding picks KIAA1211 in truecell and TEX15
+in Seurat. Take each away in turn, with `CBMC_EXACT_NN=1` for the R script and
+`--seurat-genes` for the Python one:
+
+| exact search on both sides, Seurat 5.5.1 and 6.0.1 alike | each tool's own variable genes | Seurat's variable genes in both |
+|---|---:|---:|
+| RNA clusters, ARI with Seurat | 0.905 | **1.000000** |
+| Cell-type label, per cell | 98.24 % | **100 %** (8,617 / 8,617) |
+| WNN ADT weight, Pearson | 0.9996 | **1.0000** |
+| WNN ADT weight, median · largest difference | 5.0e-5 · 0.22 | 2.8e-7 · 5.4e-4 |
 
 The weights, labels and RNA cluster count moved from 0.9838, 98.72 % and 15 v 16
 with #165's vst loess (truecell re-run just before and after that merge, against
@@ -696,6 +713,19 @@ cells are truecell / Seurat):
 | RPCA: mix | 0.9152 / 0.9173 | 0.9152 / 0.9162 |
 | RPCA: ARI→celltype | 0.7369 / 0.7288 | 0.7369 / 0.7302 |
 
+Seurat's default neighbour search is approximate and truecell's is exact. With
+`IFNB_EXACT_NN=1` both are exact, and on Seurat 6.0.1 the CCA and RPCA clusters are the
+same, cell for cell (22 Dec 2026):
+
+| exact search on both sides | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---:|---:|
+| **CCA**: ARI(py,R), seed 0 · best of seeds 0-4 | 0.9884 · 0.9919 | **1.0000** · **1.0000** |
+| **CCA**: ARI→type, py / R | 0.9204 / 0.9184 | 0.9220 / 0.9220 |
+| **CCA**: mix, py / R | 0.9915 / 0.9915 | 0.9916 / 0.9916 |
+| **RPCA**: ARI(py,R), seed 0 · best of seeds 0-4 | 0.7885 · 0.8047 | **1.0000** · **1.0000** |
+| **RPCA**: ARI→type, py / R | 0.7306 / 0.9232 | 0.7369 / 0.7369 |
+| **RPCA**: mix, py / R | 0.9143 / 0.9913 | 0.9152 / 0.9152 |
+
 All three reproduce Seurat's batch mixing closely (within 0.003), and Harmony
 and RPCA its cell-type recovery too — the real-data confirmation of
 `run_harmony` / `integrate_layers`. On CCA, both tools' clusters moved with the
@@ -822,9 +852,8 @@ python  tutorials/generate_cellcycle_plots.py   # Truecell figures → figures_c
   expression minus a control set drawn from the same expression bins
 - `cell_cycle_scoring` — Seurat's `CellCycleScoring`: module scoring on the Tirosh
   S / G2M sets (`CC_GENES` = Seurat's `cc.genes.updated.2019`), then a discrete `Phase`
-- Why the scores are *not* expected to be bit-identical across tools (both sample
-  control genes at random, and NumPy's RNG is not R's) — and why the discrete
-  Phase is robust to it anyway
+- Where the control genes come from: both functions sample them at random, and
+  truecell makes the draw Seurat makes (#407)
 
 **Key output figures** (in `tutorials/figures_cellcycle/`, `r_*` = R Seurat):
 
@@ -836,23 +865,17 @@ python  tutorials/generate_cellcycle_plots.py   # Truecell figures → figures_c
 
 **Accuracy vs R** (identical counts + Seurat's `cc.genes.updated.2019` on both sides, 20,729 cells).
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
-| Per-cell `Phase` concordance (truecell vs Seurat) | **95.98 %** (833 cells differ) | **95.98 %** (833 cells differ) |
-| `S.Score` / `G2M.Score` correlation (Pearson) | **0.9973 / 0.9990** | **0.9973 / 0.9990** |
-| `IFN.Response` module score correlation (Pearson) | **0.9995** | **0.9995** |
-| Exact regime (`nbin = 1`, `ctrl` = pool), max \|Δ\| | 6.66e-15 | 6.66e-15 |
+| Per-cell `Phase` concordance (truecell vs Seurat) | **100 %** (20,729 cells) | **100 %** (20,729 cells) |
+| `S.Score` / `G2M.Score` correlation (Pearson) | **1.0000 / 1.0000** | **1.0000 / 1.0000** |
+| `IFN.Response` module score correlation (Pearson) | **1.0000** | **1.0000** |
+| No draw (`nbin = 1`, `ctrl` = pool), max \|Δ\| | 5.8e-15 | 5.3e-15 |
 
-The continuous scores correlate at Pearson ≥ 0.997 — the algorithm is faithfully
-ported; the only reason they are not bit-identical is the random control-gene set
-(NumPy vs R). **95.98 %** of cells get the same phase, the ceiling that control draw
-sets: truecell agrees with itself across NumPy seeds 95.8–96.1 % of the time (a seed
-sweep from e52b739, 20 Dec, not re-measured on 21 Dec). The disagreements
-sitting on the S=0 / G2M=0 boundary where the small score wobble tips the call —
-the same boundary-sensitivity as Mixscape's weak guides. **No defect found** — the
-same "don't chase the RNG" residual as `clara` (hashing) and the MULTI-seq KDE.
+Until #407 truecell drew the control genes with NumPy's generator, and this table read
+95.98 %, 0.9973 / 0.9990 and 0.9995: what another draw is worth, in either tool.
 
 ---
 
@@ -879,9 +902,8 @@ python  tutorials/generate_dimreduc_plots.py    # figures + the side-by-side num
 - `run_tsne` — Seurat's `RunTSNE`, compared on neighbourhood structure preserved
   from the PCA space rather than on raw coordinates, which never agree across
   Barnes-Hut and scikit-learn
-- Why a stochastic PC-count answer needs a declared **band**, not a point
-  comparison — and how a 60-seed sweep turns "close enough" into something
-  the tutorial's run can fail on
+- How far a permutation draw alone moves the PC count: 60 seeds of each tool keep
+  10 to 16 PCs on this data
 
 **Key output figures** (in `tutorials/figures_dimreduc/`, `r_*` = R Seurat):
 
@@ -895,20 +917,19 @@ python  tutorials/generate_dimreduc_plots.py    # figures + the side-by-side num
 
 **Accuracy vs R** (PCA basis matched through PC 20, |r| ≥ 1.0000).
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
-| PCs kept, truecell · R | **13 · 14**, band \|Δ\| ≤ 5 | **13 · 14**, band \|Δ\| ≤ 5 |
+| PCs kept, truecell · R | **14 · 14** | **14 · 14** |
+| JackStraw scores, 20 PCs, largest relative difference | **2e-13** | **2e-13** |
 | ICA, mean matched \|Pearson r\| over 20 components | **1.0000** (every pair) | **1.0000** (every pair) |
 | t-SNE, 30-NN retained from PCA (truecell / R) | 0.477 / 0.482 | 0.477 / 0.481 |
 | t-SNE, 30-NN shared between the two tools | 0.890 | 0.886 |
 
 R's JackStraw output is byte-identical under the two versions, and its PCA and
-ICA agree up to sign; only R's t-SNE layout changed between them. The PC counts moved from 14 · 13. R's moved with #165's vst loess,
-through the variable-feature file it reads (its script is unchanged). truecell's
-moved twice: re-running the tutorial's Python at each merge gives 14 before #165,
-15 at #165 and 13 at #166's null refit. The gap is still one PC.
+ICA agree up to sign; only R's t-SNE layout changed between them. truecell makes R's permutations
+with R's seeds (#407); before, with NumPy's, it kept 13.
 
 **Found and fixed three defects** — `jack_straw` built its permutation null
 against a fixed PCA basis instead of refitting per replicate, and
@@ -960,20 +981,21 @@ python  tutorials/generate_sketch_plots.py
 
 **Accuracy vs R** (13,999 cells, exact-regime leverage).
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
 | Leverage, exact regime — per-cell Spearman vs R | **1.000000** (max abs diff 4.7e-6) | **1.000000** (max abs diff 4.7e-6) |
+| Leverage, sketched regime — per-cell Spearman vs R | 0.956 (5.5.1 draws in another order) | **1.000000** (max abs diff 1.7e-13) |
 | Does leverage track rarity? Spearman(mean leverage, type size) | truecell −0.918 · R −0.918 | truecell −0.918 · R −0.918 |
-| `project_data` labels — per-cell agreement with R | **100 %** on R's sketch, exact neighbours (93.7 % with each tool's own sketch) | **100 %** on R's sketch, exact neighbours (94.4 % with each tool's own sketch) |
-| `project_data` accuracy vs held-out annotations | truecell 0.8985 · R 0.8991, each from its own sketch; 0.8993 each from R's | truecell 0.8985 · R 0.9070, each from its own sketch; 0.9067 each from R's |
+| `project_data` labels — per-cell agreement with R | **100 %** on R's sketch, exact neighbours (94.7 % with each tool's own sketch) | **100 %** on R's sketch, exact neighbours (99.7 % with each tool's own sketch) |
+| `project_data` accuracy vs held-out annotations | truecell 0.9067 · R 0.8991, each from its own sketch; 0.8993 each from R's | truecell 0.9067 · R 0.9070, each from its own sketch; 0.9067 each from R's |
 
 R's own sketch draw differs between the two versions (370 of its 2,000
 leverage-sketch cells are shared), which is why the own-sketch rows differ; handed
-the same sketch, the tools agree on every cell under both. Why the draw differs is
-not isolated here: most likely 6.0.0's blocked random projection (as
-`docs/fidelity.md` also says). (The exact-regime max abs diff was 3.4e-6 at
+the same sketch, the tools agree on every cell under both. Seurat 5.5.1 drew its random
+matrices in another order; truecell draws them as 6.0.1 does (#407), and samples the
+same 2,000 cells. (The exact-regime max abs diff was 3.4e-6 at
 delivery, 8c1f6ae, 19 Jul, and 4.0e-6 at d4e6429, 16 Sep; it reads 4.7e-6 on
 21 Dec. Not bisected: #165's vst loess, which swapped one variable feature on
 ifnb, most likely moved it last, but `truecell/sketch.py` changed in between too.)
@@ -1320,7 +1342,7 @@ python  tutorials/generate_anchors_plots.py
 
 **Accuracy vs R** (v4 path, 2,400-cell subsample, 2,000 shared anchor features).
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
@@ -1328,6 +1350,10 @@ python  tutorials/generate_anchors_plots.py
 | RPCA anchor score, Pearson *r* | **0.99997** (99.5 % identical) | **1.00000** (100.0 % identical) |
 | CCA anchors recovered | **99.9 %** (2,856 of 2,860; truecell 2,859) | **100.0 %** (2,859 of 2,859) |
 | CCA anchor score, Pearson *r* | 0.99986 (97.5 % identical) | **1.00000** (100.0 % identical) |
+| Mean correction, relative difference: CCA · RPCA | 5.1e-05 · 5.2e-06 | **4.3e-10 · 7.4e-11** |
+
+The corrections compare with every neighbour search exact, the one inside `IntegrateData`
+too, which takes no `nn.method`; with that one approximate they read 2e-4 and 5e-4.
 
 The v5-path RPCA embedding (full 13,999 cells) matched Seurat on **30 / 30** dims
 above \|r\| = 0.99 (86e0df8, 25 Jul 2026, Seurat 5.5.1; not re-measured on 21 Dec);

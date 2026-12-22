@@ -212,6 +212,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The tutorials publish exact-search comparisons beside the default ones (#408).**
+  Seurat's default neighbour search is approximate and truecell's is exact. With both
+  exact, truecell's CCA and RPCA clusters on ifnb are Seurat 6.0.1's, cell for cell, and
+  so are the CITE-seq RNA clusters and labels once both start from the same variable genes.
+  `cbmc_citeseq_verify.R` takes `CBMC_EXACT_NN=1`, `pbmc3k_tutorial.py` and
+  `cbmc_citeseq_tutorial.py` take `--seurat-genes`, and `anchors_verify.R` makes the
+  search inside `IntegrateData` exact too. The cell-cycle, JackStraw and sketch pages
+  are measured again after #407, and `--report` holds them to it.
 - **BREAKING: each reduction has its own key, and so has a sketched assay (#406).**
   `fetch_data("PC_1")`
   finds a column by its key and read the first match, so of two reductions with one

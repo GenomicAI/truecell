@@ -42,8 +42,9 @@ A later review found that ``project_data`` also scaled the full data with its
 own means and SDs, where ``ProjectData`` uses the sketch's (#205). Fixed, and
 against Seurat 6.0.1: handed R's sketch with exact neighbours on both sides
 (``r_projection_exact.csv`` from the R script), the two give every cell the
-same label (accuracy 0.9067 in each); each drawing its own sketch, truecell
-scores 0.8985 and R 0.9070, and they label 94.4 % of cells the same.
+same label (accuracy 0.9067 in each); each with its own sketch of the same
+2,000 cells (#407), truecell scores 0.9067 and R 0.9070, and they label 99.7 % of
+cells the same.
 
 A regression here would look like an improvement, so the test that guards it
 checks the mechanism rather than the score.
@@ -88,36 +89,30 @@ both on the same data by moving the threshold rather than the dataset:
   * ``nsketch = 10000`` → **exact**: 13,999 cells < 1.5 × 10000, so R takes the
     truncated SVD. R's scores are reproducible (above), and truecell's agree to 4.7e-6.
   * ``nsketch = 5000``  → **sketched**: ``CountSketch`` → ``QR`` →
-    Johnson–Lindenstrauss. Both tools draw their random matrices from their own
-    RNG, so this one is compared statistically, never bit-for-bit.
+    Johnson–Lindenstrauss. truecell draws Seurat 6.0.1's random matrices (#407), so
+    the scores agree to 1e-14 of themselves there. Seurat 5.5.1 drew them in another
+    order, so against it, as against 6.0.1, they compare only statistically.
 
 ifnb also supplies the thing the method is *for*: 13 annotated cell types
 spanning 4,362 cells (CD14 Mono) down to 55 (Eryth). That makes the headline
 metric an honest one — not "do the numbers match" but **does the method keep the
 rare cells**, measured against held-out annotations both tools can see.
 
-The residuals, and why each is RNG rather than a gap
-----------------------------------------------------
-Three differences survive, and all three were checked distribution-against-
-distribution over matched seeds rather than argued from a single pair of runs:
+The random numbers
+------------------
+truecell draws Seurat 6.0.1's random matrices and samples cells as it does (#407),
+so the sketched scores, the 2,000 cells of each sketch and what follows from them
+are Seurat's. Before that it drew with NumPy's generator, and the differences were
+checked distribution against distribution over seeds; the vignette keeps those
+numbers. Two things to know when reading the sketched scores:
 
-* **The sketched regime** differs from R at Spearman 0.946. Over seeds
-  123/1/7/42/2024 truecell's score sums span 69,611-70,968 and R's 70,278-70,867;
-  the CVs span 0.5600-0.5770 and 0.5657-0.5776. The distributions overlap, so
-  the difference is the two RNGs, not the algorithm.
-* **Sketch composition.** Over the same seeds the rarest types land at
-  Eryth 1.44x (1.15-1.91) / pDC 2.26x / Mk 1.58x in truecell against
-  1.29x (0.64-2.04) / 2.23x / 1.47x in R — overlapping, and R's Eryth spread is
-  the wider of the two. A single-seed comparison made this look like a real
-  divergence (0.89x against 1.65x); it was two draws from overlapping
-  distributions landing at opposite ends. With ~11 erythrocytes in a 2,000-cell
-  sketch, that spread is Poisson noise on a small count.
+* **Seurat 5.5.1 draws in another order.** Its sketched scores are at Spearman 0.956
+  from 6.0.1's, and so from truecell's, and its sketch shares 370 of 2,000 cells.
 * **The two regimes against each other.** Seurat's sketched approximation tracks
   its own exact scores at Spearman only 0.31 — the JL projection is a large
   approximation, and Seurat leaves it unscaled, so the sketched scores are not
-  even on the same scale (they sum to ~70,000, not 50). truecell reproduces that
-  gap (R 0.310 on Seurat 5.5.1 and 0.306 on 6.0.1, truecell 0.305), which is the
-  useful evidence that the sketched path is faithful. **Compare scores within
+  even on the same scale (they sum to ~70,000, not 50). truecell has the
+  same gap (0.306, as Seurat 6.0.1; 5.5.1 has 0.310). **Compare scores within
   one regime, never across the two**, and read the sketched one as "cheap and
   roughly right".
 
@@ -213,8 +208,9 @@ SEED = 123
 TOP_K = (200, 1000)
 
 _EXACT = "No random number in this regime. "
-_DRAWN = ("Each tool draws its own random projection, and truecell its own sketch. Over seeds 0-19 "
-          "and 123, against both Seurats: ")
+_DRAWN = ("truecell makes Seurat 6.0.1's draws (#407), and 5.5.1 made them in another order. Over "
+          "20 seeds of the independent draws truecell made before, against both Seurats: ")
+_SAME_DRAW = "The same random projection and the same 2,000 cells as Seurat 6.0.1 (#407). "
 
 #: The published numbers, as ranges ``--report`` fails outside of.
 BANDS = {
@@ -250,12 +246,29 @@ BANDS = {
     "R's sketch, accuracy, truecell - R": Band(
         -1e-3, 1e-3, "No random number is left: the same on both Seurats.", ".1e"),
     "lazy matrix, largest difference": Band(
-        0, 1e-11, "truecell against itself, from disk and from memory: 4.2e-16.", ".1e"),
+        0, 1e-11, "truecell against itself, from disk and from memory: 7.8e-16.", ".1e"),
 }
+
+#: Narrower against Seurat 6.0.1, whose random numbers truecell draws.
+BANDS_BY_SEURAT = {"5.5.1": BANDS, "6.0.1": {
+    **BANDS,
+    "sketched leverage, Spearman": Band(0.999999, 1, _SAME_DRAW, ".6f"),
+    "sketched leverage, Pearson": Band(0.999999, 1, _SAME_DRAW, ".6f"),
+    "sketched leverage, top 200 shared": Band(1, 1, _SAME_DRAW),
+    "sketched leverage, top 1000 shared": Band(1, 1, _SAME_DRAW),
+    "sketched leverage summed, relative difference": Band(0, 1e-11, _SAME_DRAW, ".1e"),
+    "sketched leverage and rarity, truecell - R": Band(-1e-6, 1e-6, _SAME_DRAW, ".1e"),
+    "own sketch, cells labelled the same": Band(
+        0.995, 1, _SAME_DRAW + "0.9974: Seurat's default neighbour search is approximate, and "
+        "with an exact one every cell agrees.", ".4f"),
+    "own sketch, accuracy, truecell - R": Band(
+        -2e-3, 2e-3, _SAME_DRAW + "0.9067 against 0.9070, from the same search.", ".4f"),
+}}
 
 #: Printed and not judged.
 NOT_BANDED = {
-    "sketched leverage, largest difference": "one cell's score, 14 to 138 over the seeds.",
+    "sketched leverage, largest difference": "one cell's score: 1.7e-13 on Seurat 6.0.1, and "
+    "14 to 138 over the seeds of an independent draw.",
     "what the sketch keeps, by cell type": "a few cells of the rare types, so mostly the luck "
     "of the draw; the leverage they are drawn by has bands.",
     "accuracy outside the sketch": "the accuracy over all cells has a band, and these are "
@@ -581,12 +594,12 @@ def report_concordance(summary, figures=FIGURES):
         print("  for the side-by-side numbers. Python-side results above stand alone.")
         return None
     # the sketch and the exact projection are read by project_on_r_sketch
-    check_r_versions(figures, [f for f in (
+    versions = check_r_versions(figures, [f for f in (
         "r_leverage.csv", "r_sketch_composition.csv", "r_projection.csv", "r_sketch_cells.csv",
         "r_projection_exact.csv") if (figures / f).exists()])
 
     cells = summary["cells"]
-    out = {"leverage": {}, "n_compared": []}
+    out = {"leverage": {}, "n_compared": [], "seurat": versions["Seurat"]}
     for regime in ("exact", "sketched"):
         r_scores = _read_r_scores(lev_path, f"r_leverage_{regime}", cells)
         out["leverage"][regime] = agreement(summary["leverage"][regime], r_scores)
@@ -789,7 +802,8 @@ def main(argv=None) -> None:
     parser.add_argument("--report", action="store_true", help=REPORT_HELP)
     args = parser.parse_args(argv)
     _, summary = run_full(data_dir=args.data_dir, do_projection=not args.no_projection)
-    enforce_bands(BANDS, measure_bands(summary),
+    seurat = (summary.get("concordance") or {}).get("seurat")
+    enforce_bands(BANDS_BY_SEURAT.get(seurat, BANDS), measure_bands(summary),
                   "Sketching against its declared bands",
                   not_banded=NOT_BANDED, required=args.report)
 

@@ -24,7 +24,7 @@
 #   nsketch = 10000 -> exact      (13999 < 15000)
 #   nsketch =  5000 -> sketched   (13999 > 7500)
 # The exact path is reproducible to ~1e-6; the sketched path draws random
-# matrices from R's RNG and is only ever comparable statistically.
+# matrices from R's RNG, in an order 6.0.0 changed. truecell draws them as 6.0.1 does.
 #
 # Writes, into tutorials/figures_sketch/:
 #   * r_leverage.csv             cell, r_leverage_exact, r_leverage_sketched

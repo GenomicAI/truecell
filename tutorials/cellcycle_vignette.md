@@ -23,15 +23,11 @@ depth or its genes' baseline abundance.
 
 > **Why this tutorial exists.** `add_module_score` / `cell_cycle_scoring` landed
 > with only synthetic fixtures. This is the first time they meet a real dataset
-> with a Seurat reference. The wrinkle worth stating up front: both functions
-> **sample control genes at random** (binned by expression), and NumPy's RNG is
-> not R's — so on identical counts and identical gene lists the per-cell *scores*
-> are **not** byte-identical. They do correlate almost perfectly (the algorithm
-> is the same; only the control draw differs), and the discrete `Phase` — a
-> thresholding of those scores — is robust to the small score wobble. So the
-> comparison targets are **per-cell Phase concordance** and **score correlation**,
-> the same "faithful port, RNG-driven residual" story as `clara` (hashing) and
-> the KDE step (MULTI-seq).
+> with a Seurat reference. Both functions **sample control genes at random**
+> (binned by expression). truecell draws them with R's generator, seeded as
+> Seurat seeds it, so on the same counts and gene lists it takes the same genes:
+> the scores agree to rounding and every cell gets the same `Phase`. Until #407
+> it drew with NumPy's generator, and 96 % of cells got the same phase.
 
 ---
 
@@ -51,8 +47,7 @@ to `figures_cellcycle/*.txt`. The R script takes Seurat's own
 are exactly the Python run's S and G2/M lists (41 of 43 and 52 of 54 genes:
 THP-1's annotation has no UHRF1 or CASP8AP2, and has PIMREG and JPT1 only under
 their old names, FAM64A and HN1); it reads the
-interferon program back as written. So the only thing left to differ is the
-control-gene RNG. The dataset also ships Papalexi's
+interferon program back as written. The dataset also ships Papalexi's
 own published `Phase` (from their Seurat run); we keep it for a bonus external
 sanity check, but the controlled comparison is truecell vs a fresh R
 `CellCycleScoring` on identical input.
@@ -157,16 +152,16 @@ the flat all-G1 that resting PBMCs would give:
 </tr>
 </table>
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | phase | Truecell | Seurat 5.5.1 | Seurat 6.0.1 |
 |-------|---:|---:|---:|
-| G1 | 70.8 % | 71.1 % | 71.1 % |
-| S | 16.4 % | 16.3 % | 16.3 % |
-| G2M | 12.8 % | 12.7 % | 12.7 % |
+| G1 | 71.1 % | 71.1 % | 71.1 % |
+| S | 16.3 % | 16.3 % | 16.3 % |
+| G2M | 12.7 % | 12.7 % | 12.7 % |
 
-`add_module_score` on the interferon program produces the expected distribution —
-most cells near zero, a positive tail of responders:
+`add_module_score` on the interferon program scores most cells above zero, around 0.5,
+with a small group below it:
 
 <img src="figures_cellcycle/py_03_ifn_hist.png" width="440"/>
 
@@ -174,94 +169,70 @@ most cells near zero, a positive tail of responders:
 
 ## The headline · R-vs-Python concordance
 
-Both functions sample control genes at random, and NumPy's RNG is not R's, so the
-per-cell scores are **not** expected to be identical — only to track. They track
-extremely tightly, and the discrete phase is robust to the residual wobble.
+Both functions sample control genes at random. truecell makes the draw Seurat
+makes, so the per-cell scores are the same to rounding, and the phases with them.
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #407, 22 Dec 2026).**
 
 | metric (Pearson / Spearman) | Seurat 5.5.1 | Seurat 6.0.1 |
 |--------|---:|---:|
-| `S.Score` | **0.9973** / 0.9757 | **0.9973** / 0.9757 |
-| `G2M.Score` | **0.9990** / 0.9776 | **0.9990** / 0.9776 |
-| `IFN.Response` (`add_module_score`) | **0.9995** / 0.9993 | **0.9995** / 0.9993 |
-| Per-cell `Phase` concordance | **0.9598** (19,896 / 20,729) | **0.9598** (19,896 / 20,729) |
+| `S.Score` | **1.0000** / 1.0000 | **1.0000** / 1.0000 |
+| `G2M.Score` | **1.0000** / 1.0000 | **1.0000** / 1.0000 |
+| `IFN.Response` (`add_module_score`) | **1.0000** / 1.0000 | **1.0000** / 1.0000 |
+| Per-cell `Phase` concordance | **1.0000** (20,729 / 20,729) | **1.0000** (20,729 / 20,729) |
 
 The two Seurat versions give the same R output: no phase call differs, and the
 scores agree to 1.1e-14 (largest difference 1.02e-14).
 
-> **Per-cell Phase concordance: 0.9598 (19,896 / 20,729 cells).**
-> (Agreement with Papalexi's *published* phase — a different pipeline — is 0.86,
+> **Per-cell Phase concordance: 1.0000 (20,729 / 20,729 cells).**
+> (Agreement with Papalexi's *published* phase — a different pipeline — is 0.87,
 > for context.)
 
-### Why per-cell agreement stops near 96 %
+### What a different draw is worth
+
+Until #407 truecell drew its control genes with NumPy's generator. The scores then
+had Pearson 0.9973 (S), 0.9990 (G2M) and 0.9995 (interferon) with Seurat's, and
+95.98 % of cells got the same phase. That is what the draw alone moves: truecell
+agreed with *itself* across four seeds for 95.78–96.06 % of cells (e52b739, 20 Dec),
+and Seurat with itself for 95.58–96.10 % over 20 seeds. Another `seed` still moves
+the scores that much, in either tool.
 
 `CellCycleScoring` draws as many control genes per scored gene as the smaller
-gene set has: 41 here, the S genes found on this panel. truecell used to pass
-`AddModuleScore`'s own 100. Matching Seurat moved the phase split onto R's: at
-100 controls truecell called 73.9 / 13.9 / 12.2 % of cells G1 / S / G2M (e52b739,
-20 Dec, not re-measured on 21 Dec); at 41 it calls 70.8 / 16.4 / 12.8 %, against R's 71.1 / 16.3 / 12.7 %.
-
-About 96 % is the ceiling the control draw sets. With 41 controls, truecell
-agrees with *itself* across four NumPy seeds (1 to 4) 95.78–96.06 % of the
-time, and with R 95.82–95.98 %: as often as with itself. With 100 it agrees with
-itself 97.65–97.80 %, but with R only 95.79–96.23 %, short of its own ceiling by
-the parameter difference. (This seed sweep is from e52b739, 20 Dec, and was not
-re-measured on 21 Dec.)
+gene set has: 41 here, the S genes found on this panel. `AddModuleScore`'s own
+default is 100.
 
 These numbers are on Seurat's `cc.genes.updated.2019`. Until truecell's
 `CC_GENES` became that list (#202), it mixed Seurat's two lists, and both
 tools scored truecell's mix.
 
-### Taking the RNG out, so the algorithm can be checked exactly
+### With no draw at all
 
-The correlations above are the strongest result available *while the control set
-is random* — and that is a real limit, not a formality. A correlation of 0.9995
-cannot separate a faithful port from one whose binning is subtly wrong, because
-binning error and sampling noise land in the same residual.
-
-There is one regime where the randomness disappears. `nbin = 1` puts every gene
+One setting has no randomness in it. `nbin = 1` puts every gene
 in a single bin, and `ctrl` equal to the pool size then draws that whole bin:
 `sample(n, n)` is a permutation, so the control **set** is forced and only its
-summation order is free. Scored that way, the two tools must produce the same
-number, not a correlated one:
+summation order is free. This was the only exact check while the draws differed:
 
 | max \|Δ\| across 20,729 cells | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
-| `nbin = 1`, `ctrl` = pool (control set forced) | **6.66e-15** | **6.66e-15** |
+| `nbin = 1`, `ctrl` = pool (control set forced) | **5.8e-15** | **5.3e-15** |
 
-With the draw left random, `ctrl = 8` (bins ≈ 8 genes) moves R's own scores by
-1.8e-01 between two seeds. 6.66e-15 is floating-point associativity over 18,649
-genes — R shows 6.2e-15 between two of *its own* seeds in this regime, and
-truecell 3.6e-15. (The 1.8e-01, 6.2e-15 and 3.6e-15 are from aab6bd5, 8 Aug,
-and were not re-measured on 21 Dec.) So the binning, the control-set selection and the mean
-subtraction are exact; the 0.9995 above is the RNG and nothing else.
-
-There is no exact regime in the general case, which is worth stating so nobody
-looks for one: `cut()` produces uneven bins, R errors if `ctrl` exceeds the
-smallest bin's population, and no single `ctrl` both fits the smallest and
-exhausts the largest.
+That is floating-point associativity over 18,381 genes. R shows 6.2e-15 between
+two of *its own* seeds in this regime (aab6bd5, 8 Aug). The general case has no such
+setting: `cut_number` produces uneven bins, R errors if `ctrl` exceeds the smallest
+bin's population, and no single `ctrl` both fits the smallest and exhausts the
+largest.
 
 ### Three programs in one call, at non-default settings
 
 Everything above runs one program at a time at `nbin = 24`, with `ctrl` at
 Seurat's 41 for the cell cycle and 100 for the interferon program. Scoring
 S, G2/M and interferon in a single call at `nbin = 12, ctrl = 40` exercises both
-the multi-program path and settings nothing had used: Pearson 0.9972 / 0.9989 /
-0.9984, with column order preserved. Order is the part worth pinning — programs
+the multi-program path and settings nothing had used: Pearson 1.0000 for all
+three, with column order preserved. Order is the part worth pinning — programs
 are identified by position alone, so a transposition would leave every
 correlation high and every label wrong.
 
-The scores correlate at Pearson ≥ 0.997 — the algorithm is faithfully ported, and
-the only reason the numbers are not bit-identical is the random control set.
-**95.98 % of cells get the same phase call**, and the ~4.0 % that differ sit right
-on the phase boundary (`S.Score` or `G2M.Score` near 0), where the small
-RNG-driven score shift tips the discrete call one way or the other — the same
-boundary-sensitivity as Mixscape's weak guides. **No defect found**:
-`cell_cycle_scoring` and `add_module_score` reproduce Seurat on their first
-real-data benchmark, with a residual that is the documented control-gene RNG and
-nothing more (the same "don't chase the RNG" spirit as `clara` and the MULTI-seq
-KDE).
+**Every cell gets the same phase call**, and every score agrees to rounding.
 
 ---
 

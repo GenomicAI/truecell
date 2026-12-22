@@ -1266,7 +1266,8 @@ regime. Don't "simplify" them.
     Pearson ≥ 0.998. Both functions sample control genes at random and NumPy's RNG
     is not R's, so the scores are not bit-identical by construction — the residual
     is purely that RNG (the discrete Phase is robust to it), the same "don't chase
-    the RNG" story as `clara` (hashing). No defect found.
+    the RNG" story as `clara` (hashing). No defect found. *(#407 makes the draw
+    Seurat's: every cell now gets the same phase, and every score agrees to rounding.)*
   - **T-dr dim-reduction extras — ✅ delivered (#45). Two more defects.**
     `jack_straw` / `score_jackstraw` / `run_ica` / `run_tsne` on pbmc3k
     (`dimreduc_vignette.md`). ICA reproduces R's subspace (Hungarian-matched
@@ -1281,7 +1282,7 @@ regime. Don't "simplify" them.
     **8.1e-112** and no PC ever failed. Together they made truecell keep **all 20**
     PCs where Seurat keeps 13. After the fix both keep **13**, and the residual is
     permutation scatter (13-15 across seeds; R fixes its per-replicate seeds and
-    is deterministic). `JackStrawData.fake_reduction_scores`, declared but never
+    is deterministic; since #407 the permutations are R's and all 20 scores agree). `JackStrawData.fake_reduction_scores`, declared but never
     populated, is filled too.
   - **T-sk leverage-score sketching — ✅ delivered. Two more defects.**
     `leverage_score` / `sketch_data` / `project_data` on ifnb
@@ -1293,7 +1294,7 @@ regime. Don't "simplify" them.
     difference between the tools, not R noise as first written), leverage tracks
     cell-type rarity at the same Spearman in both tools (**−0.929** at delivery,
     −0.918 on 21 Dec), and `project_data` reached Seurat's accuracy exactly at
-    delivery (**0.9050** each; on 21 Dec, each from its own sketch, 0.8985 against
+    delivery (**0.9050** each; on 22 Dec, with 6.0.1's draws (#407), 0.9067 against
     0.8991 on 5.5.1 and 0.9070 on 6.0.1). **Two bugs, both fixed here:** (1) leverage was
     whitened against the *full rank* rather than Seurat's rank-50 truncation, so
     on 2000 HVGs the scores were crushed to a max/median of **1.34** against R's

@@ -11,19 +11,27 @@
 #     width the Frontiers paper prints it
 #   * r_adt_clr.csv        per-protein CLR summary (mean/sd/min/max)
 #   * r_cell_weights.csv   per-cell WNN modality weights, keyed by barcode
+#   * r_variable_genes.txt the 2,000 genes, for the tutorial's --seurat-genes
 #   * r_anchors.json       scalars: cell/gene/protein counts, cluster counts
 #
 # Data: reads the same cache the Python tutorial downloads to. Run
 #   python tutorials/cbmc_citeseq_tutorial.py   # downloads ~15 MB first
 # then
 #   Rscript tutorials/cbmc_citeseq_verify.R
-# Override the data folder with the CBMC_DATA environment variable.
+# Override the data folder with the CBMC_DATA environment variable. CBMC_EXACT_NN=1
+# makes every neighbour search exact, as truecell's are; Seurat's default, annoy, is
+# approximate.
 #
 # Needs: Seurat, ggplot2, patchwork, jsonlite, Matrix.
 suppressPackageStartupMessages({
   library(Seurat); library(ggplot2); library(patchwork); library(jsonlite); library(Matrix)
 })
 set.seed(0)
+if (nzchar(Sys.getenv("CBMC_EXACT_NN"))) {
+  nn_helper <- Seurat:::NNHelper
+  assignInNamespace("NNHelper", function(..., method) nn_helper(..., method = "rann"),
+                    "Seurat")
+}
 
 .args <- commandArgs(trailingOnly = FALSE)
 .script <- sub("^--file=", "", .args[grep("^--file=", .args)])
@@ -62,6 +70,7 @@ cat(sprintf("Proteins: %s\n", paste(rownames(obj[["ADT"]]), collapse = ", ")))
 DefaultAssay(obj) <- "RNA"
 obj <- NormalizeData(obj, normalization.method = "LogNormalize", scale.factor = 10000, verbose = FALSE)
 obj <- FindVariableFeatures(obj, selection.method = "vst", nfeatures = 2000, verbose = FALSE)
+writeLines(VariableFeatures(obj), file.path(FIG, "r_variable_genes.txt"))
 obj <- ScaleData(obj, features = rownames(obj), verbose = FALSE)
 obj <- RunPCA(obj, npcs = 30, verbose = FALSE)
 obj <- FindNeighbors(obj, dims = 1:15, k.param = 20, verbose = FALSE)

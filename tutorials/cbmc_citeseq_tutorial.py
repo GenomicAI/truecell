@@ -92,9 +92,11 @@ def load_object(data_dir=None, clr_margin=2):
     return obj
 
 
-def run_rna_workflow(obj, dims=range(15), resolution=0.6):
+def run_rna_workflow(obj, dims=range(15), resolution=0.6, genes=None):
     normalize_data(obj, normalization_method="LogNormalize", scale_factor=10000)
     find_variable_features(obj, selection_method="vst", nfeatures=2000)
+    if genes is not None:                       # Seurat's, with --seurat-genes
+        obj.assays["RNA"].variable_features = genes
     scale_data(obj, features=obj.assays["RNA"]._all_feature_names)
     run_pca(obj, n_pcs=30, features=obj.assays["RNA"].variable_features)
     find_neighbors(obj, dims=dims, k_param=20)
@@ -236,7 +238,7 @@ def section(title):
     print(f"\n{'=' * 64}\n  {title}\n{'=' * 64}")
 
 
-def run_full(data_dir=None, verbose=True):
+def run_full(data_dir=None, verbose=True, genes=None):
     t0 = time.time()
 
     if verbose:
@@ -249,7 +251,7 @@ def run_full(data_dir=None, verbose=True):
 
     if verbose:
         section("2. RNA workflow (normalize -> HVG -> PCA -> cluster -> UMAP)")
-    run_rna_workflow(obj)
+    run_rna_workflow(obj, genes=genes)
     n_clusters = obj.meta_data["seurat_clusters"].nunique()
     if verbose:
         print(f"  {n_clusters} RNA clusters at resolution 0.6")
@@ -520,12 +522,19 @@ def main(argv=None) -> None:
     parser.add_argument("--report", action="store_true",
                         help="compare against the R reference and exit, with an error "
                              "when a number is outside its band")
+    parser.add_argument("--seurat-genes", action="store_true",
+                        help="cluster on the variable genes Seurat chose (r_variable_genes.txt), "
+                             "which separates what follows from a tie broken the other way")
     args = parser.parse_args(argv)
     if args.report:
         enforce_bands(BANDS, report(), "CITE-seq against its declared bands",
                       not_banded=NOT_BANDED)
     else:
-        obj, _, _ = run_full(data_dir=args.data_dir)
+        genes = None
+        if args.seurat_genes:
+            check_r_versions(FIGURES, ["r_variable_genes.txt"], verbose=False)
+            genes = (FIGURES / "r_variable_genes.txt").read_text().split()
+        obj, _, _ = run_full(data_dir=args.data_dir, genes=genes)
         write_anchors(obj)
 
 

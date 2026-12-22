@@ -77,7 +77,7 @@ p-values differed by up to 6.4e-5 relative in 560 genes, none crossing 0.05.)
 | R's t-SNE layout | Different layout; the two versions share 0.911 of each cell's 30 nearest neighbours | Probably the flipped PCA signs it starts from (not isolated). Comparison is by shared neighbours, so nothing fails. |
 | `MixscapeLDA` guide assignment (THP-1) | 2 of 20,729 cells assigned differently | Not isolated. truecell matches 6.0.1 on every cell. |
 | Reference-mapping scores (panc8) | 2,654 anchors on both versions (counts compared, not the pairs), no label changed, largest score move 0.004; `MapQuery`'s `ref.pca` moved by up to 0.08 (2 of 2,394 cells get a different 30-neighbour set) | Anchor scoring |
-| Sketched leverage, sampled cells | Exact leverage identical (rank correlation 1.0); 2,370 of 4,000 sampled cells shared (370 of 2,000 leverage-sketch cells; all 2,000 uniform). `ProjectData` accuracy 0.8991 → 0.9070 | Most likely 6.0.0's blocked random projection (not isolated). |
+| Sketched leverage, sampled cells | Exact leverage identical (rank correlation 1.0); 2,370 of 4,000 sampled cells shared (370 of 2,000 leverage-sketch cells; all 2,000 uniform). `ProjectData` accuracy 0.8991 → 0.9070 | 6.0.0 draws the random projection in blocks, so the same seed gives other numbers. truecell draws as 6.0.1 does (#407). |
 | Moran's I p-values (Xenium) | Differ on every run, 14–19 rows, up to 0.8 relative | Not a version effect: `Rfast2::moranI` takes its p-values from unseeded random permutations. The observed values are identical. |
 | SCT `min_variance` | recorded as 0.04, not `"umi_median"` | 6.0.0 resolves the floor before storing it |
 | `Radius()` on a `VisiumV2` | `NULL` → a value (0.0077 at 38f39e3, 18 Dec 2026; not re-measured on 21 Dec) | Fixed in 5.6.0 ([#10454](https://github.com/satijalab/seurat/pull/10454)) |
@@ -339,7 +339,7 @@ CITE-seq RNA clusters went from 16 on the Mac to 15 on Linux, PBMC 3k's cluster
 agreement from ARI 0.928 to 0.969, and hashing from 99.81 % to 100 % (those were
 measured before #165 and #169; on the Mac today PBMC 3k reads ARI 0.957).
 Some of truecell's steps moved as well, each one that turns rounding into a
-different choice: the sketch's sampling, JackStraw's permutations, Harmony in the
+different choice: the sketch's sampling, JackStraw's p-values, Harmony in the
 fourth decimal place, and which cell pairs become integration anchors. These
 pages quote the Mac. [The tutorial index](tutorials/README.md#which-machine-the-numbers-come-from)
 has both machines side by side.
@@ -347,12 +347,14 @@ has both machines side by side.
 **Seurat's default neighbour search is approximate.** `annoy` against an exact
 search is a difference in the *reference*, not in either implementation. The
 PBMC 3k, PBMC 8k and object-model verify scripts build their graphs with
-`nn.method = "rann"`, and the anchor and reference-mapping ones find their anchors
-with it. The CITE-seq, integration, SCTransform, Xenium and sketch ones do not, so
-their R neighbour graphs are approximate (the sketch script switches only
-`ProjectData`'s neighbour search to `rann`; the integration script makes all of them
-exact with `IFNB_EXACT_NN=1`, and its CCA and RPCA clusters are then truecell's on
-Seurat 6.0.1). Skipping it once cost one script a
+`nn.method = "rann"`, the anchor one makes every search exact, and the reference-mapping
+one finds its anchors with an exact search. The CITE-seq, integration, SCTransform, Xenium
+and sketch ones do not, so their R neighbour graphs are approximate (the sketch script
+switches only `ProjectData`'s neighbour search to `rann`). Two of them take a switch.
+`IFNB_EXACT_NN=1` makes the integration script's searches exact, and its CCA and RPCA
+clusters are then truecell's on Seurat 6.0.1. `CBMC_EXACT_NN=1` does so for the CITE-seq
+script; given Seurat's variable genes too, whose last places are an exact tie, truecell
+gives every cell Seurat's RNA cluster and label. Skipping it once cost one script a
 false negative of 182 SNN edges. One step cannot be switched: `TransferData` calls
 `FindWeights` without passing `nn.method`, so Seurat 6.0.1 always finds each
 query cell's nearest anchors with annoy. That is the most likely reason 1 of the
@@ -400,7 +402,7 @@ printed without a band is in the script's `NOT_BANDED` table, with the reason. T
 make them worth having:
 
 - **A band on a number that moves came from a sweep, not from one run.** The
-  JackStraw band is 60 seeds. The band ends a little outside the sweep, and its reason
+  Harmony band is 30 seeds. The band ends a little outside the sweep, and its reason
   quotes the sweep.
 - **A number no seed moves gets the narrowest band its cause allows**: a single value for a
   count, 1e-11 where only rounding is left, and otherwise the measured value with the cause
@@ -411,15 +413,16 @@ make them worth having:
 
 | Band | Range | Why it is where it is |
 |---|---|---|
-| JackStraw PC cutoff | \|truecell − R\| ≤ 5 | R's `JackRandom` seeds each replicate from its loop index, so R's reference is one fixed draw (14). With those seeds offset 60 ways, R keeps 10/13/14/15/16 PCs for 1/5/19/30/5 runs. truecell over 60 seeds keeps them for 2/9/16/29/4 (Mann-Whitney p = 0.46). Both reach a gap of 4 from the reference, and the band adds one PC. |
+| JackStraw PC cutoff | truecell = R | `jack_straw` makes R's permutations with R's seeds (#407), so all 20 scores agree to 2e-13 and both tools keep 14 PCs. Another permutation is another answer: over 60 seeds of independent draws both tools keep 10 to 16. |
 | The eight DE p-value tests | exactly 50 | One dropped gene is a regression. All eight gave 50 of 50 both before and after `find_clusters` began running Seurat's optimiser, which moved cells between the two clusters. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the earlier 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
 | `roc` max ∆AUC | ≤ 5e-4 | Half a unit in Seurat's third decimal. Measured 5.0e-4 (0.0005000000000000004) against both Seurat 5.5.1 and 6.0.1 — bands are inclusive by design, and this one sits on its boundary. |
 | PBMC 3k clusters, ARI | ≥ 0.85 to ≥ 0.91, by resolution | Louvain's seed. The floor sits below the lowest of seeds 0-29; see `CLUSTER_BANDS`. |
 | Harmony clusters, ARI, the best of five `find_clusters` seeds | ≥ 0.95 | 0.974-0.977 over 30 seeds taken five at a time. RPCA's clusters would score 0.77 and CCA's 0.94. At four of Harmony's own seeds 0-10 its embedding gives another near-equal clustering, which splits CD14 Mono on batch, at every clustering seed (0.76-0.78); the default is not one of them. RPCA's embedding has the same two answers and `find_clusters`' seed picks (7 of 30 at 0.79), so its band, ≥ 0.93, is on the best of five as well. |
-| Module scores, Pearson | ≥ 0.996 to ≥ 0.999 | The control genes are drawn at random. truecell is as far from Seurat (0.9972-0.9975 for the S score over 31 seeds) as Seurat is from itself (0.9971-0.9975 over 20). |
+| Module scores, Pearson and Spearman | ≥ 0.999999 | The control genes are Seurat's own draw (#407), so rounding is all that is left. |
+| Sketched leverage, Spearman | ≥ 0.999999 on Seurat 6.0.1, ≥ 0.935 on 5.5.1 | truecell makes 6.0.1's draws (#407). 5.5.1 made them in another order: 0.944-0.948 over 20 seeds of independent draws. |
 | SCTransform's theta, Pearson | ≥ 0.994 | sctransform fits 2,000 genes it draws: 0.9956-0.9991 over 21 seeds. |
 | ICA components, mean and lowest matched \|r\| | ≥ 0.999999 | `run_ica` takes `icafast`'s steps from `icafast`'s start (#270), so no seed moves it: 1 to 4e-15, and at most 2.9e-10 in a cell's value. |
-| Cells, genes, proteins or anchors compared | one value, or a few either side where a p-value underflows | A row one tool lost, or a NaN, is left out of every correlation, share and largest difference, so each script counts what those rest on. |
+| Cells, genes, proteins or anchors compared | one value | A row one tool lost, or a NaN, is left out of every correlation, share and largest difference, so each script counts what those rest on. |
 
 `max |Δlog2FC|` is one band over every test, `deseq2` included: all of them
 report Seurat's fold change on the same matrix, so all of them agree to 1.8e-15 against Seurat 5.5.1 and exactly against 6.0.1,

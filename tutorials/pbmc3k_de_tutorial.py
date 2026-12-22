@@ -177,8 +177,6 @@ _PARITY_TOP50 = (
     "cut the 50th and 51st genes sit 4.99 decades apart in truecell and 4.92 in "
     "Seurat.")
 
-_UNDERFLOW = ("Every gene but those whose p underflows to 0 in one tool and not quite in the "
-              "other. On both Seurats ")
 _GLM = "Seurat reports no gene found in under three cells of both groups; every other is here."
 
 BANDS: dict[str, Band] = {
@@ -223,9 +221,9 @@ BANDS: dict[str, Band] = {
         ("wilcox", 13714, 13714, "Every gene."),
         ("t", 13268, 13268, ("Every gene but the 446 found in neither group, where Seurat's p "
          "is NaN and truecell's 1.")),
-        ("bimod", 13707, 13714, _UNDERFLOW + "13,709: S100A4, S100A6 and RPS27, and the two "
-         "genes named under `differ at padj .05`."),
-        ("LR", 13709, 13714, _UNDERFLOW + "13,711: S100A9, CST3 and FTL."),
+        ("bimod", 13712, 13712, ("Every gene but the two named under `differ at padj .05`, whose p is "
+         "0 in Seurat and 1 in truecell.")),
+        ("LR", 13714, 13714, "Every gene: p-values down to 5e-324 are R's (#403)."),
         ("negbinom", 11357, 11357, _GLM),
         ("poisson", 11357, 11357, _GLM),
         ("mast", 13714, 13714, "Every gene: the six whose p is below 5e-324 are 0 in both."),

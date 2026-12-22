@@ -507,6 +507,23 @@ against a live Seurat run.
 | WNN clusters · cells · genes · proteins | 21 · 8,617 · 20,379 · 13 — all identical | 21 · 8,617 · 20,379 · 13 — all identical |
 | RNA clusters | 16 against 16, including Seurat's 69-cell DC/Mono cluster, the same 69 cells | 16 against 16, including Seurat's 69-cell DC/Mono cluster, the same 69 cells |
 
+**What is left is two choices of Seurat's.** Its default neighbour search (`annoy`) is
+approximate, and its list of variable genes ends in an exact tie: 21 genes with the same
+variance compete for the last 19 places, and rounding picks KIAA1211 in truecell and TEX15
+in Seurat. Take each away in turn, with `CBMC_EXACT_NN=1` for the R script and
+`--seurat-genes` for the Python one:
+
+| exact search on both sides, Seurat 5.5.1 and 6.0.1 alike | each tool's own variable genes | Seurat's variable genes in both |
+|---|---:|---:|
+| RNA clusters, ARI with Seurat | 0.905 | **1.000000** |
+| Cell-type label, per cell | 98.24 % | **100 %** (8,617 / 8,617) |
+| WNN ADT weight, Pearson | 0.9996 | **1.0000** |
+| WNN ADT weight, median · largest difference | 5.0e-5 · 0.22 | 2.8e-7 · 5.4e-4 |
+
+With both gone every cell gets Seurat's RNA cluster and label. The label row is lower at 98.24 %
+than the 99.58 % above because the approximate search happens to move Seurat's clusters
+towards truecell's.
+
 The weights, labels and RNA cluster count moved from 0.9838, 98.72 % and 15 v 16
 with #165's vst loess (truecell re-run just before and after that merge, against
 today's Seurat output; today's truecell weights are byte-identical to those right after it).
