@@ -165,7 +165,7 @@ containers. The registered pairs that matter:
 from truecell.compat.anndata import as_anndata, from_anndata
 
 adata = as_anndata(obj, assay=None)          # needs pip install truecell[anndata]
-obj   = from_anndata(adata, assay="RNA", spatial_key="spatial", fov_key="fov")
+obj   = from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov")
 ```
 
 **Orientation flips.** truecell/Seurat store features × cells; AnnData stores
@@ -177,11 +177,20 @@ from the first image that places it (NaN if none does); `obs["fov"]` names that 
 what Squidpy reads, and `from_anndata` rebuilds the same images from it, including a
 file `scanpy.read_visium` wrote. Cell polygons and molecules have nowhere to go in
 AnnData and stay behind; a segmentation-only image is written at its centroids.
-Pass `assay=` on the way back — `from_anndata` does not read it from `uns`.
+The assay gets its old name back, or `RNA` in a file from elsewhere; `assay=` sets it.
 
 **Identities travel in `obs["ident"]`**, and `from_anndata` takes that column out of
 `meta_data`. Without it, identities (and a missing `orig.ident`) come from the cell
 names, as in `create_truecell_object`.
+
+**The PCA and variable features travel under Scanpy's names**: `obsm["X_pca"]`,
+`varm["PCs"]` (zeros for genes the PCA did not use), `uns["pca"]["variance"]` (SDs
+squared), `var["highly_variable"]` and `var["highly_variable_rank"]`. Keys, assay names,
+exact SDs, layer names and the command log are in `uns["truecell"]`. `X` comes back as
+the layer it was; in a Scanpy file it is `counts`, or `data` when `layers["counts"]`
+holds something else. The object's other assays, a `scale.data` narrower than the assay,
+`neighbors`, and a reduction's `misc` stay behind. `pickle` keeps the whole object: see
+[Saving and loading](https://genomicai.github.io/truecell/saving/).
 
 ## Subsetting
 

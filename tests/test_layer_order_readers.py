@@ -445,7 +445,7 @@ def test_as_anndata_names_ranked_genes_by_name():
     got = adata.layers["scale.data"]
     np.testing.assert_allclose(got.toarray() if sp.issparse(got) else got, want.T)
     rank = [pca.features().index(g) for g in GENES]
-    np.testing.assert_allclose(adata.varm["PCAs"], pca.feature_loadings[rank])
+    np.testing.assert_allclose(adata.varm["PCs"], pca.feature_loadings[rank])
 
 
 def test_as_anndata_finds_a_graphs_cells_by_name():

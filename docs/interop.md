@@ -12,7 +12,7 @@ pip install "truecell[anndata]"
 from truecell.compat.anndata import as_anndata, from_anndata
 
 adata = as_anndata(obj)                    # Truecell → AnnData
-obj = from_anndata(adata, assay="RNA")     # AnnData → Truecell
+obj = from_anndata(adata)                  # AnnData → Truecell
 ```
 
 truecell stores features × cells, as Seurat does, and AnnData stores cells × features.
@@ -26,15 +26,34 @@ The conversion transposes for you, so don't transpose again by hand.
 | its other layers | `layers` |
 | `meta_data`, and the active identity | `obs`, and `obs["ident"]` |
 | the assay's feature metadata | `var` |
-| a reduction's embeddings and loadings | `obsm["X_<name>"]` and `varm["<NAME>s"]` |
+| the variable features, and their order | `var["highly_variable"]`, and `var["highly_variable_rank"]` |
+| a reduction's embeddings | `obsm["X_<name>"]` |
+| the PCA's loadings, and the square of its SDs | `varm["PCs"]`, and `uns["pca"]["variance"]` |
+| another reduction's loadings | `varm["<NAME>s"]` |
 | `graphs` | `obsp` |
 | `misc` | `uns` |
+| reduction keys, assay names, SDs, the layers' names and order, the command log | `uns["truecell"]` |
 | each cell's position in `images` | `obsm["spatial"]` |
 | the image each cell was placed from | `obs["fov"]` |
 | a `VisiumV2`'s tissue image and scale factors | `uns["spatial"][image]` |
 
-`from_anndata` reverses the table, with `X` as the counts layer. Pass the assay name
-on the way back, because it is not read from `uns`.
+These are Scanpy's names where it has one, so a truecell PCA and variable features are
+where its functions look, and `from_anndata` reads a file laid out by Scanpy. Scanpy
+ignores `uns["truecell"]`.
+
+`from_anndata` reverses the table, into an `Assay5`. The assay gets the name it had, or
+`RNA` in a file from elsewhere; `assay=` names it yourself.
+
+- **Loadings.** `varm` has a row for every feature, so a PCA on the variable features has
+  zeros for the rest, as in Scanpy. They come back for the features the PCA used.
+- **`X`.** It becomes the layer it was. In a file from elsewhere it is the counts, unless
+  `layers["counts"]` holds something else, Scanpy's usual place for the raw counts. Then
+  `X` becomes `data`. A file that kept only a normalised `X` still gives a layer called
+  `counts`, so don't normalise it again.
+- **Keys.** A reduction in a file from elsewhere gets the key truecell's own function
+  would give it: `PC_`, `umap_`, `tSNE_`.
+- **Changes made in Scanpy.** A PCA run there since, or a new choice of variable genes,
+  wins over what `uns["truecell"]` says.
 
 A file with no `obs["ident"]`, such as one from Scanpy, gets its identities from the cell
 names, as `create_truecell_object` does: `S1_AAAC` gives `S1`, and plain barcodes give
@@ -44,7 +63,13 @@ the project name. `obs` without an `orig.ident` column gets one the same way. Pa
 An AnnData layer is as wide as `var`, so a layer with fewer features than the assay
 stays behind, and `as_anndata` warns and names it. That is `scale.data` after
 `scale_data()`'s default, which scales only the variable features. To keep it, scale
-every feature first: `scale_data(obj, features=obj.feature_names())`.
+every feature first: `scale_data(obj, features=obj.feature_names())`. Split layers are
+joined, with a warning. A `LazyMatrix` layer is read into memory whole.
+
+An AnnData holds one assay. The others stay behind, as do `neighbors`, `tools`, a
+reduction's `misc` (a fitted UMAP model) and JackStraw results. Loadings on another
+assay's features, such as a protein PCA next to RNA, stay behind with a warning.
+[Pickle](saving.md) keeps the whole object.
 
 ## Space
 

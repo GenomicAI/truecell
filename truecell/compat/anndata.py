@@ -4,8 +4,10 @@ Requires: pip install "truecell[anndata]"
 """
 from __future__ import annotations
 
+import json
 import warnings
 from collections.abc import Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
 import numpy as np
@@ -13,6 +15,8 @@ import pandas as pd
 import scipy.sparse as sp
 
 from .._layers import in_order, layer_names
+from ..lazy import is_lazy
+from ..mixins.key_mixin import update_key
 
 if TYPE_CHECKING:
     # `truecell.truecell` pulls in the assay and reduction stack, which this module
@@ -21,6 +25,14 @@ if TYPE_CHECKING:
     from ..truecell import Truecell
 
 _INSTALL = 'anndata is required. Install with: pip install "truecell[anndata]"'
+
+#: ``uns`` entry for what AnnData has no field of its own for. See `_reduction_entry`.
+_RECORD = "truecell"
+
+#: Keys for reductions a file gives no key for: what truecell's own ``run_*``
+#: functions use where ``update_key(name)`` would give something else.
+_REDUCTION_KEYS = {"pca": "PC_", "tsne": "tSNE_", "ica": "IC_", "spca": "SPC_",
+                   "glmpca": "GLMPC_", "lda": "LDA_"}
 
 
 def as_anndata(
@@ -37,12 +49,32 @@ def as_anndata(
     meta_data                       → adata.obs
     idents                          → adata.obs["ident"], a categorical in level order
     assay.meta_features / meta_data → adata.var
+    variable features               → adata.var["highly_variable"], and their order
+                                      in adata.var["highly_variable_rank"]
     reductions["pca"].embeddings    → adata.obsm["X_pca"]
     reductions["pca"].loadings      → adata.varm["PCs"]
+    reductions["pca"].stdev         → ``adata.uns["pca"]["variance"]``, its square
     graphs                          → adata.obsp
     misc                            → adata.uns
+    commands, keys, assay names     → adata.uns["truecell"]
     images                          → adata.obsm[spatial_key], adata.obs[fov_key],
                                       adata.uns[spatial_key]
+
+    These are Scanpy's names. ``varm`` has a row for every feature, so a reduction
+    computed on some of them has zeros for the others, as Scanpy writes it. Another
+    reduction's loadings go to ``varm["<NAME>s"]``. Loadings on features the assay
+    does not have (a protein PCA next to RNA) stay behind, with a warning. A cell
+    a reduction lacks is NaN.
+
+    ``uns["truecell"]`` holds what AnnData has no field for and ``from_anndata``
+    needs: each reduction's name, key, assay, SDs and loading features, the graphs'
+    assays, which layer ``X`` is, the order of the layers, and the command log as
+    JSON text. Scanpy ignores it.
+
+    Split layers are joined, with a warning, because an AnnData layer covers every
+    cell. A :class:`~truecell.lazy.LazyMatrix` layer is read into memory whole, once:
+    the AnnData holds an ordinary sparse matrix, so the export needs the memory the
+    layer was put on disk to save.
 
     Space goes where Scanpy and Squidpy look for it, and where ``from_anndata``
     reads it back:
@@ -62,6 +94,8 @@ def as_anndata(
 
     AnnData has nowhere to put cell polygons or molecules, so those stay behind, as
     does a second image of cells another image already placed, such as a crop.
+    So do the object's other assays, its ``neighbors`` and ``tools``, and a
+    reduction's ``misc`` and JackStraw results. Pickle keeps the whole object.
 
     An AnnData layer is as wide as ``var``, so a layer with fewer features than the
     assay also stays behind, with a warning. That is ``scale.data`` after
@@ -89,44 +123,88 @@ def as_anndata(
     # ---- X ----
     if isinstance(assay_obj, StdAssay):
         default_layer = assay_obj.default_layer
-        X = assay_obj.layers.get(default_layer) if default_layer else None
-        extra_layers = {
-            k: v for k, v in assay_obj.layers.items() if k != default_layer
-        }
+        split = [name for name in assay_obj.layers if assay_obj._stem_of(name) is not None]
+        if split:
+            stems = [assay_obj._stem_of(name) for name in split]
+            assay_obj = assay_obj.join_layers()
+            # Splitting took the counts out of first place, which is all a default is.
+            default_layer = "counts" if "counts" in stems else assay_obj.default_layer
+            warnings.warn(
+                f"as_anndata joined the split layers {split}, because an AnnData layer "
+                f"covers every cell. split_layers() on the assay splits them again.",
+                stacklevel=2,
+            )
+        source_layers = dict(assay_obj.layers)
         var_df = assay_obj.meta_data.copy() if assay_obj.meta_data is not None else pd.DataFrame()
         feature_names = assay_obj._all_feature_names
     else:
         from .._sparse import is_matrix_empty
-        X = assay_obj.data if not is_matrix_empty(assay_obj.data) else assay_obj.counts
-        extra_layers = {}
-        if not is_matrix_empty(assay_obj.counts):
-            extra_layers["counts"] = assay_obj.counts
-        if not is_matrix_empty(assay_obj.scale_data):
-            extra_layers["scale_data"] = assay_obj.scale_data
+        source_layers = {
+            name: mat for name, mat in (("counts", assay_obj.counts), ("data", assay_obj.data),
+                                        ("scale_data", assay_obj.scale_data))
+            if not is_matrix_empty(mat)
+        }
+        default_layer = "data" if "data" in source_layers else "counts"
         var_df = assay_obj.meta_features.copy()
         feature_names = assay_obj._feature_names
 
-    # Row for row with obs_names and var_names: a layer may hold the cells or the
-    # features in another order, as scale.data holds the variable features by rank.
-    def ordered(layer_name, mat):
-        held = layer_names(assay_obj, layer_name)
-        if mat.shape != (len(feature_names), len(cells)):
-            return mat
-        return in_order(mat, held, features=feature_names, cells=cells,
-                        what=f"Layer {layer_name!r} of assay {assay_name!r}")
+    if len(assay_obj.cells()) != len(cells):
+        raise ValueError(
+            f"Assay {assay_name!r} has {len(assay_obj.cells())} of the object's "
+            f"{len(cells)} cells, and an AnnData's X covers every cell in obs. Convert "
+            f"those cells: as_anndata(obj.subset(cells=obj.assays[{assay_name!r}].cells()), "
+            f"assay={assay_name!r})."
+        )
 
-    if X is None:
-        X = sp.csc_matrix((len(feature_names), len(cells)))
-    elif isinstance(assay_obj, StdAssay):
-        X = ordered(default_layer, X)
-    else:
-        X = ordered("data", X)
+    # An AnnData layer covers every feature in `var` and every cell in `obs`.
+    # scale_data() scales only the variable features unless it is given others, so
+    # scale.data is usually narrower, and has no place here: AnnData rejects it, and
+    # padding it would hand `from_anndata` a layer of rows that were never scaled.
+    #
+    # The rest go row for row with obs_names and var_names: a layer may hold the
+    # cells or the features in another order.
+    full = {}
+    narrow = {}
+    for layer_name, mat in source_layers.items():
+        if mat.shape[0] != len(feature_names):
+            narrow[layer_name] = f"{mat.shape[0]} features"
+        elif mat.shape[1] != len(cells):
+            narrow[layer_name] = f"{mat.shape[1]} cells"
+        else:
+            mat = in_order(
+                mat, layer_names(assay_obj, layer_name), features=feature_names, cells=cells,
+                what=f"Layer {layer_name!r} of assay {assay_name!r}")
+            # Putting a LazyMatrix in order has read it; one already in order has not
+            # been read yet. Once either way.
+            full[layer_name] = mat.to_scipy() if is_lazy(mat) else mat
+    if narrow:
+        held = ", ".join(f"{name!r} ({size})" for name, size in narrow.items())
+        warnings.warn(
+            f"as_anndata left out {held}: an AnnData layer has to be as wide as var, "
+            f"which has {len(feature_names)} features, and as long as obs, which has "
+            f"{len(cells)} cells. scale_data() scales only the "
+            f"variable features unless it is given others, so "
+            f"scale_data(obj, features=obj.feature_names()) before converting keeps "
+            f"a scale.data layer.",
+            stacklevel=2,
+        )
+    x_layer = default_layer if default_layer in full else next(iter(full), None)
+    X = (full[x_layer] if x_layer is not None
+         else sp.csc_matrix((len(feature_names), len(cells))))
 
     # anndata wants obs × var (cells × features), so transpose
     X_t = X.T
+    layers_out = {name: mat.T for name, mat in full.items() if name != x_layer}
 
     # ---- obs ----
     obs = seurat.meta_data.copy()
+    # An h5ad turns strings into categoricals, so `from_anndata` is told which were
+    # strings.
+    string_columns = [
+        str(name) for name in obs.columns
+        if not isinstance(obs[name].dtype, pd.CategoricalDtype)
+        and pd.api.types.infer_dtype(obs[name], skipna=True) == "string"
+    ]
     # A categorical, so that the levels keep their order.
     obs["ident"] = pd.Categorical(seurat.idents)
 
@@ -134,64 +212,82 @@ def as_anndata(
     var = var_df.copy()
     var.index = feature_names
 
-    # ---- layers ----
-    # An AnnData layer is as wide as `var`. scale_data() scales only the variable
-    # features unless it is given others, so scale.data is usually narrower, and has
-    # no place here: AnnData rejects it, and padding it would hand `from_anndata` a
-    # layer of rows that were never scaled. The varm loop below guards the same
-    # mismatch.
-    layers_out = {}
-    narrow = {}
-    for layer_name, mat in extra_layers.items():
-        if mat.shape[0] != len(feature_names):
-            narrow[layer_name] = mat.shape[0]
-            continue
-        layers_out[layer_name] = ordered(layer_name, mat).T
-    if narrow:
-        held = ", ".join(f"{name!r} ({n} features)" for name, n in narrow.items())
-        warnings.warn(
-            f"as_anndata left out {held}: an AnnData layer has to be as wide as var, "
-            f"which has {len(feature_names)} features. scale_data() scales only the "
-            f"variable features unless it is given others, so "
-            f"scale_data(obj, features=obj.feature_names()) before converting keeps "
-            f"a scale.data layer.",
-            stacklevel=2,
-        )
+    ranks_added = _write_variable_features(var, list(assay_obj.variable_features))
 
-    # ---- obsm ----
+    # ---- obsm, varm ----
     # Row for row with obs_names. A reduction may hold only some of the cells (one
     # run on an assay only some cells have), or hold them in another order: its
     # rows are found by name, and a cell it lacks gets NaN, as FetchData gives NA.
     from ..truecell import _embedding_rows
 
-    obsm = {}
+    obsm: dict = {}
+    varm: dict = {}
+    reduction_entries: dict = {}
+    not_in_var = []
+    lowered = [name.lower() for name in seurat.reductions]
     for red_name, dr in seurat.reductions.items():
-        key = f"X_{red_name.lower()}"
+        unique = lowered.count(red_name.lower()) == 1
+        key = f"X_{red_name.lower() if unique else red_name}"
         obsm[key] = (dr.cell_embeddings if dr.cells() == cells
                      else _embedding_rows(dr, cells))
-
-    # ---- varm ----
-    varm = {}
-    for red_name, dr in seurat.reductions.items():
-        if dr.feature_loadings.shape[0] == len(feature_names):
-            loadings = dr.feature_loadings
-            named = dr.features()
-            if named and set(named) != set(feature_names):
-                continue  # as many features, but another assay's
-            varm[red_name.upper() + "s"] = loadings if not named else in_order(
-                loadings, (named, []), features=feature_names)
+        varm_key = _loadings_key(key, red_name if not unique else red_name.upper())
+        entry = _reduction_entry(red_name, dr)
+        for projected in (False, True):
+            matrix = dr.loadings(projected)
+            if matrix.shape[0] == 0:
+                continue
+            suffix = "_projected" if projected else ""
+            rows = _loadings_over(matrix, dr.features(projected), feature_names)
+            if rows is None:
+                not_in_var.append(f"{red_name!r}")
+                continue
+            varm[varm_key + suffix] = rows
+            entry["loadings" + suffix] = varm_key + suffix
+            named = dr.features(projected)
+            if named and named != list(feature_names):
+                entry["features" + suffix] = _text(named)
+        reduction_entries[key] = entry
+    if not_in_var:
+        warnings.warn(
+            f"as_anndata left out the loadings of {', '.join(dict.fromkeys(not_in_var))}: "
+            f"they are on features assay {assay_name!r} does not have, and varm has a row "
+            f"for each of that assay's features only.",
+            stacklevel=2,
+        )
 
     # ---- obsp ----
     obsp = {}
+    graph_entries: dict = {}
     for g_name, g in seurat.graphs.items():
         obsp[g_name] = (in_order(g._matrix, (g.cells(), g.cells()), features=cells, cells=cells,
                                  what=f"Graph {g_name!r}")
                         if len(g.cells()) == len(cells) else g._matrix)
+        entry = {} if g.assay_used is None else {"assay_used": g.assay_used}
+        if len(g.cells()) != len(cells):
+            entry["cells"] = _text(g.cells())
+        if entry:
+            graph_entries[g_name] = entry
 
     # ---- uns ----
     uns = dict(seurat.misc)
     uns["project_name"] = seurat.project_name
     uns["active_assay"] = assay_name
+    if "stdev" in reduction_entries.get("X_pca", {}):
+        _write_variance(uns, reduction_entries["X_pca"]["stdev"])
+    record: dict = {"format": 1, "assay_key": assay_obj.key}
+    if x_layer is not None:
+        record["x_layer"] = x_layer
+        record["layers"] = _text(full)
+    for name, value in (("reductions", reduction_entries), ("graphs", graph_entries)):
+        if value:
+            record[name] = value
+    if string_columns:
+        record["string_columns"] = _text(string_columns)
+    if ranks_added:
+        record["ranks_added"] = True
+    if seurat.commands:
+        record["commands"] = _text(_command_json(c) for c in seurat.commands)
+    uns[_RECORD] = record
 
     # ---- space ----
     xy, placed_in = _cell_positions(seurat.images, cells)
@@ -226,7 +322,7 @@ def as_anndata(
 
 def from_anndata(
     adata,
-    assay: str = "RNA",
+    assay: Optional[str] = None,
     spatial_key: str = "spatial",
     fov_key: str = "fov",
     image_resolution: str = "lowres",
@@ -237,17 +333,37 @@ def from_anndata(
 
     Mapping
     -------
-    adata.X                   → Assay5 'counts' layer  (transposed → features × cells)
+    adata.X                   → an Assay5 layer, 'counts' unless the file says otherwise
+                                (transposed → features × cells)
     adata.layers              → additional Assay5 layers
     adata.obs                 → seurat.meta_data
     adata.obs["ident"]        → seurat.idents
     adata.var                 → assay.meta_data
+    adata.var["highly_variable"] → the variable features, by "highly_variable_rank"
     adata.obsm["X_pca"]       → seurat.reductions["pca"].cell_embeddings
     adata.obsm[spatial_key]   → seurat.images  (Centroids/FOV, split by obs[fov_key])
     adata.uns[spatial_key]    → the tissue image and scale factors of a VisiumV2
     adata.varm["PCs"]         → seurat.reductions["pca"].feature_loadings
+    ``adata.uns["pca"]["variance"]`` → seurat.reductions["pca"].stdev, its square root
     adata.obsp["connectivities"] → seurat.graphs
     adata.uns                 → seurat.misc
+
+    ``assay`` names the assay. Left out, it is the name ``as_anndata`` wrote, or
+    ``"RNA"`` for a file from elsewhere.
+
+    ``X`` is the layer ``as_anndata`` took it from. In a file from elsewhere it is
+    ``counts``, unless ``layers`` has a different ``counts``, Scanpy's usual place
+    for the raw counts. Then ``X`` becomes ``data``, or ``X`` when there is a
+    ``data`` layer too. The assay is always an ``Assay5``.
+
+    Loadings come back for the features the reduction was computed on: those
+    ``as_anndata`` recorded, or, in a Scanpy file, those in the PCA's gene mask or
+    with a loading other than zero. A cell whose embedding is all NaN is left out
+    of that reduction. A reduction's key is the recorded one, or else the one
+    truecell's own function would give it: ``PC_``, ``umap_``, ``tSNE_``.
+
+    What Scanpy has changed since wins over what ``as_anndata`` recorded: a new
+    PCA's variances and loadings, or a new choice of variable genes.
 
     ``obs["ident"]``, which ``as_anndata`` writes, becomes the identities and is
     taken out of ``meta_data``, where ``group_by="ident"`` would read it in place
@@ -286,40 +402,61 @@ def from_anndata(
     from ..graph import Graph
     from ..truecell import Truecell, _VERSION, _idents_from_names
 
+    # ---- misc, and what as_anndata recorded ----
+    misc = dict(adata.uns) if adata.uns is not None else {}
+    record = misc.pop(_RECORD, None) if isinstance(misc.get(_RECORD), Mapping) else None
+    record = record if record is not None else {}
+    project_name = misc.pop("project_name", "SeuratProject")
+    written_assay = misc.pop("active_assay", None)
+    if assay is None:
+        assay = str(written_assay) if written_assay is not None else "RNA"
+
     cells = list(adata.obs_names)
     features = list(adata.var_names)
 
     # ---- Build Assay5 layers ----
-    X = adata.X
-    if sp.issparse(X):
-        X_t = X.T.tocsc()
-    else:
-        X_t = np.asarray(X).T
-
-    layers: dict = {"counts": X_t}
+    layers: dict = {}
     for layer_name, mat in adata.layers.items():
         if layer_name is None:
             continue                     # anndata 0.13 lists X itself as layers[None]
-        if sp.issparse(mat):
-            layers[layer_name] = mat.T.tocsc()
-        else:
-            layers[layer_name] = np.asarray(mat).T
+        layers[layer_name] = _features_by_cells(mat)
+    if "scale_data" in layers and "scale.data" not in layers:
+        layers["scale.data"] = layers.pop("scale_data")   # a v3 assay's spelling
+    x_layer = next(iter(layers), None)
+    if adata.X is not None or not layers:
+        X_t = (_features_by_cells(adata.X) if adata.X is not None
+               else sp.csc_matrix((len(features), len(cells))))
+        x_layer = _layer_of_x(X_t, layers, record.get("x_layer"))
+        layers = {x_layer: X_t, **{k: v for k, v in layers.items() if k != x_layer}}
+    order = ["scale.data" if name == "scale_data" else name for name in _names(record, "layers")]
+    layers = {name: layers[name]
+              for name in dict.fromkeys([n for n in order if n in layers] + list(layers))}
 
     meta_data_var = adata.var.copy() if adata.var is not None else pd.DataFrame(index=features)
+    variable = _read_variable_features(meta_data_var)
+    if record.get("ranks_added", False):
+        meta_data_var = meta_data_var.drop(columns="highly_variable_rank", errors="ignore")
     assay_obj = Assay5(
         layers=layers,
         feature_names=features,
         cell_names=cells,
         meta_data=meta_data_var,
-        key=f"{assay.lower()}_",
+        key=str(record["assay_key"]) if "assay_key" in record and assay == written_assay
+        else f"{assay.lower()}_",
+        default=list(layers).index(x_layer),
     )
+    if variable:
+        assay_obj.variable_features = variable
 
     # ---- Metadata ----
     meta_data = adata.obs.copy() if adata.obs is not None else pd.DataFrame(index=cells)
-
-    # ---- misc ----
-    misc = dict(adata.uns) if adata.uns is not None else {}
-    project_name = misc.pop("project_name", "SeuratProject")
+    for name in _names(record, "string_columns"):
+        if name not in meta_data or not isinstance(meta_data[name].dtype, pd.CategoricalDtype):
+            continue
+        levels = meta_data[name].cat.categories
+        # Levels put in an order of their own since are kept.
+        if not meta_data[name].cat.ordered and levels.is_monotonic_increasing:
+            meta_data[name] = meta_data[name].astype(levels.dtype)
 
     # ---- Identities ----
     saved = pd.Categorical(meta_data.pop("ident")) if "ident" in meta_data else None
@@ -348,34 +485,50 @@ def from_anndata(
                 del misc[spatial_key]
 
     # ---- Reductions ----
+    def renamed_assay(entry):
+        used = entry.get("assay_used")
+        return assay if used is None or str(used) == written_assay else str(used)
+
+    entries = _entries(record, "reductions")
     reductions: dict = {}
     for obsm_key, emb in adata.obsm.items():
         if obsm_key == spatial_key:
             continue                         # handled as images, not a reduction
-        if obsm_key.startswith("X_"):
-            red_name = obsm_key[2:]
-        else:
-            red_name = obsm_key
-
-        varm_key = red_name.upper() + "s"
-        loadings = adata.varm.get(varm_key) if adata.varm is not None else None
-
-        dr = DimReduc(
-            cell_embeddings=np.asarray(emb),
-            cell_names=cells,
-            feature_loadings=np.asarray(loadings) if loadings is not None else None,
-            feature_names=features if loadings is not None else None,
-            assay_used=assay,
-            key=f"{red_name.upper()}_",
+        entry = entries.get(obsm_key, {})
+        red_name = str(entry.get("name", obsm_key.removeprefix("X_")))
+        emb = np.asarray(emb)
+        held = _cells_held(emb)
+        loaded = {}
+        for suffix in ("", "_projected"):
+            matrix, named = _read_loadings(adata, obsm_key, red_name, entry, suffix,
+                                           emb.shape[1], features)
+            loaded["feature_loadings" + suffix] = matrix
+            loaded["feature_names" + suffix] = named
+        reductions[red_name] = DimReduc(
+            cell_embeddings=emb if held is None else emb[held],
+            cell_names=cells if held is None else [cells[i] for i in held],
+            assay_used=renamed_assay(entry),
+            global_=bool(entry.get("global", False)),
+            stdev=_read_stdev(adata, obsm_key, entry, emb.shape[1]),
+            key=str(entry.get("key") or _default_key(red_name)),
+            **loaded,
         )
-        reductions[red_name] = dr
+    # Written by as_anndata for Scanpy; reductions["pca"].stdev has it.
+    written = misc.get("pca")
+    if entries and isinstance(written, Mapping) and set(written) == {"variance"}:
+        del misc["pca"]
 
     # ---- Graphs ----
     graphs: dict = {}
     if adata.obsp is not None:
+        graph_entries = _entries(record, "graphs")
         for obsp_key, mat in adata.obsp.items():
-            g = Graph(matrix=mat if sp.issparse(mat) else sp.csc_matrix(mat), cell_names=cells)
-            graphs[obsp_key] = g
+            entry = graph_entries.get(obsp_key, {})
+            g = Graph(
+                matrix=mat if sp.issparse(mat) else sp.csc_matrix(mat), cell_names=cells,
+                assay_used=renamed_assay(entry) if "assay_used" in entry else None,
+            )
+            graphs[obsp_key] = g.subset(_names(entry, "cells")) if "cells" in entry else g
 
     return Truecell(
         assays={assay: assay_obj},
@@ -388,7 +541,239 @@ def from_anndata(
         project_name=project_name,
         misc=misc,
         version=_VERSION,
+        commands=[_command_from(text) for text in _names(record, "commands")],
     )
+
+
+# ---------------------------------------------------------------------------
+# Reductions, variable features, layers and commands, both ways
+# ---------------------------------------------------------------------------
+
+def _text(names) -> np.ndarray:
+    """Strings as an array an h5ad can hold."""
+    return np.array([str(name) for name in names], dtype=object)
+
+
+def _names(entry: Mapping, field: str) -> list[str]:
+    """A list of strings `_text` wrote, or ``[]``."""
+    held = entry.get(field)
+    return [] if held is None else [str(name) for name in np.atleast_1d(held)]
+
+
+def _entries(record: Mapping, field: str) -> Mapping:
+    held = record.get(field)
+    return held if isinstance(held, Mapping) else {}
+
+
+def _reduction_entry(name: str, dr) -> dict:
+    """What ``uns["truecell"]["reductions"]`` says of one reduction.
+
+    The SDs are here as well as, squared, in ``uns["pca"]["variance"]``: a square
+    root does not give back every last bit, and Scanpy has a place for a PCA only.
+    """
+    entry: dict = {"name": name, "key": dr.key}
+    if dr.assay_used:
+        entry["assay_used"] = dr.assay_used
+    if dr.is_global():
+        entry["global"] = True
+    if dr.stdev.size:
+        entry["stdev"] = dr.stdev
+    return entry
+
+
+def _default_key(name: str) -> str:
+    """The key truecell's own functions give a reduction of this name."""
+    if name.lower() in _REDUCTION_KEYS:
+        return _REDUCTION_KEYS[name.lower()]
+    return update_key(name) if any(c.isascii() and c.isalnum() for c in name) else "DR_"
+
+
+def _loadings_key(obsm_key: str, stem: str) -> str:
+    """The ``varm`` key for a reduction's loadings: Scanpy's ``PCs`` for its PCA."""
+    if obsm_key == "X_pca":
+        return "PCs"
+    # A reduction called "pc" would take Scanpy's name.
+    return f"{stem}s" if stem != "PC" else obsm_key
+
+
+def _loadings_over(matrix: np.ndarray, named: list[str], features: list[str]):
+    """Loadings with a row for each of ``features``, zero where the reduction has none.
+
+    ``None`` when a row belongs to a feature that is not among them.
+    """
+    if not named:
+        return matrix if matrix.shape[0] == len(features) else None
+    if named == list(features):
+        return matrix
+    rows = pd.Index(features).get_indexer(named)
+    if (rows < 0).any():
+        return None
+    over = np.zeros((len(features), matrix.shape[1]), dtype=matrix.dtype)
+    over[rows] = matrix
+    return over
+
+
+def _read_loadings(adata, obsm_key: str, name: str, entry: Mapping, suffix: str,
+                   n_dims: int, features: list[str]):
+    """``(loadings, their features)`` of one reduction, or ``(None, None)``."""
+    recorded = entry.get("loadings" + suffix)
+    if recorded is not None:
+        candidates = [str(recorded)]
+    elif suffix or entry:
+        return None, None
+    else:
+        # Scanpy's name, then the one truecell 2.2 wrote, then the one Scanpy
+        # uses with key_added=.
+        candidates = (["PCs"] if obsm_key == "X_pca" else []) + [f"{name.upper()}s", obsm_key]
+    for varm_key in candidates:
+        if adata.varm is None or varm_key not in adata.varm:
+            continue
+        matrix = np.asarray(adata.varm[varm_key])
+        if matrix.ndim != 2 or matrix.shape[1] != n_dims:
+            continue
+        if recorded is None and varm_key == f"{name.upper()}s":
+            return matrix, features      # an older truecell: only ever every feature
+        loaded = (matrix != 0).any(axis=1)
+        if recorded is not None:
+            if "features" + suffix not in entry:
+                return matrix, features
+            named = _names(entry, "features" + suffix)
+            rows = pd.Index(features).get_indexer(named)
+            rows = rows[rows >= 0]
+            if not np.delete(loaded, rows).any():
+                return matrix[rows], [features[i] for i in rows]
+        rows = np.flatnonzero(loaded | _scanpy_mask(adata, obsm_key, loaded))
+        return matrix[rows], [features[i] for i in rows]
+    return None, None
+
+
+def _scanpy_uns(adata, obsm_key: str) -> Mapping:
+    """Scanpy's ``uns`` entry for a PCA: ``pca``, or the name ``key_added=`` gave it."""
+    entry = adata.uns.get("pca" if obsm_key == "X_pca" else obsm_key)
+    return entry if isinstance(entry, Mapping) else {}
+
+
+def _scanpy_mask(adata, obsm_key: str, loaded: np.ndarray) -> np.ndarray:
+    """The genes Scanpy ran a PCA on, as far as the file says; else none."""
+    params = _scanpy_uns(adata, obsm_key).get("params")
+    params = params if isinstance(params, Mapping) else {}
+    mask = params.get("mask_var")
+    if mask is None and params.get("use_highly_variable", False):
+        mask = "highly_variable"
+    if isinstance(mask, str):
+        mask = adata.var[mask].eq(True).to_numpy() if mask in adata.var else None
+    mask = np.asarray(mask) if mask is not None else np.zeros(0, dtype=bool)
+    if mask.dtype != bool or mask.shape != loaded.shape or (loaded & ~mask).any():
+        return np.zeros_like(loaded)     # none given, or not the mask of this PCA
+    return mask
+
+
+def _write_variance(uns: dict, stdev: np.ndarray) -> None:
+    """``uns["pca"]["variance"]``, beside whatever Scanpy has there for the same PCA."""
+    held = uns.get("pca", {})
+    if not isinstance(held, Mapping):
+        return                           # the user's own entry, not Scanpy's
+    variance = np.asarray(stdev, dtype=float) ** 2
+    if not _same_variance(held.get("variance"), variance):
+        # Another PCA's figures.
+        held = {k: v for k, v in held.items() if k not in ("variance", "variance_ratio", "params")}
+    uns["pca"] = {**held, "variance": variance}
+
+
+def _same_variance(held, variance: np.ndarray) -> bool:
+    return (held is not None and np.shape(held) == variance.shape
+            and np.allclose(np.asarray(held, dtype=float), variance, rtol=1e-5, atol=0))
+
+
+def _read_stdev(adata, obsm_key: str, entry: Mapping, n_dims: int):
+    recorded = entry.get("stdev")
+    if recorded is not None and np.shape(recorded) != (n_dims,):
+        recorded = None
+    variance = _scanpy_uns(adata, obsm_key).get("variance")
+    if variance is None or np.shape(variance) != (n_dims,):
+        return recorded
+    if recorded is not None and _same_variance(variance, np.asarray(recorded, dtype=float) ** 2):
+        return recorded
+    return np.sqrt(np.clip(np.asarray(variance, dtype=float), 0, None))
+
+
+def _cells_held(emb: np.ndarray):
+    """Rows with an embedding, or ``None`` for all of them: `as_anndata` gives a
+    cell the reduction lacks a row of NaN."""
+    if not np.issubdtype(emb.dtype, np.floating):
+        return None
+    held = ~np.isnan(emb).all(axis=1)
+    return None if held.all() or not held.any() else np.flatnonzero(held)
+
+
+def _write_variable_features(var: pd.DataFrame, variable: list[str]) -> bool:
+    """Scanpy's columns for the variable features; whether the ranks are a new one."""
+    if not variable:
+        return False
+    added = "highly_variable_rank" not in var.columns
+    rank = pd.Series(np.arange(len(variable), dtype=float), index=variable)
+    rank = rank[~rank.index.duplicated()]
+    var["highly_variable"] = var.index.isin(variable)
+    var["highly_variable_rank"] = rank.reindex(var.index).to_numpy()
+    return added
+
+
+def _read_variable_features(var: pd.DataFrame) -> list[str]:
+    """The highly variable features, by rank when each one has a rank."""
+    if "highly_variable" not in var:
+        return []
+    chosen = var[var["highly_variable"].eq(True).to_numpy(dtype=bool)]
+    rank = chosen.get("highly_variable_rank")
+    if rank is not None and rank.notna().all():
+        chosen = chosen.iloc[np.argsort(rank.to_numpy(dtype=float), kind="stable")]
+    return list(chosen.index)
+
+
+def _features_by_cells(mat):
+    return mat.T.tocsc() if sp.issparse(mat) else np.asarray(mat).T
+
+
+def _layer_of_x(X, layers: Mapping, recorded) -> str:
+    """The layer ``X`` is. ``layers`` are the others, already features × cells."""
+    for name in ("counts", "data"):
+        if name in layers and _same_matrix(X, layers[name]):
+            return name
+    for name in ([str(recorded)] if recorded is not None else []) + ["counts", "data"]:
+        if name not in layers:
+            return name
+    return "X"
+
+
+def _same_matrix(a, b) -> bool:
+    if a.shape != b.shape:
+        return False
+    if sp.issparse(a) and sp.issparse(b):
+        return a.nnz == b.nnz and (a != b).nnz == 0
+    a, b = (m.toarray() if sp.issparse(m) else np.asarray(m) for m in (a, b))
+    return bool(np.array_equal(a, b))
+
+
+def _command_json(command) -> str:
+    """One entry of the command log as JSON. An argument JSON has no type for, such
+    as a range, is kept as its ``repr``."""
+    def plain(value):
+        if isinstance(value, (np.ndarray, np.generic)):
+            return value.tolist()
+        return repr(value)
+
+    return json.dumps({
+        "name": command.name, "key": command.key, "assay_used": command.assay_used,
+        "time_stamp": command.time_stamp.isoformat(), "call_string": command.call_string,
+        "params": {str(k): v for k, v in command.params.items()},
+    }, default=plain)
+
+
+def _command_from(text: str):
+    from ..command import TruecellCommand
+
+    held = json.loads(text)
+    held["time_stamp"] = datetime.fromisoformat(held["time_stamp"])
+    return TruecellCommand(**held)
 
 
 # ---------------------------------------------------------------------------

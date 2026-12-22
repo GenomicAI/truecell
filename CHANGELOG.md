@@ -358,6 +358,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: an object keeps its PCA, variable features, layers and names through
+  AnnData** (#195), in memory and through an `.h5ad`. Scanpy's names are used where it
+  has one, so a file laid out by Scanpy loads the same way. Files from truecell 2.2
+  still load.
+  - Loadings are written whichever genes the PCA used, with zeros for the rest, to
+    `varm["PCs"]`, not `varm["PCAs"]`. They were written only for a PCA on every gene.
+    SDs go to `uns["pca"]["variance"]`, squared. Both come back, for the genes used.
+  - Variable features keep their order (`var["highly_variable_rank"]`), and a v3
+    assay's are written at all.
+  - `X` comes back as the layer it was. It was always `counts`, which lost the `data` of
+    a v3 assay, and the normalised `X` of a Scanpy file with `layers["counts"]`.
+  - Reduction keys, assay names, the graphs' assay, string columns and the command log
+    come back. A reduction in a file with no key gets the one truecell's function would
+    give it, `PC_` or `umap_`, not `PCA_` or `UMAP_`.
+  - `from_anndata(assay=None)`, the new default, names the assay as it was, or `RNA`.
+  - A reduction over some of the cells comes back over those, not with rows of NaN.
+  - `as_anndata` joins split layers, with a warning, and reads a `LazyMatrix` layer into
+    memory, once; both raised. An assay only some cells have raises an error that says
+    how to convert it. Loadings on another assay's features are left out with a warning.
+  - New page, Saving and loading an object: pickle for the whole object, `.h5ad` for
+    other tools, and what each keeps. The AnnData page lists what stays behind.
 - **BREAKING: `from_anndata`, a DataFrame as counts and the spatial loaders give Seurat's
   `orig.ident` and identities** (#268), checked against Seurat 6.0.1
   (`tests/data/make_orig_ident_sources_reference.R`).
