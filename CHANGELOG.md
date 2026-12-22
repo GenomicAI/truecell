@@ -345,6 +345,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cells` are unchanged, and so is the Mixscape tutorial's heatmap, pixel for
   pixel.
 
+- **BREAKING: `do_heatmap`'s group bar and width follow the cells drawn, as in
+  `DoHeatmap` (#293).** Its colours ran over the values of all the object's
+  cells. Seurat makes the groups a factor of the drawn cells' values: a
+  categorical column keeps every category, so its colours run over all of them,
+  a category with no cell in the object included; any other column is coloured
+  over the values drawn. Drawing only the cells of `v` and `w` from a character
+  column of `u`, `v` and `w` now colours them `#F8766D` and `#00BFC4`, as Seurat
+  6.0.1 does, not `#00BA38` and `#619CFF`. A group with no cell drawn is not
+  labelled. Seurat labels one only when more than 400 cells are drawn, over the
+  blank gap its group separator leaves, and not with fewer, where the label's
+  position is not a number; truecell does not copy that. The default width is
+  `max(10, cells drawn / 200)` inches; it counted the object's cells, so 50
+  cells of a 100,000-cell object made a 500-inch figure.
+
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected

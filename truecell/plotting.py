@@ -1814,7 +1814,13 @@ def do_heatmap(
                genes that were scaled, the variable ones by default. If none is
                left, it raises ``ValueError``.
     group_by : column used to sort and colour cells (default: active idents). A
-               categorical column is ordered by its categories, as R orders a factor's levels.
+               categorical column is ordered by its categories, as R orders a
+               factor's levels, and coloured over all of them, drawn or not, as
+               Seurat colours a factor; any other column is coloured over the
+               values of the cells drawn. Only groups with cells drawn are
+               labelled: Seurat also labels an empty level when more than 400
+               cells are drawn, over the blank gap its separator leaves there,
+               and not with fewer.
     layer    : which data layer to use (default: "scale.data")
     label    : annotate cluster boundaries with group names
     cells    : restrict to these cells. They are sorted by group, stably, as
@@ -1867,8 +1873,6 @@ def do_heatmap(
         )
 
     groups = _get_groups(obj, group_by)
-    unique = _group_levels(obj, group_by, groups)
-    colors = palette or _palette(len(unique))
     at = {c: i for i, c in enumerate(obj.cell_names())}
 
     if cells is None:
@@ -1884,6 +1888,24 @@ def do_heatmap(
         missing = [c for c in shown if c not in at]
         if missing:
             raise KeyError(f"Cells not in object: {missing[:5]}")
+    # The groups and their colours, as DoHeatmap makes `group.use` a factor of the
+    # drawn cells' values: a factor keeps every level, drawn or not, and the
+    # colours run over all of them; any other column has the values drawn (#293).
+    drawn = groups[np.array([at[c] for c in shown], dtype=int)]
+    values = obj.idents if group_by is None else obj.meta_data[group_by]
+    if isinstance(values, pd.Categorical):
+        declared = values.categories
+    elif isinstance(values.dtype, pd.CategoricalDtype):
+        declared = values.cat.categories
+    else:
+        declared = None
+    if declared is not None:
+        everything = np.array(sorted({str(c) for c in declared} | set(drawn)))
+        unique = _group_levels(obj, group_by, everything)
+    else:
+        unique = _group_levels(obj, group_by, drawn)
+    colors = palette or _palette(len(unique))
+
     # DoHeatmap orders the cells by `names(sort(group.use))`, and R's sort of a
     # factor is stable: each group is one block, and within it the cells keep
     # their order, the assay's or the one given in `cells` (#292). It is the same
@@ -1914,7 +1936,8 @@ def do_heatmap(
     vmin, vmax = float(np.nanmin(matrix)), float(np.nanmax(matrix))
 
     if figsize is None:
-        figsize = (max(10, len(groups) / 200), min(14, max(4, len(features) * 0.28)))
+        # Wide enough for the cells drawn, not the object's (#293).
+        figsize = (max(10, len(shown) / 200), min(14, max(4, len(features) * 0.28)))
 
     fig, axes = plt.subplots(
         2, 1, figsize=figsize,
