@@ -10,6 +10,8 @@
 #   cd tests/data && Rscript make_spca_r_reference.R "$OUT"
 # Seurat 6.0.1, SeuratObject 5.4.0, irlba 2.3.7, R 4.6.1.
 suppressPackageStartupMessages({library(Seurat); library(Matrix); library(jsonlite)})
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 dir <- commandArgs(trailingOnly = TRUE)[1]
 x <- as.matrix(read.csv(file.path(dir, "spca_scaled.csv"), row.names = 1,
                         check.names = FALSE))
@@ -29,7 +31,6 @@ for (name in c("RNA_nn", "weighted", "RNA_snn")) {
                       embeddings = unname(split(E, col(E))),
                       stdev = Stdev(obj[["spca"]]))
 }
-write_json(list(seurat = as.character(packageVersion("Seurat")),
-                irlba = as.character(packageVersion("irlba")),
+write_json(list(versions = r_versions("irlba"),
                 features = rownames(x), graphs = out),
            "spca_r_reference.json", digits = NA, auto_unbox = TRUE)

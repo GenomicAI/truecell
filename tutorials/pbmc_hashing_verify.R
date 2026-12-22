@@ -25,6 +25,8 @@ HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_hashing")
 DATA <- Sys.getenv("HASHING_DATA", path.expand("~/.truecell_data/pbmc_hashing"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 RNA_TSV <- file.path(DATA, "GSM2895282_Hashtag-RNA.umi.txt.gz")
 HTO_CSV <- file.path(DATA, "GSM2895283_Hashtag-HTO-count.csv.gz")
 if (!file.exists(HTO_CSV))
@@ -85,4 +87,5 @@ ggsave(file.path(FIG, "r_03_ncount_violin.png"),
                log = TRUE, pt.size = 0),
        width = 6, height = 5, dpi = 150)
 
+write_r_versions(FIG)
 cat("\nDONE — wrote r_calls.csv + 3 figures to", FIG, "\n")

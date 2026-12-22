@@ -46,6 +46,7 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
+from tutorials.r_versions import check_r_versions
 
 
 # ---------------------------------------------------------------------------
@@ -384,6 +385,8 @@ def report() -> None:
         print(f"  missing {missing} — run the tutorial and then "
               f"`Rscript tutorials/pbmc8k_subclustering_verify.R`")
         return
+
+    check_r_versions(FIGURES, [f for f in need if f.startswith("r_")])
 
     print("=" * 78)
     print("truecell vs Seurat — PBMC 8k, global clustering then T/NK subclustering")

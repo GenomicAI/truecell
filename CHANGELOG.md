@@ -85,7 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     in, or `"pca"`. SCTransform anchors found without one are refused, as in Seurat.
   - The model `sctransform` stores gains `residual_mean`, its clip range and its variance
     floor. A reference normalised by an older truecell needs `sctransform` again to be
-    mapped onto with `"SCT"`; results of `sctransform` are unchanged.
+    mapped onto with `"SCT"`; storing them changes no other result.
   - Anchors are the same as Seurat 6.0.1's, and scores, projections, transferred labels
     and `ref.pca` agree to 1e-7, in eight runs on the transfer bundle, the SCT ones given
     R's model parameters (`tests/test_transfer_reduction_vs_seurat.py`).
@@ -501,6 +501,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `KeyError` when it has none of them.
   - `find_all_markers` has no cluster `"nan"` for cells without an identity, and
     `rename_idents` and `reorder_ident` leave them without one.
+- **BREAKING: SCTransform v2's corrected counts are Seurat's** (#363). The SCT assay's
+  `counts`, and the `data` computed from them, were too high for genes with a small
+  mean: 9,050 of PBMC 3k's 12,572 genes, 57,843 entries (41,929 of them 0 in R), up to
+  76 where R has 30. The residual that is turned back into a count now has v2's minimum
+  variance, as the residuals in `scale.data` have. With it every entry equals Seurat
+  6.0.1's on PBMC 3k, PBMC 8k and ifnb. Markers, violins and feature plots on the SCT
+  assay change (for PBMC 3k's 34 dendritic cells some log2 fold changes were off by up to
+  4.2, and are now Seurat's); variable features, PCA, clusters and UMAP do not.
+  `prep_sct_find_markers` still corrects without the minimum, as Seurat's
+  `PrepSCTFindMarkers` does, and `vst_flavor="v1"` has none, so neither changes.
+- **BREAKING: SCTransform v2's model agrees with sctransform's** (#263). On structured
+  counts some genes' regularized theta was up to 2.7 times R's (83 of the issue's 300
+  genes more than 30 % off; PC 1's standard deviation 11 % high). What changed:
+  - the step-1 fit is the negative binomial model `find_markers` uses since #235, with
+    each cell's depth as an offset, run on many genes at once; it has the starting
+    values, limits and stopping rule that reproduce `glm.nb`, and no cap on theta.
+    Theta is infinite where the moment estimate is under 1e-3 of the fitted one, and
+    at least 1e-7 elsewhere;
+  - genes with an infinite step-1 theta count when outliers are judged and are then left
+    out of the smoothing; the smoothed theta is no longer clipped to [1e-2, 1e6];
+  - the Sheather-Jones bandwidth is the point where R's root search stops, not the exact
+    root (up to 0.3 % away), and samples above 500 genes are binned first, as in R;
+  - a cell's depth counts every gene, including those `min_cells` drops;
+  - a gene whose variance equals its mean is or isn't modelled as Poisson by the last bit
+    of the two, which are now rounded as R rounds them on an ARM Mac: 2,000 planted genes
+    of this kind all fall on R's side. R on an x86 processor may decide some differently;
+  - the step-1 cells and genes are drawn as R's `sample()` draws them; `seed` is Seurat's
+    `seed.use` and defaults to 1448145 (it was NumPy's, 42).
+
+  Against Seurat 6.0.1, on the issue's counts theta now agrees to 3e-9 and the PCA to
+  1e-10. On PBMC 3k, against 5.5.1 too, theta agrees to 5e-11 (it was up to 1.87 times
+  R's) and the 3,000 variable features are R's, in R's order (2,913 before). Other
+  data can draw different step-1 genes from R's, because R's FFT rounds the genes' weights
+  differently from NumPy's: on the first 2,500 cells of PBMC 8k 95 of the 2,000 genes
+  differ, theta is up to 5.9 % off, and 2,999 of the 3,000 variable features are shared,
+  in another order; most planted sets differ too, by up to 123 genes. The computer
+  matters as well (90 genes on PBMC 3k, and theta by up to 1.2 %). SCTransform on PBMC 8k
+  takes 19 to 22 s, down from 68 to 75 s.
+
+  Where a small panel leaves a wide gap between the expression levels that the model can
+  be estimated on, Seurat has no model for the genes in the gap and returns no counts or
+  variable features. truecell interpolates their model and warns.
+
+  `vst_flavor="v1"` changes too: its draw, its cell depths and its bandwidth are the new
+  ones. On PBMC 3k its theta moves by up to 62 %. It shares about 2,990 variable features
+  with R (2,961 before), but its median theta error is 12 % (9 % before).
+- **Every R reference says which Seurat it came from, and `--report` checks it (#218).** 17
+  of the 18 `tutorials/*_verify.R` scripts recorded no version, and no `--report` stopped
+  for one. Each now ends by writing `r_versions.json`: the versions of R, Seurat,
+  SeuratObject, sctransform and the packages the tutorial depends on, and the md5 of every
+  file the run wrote. The tutorials' comparisons print the Seurat they compare with,
+  and stop when the record is missing or unreadable, lacks a version, names a Seurat other
+  than 5.5.1 or 6.0.1, or does not match the file. So do the figure scripts that draw R's
+  numbers. An R output made before this has no record, so run its `*_verify.R` once more.
+  - The references under `tests/data` each carry a `versions` block. A new test finds every
+    JSON there and fails on one without the block, or with versions that are not those in
+    `renv.lock`.
+  - The references still from 5.5.1 (DESeq2, the modularity optimiser, the spatial loaders,
+    `SelectIntegrationFeatures`, `PrepSCTFindMarkers`, `FindNeighbors`) were made again on
+    6.0.1. DESeq2's `avg_log2FC` moved, by at most 9e-14 of its value, and `FindNeighbors`'
+    distances, by at most 1e-14 of theirs; the rest are the same. `FindNeighbors`' and `PrepSCTFindMarkers`' have generator scripts now; they had none.
+  - `renv.lock` lists the 175 R packages behind the references, written from the installed
+    library by `tools/make_renv_lock.R`. `renv::restore()` has not been tried on it.
+- **BREAKING: `layer_data()` and `get_assay_data()` read `data` when no layer is named
+  (#259).** On a v5 assay they read the default layer, which is `counts` on every object
+  truecell makes, so `layer_data(assay)` gave counts after `normalize_data`. Seurat's
+  `LayerData` and `GetAssayData` read `data`, whichever layer is the default. An assay
+  without `data` gives its counts with a warning. Of a split layer `layer_data` gives
+  the first part with a warning and `get_assay_data` raises `ValueError`, as in Seurat.
+- **BREAKING: `set_loadings()` sets the projected loadings unless told otherwise (#259)**,
+  as Seurat's `Loadings<-`, whose `projected` is `TRUE`. It set the ones `loadings()`
+  reads: pass `projected=False` for those. It also takes the feature names from a data
+  frame's index, stops when the columns are not the reduction's dimensions, as Seurat
+  does, and no longer keeps feature names that do not fit the new rows.
+- **The generics of the API page run as printed (#259).** `docs/api/generics.md` shows
+  `g.layer_data(pbmc, "counts")`, which raised `NotImplementedError`.
+  - `layer_data` and `get_assay_data` take the object. They read its default assay, or
+    the one named by `assay`.
+  - `loadings(projected=None)` returns the projected loadings when the reduction has
+    them, as Seurat's `Loadings(projected = NULL)`. It read `None` as `False`.
+  - `features` of a reduction has that as its default, as in Seurat. This changes the
+    result only for a reduction given projected loadings.
+  - A reduction without loadings returns a 0×0 matrix, not one of 0 rows and a column
+    per dimension. `dim_heatmap` on it raises `ValueError`; it drew an empty figure.
+  - `DimReduc.subset(dims=)` takes those dimensions of the projected loadings too.
+  - The page no longer says every generic is also a method of the object, and a test
+    runs every example on the API pages.
 - **BREAKING: an object keeps its PCA, variable features, layers and names through
   AnnData** (#195), in memory and through an `.h5ad`. Scanpy's names are used where it
   has one, so a file laid out by Scanpy loads the same way. Files from truecell 2.2

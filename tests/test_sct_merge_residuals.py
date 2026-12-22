@@ -6,7 +6,7 @@ truecell kept only the genes every object had scaled.
 
 ``tests/data/sct_merge_r_reference.json`` comes from ``make_sct_merge_r_reference.R``.
 The objects here are given the models R fitted, and R's stored residuals, so what is
-compared is the merge and not the fit, which differs a little (#263).
+compared is the merge and not the fit.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import scipy.sparse as sp
 
 import truecell as tc
 from truecell.lazy import LazyMatrix, open_lazy_matrix, write_lazy_matrix
-from truecell.sctransform import _correct_counts, _log1p_sparse
+from truecell.sctransform import _counts_at_depth, _log1p_sparse
 
 DATA = Path(__file__).parent / "data"
 R = json.loads((DATA / "sct_merge_r_reference.json").read_text())
@@ -61,10 +61,12 @@ def _object(key, raw="RNA", **raw_kw):
     model = pd.DataFrame({"theta": [float(t) for t in spec["theta"]],
                           "(Intercept)": spec["intercept"], "log_umi": spec["log_umi"]}, index=fitted)
     depth = pd.DataFrame({"umi": spec["umi"], "log_umi": spec["cell_log_umi"]}, index=spec["cells"])
-    corrected = _correct_counts(
+    corrected = _counts_at_depth(
         counts.tocsr()[[spec["genes"].index(g) for g in fitted]],
-        model["(Intercept)"].to_numpy(), model["log_umi"].to_numpy(), model["theta"].to_numpy(),
-        depth["log_umi"].to_numpy(), float(np.median(depth["log_umi"])))
+        {"intercept": model["(Intercept)"].to_numpy(), "slope": model["log_umi"].to_numpy(),
+         "theta": model["theta"].to_numpy()},
+        depth["log_umi"].to_numpy(), float(np.median(depth["log_umi"])),
+        min_variance=float(spec["min_variance"]))
     sct = tc.Assay5(layers={"counts": corrected, "data": _log1p_sparse(corrected)},
                     feature_names=fitted, cell_names=spec["cells"], key="sct_", assay_orig=raw,
                     misc={"SCTModel.list": {"model1": {

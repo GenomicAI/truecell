@@ -649,7 +649,7 @@ def _own_pca(obj, index: int, dims: int) -> tuple[np.ndarray, pd.DataFrame]:
         )
     dr = obj.reductions["pca"]
     emb = np.asarray(dr.cell_embeddings, dtype=float)
-    loadings, names = dr.feature_loadings, dr.features()
+    loadings, names = dr.feature_loadings, dr.features(projected=False)
     if loadings is None or not len(names) or len(names) != len(loadings):
         raise ValueError(f"Object {index}'s 'pca' has no gene loadings to project with.")
     if len(obj.cell_names()) <= dims:
@@ -1127,7 +1127,7 @@ def integrate_embeddings(
         assay_used=reduction.assay_used,
         key=key,
         cell_names=cells,
-        feature_names=(reduction.features() if loadings is not None else None),
+        feature_names=(reduction.features(projected=False) if loadings is not None else None),
     )
 
 

@@ -35,6 +35,8 @@ set.seed(42)
 TUT <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG <- file.path(TUT, "figures_lazy")
 dir.create(FIG, showWarnings = FALSE)
+source(file.path(TUT, "r_versions.R"))
+begin_r_outputs(FIG)
 DATA <- path.expand("~/.truecell_data/pbmc3k")
 STORE <- file.path(FIG, "bpcells_store")
 
@@ -195,3 +197,5 @@ jsonlite::write_json(anchors, file.path(FIG, "r_anchors.json"),
                      auto_unbox = TRUE, digits = 22, pretty = TRUE)
 cat("\nWrote", file.path(FIG, "r_anchors.json"), "\n")
 cat("Compare with: python tutorials/lazy_bpcells_tutorial.py --report\n")
+
+write_r_versions(FIG, c("BPCells", "presto"))

@@ -21,7 +21,7 @@ import scipy.sparse as sp
 import truecell as tc
 
 R = json.loads((Path(__file__).parent / "data" / "orig_ident_r_reference.json").read_text())
-CASES = [k for k in R if k != "seurat"]
+CASES = [k for k in R if k != "versions"]
 
 
 def _make(args, use_v5=True):
@@ -42,7 +42,7 @@ def _make(args, use_v5=True):
 
 
 def test_the_reference_is_seurat_6():
-    assert R["seurat"] == ["6.0.1"]
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 @pytest.mark.parametrize("case", CASES)

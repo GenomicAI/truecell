@@ -126,7 +126,7 @@ def test_dropping_a_layer_repoints_the_default_by_name(obj):
     """`default` is an index into the layer list, not a name.
 
     Drop a layer that sits before it and the index silently addresses a
-    different layer — which is what `layer_data()` with no argument returns.
+    different layer.
     """
     assay = obj.assays["RNA"]
     assay.default_layer = "data"

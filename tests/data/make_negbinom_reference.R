@@ -11,6 +11,8 @@
 # summary(glm.nb(GENE ~ group))$coef[2, 4], with group a factor of "Group1" and
 # "Group2"; its coefficient is Group2 over Group1, so truecell's is its negative.
 suppressPackageStartupMessages({ library(MASS); library(jsonlite) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 2) stop("usage: Rscript make_negbinom_reference.R <counts.json> <out.json>")
 
@@ -38,8 +40,7 @@ latent_fits <- lapply(ref$latent_genes, function(gene) {
   list(gene = gene, p_val = co[2, 4], coef_group2 = co[2, 1], se = co[2, 2], theta = fit$theta,
        theta_warning = if (is.null(fit$th.warn)) "" else fit$th.warn)
 })
-out <- list(r = paste(R.version$major, R.version$minor, sep = "."),
-            mass = as.character(packageVersion("MASS")), fits = fits, synthetic = synthetic,
+out <- list(versions = r_versions("MASS"), fits = fits, synthetic = synthetic,
             latent = latent_fits)
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22), args[2])
 cat(sprintf("wrote %s: %d genes, MASS %s\n", args[2], length(fits), out$mass))

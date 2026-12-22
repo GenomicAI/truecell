@@ -31,6 +31,8 @@
 #                 below 100 * eps * sigma_1 ("pseudoinverse used") and takes
 #                 the minimum-norm solution in equilibrated coordinates
 suppressPackageStartupMessages(library(jsonlite))
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_loess_reference.R <out.json>")
 
@@ -82,5 +84,5 @@ cases <- list(
   fit_case("narrow_x", x_narrow, y_narrow),
   fit_case("rank_deficient", x_sing, y_sing)
 )
-out <- list(r_version = R.version.string, cases = cases)
+out <- list(versions = r_versions(), cases = cases)
 writeLines(toJSON(out, auto_unbox = TRUE, digits = NA, pretty = FALSE), args[1])

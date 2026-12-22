@@ -13,6 +13,8 @@
 # warning, in order. Text levels are sorted in the C locale, as Python sorts
 # them; the messages Seurat gives once every 8 hours are always shown.
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_aggregate_groups_reference.R <out.json>")
 invisible(Sys.setlocale("LC_COLLATE", "C"))
@@ -56,7 +58,7 @@ run <- function(f, ...) {
 }
 
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   cells = cells, rna = unname(rna), adt = unname(adt),
   donor = donor, type = obj$type, num = obj$num, odd = obj$odd,
   fac = as.character(obj$fac), fac_levels = levels(obj$fac),
@@ -76,4 +78,4 @@ out <- list(
   )
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22, na = "null"), args[1])
-cat(sprintf("wrote %s: Seurat %s\n", args[1], out$seurat_version))
+cat(sprintf("wrote %s: Seurat %s\n", args[1], out$versions$Seurat))

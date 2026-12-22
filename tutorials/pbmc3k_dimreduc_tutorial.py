@@ -126,6 +126,7 @@ from truecell.jackstraw import jack_straw, score_jackstraw
 from tutorials.bands import (
     Band, check_bands, check_same_cells, check_same_features, render_verdicts,
 )
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_dimreduc"
 
@@ -528,6 +529,9 @@ def report_concordance(obj, summary, verbose=True) -> dict | None:
             print(f"\n  [concordance] {pca_path.name} not found — run "
                   "`Rscript tutorials/pbmc3k_dimreduc_verify.R` first.")
         return None
+    check_r_versions(FIGURES, [f for f in (
+        "r_pca.csv", "r_jackstraw_pcs.csv", "r_jackstraw_p.csv", "r_ica.csv", "r_tsne.csv")
+        if (FIGURES / f).exists()], verbose=verbose)
 
     cells = obj.cell_names()
 
@@ -558,7 +562,7 @@ def report_concordance(obj, summary, verbose=True) -> dict | None:
     if pcs_path.exists():
         r_pcs = pd.read_csv(pcs_path, float_precision="round_trip")
         r_emp = _read_feature_matrix(FIGURES / "r_jackstraw_p.csv",
-                                     obj.reductions["pca"].features())
+                                     obj.reductions["pca"].features(projected=False))
         py_scores = summary["pc_scores"]
         r_scores = r_pcs["R_Score"].to_numpy()
         table = pc_table(py_scores, obj.reductions["pca"].jackstraw.empirical_p_values,

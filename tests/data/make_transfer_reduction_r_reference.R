@@ -26,6 +26,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 fw <- get("FindWeights", envir = asNamespace("Seurat"))
 formals(fw)$nn.method <- "rann"
@@ -134,7 +136,7 @@ runs$sct_models <- record(merged, query, normalize = "SCT",
                           reference.reduction = "pca", dims = 1:20)
 
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   variable_features = I(vf), sct_features = I(sct_vf),
   query_cells = I(q_cells), merged_cells = I(colnames(merged)),
   models = list(reference = models_of(sct_ref), query = models_of(sct_query),

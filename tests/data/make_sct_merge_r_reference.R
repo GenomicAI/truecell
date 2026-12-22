@@ -15,6 +15,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = FALSE)
 here <- dirname(normalizePath(sub("^--file=", "", args[grep("^--file=", args)])))
 x <- Read10X(file.path(here, "transfer"))
@@ -59,8 +61,7 @@ de <- FindMarkers(prepped, ident.1 = "a", ident.2 = "b", assay = "SCT", test.use
 pca <- suppressWarnings(RunPCA(two, assay = "SCT", features = residuals(two)$features, npcs = 5,
                                approx = FALSE, verbose = FALSE))
 out <- list(
-  seurat = as.character(packageVersion("Seurat")),
-  seurat_object = as.character(packageVersion("SeuratObject")),
+  versions = r_versions(),
   objects = lapply(list(s1 = s1, s2 = s2, s3 = s3, v1 = v1, w1 = w1, clip = clip, cut = cut), describe),
   two = merged(s1, s2), three = merged(s1, list(s2, s3)), before = merged(two, s3, values = FALSE),
   last = merged(s3, two, values = FALSE), repeated = merged(s1, twin, values = FALSE), v1 = merged(v1, w1),

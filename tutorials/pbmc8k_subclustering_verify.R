@@ -36,6 +36,8 @@ FIG  <- file.path(HERE, "figures_advanced")
 DATA <- Sys.getenv("PBMC8K_DATA",
                    path.expand("~/.truecell_data/pbmc8k/filtered_gene_bc_matrices/GRCh38"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 if (!file.exists(file.path(DATA, "matrix.mtx")) &&
     !file.exists(file.path(DATA, "matrix.mtx.gz")))
   stop("PBMC 8k data not found at ", DATA,
@@ -281,4 +283,5 @@ sv(DoHeatmap(sub, features = top_sub, group.by = "sub_clusters") +
      theme(axis.text.y = element_text(size = 6)),
    "r_11_tnk_markers_heatmap.png", 12, max(6, length(top_sub) * 0.22))
 
+write_r_versions(FIG, c("irlba", "RANN", "uwot"))
 cat("\nAll R-side advanced figures written to", FIG, "\n")
