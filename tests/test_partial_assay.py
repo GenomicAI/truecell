@@ -672,7 +672,8 @@ def test_a_reduction_in_another_order_is_read_by_cell_name():
     want = {k: obj.graphs[k].toarray() for k in obj.graphs}
     pca = obj.reductions["pca"]
     obj.reductions["pca"] = tc.DimReduc(cell_embeddings=pca.cell_embeddings[::-1],
-                                        cell_names=pca.cells()[::-1], key="PC_")
+                                        cell_names=pca.cells()[::-1], key="PC_",
+                                        assay_used=pca.assay_used)
     obj.graphs.clear()
     tc.find_neighbors(obj, dims=range(3), k_param=10)
     for k, matrix in want.items():

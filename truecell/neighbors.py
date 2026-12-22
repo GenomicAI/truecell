@@ -123,8 +123,14 @@ def find_neighbors(
                   the assay's variable features instead, a path truecell does
                   not have
     k_param     : number of nearest neighbors, **including the cell itself**
+    assay       : not used when the reduction records its assay, as Seurat's
+                  ``FindNeighbors`` does not use it when ``dims`` is given: the
+                  graphs are named after the reduction's assay. A different
+                  ``assay`` warns. It names them only for a reduction with no
+                  assay recorded, and the active assay does when it is ``None``.
     reduction   : which reduction to use ('pca' by default)
-    graph_name  : prefix for graph names (defaults to active assay name). With
+    graph_name  : prefix for graph names (defaults to the reduction's assay,
+                  ``ADT_snn`` for a protein PCA, as in Seurat). With
                   ``return_neighbor=True`` it names the ``Neighbor`` outright,
                   rather than acting as a prefix.
     return_neighbor : store the raw KNN result — indices and distances — as a
@@ -139,6 +145,13 @@ def find_neighbors(
 
     Notes
     -----
+    The graphs, and the ``Neighbor``, are named after the assay the reduction was
+    made from, as Seurat names them: neighbours on ``apca`` (run on ``ADT``) give
+    ``ADT_nn`` and ``ADT_snn`` whatever assay is active, and leave the RNA graphs
+    alone. ``find_clusters`` reads ``"<active assay>_snn"`` by default, so after
+    neighbours on a protein PCA it needs ``graph_name="ADT_snn"``, as Seurat's
+    ``FindClusters`` does.
+
     ``return_neighbor=True`` stores a ``Neighbor`` under ``f"{assay}.nn"`` — a
     **dot**, where the graphs use an underscore (``RNA.nn`` against ``RNA_nn`` /
     ``RNA_snn``). That is Seurat's naming, and the separator is the only thing
@@ -148,7 +161,6 @@ def find_neighbors(
     Everything else — the k columns, self first at distance 0, the ordering — is
     the same.
     """
-    assay_name = assay or seurat.active_assay
     if compute_snn is None:
         compute_snn = not return_neighbor
     elif compute_snn and return_neighbor:
@@ -162,6 +174,18 @@ def find_neighbors(
     # Get embeddings
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
+    # Seurat's FindNeighbors with dims: `assay <- DefaultAssay(object[[reduction]])`,
+    # whatever `assay` says; the graphs, their assay and the Neighbor take its
+    # name (#299). A reduction with no assay recorded falls back to `assay`.
+    made_from = getattr(seurat.reductions[reduction], "assay_used", None) or None
+    if made_from and assay is not None and assay != made_from:
+        warnings.warn(
+            f"find_neighbors names the graphs after the assay reduction "
+            f"{reduction!r} was made from, {made_from!r}, as Seurat's FindNeighbors "
+            f"does; assay={assay!r} is not used.",
+            stacklevel=2,
+        )
+    assay_name = made_from or assay or seurat.active_assay
     # The reduction's rows by cell name, in the object's order; on a reduction
     # over some of the cells, the graphs are over those cells, as in Seurat.
     rows, cells = _rows_by_cell(seurat, reduction, "find_neighbors")

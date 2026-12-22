@@ -168,7 +168,7 @@ find_neighbors(seurat, dims=range(10), k_param=20, assay=None, reduction="pca",
 ```
 
 `return_neighbor=True` stores the raw KNN (indices + distances) as a `Neighbor`
-in `seurat.neighbors["<assay>.nn"]` and builds **no** graphs — Seurat's
+in `seurat.neighbors["<assay>.nn"]` (the reduction's assay) and builds **no** graphs — Seurat's
 `return.neighbor`. Note the dot: `RNA.nn` for the Neighbor, `RNA_nn`/`RNA_snn`
 for the graphs. Indices are 0-based where R's `Indices()` are 1-based.
 
@@ -182,8 +182,12 @@ find_multi_modal_neighbors(seurat, reduction_list=("pca", "apca"), dims_list=Non
                            sd_scale=1.0, cross_constant=None, smooth=False, seed=42) -> None
 ```
 
-- `find_neighbors` writes `graphs["{assay}_nn"]` and `graphs["{assay}_snn"]`.
-- `find_clusters` reads `{assay}_snn` unless `graph_name=` is given, and writes
+- `find_neighbors` writes `graphs["{assay}_nn"]` and `graphs["{assay}_snn"]`,
+  `{assay}` being the assay the reduction was made from, as in Seurat: a protein
+  PCA (`apca`, run on `ADT`) gives `ADT_nn` / `ADT_snn` whatever assay is active.
+  `assay=` is not used then (it warns if it differs).
+- `find_clusters` reads `{active assay}_snn` unless `graph_name=` is given (so
+  `graph_name="ADT_snn"` after neighbours on `apca`, as in Seurat), and writes
   `meta_data["seurat_clusters"]` plus the active identity.
 - `algorithm`: **1** = Louvain (default), **2** = Louvain with multilevel
   refinement, **3** = smart local moving, **4** = Leiden. For 1–3,

@@ -69,6 +69,10 @@ truecell.run_umap(obj, graph="wsnn", reduction_name="wnn_umap", seed=42)
   weights `meta_data["RNA.weight"]` and `["ADT.weight"]`.
 - Cluster and embed on `wsnn` / `graph="wsnn"`, not on `"pca"`. That is the whole
   point of WNN, and skipping it is the usual mistake.
+- `find_neighbors(obj, reduction="apca", ...)` writes `ADT_nn` / `ADT_snn`, named
+  after the assay `apca` came from, as Seurat does; cluster on it with
+  `find_clusters(obj, graph_name="ADT_snn")`, since the default reads the active
+  assay's `RNA_snn`.
 - After a merge where only some cells have the protein assay, `apca` covers only
   those cells, as in Seurat. `find_neighbors` and `run_umap` run on those cells
   alone, as Seurat's do; WNN and `dim_plot` stop on it, so run them on
