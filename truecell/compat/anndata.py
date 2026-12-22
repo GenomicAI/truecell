@@ -173,7 +173,7 @@ def as_anndata(
     for red_name, dr in seurat.reductions.items():
         if dr.feature_loadings.shape[0] == len(feature_names):
             loadings = dr.feature_loadings
-            named = dr.features()
+            named = dr.features(projected=False)
             if named and set(named) != set(feature_names):
                 continue  # as many features, but another assay's
             varm[red_name.upper() + "s"] = loadings if not named else in_order(

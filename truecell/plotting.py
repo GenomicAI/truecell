@@ -1706,6 +1706,8 @@ def dim_heatmap(
     dr = obj.reductions[reduction]
     emb = dr.cell_embeddings
     loadings = dr.feature_loadings
+    if loadings.size == 0:
+        raise ValueError(f"The reduction {reduction!r} has no loadings.")
     dims_0 = _pc_columns(dims, emb.shape[1], "dim_heatmap")
     feat_names = dr._feature_names if hasattr(dr, "_feature_names") else []
 

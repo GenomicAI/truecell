@@ -55,7 +55,7 @@ def _scaled_matrix_for_reduction(seurat, dr, layer: str):
     from .reduction import _prep_dr
 
     assay_obj = seurat.assays[dr.assay_used or seurat.active_assay]
-    features = list(dr.features())
+    features = list(dr.features(projected=False))
     if not features:
         # No stored loading features — use the assay's variable features.
         from .assay5 import Assay5

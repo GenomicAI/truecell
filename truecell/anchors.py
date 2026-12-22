@@ -1056,7 +1056,7 @@ def integrate_embeddings(
         assay_used=reduction.assay_used,
         key=key,
         cell_names=cells,
-        feature_names=(reduction.features() if loadings is not None else None),
+        feature_names=(reduction.features(projected=False) if loadings is not None else None),
     )
 
 

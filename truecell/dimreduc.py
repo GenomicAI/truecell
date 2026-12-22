@@ -4,7 +4,7 @@ from typing import Optional
 
 import numpy as np
 
-from ._sparse import empty_dense
+from ._sparse import empty_dense, is_matrix_empty
 from ._utils import detached
 from .jackstraw import JackStrawData
 from .mixins import KeyMixin
@@ -18,8 +18,8 @@ class DimReduc(KeyMixin):
     Slots
     -----
     - ``cell_embeddings`` (np.ndarray) — (n_cells × n_dims), required
-    - ``feature_loadings`` (np.ndarray) — (n_features × n_dims), optional
-    - ``feature_loadings_projected`` (np.ndarray) — projected loadings, optional
+    - ``feature_loadings`` (np.ndarray) — (n_features × n_dims), 0×0 when there are none
+    - ``feature_loadings_projected`` (np.ndarray) — projected loadings, 0×0 likewise
     - ``assay_used`` (str) — source assay name
     - ``global_`` (bool) — if True, persists when assay is removed
     - ``stdev`` (np.ndarray) — per-dimension std devs
@@ -68,19 +68,18 @@ class DimReduc(KeyMixin):
                 f"cell_embeddings rows {self.cell_embeddings.shape[0]}."
             )
 
-        n_dims = self.cell_embeddings.shape[1]
-
+        # A reduction without loadings has a 0×0 matrix, R's `new("matrix")`.
         if feature_loadings is not None:
             self.feature_loadings = np.asarray(feature_loadings)
         else:
-            self.feature_loadings = empty_dense(0, n_dims)
+            self.feature_loadings = empty_dense()
 
         self._feature_names = list(feature_names) if feature_names else []
 
         if feature_loadings_projected is not None:
             self.feature_loadings_projected = np.asarray(feature_loadings_projected)
         else:
-            self.feature_loadings_projected = empty_dense(0, n_dims)
+            self.feature_loadings_projected = empty_dense()
 
         # Projected loadings are a *separate* feature axis, not the same one.
         # `ProjectDim` scores every gene in the assay, where the unprojected
@@ -103,8 +102,21 @@ class DimReduc(KeyMixin):
     def embeddings(self) -> np.ndarray:
         return self.cell_embeddings
 
-    def loadings(self, projected: bool = False) -> np.ndarray:
-        return self.feature_loadings_projected if projected else self.feature_loadings
+    def _use_projected(self, projected: bool | None) -> bool:
+        """R's ``projected %||% Projected(object)``: ``None`` asks the reduction."""
+        if projected is None:
+            return not is_matrix_empty(self.feature_loadings_projected)
+        return bool(projected)
+
+    def loadings(self, projected: bool | None = False) -> np.ndarray:
+        """The loadings, or the projected ones; 0×0 when the reduction has none.
+
+        As in ``Loadings.DimReduc``, ``projected=None`` returns the projected
+        loadings when the reduction has them, and the others when it does not.
+        """
+        if self._use_projected(projected):
+            return self.feature_loadings_projected
+        return self.feature_loadings
 
     def set_loadings(self, value: np.ndarray, projected: bool = False,
                      feature_names: Optional[list[str]] = None) -> None:
@@ -126,17 +138,19 @@ class DimReduc(KeyMixin):
     def cells(self) -> list[str]:
         return list(self._cell_names)
 
-    def features(self, projected: bool = False) -> list[str]:
+    def features(self, projected: bool | None = None) -> list[str]:
         """Feature names for the requested loadings matrix.
 
         Mirrors ``Features.DimReduc``, which returns
         ``rownames(Loadings(object, projected = projected))`` and ``NULL`` when
-        that matrix is empty. So this reports the features of the matrix you
-        asked for, and ``[]`` when there is none — previously it returned the
+        that matrix is empty. Its default, ``None`` here, is the projected matrix
+        when the reduction has one, where ``loadings`` defaults to the other: pass
+        ``projected=False`` for the names of ``loadings()``. So this reports the
+        features of the matrix you asked for, and ``[]`` when there is none — previously it returned the
         unprojected names either way, which on a reduction with no projected
         loadings claimed N features for a 0-row matrix.
         """
-        if projected:
+        if self._use_projected(projected):
             if self.feature_loadings_projected.shape[0] == 0:
                 return []
             return list(self._feature_names_projected)
@@ -211,6 +225,11 @@ class DimReduc(KeyMixin):
             if self.feature_loadings.shape[0] > 0
             else self.feature_loadings
         )
+        new_proj = (
+            self.feature_loadings_projected[:, dim_idx]
+            if self.feature_loadings_projected.shape[0] > 0
+            else self.feature_loadings_projected
+        )
         new_stdev = self.stdev[dim_idx] if self.stdev.size > 0 else self.stdev
 
         return DimReduc(
@@ -218,7 +237,7 @@ class DimReduc(KeyMixin):
             cell_names=[self._cell_names[i] for i in cell_idx],
             feature_loadings=new_load,
             feature_names=list(self._feature_names),
-            feature_loadings_projected=self.feature_loadings_projected.copy(),
+            feature_loadings_projected=new_proj,
             feature_names_projected=list(self._feature_names_projected),
             assay_used=self.assay_used,
             global_=self.global_,

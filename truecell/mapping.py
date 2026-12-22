@@ -716,7 +716,7 @@ def _project_with_reference_stats(
     _refuse_sct(reference, "reference", "Projecting a query")
     _refuse_sct(query, "query", "Projecting a query")
     ref_pca = reference.reductions[reduction]
-    ref_feats = list(ref_pca.features())
+    ref_feats = list(ref_pca.features(projected=False))
     loadings = np.asarray(ref_pca.feature_loadings)  # (n_ref_feats × n_pcs)
     if loadings.ndim != 2 or loadings.shape[0] != len(ref_feats) or not ref_feats:
         raise ValueError(

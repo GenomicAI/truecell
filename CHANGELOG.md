@@ -358,6 +358,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `layer_data()` and `get_assay_data()` read `data` when no layer is named
+  (#259).** On a v5 assay they read the default layer, which is `counts` on every object
+  truecell makes, so `layer_data(assay)` gave counts after `normalize_data`. Seurat's
+  `LayerData` and `GetAssayData` read `data`, whichever layer is the default. An assay
+  without `data` gives its counts with a warning. Of a split layer `layer_data` gives
+  the first part with a warning and `get_assay_data` raises `ValueError`, as in Seurat.
+- **The generics of the API page run as printed (#259).** `docs/api/generics.md` shows
+  `g.layer_data(pbmc, "counts")`, which raised `NotImplementedError`.
+  - `layer_data` and `get_assay_data` take the object. They read its default assay, or
+    the one named by `assay`.
+  - `loadings(projected=None)` returns the projected loadings when the reduction has
+    them, as Seurat's `Loadings(projected = NULL)`. It read `None` as `False`.
+  - `features` of a reduction has that as its default, as in Seurat. This changes the
+    result only for a reduction given projected loadings.
+  - A reduction without loadings returns a 0×0 matrix, not one of 0 rows and a column
+    per dimension. `dim_heatmap` on it raises `ValueError`; it drew an empty figure.
+  - `DimReduc.subset(dims=)` takes those dimensions of the projected loadings too.
+  - The page no longer says every generic is also a method of the object, and a test
+    runs every example on the API pages.
 - **BREAKING: `scale_data` stores the rows of `scale.data` in the assay's gene order**
   (#244), whatever order `features` are in, and a repeated gene once, as Seurat does on
   v3 and v5 assays. They were in the order of `features`, by default the variable

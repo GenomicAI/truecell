@@ -4,6 +4,8 @@ Every function here returns a matplotlib `Figure`, so you save it, compose it, o
 let a notebook display it:
 
 ```python
+import truecell
+
 fig = truecell.dim_plot(pbmc, reduction="umap", label=True)
 fig.savefig("umap.png", dpi=150, bbox_inches="tight")
 ```

@@ -441,8 +441,8 @@ def project_data(
     full.reductions[full_reduction] = DimReduc(
         cell_embeddings=full_pca,
         cell_names=full.cell_names(),
-        feature_loadings=loadings[:, dims] if loadings.ndim == 2 else None,
-        feature_names=list(sketch_pca.features()),
+        feature_loadings=loadings[:, dims] if loadings.shape[0] else None,
+        feature_names=list(sketch_pca.features(projected=False)),
         assay_used=full.active_assay,
         key=key,
         misc={"projected_from": reduction, "sketch_reduction": reduction,
