@@ -1696,7 +1696,7 @@ def dim_heatmap(
     column_of = {c: i for i, c in enumerate(_layer_cell_names(assay_obj, mat))}
     row_cells = dr.cells()
     by_number = False
-    if cells is None or isinstance(cells, (int, np.integer)):
+    if cells is None or isinstance(cells, (int, float, np.integer, np.floating)):
         by_number = True
         n_cells = emb.shape[0] if cells is None else int(cells)
         named = [[row_cells[i] for i in _dim_heatmap_cells(emb[:, d0], n_cells, balanced)]
