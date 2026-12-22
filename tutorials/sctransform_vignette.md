@@ -88,8 +88,8 @@ sctransform(pbmc, vars_to_regress=["percent.mt"], n_features=3000)
 </td></tr>
 </table>
 
-> Truecell's `sctransform` follows R's algorithm step for step, in pure NumPy: a
-> vectorised per-gene GLM, `theta.ml` for the NB dispersion, and regularization
+> Truecell's `sctransform` fits the published model in pure NumPy: a vectorised
+> negative binomial GLM per gene, with a maximum-likelihood theta, and regularization
 > of the parameters across genes by Nadaraya–Watson smoothing against the log10
 > **geometric** mean, with a Sheather–Jones bandwidth. Like Seurat 5 it defaults
 > to `vst.flavor="v2"` (`vst_flavor="v2"`) — depth slope fixed at `log(10)`,
@@ -270,18 +270,19 @@ of the resolution difference:
 | `vst.flavor` default | v2 | v2 | ✅ |
 | Resolves more than log-norm | yes (the vignette's claim) | yes — 12 vs 11 | ✅ |
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at c236090, 22 Dec 2026).**
 
 | Step (truecell vs a live R run) | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
 | Clusters at resolution 0.8, truecell v R (vignette prints none) | **12** v 12 | **12** v 12 |
 | Clusters, LogNormalize arm, truecell v R | **11** v 11 | **11** v 11 |
-| Variable features shared with R | 2,913 of 3,000 (97.1%) | 2,913 of 3,000 (97.1%) |
-| Regularized theta (Spearman) | **1.0000** over the 8,724 finite thetas | **1.0000** over the 8,724 finite thetas |
+| Variable features shared with R | **3,000 of 3,000**, in the same order | **3,000 of 3,000**, in the same order |
+| Regularized theta, max relative diff | 4.5e-11 over the 8,724 finite thetas | 4.5e-11 over the 8,724 finite thetas |
 | Genes v2 calls non-overdispersed | 3,848 v 3,848 — the *same* genes (Jaccard 1.0000) | 3,848 v 3,848 — the *same* genes (Jaccard 1.0000) |
-| Regularized intercept (Spearman) | 1.0000 | 1.0000 |
-| Residual variance (Spearman) | 0.9986 (Pearson 0.9996) | 0.9986 (Pearson 0.9996) |
-| `detection_rate` · `gmean`, max abs diff | 5.0e-16 · 1.2e-12 | 5.0e-16 · 1.2e-12 |
+| Regularized intercept, max relative diff | 6.5e-14 | 6.5e-14 |
+| Residual variance, max relative diff | 9.8e-12 | 9.8e-12 |
+| `residual_mean`, max abs diff | 7.8e-13 | 7.8e-13 |
+| `detection_rate` · `gmean`, max abs diff | 5.0e-16 · 4.6e-14 | 5.0e-16 · 4.6e-14 |
 | Residual clips (`sqrt(N)` · `sqrt(N/30)`) | ±51.9615 · ±9.4868, identical | ±51.9615 · ±9.4868, identical |
 
 The two Seurat versions fit the same model to 7e-13 absolute, 1.3e-9 relative (`residual_variance` and
@@ -309,20 +310,27 @@ UMAP. A picture cannot fail; a Spearman of −0.89 can.
 embedding, and the **biology** all reproduce: the CD8-effector / CD4 / NK split
 and the marker patterns the vignette highlights are all recovered. Against live
 Seurat 5.5.1 and 6.0.1 runs (sctransform 0.4.3) on the same cells,
-`detection_rate` and `gmean` agree to machine precision, the regularized intercept and theta both rank
-identically (Spearman 1.0000), the 3,848 genes v2 declares non-overdispersed are
-*exactly* the same genes on both sides, and both arms of the workflow now land on
-the same cluster counts — **12** under SCTransform, **11** under LogNormalize.
+`detection_rate` and `gmean` agree to machine precision, the regularized theta
+to 5e-11 and the intercept to 7e-14, the 3,848 genes v2 declares
+non-overdispersed are *exactly* the same genes on both sides, all 3,000 variable
+features are the same and in the same order, and both arms of the workflow land on the same
+cluster counts — **12** under SCTransform, **11** under LogNormalize.
 
-**Where it differs.** Two places, both small and both expected. Residual variance
-ranks at Spearman 0.9986 rather than 1, which moves 87 of the 3,000 variable
-features (98 of the top 100 still agree); `vst` samples its 2,000 step-1 genes at
-random, so R does not reproduce *itself* across seeds here either. And
-`residual_mean` is the one column that does not track by rank — Spearman 0.71
-against Pearson 0.99. It is also the one column nothing downstream reads: Seurat
-records it but selects features on `residual_variance`. The rank disagreement
-sits entirely in genes whose residual mean is ~1e-3 or smaller, which is
-numerical dust on residuals that range to ±52.
+**Where it can differ, and why.** `vst` estimates its model on 2,000 genes drawn
+at random, weighted by a density estimate. truecell draws them as R's
+`sample()` does after Seurat's `set.seed(1448145)`, and in the runs above they are
+R's 2,000 genes. The density comes out of an FFT, though, and on this dataset
+two groups of genes have weights so close that the last bit decides which comes
+first. On a computer whose FFT rounds the other way, 90 of the 2,000 genes
+differ, and theta moves by up to 1.2 %.
+
+> **This was wrong until #263.** The step-1 fit stopped by its own rules, the genes
+> whose moment estimate of theta is under 1e-3 of the fitted one were not set to
+> infinity, the smoothing bandwidth was solved past the point where R stops,
+> cell depths left out the genes dropped by `min_cells`, and the step-1 genes
+> came from NumPy's generator. On the issue's planted counts some genes' theta
+> was 2.7-fold off; here theta was up to 1.87-fold off, residual variance ranked
+> at Spearman 0.9986 and 87 variable features differed.
 
 > **The ±1 cluster gap this section used to describe is closed.** It read "13
 > against R's 12" for a long time, attributed to the RNG and to the different

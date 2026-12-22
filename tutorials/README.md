@@ -53,7 +53,7 @@ truecell's side was run again at d68daee, after the fixes for #302–#311, again
 | 1 | [PBMC 3k — Guided Clustering](pbmc3k_tutorial.md) | 3,000 PBMCs · 10x Genomics (2016) | QC · Normalization · HVG/VST · PCA · Louvain · UMAP · Markers. **Compared end to end**, both sides running their own pipeline from the same 10x bytes | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9); markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | same 2,638 barcodes after QC; 1,999/2,000 variable features (the other an exact tie); PCA matched \|r\| **0.9994**; clusters **ARI 0.957** (9 v 9); markers on the three clusters whose cells match exactly: **identical gene sets**, to 4.6e-14 | Beginner |
 | 2 | [PBMC 8k — Advanced Subclustering](advanced_pbmc8k_subclustering.md) | 8,400 PBMCs · GRCh38 · 10x Genomics | All of Tutorial 1 + subclustering, hierarchical cell-type gating, T/NK annotation. **Both stages compared by barcode**: both stages match Seurat cell for cell | same 7,475 cells after QC; global clusters **ARI 1.0000**, global PC stdev 4.6e-14; T/NK compartment **Jaccard 1.0000** (all 4,635 cells); subclusters **ARI 1.0000** | same 7,475 cells after QC; global clusters **ARI 1.0000**, global PC stdev 9.1e-14; T/NK compartment **Jaccard 1.0000** (all 4,635 cells); subclusters **ARI 1.0000** | Intermediate |
 | 3 | [CBMC CITE-seq — Multimodal](multimodal_citeseq.md) | 8,600 CBMCs · RNA + 13 surface proteins | Multi-assay objects · CLR normalization · Protein feature plots · RNA-protein comparison · WNN joint clustering. **Compared per protein and per cell**. Settled the long-open progenitor question — it was a labelling difference, not a WNN one | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | Advanced |
-| 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes | `detection_rate`/`gmean` to 5.0e-16 · 1.2e-12; intercept and theta **Spearman 1.0000**; the 3,848 non-overdispersed genes the same set; residual variance 0.9986; 2,913/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | `detection_rate`/`gmean` to 5.0e-16 · 1.2e-12; intercept and theta **Spearman 1.0000**; the 3,848 non-overdispersed genes the same set; residual variance 0.9986; 2,913/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | Advanced |
+| 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes | `detection_rate`/`gmean` to 5.0e-16 · 4.6e-14; theta to 4.5e-11 and intercept to 6.5e-14 relative; the 3,848 non-overdispersed genes the same set; residual variance to 9.8e-12; 3,000/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | `detection_rate`/`gmean` to 5.0e-16 · 4.6e-14; theta to 4.5e-11 and intercept to 6.5e-14 relative; the 3,848 non-overdispersed genes the same set; residual variance to 9.8e-12; 3,000/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | Advanced |
 | 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters 19 v 20, niches ARI 0.9991 (stochastic) | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters 19 v 20, niches ARI 0.9991 (stochastic) | Spatial |
 | 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | Advanced |
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` | Mixscape calls **100 %** per cell; LDA 99.99 % (2 cells, where Seurat 5.5.1 and 6.0.1 themselves differ); KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Mixscape calls **100 %** per cell; LDA **100 %**; KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Advanced |
@@ -427,22 +427,24 @@ python tutorials/generate_sctransform_plots.py    # writes tutorials/figures_sct
 | `06_sct_vs_std_umap.png` | SCTransform vs LogNormalize, side by side |
 
 **Accuracy vs R:** verified against live Seurat 5.5.1 and 6.0.1 runs
-(sctransform 0.4.3) on the same cells, which fit the same model to 7e-13 absolute (1.3e-9 relative) — the
-regularized intercept and theta both match at Spearman 1.0000, residual variance
-at 0.9986, and **2,913 of the 3,000 variable features** agree. Like Seurat 5,
+(sctransform 0.4.3) on the same cells, which fit the same model to 7e-13 absolute (1.3e-9 relative). The
+regularized theta agrees to 4.5e-11, the intercept to 6.5e-14 and residual variance to
+9.8e-12, and **all 3,000 variable features** are R's, in R's order. The step-1 genes are
+drawn as R's `sample()` draws them; a computer whose FFT rounds differently can draw 90
+of the 2,000 differently, which moves theta by up to 1.2 % (#263). Like Seurat 5,
 `sctransform` defaults to `vst_flavor="v2"`. Both arms land on R's cluster
 counts: 12 under SCTransform and 11 under LogNormalize.
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at c236090, 22 Dec 2026).**
 
 | Step | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
-| `detection_rate` · `gmean`, max abs diff | 5.0e-16 · 1.2e-12 | 5.0e-16 · 1.2e-12 |
-| Regularized intercept, Spearman | 1.0000 | 1.0000 |
-| Theta, Spearman (8,724 finite) | 1.0000 | 1.0000 |
+| `detection_rate` · `gmean`, max abs diff | 5.0e-16 · 4.6e-14 | 5.0e-16 · 4.6e-14 |
+| Regularized intercept, max relative diff | 6.5e-14 | 6.5e-14 |
+| Theta, max relative diff (8,724 finite) | 4.5e-11 | 4.5e-11 |
 | Non-overdispersed genes (theta = Inf) | 3,848, same set (Jaccard 1.0000) | 3,848, same set (Jaccard 1.0000) |
-| Residual variance, Spearman (Pearson) | 0.9986 (0.9996) | 0.9986 (0.9996) |
-| Variable features shared | 2,913 of 3,000 | 2,913 of 3,000 |
+| Residual variance, max relative diff | 9.8e-12 | 9.8e-12 |
+| Variable features shared | 3,000 of 3,000, same order | 3,000 of 3,000, same order |
 | Clusters, SCT arm, truecell v R | 12 v 12 | 12 v 12 |
 | Clusters, LogNormalize arm, truecell v R | 11 v 11 | 11 v 11 |
 
