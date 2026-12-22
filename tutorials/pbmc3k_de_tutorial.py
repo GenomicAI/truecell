@@ -44,22 +44,23 @@ tests now, 683 and 480 cells, except where a passage says otherwise.
    versions: 49/50 on the top 50 under 0.15.0. truecell then fitted glm.nb's
    estimator itself, to the likelihood's maximum, which on rare genes is not
    where glm.nb stops (#235: 1e8-fold apart on the transfer bundle, 1.3 % here).
-   ``truecell/_glm_nb.py`` now runs glm.nb's algorithm with its starting values
-   and stopping rules, so every p-value is Seurat's to 2.3e-8 relative.
+   ``truecell/_glm_nb.py`` now starts and stops where glm.nb does, so every
+   p-value is Seurat's to 1.2e-9 relative.
 
 Added later: ``poisson``
 ------------------------
 The ninth test, and the other half of Seurat's ``GLMDETest`` — ``glm(family =
 "poisson")`` on the counts layer, Wald p-value off the group coefficient. It
 lands at **50/50 on the top 50**, ``avg_log2FC`` exact to 1.8e-15 (0 against
-Seurat 6.0.1), and every p-value Seurat's to 7.7e-10 relative (#235).
+Seurat 6.0.1), and every p-value Seurat's to 3.3e-11 relative (#235).
 
 Until #235 the fit was statsmodels' GLM, which iterates further than R's
-``glm.control(epsilon = 1e-8)`` lets ``glm.fit`` go: on GPX1 (on the earlier
+``glm.control(epsilon = 1e-8)`` lets ``glm`` go: on GPX1 (on the earlier
 partition of 692 and 515 cells) R stops at iteration 5 with z = 37.002168 where
 a tighter tolerance gives z = 36.997126, and at z ≈ 37 that moves p by 20 %.
-Seurat's answer is the one at iteration 5, so truecell now runs ``glm.fit``'s
-IRLS (QR solve, starting means ``y + 0.1``, its deviance test) and stops there too.
+Seurat's answer is the one at iteration 5, so truecell's own
+IRLS (``truecell/_glm_nb.py``) starts from the same means, ``y + 0.1``, applies the
+same deviance test, and stops there too.
 
 **Divergence on the gene set, and it is exact.** R returns 11,357 genes to
 truecell's 13,714. All **2,357** of the difference fail Seurat's
@@ -188,11 +189,12 @@ BANDS: dict[str, Band] = {
         ("LR", 0.9999,
          "Identical logistic-regression LRT; measured 1.0 to nine decimal places."),
         ("negbinom", 0.999999,
-         "truecell runs glm.nb's algorithm and stops where it stops (#235): "
+         "truecell starts and stops the fit where glm.nb does (#235): "
          "0.99999999. It read 0.9999996 while truecell maximised the "
          "likelihood fully, and 0.9217 while it ran statsmodels' BFGS fit."),
         ("poisson", 0.999999,
-         "glm.fit's IRLS and stopping rule (#235): 0.99999999. It read "
+         "The same starting means and stopping rule as R's glm (#235): "
+         "0.99999999. It read "
          "0.9999989 while statsmodels' GLM, started and stopped by other rules, fitted it."),
         ("mast", 0.99,
          "truecell's hurdle model is hand-rolled rather than a call to the MAST "
@@ -207,14 +209,14 @@ BANDS: dict[str, Band] = {
         "truecell followed base R's wilcox.test.", fmt=".2e"),
     "negbinom max |log10 p ratio|": Band(
         0, 1e-7,
-        "glm.nb's fit, run as R runs it (#235): 1.0e-8 in log10 (2.3e-8 "
-        "relative) at most, against both 5.5.1 and 6.0.1, on genes whose theta "
-        "runs out to theta.ml's iteration limit, where the last bits of R's "
-        "and scipy's digamma show. It was 5.4e-3 (1.3 %, SCGB3A1) while "
+        "Stopped where glm.nb stops (#235): 5.4e-10 in log10 (1.2e-9 "
+        "relative) at most, against both 5.5.1 and 6.0.1. The rest is "
+        "rounding, largest on genes whose theta is large, where its score "
+        "nearly cancels. It was 5.4e-3 (1.3 %, SCGB3A1) while "
         "truecell maximised the likelihood fully.", fmt=".2e"),
     "poisson max |log10 p ratio|": Band(
         0, 1e-8,
-        "glm.fit's IRLS, with its QR solve and stopping rule (#235): 3.4e-10 "
+        "Started and stopped as R's glm is (#235): 1.4e-11 "
         "in log10. statsmodels' GLM, started and stopped by other rules, was 0.062 decades "
         "away (15 %, NPC2).", fmt=".2e"),
     "max |dlog2FC| (parity tests)": Band(
