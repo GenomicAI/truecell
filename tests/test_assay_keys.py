@@ -124,7 +124,7 @@ def test_an_assay_named_with_dots():
 
 @pytest.mark.parametrize("name", ["\u86cb\u767d", "\u00e9", "...", "_"])
 def test_a_name_with_no_ascii_letter_or_digit(name):
-    """Seurat's key is made of character codes or random letters; this one is fixed."""
+    """truecell's own: Seurat's depends on the locale, is random, or it stops."""
     assert _keys(_obj(name)) == {name: "x_"}
     obj = _obj()
     obj.assays[name] = _assay("p")
@@ -156,5 +156,9 @@ def test_a_sketch_does_not_take_a_key_in_use():
     tc.normalize_data(obj)
     obj.assays["other"] = tc.create_assay5_object(
         np.ones((2, 60)), feature_names=["p1", "p2"], cell_names=obj.cell_names(), key="sketch_")
-    keys = _keys(tc.sketch_data(obj, ncells=20, method="Uniform"))
-    assert keys == {"other": "sketch_", "sketch": "sketchx2_"}
+    with pytest.warns(UserWarning, match="Key 'sketch_' taken, using 'sketchx2_' instead"):
+        sketch = tc.sketch_data(obj, ncells=20, method="Uniform")
+    assert _keys(sketch) == {"other": "sketch_", "sketch": "sketchx2_"}
+    named = tc.sketch_data(obj, ncells=20, method="Uniform", sketched_assay="mySketch")
+    assert _keys(named)["mySketch"] == "mySketch_"         # Seurat keeps the case here
+    assert "mySketch_g1" in named.fetch_data(["mySketch_g1"])

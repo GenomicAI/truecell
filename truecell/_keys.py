@@ -13,20 +13,21 @@ _PACKAGE = os.path.join(os.path.dirname(__file__), "")
 
 
 def key_from_name(name: str) -> str:
-    """The key made from ``name``: ``"ADT"`` gives ``adt_`` and ``"10x"`` ``x10x_``.
+    """The key made from ``name``: ``"wnn_umap"`` gives ``wnnumap_`` and ``"10x"`` ``x10x_``.
 
-    A name with no ASCII letter or digit gives ``x_``. SeuratObject writes such letters
-    as their codes or draws random ones, by the locale.
+    A name with no ASCII letter or digit gives ``x_``. What SeuratObject does with one
+    depends on the locale and the assay's class: it keeps the letters, writes their
+    codes, draws random ones or stops.
     """
-    name = str(name).lower()
-    if not re.search("[a-z0-9]", name):
+    name = str(name)
+    if not re.search("[A-Za-z0-9]", name):
         return "x_"
     key = update_key(name)
     return key if key[0].isalpha() else f"x{key}"
 
 
 def free_key(key: str, name: str, taken: Iterable[str]) -> str:
-    """``key``, or the one made from ``name`` where ``key`` is empty or taken.
+    """``key``, or the one made from ``name`` in lower case where ``key`` is empty or taken.
 
     A taken key is replaced with a warning. When the one from the name is taken too
     SeuratObject draws letters; this adds a number.
@@ -34,7 +35,7 @@ def free_key(key: str, name: str, taken: Iterable[str]) -> str:
     taken = set(taken)
     if key and key not in taken:
         return key
-    stem = key_from_name(name)[:-1]
+    stem = key_from_name(str(name).lower())[:-1]
     new, i = f"{stem}_", 1
     while new in taken:
         i += 1
