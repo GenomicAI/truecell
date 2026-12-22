@@ -279,6 +279,103 @@ def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]
         return 1.0
 
 
+#: Seurat's ``DEmethods_latent()``.
+_LATENT_TESTS = ("LR", "negbinom", "poisson", "mast")
+
+
+def _latent_columns(
+    seurat, latent_vars, cells_1: list[str], cells_2: list[str], test_use: str,
+) -> tuple[Optional[np.ndarray], np.ndarray]:
+    """The covariates of ``find_markers`` as numbers, and which cells the fit uses.
+
+    One row per cell used, ``cells_1`` first, with the columns R's model formula makes
+    of each variable (:func:`truecell.preprocessing._covariate_columns`); ``None`` if
+    none is left. The rest follows what Seurat 6.0.1 returns
+    (tests/data/make_latent_vars_r_reference.R):
+
+    * a cell with a missing value is left out of an ``LR`` fit, and stops the others;
+    * a covariate that is the groups again is dropped by the count models and by MAST;
+    * covariates that tell the groups apart leave ``LR`` with p = 1 for every gene, and
+      the other tests with a p-value that depends on which level comes first. Both are
+      an error here.
+    """
+    from .preprocessing import _column_space, _covariate_columns, _vars_list
+
+    names = list(dict.fromkeys(_vars_list(latent_vars)))
+    cells = cells_1 + cells_2
+    table = {}
+    for name in names:
+        if name in seurat.meta_data.columns:
+            table[name] = seurat.meta_data.loc[cells, name]
+        else:                                       # a gene or a component, as FetchData's
+            found = seurat.fetch_data([name], cells=cells)
+            if list(found.columns) != [name]:
+                raise KeyError(f"latent_vars: {name!r} is several columns "
+                               f"({', '.join(found.columns)}); name the ones to use.")
+            table[name] = found[name]
+
+    used = np.ones(len(cells), dtype=bool)
+    if test_use == "LR":
+        for col in table.values():
+            used &= col.notna().to_numpy()
+        if not used.all():
+            warnings.warn(
+                f"{int((~used).sum())} of the {len(cells)} cells have a missing value in "
+                f"latent_vars ({', '.join(n for n in names if table[n].isna().any())}) and "
+                "are left out of the LR fits, as in Seurat. Fold changes and percentages "
+                "use every cell.",
+                UserWarning, stacklevel=3,
+            )
+    group = np.repeat([1.0, 0.0], [len(cells_1), len(cells_2)])[used]
+    if group.min() == group.max():
+        raise ValueError("latent_vars has a missing value in every cell of one group, so "
+                         "there is nothing to compare.")
+    one = np.ones((len(group), 1))
+
+    def tells_groups(columns) -> tuple[bool, int]:
+        """Whether the groups are a combination of ``columns``, and how many of those count."""
+        basis = _column_space(np.column_stack([one, *columns]))
+        rest = group - basis @ (basis.T @ group)
+        return bool(np.linalg.norm(rest) < 1e-7 * np.linalg.norm(group)), basis.shape[1] - 1
+
+    kept: list[np.ndarray] = []
+    for name in names:
+        columns = _covariate_columns(name, table[name][used], argument="latent_vars",
+                                     declared=test_use == "mast")
+        if test_use != "LR" and tells_groups(columns) == (True, 1):
+            warnings.warn(
+                f"latent_vars column {name!r} splits the cells exactly as the two groups do. "
+                "It is left out, as Seurat leaves it out, so the p-values are not adjusted "
+                "for it.", UserWarning, stacklevel=3,
+            )
+            continue
+        kept += columns
+    if not kept:
+        return None, used
+    latent = np.column_stack(kept)
+    if tells_groups(kept)[0] or (test_use == "LR" and _separates(latent, group)):
+        raise ValueError(
+            f"latent_vars ({', '.join(map(str, names))}) tells the two groups apart, so the "
+            "difference between them cannot be separated from the covariates: "
+            + ("Seurat gives p = 1 for every gene here."
+               if test_use == "LR" else
+               "Seurat's p-values here depend on which level comes first.")
+            + " This is what happens when each batch is in one group only."
+        )
+    return latent, used
+
+
+def _separates(latent: np.ndarray, group: np.ndarray) -> bool:
+    """Whether a logistic model on ``latent`` alone predicts every cell's group."""
+    import statsmodels.api as sm
+
+    X = np.column_stack([np.ones(len(group)), latent])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        deviance = sm.GLM(group, X, family=sm.families.Binomial()).fit().deviance
+    return bool(deviance < 1e-6)
+
+
 #: ``GLMDETest``'s ``min.cells``, which ``FindMarkers`` passes as ``min.cells.feature``.
 _GLM_MIN_CELLS = 3
 
@@ -459,7 +556,7 @@ def find_markers(
     min_pct: float = 0.01,
     logfc_threshold: float = 0.1,
     features: Optional[list[str]] = None,
-    latent_vars: Optional[list[str]] = None,
+    latent_vars: str | list[str] | None = None,
     sample_col: Optional[str] = None,
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
@@ -528,10 +625,22 @@ def find_markers(
                       minimum fold change. Seurat 5's default, 0.1.
     features        : restrict to these genes (default: all). Genes that
                       ``fc_layer`` does not hold are left out; Seurat stops.
-    latent_vars     : metadata columns to regress out as covariates in the
-                      'LR', 'negbinom', 'poisson' and 'mast' models — the same
-                      four Seurat's ``DEmethods_latent()`` names for its
-                      ``latent.vars``.
+    latent_vars     : covariates for the 'LR', 'negbinom', 'poisson' and 'mast'
+                      models — the same four Seurat's ``DEmethods_latent()``
+                      names for its ``latent.vars``: metadata columns, or genes
+                      and components (``"PC_1"``), as Seurat's ``FetchData``
+                      finds them. Text and categorical columns are fitted as in
+                      R, one effect per level. Numbers, logicals and dates are
+                      fitted as numbers: make a batch coded 1, 2, 3
+                      categorical, or it gets a straight line through its codes.
+                      'mast' has a prior on each effect, so its p-values depend
+                      a little on the first level, the one the others are
+                      compared with: the first category, or for text the first
+                      in the C locale (capitals before small letters, "10"
+                      before "2"). R in a UTF-8 locale can sort text otherwise;
+                      set the categories to choose. A cell with a missing value
+                      is left out of the 'LR' fits, with a warning, and stops
+                      the other tests, as in Seurat.
                       Note that Seurat's ``MASTDETest`` fits ``~ condition``
                       alone — it adds **no** cellular detection rate term unless
                       you pass one — so leaving this empty is what matches
@@ -564,7 +673,10 @@ def find_markers(
         (An ``Assay`` made from counts is tested on them, since Seurat's
         ``CreateAssayObject`` copies counts to data.) Also when an SCT assay holds
         several models with unequal median depths, as after a merge: run
-        ``prep_sct_find_markers`` first, or see ``recorrect_umi``.
+        ``prep_sct_find_markers`` first, or see ``recorrect_umi``. And when
+        ``latent_vars`` has a text or categorical column with one value in the
+        cells tested, an infinite value, or columns that tell the two groups apart
+        (each batch in one group only), where Seurat's p-values mean nothing.
 
     Notes
     -----
@@ -737,10 +849,9 @@ def find_markers(
     # Per-cell covariates for the regression-based tests. Mirrors Seurat's
     # `DEmethods_latent()` — negbinom, poisson, MAST, LR.
     latent = None
-    if latent_vars and test_use in ("LR", "negbinom", "poisson", "mast"):
-        lat1 = seurat.meta_data.loc[cells_1, latent_vars].to_numpy(dtype=float)
-        lat2 = seurat.meta_data.loc[cells_2, latent_vars].to_numpy(dtype=float)
-        latent = np.vstack([lat1, lat2])
+    fitted = np.ones(n1 + n2, dtype=bool)           # the cells in the fit
+    if latent_vars and test_use in _LATENT_TESTS and len(test_indices) > 0:
+        latent, fitted = _latent_columns(seurat, latent_vars, cells_1, cells_2, test_use)
 
     # ---- ROC test: returns AUC / power, no p-value (matches Seurat) ----------
     if test_use == "roc":
@@ -801,9 +912,9 @@ def find_markers(
         for i in range(len(test_indices)):
             p_vals[i] = _bimod_pvalue(mat1[i, :], mat2[i, :])
     elif test_use == "LR":
-        group = np.concatenate([np.ones(n1), np.zeros(n2)])
+        group = np.concatenate([np.ones(n1), np.zeros(n2)])[fitted]
         for i in range(len(test_indices)):
-            expr = np.concatenate([mat1[i, :], mat2[i, :]])
+            expr = np.concatenate([mat1[i, :], mat2[i, :]])[fitted]
             p_vals[i] = _lr_pvalue(expr, group, latent)
     elif test_use == "mast":
         # Every gene that passed the filters at once: they share a variance prior.

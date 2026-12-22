@@ -172,7 +172,22 @@ truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
 ```
 
 `latent_vars` is honoured by `LR`, `negbinom`, `poisson` and `mast` only —
-the same four as Seurat's `DEmethods_latent()`.
+the same four as Seurat's `DEmethods_latent()`. `find_all_markers` and
+`find_conserved_markers` do not take it.
+
+- **A batch column must be text or categorical.** Those are fitted as in R, one effect per
+  level. A batch stored as the numbers 1, 2, 3 is fitted as a number, a straight line through
+  the codes, here and in Seurat:
+  `obj.meta_data["batch"] = obj.meta_data["batch"].astype("category")`.
+- **Each batch in one group only is an error.** The groups cannot be told from the batches.
+  Seurat returns p-values that mean nothing. Use pseudobulk with the batches as replicates.
+- A covariate that splits the cells exactly as the groups do is left out with a warning
+  (`LR`: an error). Read it: the p-values are not adjusted.
+- A missing value leaves the cell out of the `LR` fits, with a warning, and stops the others.
+- Genes and components work too: `latent_vars=["PC_1"]`.
+- `mast` alone depends, slightly, on the first level: the first category, or the first text
+  value in the C locale (capitals before small letters). To compare with an R session in
+  another locale, set the categories in R's `levels()` order.
 
 **`mast` on an SCT assay is not comparable gene by gene with Seurat.** Many SCT genes have
 one repeated value, and MAST's rounding decides whether they shape the prior every gene

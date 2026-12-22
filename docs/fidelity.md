@@ -256,6 +256,15 @@ comes from where MAST's optimiser stops. These cases can differ by more:
 - With one gene left to test, `FindMarkers` stops with an error and truecell gives its
   p-value.
 
+**`latent_vars` stops where Seurat's p-values mean nothing.** Text and categorical
+covariates are fitted as in R, one effect per level, and the p-values are Seurat's (#382).
+When every batch is in one group only, the groups cannot be told from the batches: Seurat
+returns p = 1 for every gene with `LR`, and with `negbinom`, `poisson` and MAST a p-value
+that changes with the order of the levels. truecell raises an error. It also raises one for a
+name it cannot find when others are found; Seurat warns and fits without it. A gene or
+column name with a dash (`HLA-A`) works here, and stops Seurat, which pastes it into a formula.
+Text levels are sorted as in R's C locale; only `mast` depends on it, through the first level.
+
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,
 the rate two NumPy seeds agree with each other, and the continuous scores

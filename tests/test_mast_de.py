@@ -193,8 +193,10 @@ def test_covariates_that_add_nothing_change_nothing(r_obj):
     plain = find_markers(r_obj, "a", "b", test_use="mast", **ALL)["p_val"]
     r_obj.meta_data["constant"] = 3.0
     r_obj.meta_data["group"] = [float(g == "a") for g in R["group"]]
-    same = find_markers(r_obj, "a", "b", test_use="mast", latent_vars=["constant", "group"], **ALL)
+    with pytest.warns(UserWarning, match="'group' splits the cells"):
+        same = find_markers(r_obj, "a", "b", test_use="mast", latent_vars=["constant", "group"],
+                            **ALL)
     np.testing.assert_allclose(same["p_val"][plain.index], plain, rtol=1e-6)
     r_obj.meta_data["constant"] = np.nan
-    with pytest.raises(ValueError, match="missing or infinite"):
+    with pytest.raises(ValueError, match="missing value"):
         find_markers(r_obj, "a", "b", test_use="mast", latent_vars=["constant"], **ALL)
