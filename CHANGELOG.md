@@ -239,10 +239,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variable features, and each feature-metadata column, are the last object's
   that has them, as Seurat's are; a v3 merge has none, as Seurat's
   `merge.Assay`. Two or more SCTransform assays follow `merge.SCTAssay`:
-  `scale.data` keeps the genes every object scaled, the merge has no variable
-  features, and a repeated model name becomes `model1.1` (it was `model2`).
-  Seurat also recomputes the residuals of a gene only some objects scaled and
-  keeps it; truecell drops it until residuals can be recomputed. Images are
+  `scale.data` keeps the genes any object scaled and every model fitted (#248,
+  below), the merge has no variable features, and a repeated model name becomes
+  `model1.1` (it was `model2`). Images are
   kept; a name already taken gets the object's project added (`"fov.B"`), as
   Seurat names it. Cell names that repeat are renamed `"<cell>_<i>"` in every
   object, with Seurat's warning, after any `add_cell_ids` prefix. The
@@ -376,6 +375,113 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `scale_data` stores the rows of `scale.data` in the assay's gene order**
+  (#244), whatever order `features` are in, and a repeated gene once, as Seurat does on
+  v3 and v5 assays. They were in the order of `features`, by default the variable
+  features by rank. The values are the same. Code that paired the rows of the matrix
+  with `variable_features` should read `assay.features("scale.data")`, or
+  `layer_data("scale.data", features=...)`. A PCA's loadings keep the order of the
+  variable features, also as in Seurat, and its numbers do not change. A v3 assay's
+  `subset(features=)` keeps `scale_data` in the order of the new assay. `merge` and
+  `join_layers` put every layer's rows in the assay's order as well.
+- **A v3 assay made from `data` alone has no `counts`** (#265), as Seurat's
+  `CreateAssayObject(data = )`; it had zeros the size of `data`, which every function
+  took for counts.
+  - `find_variable_features` now uses `data` there, with Seurat's warning. The vst fit
+    on zeros stopped with "span is too small".
+  - Asking for the missing counts is an error that names the layer, in `find_markers`,
+    `add_module_score`, `leverage_score` and `hto_demux` too. `normalize_data` replaced
+    `data` with zeros; Seurat empties it without a word.
+  - `merge` still gives such an assay zeros in `counts` next to one that has counts, as
+    Seurat does. One without `data` gets zeros too; the merge dropped the others' `data`.
+  - `diet_truecell(layers=...)` raises when a v3 assay has none of the layers asked for.
+- **`variable_feature_plot` and `hvf_info` work on a v3 assay** (#265). The first raised
+  `AttributeError`, the second `TypeError`: `find_variable_features` now stores its
+  statistics in a v3 assay's `meta_features`, as Seurat does, under the v5 names.
+- **BREAKING: merging SCTransform assays keeps the genes only some objects scaled
+  (#248).** `merge` dropped them from `scale.data`. As Seurat 6.0.1's, it now gives an
+  object the residuals of a gene it did not scale, from its own model, clip and raw
+  counts, and keeps every gene that all the models fitted. `scale.data` follows
+  the merged assay's gene order, as there.
+  - After `sctransform(vars_to_regress=...)` the added residuals are not regressed,
+    while the stored ones are. Seurat's merge does the same.
+  - A model records its clip and variance floor for this. An object fitted before this
+    version, or without its raw counts, has only the genes it scaled; a warning says so.
+    Running `sctransform` again records what is needed.
+  - The raw counts are read from the assay the model names. Seurat looks only in one
+    called `RNA`, so there a merge of objects fitted on `Spatial` loses these genes.
+  - A merge of a merge works with `RNA` joined, where Seurat stops.
+- **BREAKING: split layers (`counts.x`, `counts.y`) are read as Seurat 6.0.1 reads
+  them (#191).** After `split_layers`, `normalize_data` and
+  `fetch_data(layer="counts")` raised a `KeyError`, or asked for a join.
+  - `normalize_data` normalises each part (`counts.x` into `data.x`), so `CLR` with
+    `margin=1` takes a feature's mean within its part. `data` made before the split is
+    replaced; Seurat keeps it, and goes on reading the old values.
+  - `find_variable_features` picks the features of each part and combines the lists as
+    `VariableFeatures` does: genes variable in the most parts first, then by median
+    rank. The statistics stored are the first part's, as `HVFInfo()` gives them.
+  - `add_module_score` and `cell_cycle_scoring` score each part with its own bins and
+    controls.
+  - `scale_data`, `percentage_feature_set`, `fetch_data`, `vln_plot`, `feature_plot`,
+    `ridge_plot`, `dot_plot`, `feature_scatter` and the spatial feature plots read all
+    the parts together, and so give what the joined layer gives. `fetch_data` returned
+    counts, with a warning, when only `data` was split.
+  - `diet_truecell(layers="counts")` keeps every part, `as_anndata` joins them, and
+    `nCount`/`nFeature` count over all of them.
+  - `split_layers(f)` splits `counts` and `data`, as `split()` does; it split only the
+    default layer, which `layer=` still does. `f` follows the assay's cells.
+  - A subset with no cell or gene of a part drops that part. Subsetting to one sample
+    kept the others' empty parts, which then stopped `find_variable_features`.
+  - `join_layers` finds the parts of an assay that was built with them, and fills a
+    gene that a part lacks with zeros. It left the first alone and refused the second,
+    and `merge` lost those layers.
+  - Splitting, joining and re-normalising keep a layer's place and the default layer.
+    The default is stored as a position, so after a split of `counts` it was `data`, and
+    normalising again moved `data` to the end.
+  - `merge` still pools the samples into one `counts`, where Seurat leaves `counts.1`
+    and `counts.2`. For Seurat's per-sample variable features, split the merged object
+    again with `split_layers(obj.meta_data["sample"], layer="counts")`. Assays with split
+    layers are joined before the merge, which dropped the parts.
+
+  `do_heatmap`, `hto_demux` and `find_markers` stop and say to join, as Seurat does.
+  `sctransform`, `leverage_score` and `run_pca` on a split `scale.data` stop too, where
+  Seurat runs: the first two per layer, `RunPCA` on the first part alone.
+- **BREAKING: `from_anndata`, a DataFrame as counts and the spatial loaders give Seurat's
+  `orig.ident` and identities** (#268), checked against Seurat 6.0.1
+  (`tests/data/make_orig_ident_sources_reference.R`).
+  - `from_anndata` takes the identities from `obs["ident"]`, which `as_anndata` writes, in
+    level order; every cell became its own identity. The column is no longer left in
+    `meta_data`, where `group_by="ident"` read it in place of identities set later.
+    Without it, the identities come from the cell names, and `obs` with no `orig.ident`
+    gets one, as in `create_truecell_object` (new arguments `names_field` and
+    `names_delim`).
+  - `create_truecell_object`, `create_assay5_object` and `create_assay_object` name genes
+    and cells after a DataFrame's index and columns when no names are passed; they were
+    `feature_0` and `cell_0`. An axis pandas numbered itself still gets those.
+  - `load_xenium`, `load_visium`, `load_cosmx` and `load_merscope` default to
+    `project="SeuratProject"`, as Seurat's loaders do, not the platform's name. With plain
+    barcodes this is each cell's `orig.ident` and identity. Pass `project="Xenium"` for
+    the old value.
+  - `average_expression(return_object=True)` is unchanged. #268 said Seurat names its
+    cells `Cell_1`, `Cell_2`; it does so only when the object has no `data` layer, where
+    it averages nothing and loses the names. Otherwise they are the groups in both tools.
+- **BREAKING: `create_truecell_object` stops when nothing is left, and never adds a
+  column of missing values for metadata that names no cell** (#252), checked against
+  Seurat 6.0.1 (`tests/data/make_create_object_rules_reference.R`).
+  - Thresholds that leave no gene or no cell raise a `ValueError` that names the
+    threshold; the object came back with 0 genes. An empty matrix raises too, and so
+    does `create_assay5_object`. `create_assay_object` still returns an empty v3
+    assay, as `CreateAssayObject` does. One gene or one cell left is kept, where
+    Seurat fails on it.
+  - `meta_data` whose index matches no cell is left out with a warning. Seurat does the
+    same for one column, but adds two or more by position, without a word, when there
+    are as many rows as cells. truecell does not, as cells could get each other's values.
+  - `meta_data` for some of the cells keeps the other cells' values in a column the
+    object already has (`orig.ident`, `nCount_RNA`), as Seurat does; it blanked them.
+  - `create_assay_object(data=...)` keeps every cell and gene, with Seurat's warning
+    "No filtering performed if passing to data rather than counts"; it applied
+    `min_cells` and `min_features`. `create_assay5_object(data=...)` still filters, as
+    `CreateAssay5Object` does.
 - **Nothing run on `diet_truecell`'s copy changes its input** (#257), as with Seurat's
   `DietSeurat`. The two held the same reductions, graphs, neighbors, images, command
   log, identities, SCT model tables and nested `misc` and `tools` values. So
@@ -468,9 +574,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     stored statistics stops too. `vln_plot`, `dot_plot` and `image_feature_plot` still
     warn, once and in Seurat's words, and read `scale.data` if there is one, else
     `counts`.
-  - Split `data` layers (`data.x`, `data.y`) stop with a message that says how to join
-    them; `counts` was scored or drawn in their place. Seurat scores and plots them as
-    they are.
+  - `counts` was scored or drawn in place of split `data` layers (`data.x`, `data.y`),
+    which are now read (#191).
   - On a v3 assay, `find_variable_features`, `scale_data` and
     `find_spatially_variable_features` read `data` for any layer name they did not
     know, and `normalize_data` with no `counts` replaced `data` by an empty matrix.
@@ -1544,9 +1649,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `counts.x` is named too, with how to join it):
   - `find_variable_features(selection_method="vst")` with no `counts` on a v5
     assay ran on `data`. On PBMC 3k only 700 of 2,000 genes matched the counts
-    run. Seurat warns and selects nothing there. On split counts Seurat selects
-    per layer, which truecell does not yet do (#191), so it asks for the layers
-    to be joined. On a v3 assay Seurat's vst warns ("count slot is empty; will
+    run. Seurat warns and selects nothing there. Split counts are read part by part
+    (#191). On a v3 assay Seurat's vst warns ("count slot is empty; will
     use data slot instead") and uses `data`, and truecell now does the same.
     `dispersion` and `mean.var.plot` with no `data` ran on `counts`.
   - `run_pca`, `run_ica`, `run_spca` and `jack_straw` with no `scale.data`
@@ -1560,7 +1664,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     choice, the same as its v5 behaviour.
   - `do_heatmap` and `dim_heatmap` with no `scale.data`, and any plot given a
     `layer=` the assay lacks, drew another layer. That included
-    `vln_plot(layer="counts")` on split counts, which drew `data`.
+    `vln_plot(layer="counts")` on split counts, which drew `data` (now the counts, #191).
   - `leverage_score` and `sketch_data` with no `data`, or given a `layer=` the
     assay lacks, scored the cells on another layer.
 

@@ -247,6 +247,29 @@ def validate_feature_names(names) -> list[str]:
     return names
 
 
+def frame_names(matrix, feature_names, cell_names):
+    """The names to give a matrix's rows and columns: the ones passed, or else a
+    pandas DataFrame's own index and columns, as ``CreateSeuratObject`` reads a
+    data frame's.
+
+    An axis pandas numbered itself (a ``RangeIndex`` from 0) has no names, so it
+    stays ``None`` and gets the generated ones.
+    """
+    import pandas as pd
+
+    def labels(axis):
+        if isinstance(axis, pd.RangeIndex) and axis.start == 0 and axis.step == 1:
+            return None
+        return [str(name) for name in axis]
+
+    if isinstance(matrix, pd.DataFrame):
+        if feature_names is None:
+            feature_names = labels(matrix.index)
+        if cell_names is None:
+            cell_names = labels(matrix.columns)
+    return feature_names, cell_names
+
+
 def sanitize_feature_names(names) -> list[str]:
     """Replace underscores and pipes with dashes in feature names, as Seurat does.
 

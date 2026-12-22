@@ -35,6 +35,7 @@ def as_anndata(
     -------
     active_assay counts/data layer → adata.X  (+ adata.layers for extras)
     meta_data                       → adata.obs
+    idents                          → adata.obs["ident"], a categorical in level order
     assay.meta_features / meta_data → adata.var
     reductions["pca"].embeddings    → adata.obsm["X_pca"]
     reductions["pca"].loadings      → adata.varm["PCs"]
@@ -87,6 +88,8 @@ def as_anndata(
 
     # ---- X ----
     if isinstance(assay_obj, StdAssay):
+        # An AnnData layer covers every cell, so split layers go over joined.
+        assay_obj = assay_obj.join_layers()
         default_layer = assay_obj.default_layer
         X = assay_obj.layers.get(default_layer) if default_layer else None
         extra_layers = {
@@ -106,7 +109,7 @@ def as_anndata(
         feature_names = assay_obj._feature_names
 
     # Row for row with obs_names and var_names: a layer may hold the cells or the
-    # features in another order, as scale.data holds the variable features by rank.
+    # features in another order.
     def ordered(layer_name, mat):
         held = layer_names(assay_obj, layer_name)
         if mat.shape != (len(feature_names), len(cells)):
@@ -126,7 +129,8 @@ def as_anndata(
 
     # ---- obs ----
     obs = seurat.meta_data.copy()
-    obs["ident"] = list(seurat.idents)
+    # A categorical, so that the levels keep their order.
+    obs["ident"] = pd.Categorical(seurat.idents)
 
     # ---- var ----
     var = var_df.copy()
@@ -228,6 +232,8 @@ def from_anndata(
     spatial_key: str = "spatial",
     fov_key: str = "fov",
     image_resolution: str = "lowres",
+    names_field: int | str | list[int] = 1,
+    names_delim: str = "_",
 ) -> "Truecell":
     """Convert an anndata.AnnData to a Truecell object.
 
@@ -236,6 +242,7 @@ def from_anndata(
     adata.X                   → Assay5 'counts' layer  (transposed → features × cells)
     adata.layers              → additional Assay5 layers
     adata.obs                 → seurat.meta_data
+    adata.obs["ident"]        → seurat.idents
     adata.var                 → assay.meta_data
     adata.obsm["X_pca"]       → seurat.reductions["pca"].cell_embeddings
     adata.obsm[spatial_key]   → seurat.images  (Centroids/FOV, split by obs[fov_key])
@@ -243,6 +250,14 @@ def from_anndata(
     adata.varm["PCs"]         → seurat.reductions["pca"].feature_loadings
     adata.obsp["connectivities"] → seurat.graphs
     adata.uns                 → seurat.misc
+
+    ``obs["ident"]``, which ``as_anndata`` writes, becomes the identities and is
+    taken out of ``meta_data``, where ``group_by="ident"`` would read it in place
+    of identities set later. A categorical keeps its levels in order. Without it
+    the identities come from the cell names, as ``create_truecell_object`` takes
+    them with ``names_field`` and ``names_delim``: ``S1_AAAC`` gives ``S1``, and
+    plain barcodes give the project name. ``obs`` without an ``orig.ident`` column
+    gets one from the names too.
 
     ``spatial_key`` (default ``"spatial"``) is treated as physical coordinates
     and reconstructed into ``seurat.images`` — NOT as a dimensional reduction —
@@ -271,7 +286,7 @@ def from_anndata(
     from ..assay5 import Assay5
     from ..dimreduc import DimReduc
     from ..graph import Graph
-    from ..truecell import Truecell, _VERSION
+    from ..truecell import Truecell, _VERSION, _idents_from_names
 
     cells = list(adata.obs_names)
     features = list(adata.var_names)
@@ -307,6 +322,14 @@ def from_anndata(
     # ---- misc ----
     misc = dict(adata.uns) if adata.uns is not None else {}
     project_name = misc.pop("project_name", "SeuratProject")
+
+    # ---- Identities ----
+    saved = pd.Categorical(meta_data.pop("ident")) if "ident" in meta_data else None
+    if saved is None or "orig.ident" not in meta_data:
+        from_names = _idents_from_names(cells, names_field, names_delim, project_name)
+        if "orig.ident" not in meta_data:
+            meta_data.insert(0, "orig.ident", from_names.copy())
+    active_ident = from_names if saved is None else saved
 
     # ---- Spatial images (obsm[spatial_key] → Centroids/FOV, uns → VisiumV2) ----
     images: dict = {}
@@ -360,6 +383,7 @@ def from_anndata(
         assays={assay: assay_obj},
         meta_data=meta_data,
         active_assay=assay,
+        active_ident=active_ident,
         graphs=graphs,
         reductions=reductions,
         images=images,

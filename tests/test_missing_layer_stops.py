@@ -114,15 +114,6 @@ def test_scores_on_a_v5_assay_never_normalised_stop(name, call):
     call(_obj(("counts",)), layer="counts")     # named on purpose
 
 
-def test_scores_with_split_data_say_so():
-    """`counts` still joined was scored in place of the split `data`."""
-    o = _obj()
-    o.assays["RNA"] = o.assays["RNA"].split_layers(np.array(["x", "y"])[np.arange(90) % 2],
-                                                   layer="data")
-    with pytest.raises(ValueError, match=r"'data' is split into \['data\.x', 'data\.y'\]"):
-        _score(o)
-
-
 @V5
 def test_module_score_of_scale_data_reads_scale_data(use_v5):
     """A v3 assay gave the `data` scores for layer="scale.data". One bin and every
@@ -291,15 +282,6 @@ def test_plots_that_fall_back_read_scale_data_first(name):
     del o.get_assay().layers["data"]
     with pytest.warns(RuntimeWarning, match='utilizing "scale.data" layer instead'):
         WARN[name](o, "g1")
-
-
-@pytest.mark.parametrize("name", [*STOP, *WARN])
-def test_plots_of_split_data_do_not_draw_counts(name):
-    o = _obj()
-    o.assays["RNA"] = o.assays["RNA"].split_layers(np.array(["x", "y"])[np.arange(90) % 2],
-                                                   layer="data")
-    with pytest.raises(ValueError, match=r"'data' is split into"):
-        {**STOP, **WARN}[name](o, "g1")
 
 
 def test_dot_plot_undoes_the_log_on_the_counts_it_falls_back_to():

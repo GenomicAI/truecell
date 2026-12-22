@@ -463,6 +463,9 @@ def average_expression(
     return_object : if True, return a :class:`Truecell` with one "cell" per group.
                     Seurat puts the averaged matrix in that object's ``counts``
                     layer and ``log1p`` of it in ``data``; this does the same.
+                    The cells are named after the groups, as in Seurat. (On an
+                    object with no ``data`` layer Seurat names them ``Cell_1``,
+                    ``Cell_2``, ... and loses the groups; truecell keeps them.)
 
     Returns
     -------
