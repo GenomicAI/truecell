@@ -373,6 +373,8 @@ UNEVALUATED: dict[tuple[str, str], str] = {
         "!return.neighbor: truecell's None becomes not return_neighbor.",
     ("truecell.map_query", "projectumap_args"):
         "list(): truecell's None passes no arguments either.",
+    ("truecell.find_conserved_markers", "meta_method"):
+        "metap::minimump, the function: truecell's 'minimump' names the same method.",
     ("truecell.multiseq_demux", "qrange"):
         "seq(0.1, 0.9, by = 0.05): truecell's None sweeps the same 17 quantiles.",
     # Plotting choices, as the ones in KNOWN_DIVERGENCES: these differ.

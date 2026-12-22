@@ -98,11 +98,11 @@ name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, c
 
 ### M0 leftovers
 
-- **Seurat 5.6 and 6.0 fixes with no recorded result:** the `FindConservedMarkers`
-  column name (#179), `IntegrateLayers` on fewer than two layers (#175),
-  `PercentageFeatureSet`'s layer fix, `FindSpatiallyVariableFeatures`'s `nfeatures`,
-  SCT `variable.features.rv.th`, `GetResidual` with several models, the SCT query
-  variance floor, and per-feature `RunMarkVario`.
+- **Seurat 5.6 and 6.0 fixes with no recorded result:** `IntegrateLayers` on fewer
+  than two layers (#175), `PercentageFeatureSet`'s layer fix,
+  `FindSpatiallyVariableFeatures`'s `nfeatures`, SCT `variable.features.rv.th`,
+  `GetResidual` with several models, the SCT query variance floor, and per-feature
+  `RunMarkVario`.
 - **Handled in code or tests, not recorded in `docs/fidelity.md`:** `LeverageScore`
   under 50 features, SCT `clip.range`, `AddModuleScore` on on-disk assays.
 - **Not done:** the remaining "Seurat 5.5.1" statements (#216), and the benchmark
@@ -631,10 +631,11 @@ relied on the defaults are unaffected.
 - Implemented as `find_conserved_markers(...)` in `truecell/markers.py`. Runs
   `find_markers` independently within each level of `grouping_var`, keeps genes
   that are markers in *every* level, and combines their per-level p-values with
-  Fisher's method (`scipy.stats.combine_pvalues`). Output has per-level prefixed
-  stats plus `max_pval` and `combined_p_val` (sorted by the latter); levels
-  lacking a comparison group are skipped with a warning
-  (`tests/test_pseudobulk_conserved.py`).
+  `meta_method`: Seurat's default `minimump`, or `sumlog`, Fisher's method (#179).
+  Output has per-level prefixed stats plus `max_pval` and `minimump_p_val` or
+  `sumlog_p_val` (sorted by the latter); levels lacking a comparison group are
+  skipped with a warning (`tests/test_pseudobulk_conserved.py`,
+  `tests/test_conserved_markers_every_level.py`).
 - **R:** `FindConservedMarkers(obj, ident.1, grouping.var)`
 
 ### `bimod` test (likelihood-ratio on bimodal model) — ✅ delivered

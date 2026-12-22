@@ -981,6 +981,40 @@ def _warn_not_tested(not_tested: list[tuple[str, str]], empty: bool) -> None:
             f"{message}", RuntimeWarning, stacklevel=3)
 
 
+def _minimump(p: np.ndarray) -> np.ndarray:
+    """Tippett's minimum p of each row, ``metap::minimump``: 1 - (1 - min)^k over
+    the row's k p-values, written so that a tiny minimum is not rounded away."""
+    k = (~np.isnan(p)).sum(axis=1)
+    smallest = np.where(np.isnan(p), np.inf, p).min(axis=1, initial=1.0)
+    with np.errstate(divide="ignore"):          # log1p(-1), where the answer is 1
+        return -np.expm1(k * np.log1p(-smallest))
+
+
+def _sumlog(p: np.ndarray) -> np.ndarray:
+    """Fisher's method on each row, ``metap::sumlog``: -2 * sum(log(p)) against a
+    chi-squared with 2k degrees of freedom. metap leaves zeros out, which would
+    rank a gene last for being too significant; here they give 0."""
+    from scipy.stats import chi2
+
+    k = (~np.isnan(p)).sum(axis=1)
+    with np.errstate(divide="ignore"):          # log(0), where the answer is 0
+        return chi2.sf(-2.0 * np.nansum(np.log(p), axis=1), 2 * k)
+
+
+# How find_conserved_markers combines the levels' p-values, by metap's names, which
+# Seurat puts in the column name.
+_META_METHODS = {"minimump": _minimump, "sumlog": _sumlog}
+
+
+def _combine_pvalues(p: np.ndarray, method: str) -> np.ndarray:
+    """Combine each row of ``p`` (genes × levels). As in Seurat and metap, a NaN is
+    left out, and a gene with fewer than two p-values gets NaN."""
+    enough = (~np.isnan(p)).sum(axis=1) >= 2
+    out = np.full(len(p), np.nan)
+    out[enough] = _META_METHODS[method](p[enough])
+    return out
+
+
 def find_conserved_markers(
     seurat,
     ident_1: Union[str, list[str]],
@@ -994,14 +1028,15 @@ def find_conserved_markers(
     logfc_threshold: float = 0.1,
     features: Optional[list[str]] = None,
     fc_layer: str = "data",
+    meta_method: str = "minimump",
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
     Mirrors R's ``FindConservedMarkers(obj, ident.1, grouping.var = "stim")``:
     runs :func:`find_markers` for ``ident_1`` vs ``ident_2`` independently within
     each level of ``grouping_var``, keeps only genes detected as markers in
-    *every* level, and combines their per-level p-values with Fisher's method
-    (:func:`scipy.stats.combine_pvalues`).
+    *every* level tested, and combines their per-level p-values with
+    ``meta_method``.
 
     Every argument not listed below is forwarded verbatim to
     :func:`find_markers`.
@@ -1012,24 +1047,49 @@ def find_conserved_markers(
     grouping_var : metadata column whose levels define the independent
                    comparisons (e.g. condition, batch, donor).
     ident_2      : cluster label(s) for group 2 (None = all other cells).
+    meta_method  : how the per-level p-values are combined, by the name of the
+                   function in R's metap package (Seurat's ``meta.method``).
+                   ``"minimump"``, Seurat's default, is Tippett's method:
+                   ``1 - (1 - p)**k`` for the smallest ``p`` of ``k`` levels. It is
+                   small when *any* level is significant, so read ``max_pval`` too.
+                   ``"sumlog"`` is Fisher's method. Not used by
+                   ``test_use="roc"``, which has no p-values.
 
     Returns
     -------
     DataFrame indexed by gene with, for each level ``g``, the columns
     ``{g}_p_val, {g}_avg_log2FC, {g}_pct.1, {g}_pct.2, {g}_p_val_adj`` (with
     ``{g}_avg_diff`` for ``fc_layer="scale.data"``) plus
-    ``max_pval`` (worst per-level p-value) and ``combined_p_val`` (Fisher-combined
-    across levels), sorted by ``combined_p_val``. Only genes that are markers in
-    all levels are returned.
+    ``max_pval`` (worst per-level p-value) and the combined p-value,
+    ``minimump_p_val`` or ``sumlog_p_val`` after ``meta_method``, by which the
+    rows are sorted. ``test_use="roc"`` has ``min_power``, the lowest per-level
+    power, instead of the last two.
+
+    Only genes that are markers in all levels tested are returned. When no gene
+    passes the filters in one of them, nothing is conserved: the table has no
+    rows, and a warning names the level. A level that cannot be tested, such as one
+    without ``ident_1``, is skipped with a warning. When that leaves a single
+    level, its markers come back as :func:`find_markers` gives them, with a
+    warning and without the summary columns, as in Seurat. Cells with no value in
+    ``grouping_var`` are left out, with a warning.
 
     As in Seurat, the levels are tested smallest first (fewest cells; ties in
     the values' sorted order, or category order for a categorical), and their
-    columns come in that order. Genes with equal ``combined_p_val`` keep their
+    columns come in that order. Genes with equal combined p-values keep their
     order in the first level's markers.
+
+    metap itself has not been run against this function. Its two methods are
+    written from their definitions, and checked through Seurat 6.0.1's
+    ``FindConservedMarkers`` with the same formulas passed as ``meta.method``.
+    A p-value of exactly 0 gives a ``sumlog_p_val`` of 0; metap's own ``sumlog``
+    leaves zeros out.
     """
     _check_test_use(test_use)
-    from scipy.stats import combine_pvalues
-
+    if meta_method not in _META_METHODS:
+        raise ValueError(
+            f"Unsupported meta_method: {meta_method!r}. Use 'minimump' (Tippett's "
+            "minimum p, Seurat's default) or 'sumlog' (Fisher's method)."
+        )
     _check_fc_layer(seurat, assay, fc_layer, test_use)
     if grouping_var not in seurat.meta_data.columns:
         raise KeyError(
@@ -1040,6 +1100,16 @@ def find_conserved_markers(
     _cells_held(seurat, assay or seurat.active_assay)
     cells = seurat.cell_names()
     raw_group = seurat.meta_data.loc[cells, grouping_var]
+    # A cell with no value is in no level. Seurat drops these cells too, but then
+    # pairs the values left with the wrong cells' identities.
+    has_value = raw_group.notna().to_numpy()
+    if not has_value.all():
+        warnings.warn(
+            f"Leaving out {int((~has_value).sum())} cells with no {grouping_var!r} value",
+            RuntimeWarning, stacklevel=2,
+        )
+        cells = [c for c, keep in zip(cells, has_value) if keep]
+        raw_group = raw_group[has_value]
     group_of = raw_group.astype(str)
     # Seurat's levels.split is names(sort(table(var))): the smallest level first,
     # ties in the table's own order (factor levels, else sorted). R's sort is
@@ -1050,13 +1120,12 @@ def find_conserved_markers(
             str(c) for c in raw_group.cat.categories if str(c) in present))
     else:
         # R's table() sorts the column's own values, so numbers go in number order.
-        values = list(dict.fromkeys(raw_group.dropna()))
+        values = list(dict.fromkeys(raw_group))
         try:
             values = sorted(values)
         except TypeError:                       # mixed types have no order of their own
             values = sorted(values, key=str)
         base = list(dict.fromkeys(str(v) for v in values))
-        base += sorted(present - set(base))
     size = group_of.value_counts()
     levels = sorted(base, key=lambda lv: int(size[lv]))
 
@@ -1083,15 +1152,22 @@ def find_conserved_markers(
                 f"Skipping {grouping_var}={level!r}: {e}", RuntimeWarning, stacklevel=2
             )
             continue
-        if len(df) > 0:
-            per_level[level] = df
+        per_level[level] = df
 
     if not per_level:
         raise ValueError(
-            f"No level of {grouping_var!r} yielded markers for the requested comparison."
+            f"No level of {grouping_var!r} could be tested for the requested comparison."
+        )
+    empty = [level for level, df in per_level.items() if df.empty]
+    if empty:
+        warnings.warn(
+            f"No genes pass the filters in {grouping_var}="
+            f"{', '.join(repr(level) for level in empty)}, so no marker is conserved "
+            "in every level; returning an empty table",
+            RuntimeWarning, stacklevel=2,
         )
 
-    # Genes must be markers in every retained level. As Seurat's
+    # Genes must be markers in every level tested. As Seurat's
     # Reduce(intersect, ...), they keep the first level's order (its markers'
     # order), so the stable sorts below leave tied genes in that order.
     used = list(per_level)
@@ -1105,23 +1181,26 @@ def find_conserved_markers(
             cols[f"{level}_{c}"] = df[c]
     result = pd.DataFrame(cols, index=genes)
 
+    if len(used) == 1:
+        # Nothing to combine: Seurat warns and returns the level's own table.
+        warnings.warn(
+            f"Only a single level of {grouping_var!r} was tested ({used[0]!r})",
+            RuntimeWarning, stacklevel=2,
+        )
+        return result
+
     if test_use == "roc":
         # ROC has no p-value; conservation is summarised by the min power.
         power_cols = [f"{level}_power" for level in used]
         result["min_power"] = result[power_cols].min(axis=1)
         return result.sort_values("min_power", ascending=False, kind="stable")
 
-    pval_cols = [f"{level}_p_val" for level in used]
-    result["max_pval"] = result[pval_cols].max(axis=1)
-    if len(used) == 1:
-        result["combined_p_val"] = result[pval_cols[0]]
-    else:
-        result["combined_p_val"] = [
-            combine_pvalues(result.loc[g, pval_cols].to_numpy(dtype=float),
-                            method="fisher").pvalue
-            for g in result.index
-        ]
-    return result.sort_values("combined_p_val", kind="stable")
+    # R's max() gives NA when a level's p-value is NA.
+    pvals = result[[f"{level}_p_val" for level in used]].to_numpy(dtype=float)
+    combined = f"{meta_method}_p_val"
+    result["max_pval"] = pvals.max(axis=1)
+    result[combined] = _combine_pvalues(pvals, meta_method)
+    return result.sort_values(combined, kind="stable")
 
 
 def _deseq2_pvalues(

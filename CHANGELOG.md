@@ -306,6 +306,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
+  combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's
+  `FindConservedMarkers`.
+  - When no gene passed the filters in one level, that level was dropped without a
+    word and the other levels' genes came back as conserved. Now the table has no
+    rows and a warning names the level. When that was every level, it raised a
+    `ValueError`; it now returns the empty table too.
+  - The new `meta_method` chooses how the per-level p-values are combined. Its
+    default is Seurat's, `"minimump"` (Tippett's `1 - (1 - min(p))^k`); it was
+    Fisher's method. The column is named after the method, `minimump_p_val`, so
+    **`combined_p_val` is gone**, and the rows are sorted by the new column. For the
+    old values pass `meta_method="sumlog"` and read `sumlog_p_val`.
+  - With a single level tested there is nothing to combine: it warns and returns that
+    level's `find_markers` table, without `max_pval`, a combined p-value or, for
+    `test_use="roc"`, `min_power`.
+  - Cells with no value in `grouping_var` made a level called `nan` or `None`. They
+    are now left out, with a warning. Seurat drops them too, but then pairs the
+    values left with the wrong cells, so truecell matches Seurat run without them.
+  - Checked against Seurat 6.0.1 on synthetic data with two and three levels. metap
+    is not installed and was not run: its two formulas were passed to Seurat's own
+    function in its place. metap's `sumlog` leaves out p-values of exactly 0, by its
+    source; truecell gives such a gene 0, not a missing value.
 - **BREAKING: `find_conserved_markers` orders its rows and columns as Seurat does**
   (#243). The genes conserved in every level were gathered in a set, and the sort
   after it was not stable, so genes with tied p-values came back in a different

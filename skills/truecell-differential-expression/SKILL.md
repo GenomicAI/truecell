@@ -20,7 +20,7 @@ markers = truecell.find_markers(obj, ident_1="1", ident_2="3")
 # Every cluster against all others
 all_markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_threshold=0.25)
 
-# Up in cluster 1 in *every* condition (per-condition test, Fisher-combined p)
+# Up in cluster 1 in *every* condition (per-condition test, one combined p)
 conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="condition")
 ```
 
@@ -222,9 +222,21 @@ test `counts` whatever `layer` says, as in Seurat.
 conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="condition")
 ```
 
-Runs the test separately within each level of `grouping_var` and combines the
-p-values with Fisher's method. Use it when a marker must hold in every
-condition/batch, not just on average across them. As in Seurat, the level with
+Runs the test separately within each level of `grouping_var`, keeps the genes that
+pass the filters in **every** level, and combines their p-values. Use it when a
+marker must hold in every condition/batch, not just on average across them.
+
+- `meta_method="minimump"` (Seurat's default) sorts by the column `minimump_p_val`.
+  It is small when *any* level is significant, so filter on `max_pval`, the worst
+  level's p-value, to ask for significance in all of them. `meta_method="sumlog"`
+  is Fisher's method, in `sumlog_p_val`. There is no `combined_p_val` column.
+- No rows, with a warning, means some level had no gene past `min_pct` and
+  `logfc_threshold`; the warning names it. Lower the thresholds or leave the level
+  out. Do not read it as an error.
+- With only one level that can be tested, it warns and returns that level's
+  `find_markers` table, prefixed, without `max_pval` or a combined p-value.
+
+As in Seurat, the level with
 the fewest cells is tested first and its columns come first, so read columns by
 name (`"<level>_p_val"`), not by position.
 

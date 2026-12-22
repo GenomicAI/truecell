@@ -1924,12 +1924,12 @@ from truecell import aggregate_expression, find_conserved_markers
 pb = aggregate_expression(obj, group_by=["cell_type", "donor"])
 
 # Conserved markers: genes up in cluster "B" in *every* condition. Runs FindMarkers
-# per level of grouping_var, keeps genes significant in all, and combines their
-# p-values with Fisher's method (the `combined_p_val` column; `max_pval` is the
-# worst single-condition p-value).
+# per level of grouping_var, keeps genes that pass its filters in all, and combines
+# their p-values as Seurat does (the `minimump_p_val` column; `max_pval` is the
+# worst single-condition p-value). meta_method="sumlog" is Fisher's method.
 cons = find_conserved_markers(obj, ident_1="B", grouping_var="condition",
                               only_pos=True)
-cons.head()   # per-condition stats + max_pval + combined_p_val, sorted by combined_p_val
+cons.head()   # per-condition stats + max_pval + minimump_p_val, sorted by minimump_p_val
 ```
 
 `find_markers(test_use="deseq2")` is Seurat's `DESeq2DETest`: every cell is a
