@@ -152,6 +152,11 @@ platelets. Annotating by relative marker enrichment gives:
 > [`pbmc3k_sctransform_verify.R`](pbmc3k_sctransform_verify.R): the same SCT
 > workflow, annotated by the same relative marker-enrichment rule Truecell uses.
 > Both resolve the fine T subsets SCTransform is meant to sharpen.
+>
+> The dendritic cells are the same 34 cells on both sides, labelled DC by R and pDC
+> here. The two labels are all but tied for this cluster: R scores them 2.5502 and
+> 2.5501, truecell 2.555 and 2.562, because a few T cells fall in other clusters
+> and move the averages the scores are relative to.
 
 ---
 
@@ -270,7 +275,7 @@ of the resolution difference:
 | `vst.flavor` default | v2 | v2 | ✅ |
 | Resolves more than log-norm | yes (the vignette's claim) | yes — 12 vs 11 | ✅ |
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at c236090, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 6228d31, 22 Dec 2026).**
 
 | Step (truecell vs a live R run) | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
@@ -283,6 +288,7 @@ of the resolution difference:
 | Residual variance, max relative diff | 9.8e-12 | 9.8e-12 |
 | `residual_mean`, max abs diff | 7.8e-13 | 7.8e-13 |
 | `detection_rate` · `gmean`, max abs diff | 5.0e-16 · 4.6e-14 | 5.0e-16 · 4.6e-14 |
+| Corrected counts (`counts`, 12,572 × 2,700): sum · non-zero entries | 5,919,506 · 2,192,268, identical | 5,919,506 · 2,192,268, identical |
 | Residual clips (`sqrt(N)` · `sqrt(N/30)`) | ±51.9615 · ±9.4868, identical | ±51.9615 · ±9.4868, identical |
 
 The two Seurat versions fit the same model to 7e-13 absolute, 1.3e-9 relative (`residual_variance` and
@@ -326,6 +332,11 @@ the last bits then change places. On the first 2,500 cells of PBMC 8k, 95 of the
 variable features are shared, in another order. The computer matters as well:
 where its FFT rounds the other way, 90 genes differ on this dataset, and theta
 moves by up to 1.2 %.
+
+> **The corrected counts were too high until #363.** v2's minimum variance was left
+> out when residuals were turned back into counts, so 9,050 of the 12,572 genes had
+> entries above R's. The violins, the feature plots and the markers read those counts;
+> the clusters and the UMAP do not. Every entry now equals R's.
 
 > **This was wrong until #263.** The step-1 fit stopped by its own rules, the genes
 > whose moment estimate of theta is under 1e-3 of the fitted one were not set to

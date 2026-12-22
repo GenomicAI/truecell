@@ -436,7 +436,7 @@ off and 2,999 of 3,000 variable features shared, in another order (#263). Like S
 `sctransform` defaults to `vst_flavor="v2"`. Both arms land on R's cluster
 counts: 12 under SCTransform and 11 under LogNormalize.
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at c236090, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 6228d31, 22 Dec 2026).**
 
 | Step | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
@@ -446,6 +446,7 @@ counts: 12 under SCTransform and 11 under LogNormalize.
 | Non-overdispersed genes (theta = Inf) | 3,848, same set (Jaccard 1.0000) | 3,848, same set (Jaccard 1.0000) |
 | Residual variance, max relative diff | 9.8e-12 | 9.8e-12 |
 | Variable features shared | 3,000 of 3,000, same order | 3,000 of 3,000, same order |
+| Corrected counts: sum · non-zero entries | 5,919,506 · 2,192,268, identical | 5,919,506 · 2,192,268, identical |
 | Clusters, SCT arm, truecell v R | 12 v 12 | 12 v 12 |
 | Clusters, LogNormalize arm, truecell v R | 11 v 11 | 11 v 11 |
 
