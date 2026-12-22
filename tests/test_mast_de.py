@@ -185,7 +185,8 @@ def test_genes_are_worked_on_in_slices_that_count_the_cells(monkeypatch, covaria
     sliced = hurdle_pvalues(expr[:, :900], expr[:, 900:], latent)
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
-    np.testing.assert_allclose(sliced, whole, rtol=1e-12)
+    # The fit stops at steps of 1e-9, and rounding depends on how many genes share a call.
+    np.testing.assert_allclose(sliced, whole, rtol=1e-9)
     assert peak < (1 if covariates else 0.5) * expr.nbytes
 
 
