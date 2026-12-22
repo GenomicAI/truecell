@@ -121,33 +121,19 @@ def test_cca_ignores_a_constant_shift_in_one_cells_profile():
     assert np.abs(eb - eb2).max() < 1e-9
 
 
-# Seurat 6.0.1, whether RowVar is non-zero for 40 rows of one repeated number:
-#   v <- -(1:40) / 7
-#   as.integer(Seurat:::RowVar(matrix(v, 40, n)) != 0)
-ROWVAR_KEEPS_CONSTANT = {
-    3: "0000000000001000001000100100000000000110",
-    5: "0000000000000000000000000010000000000000",
-    6: "0000000000001000001000100100000000000110",
-    7: "0010010010010000110000011000000001010000",
-    75: "1111110101111001001101111110101110001111",
-    76: "1111110111111011111101111110011111011111",
-    240: "1111110111111011011101111110111110011101",
-}
+def test_check_features_keeps_a_gene_one_batch_does_not_express():
+    """Batches scaled together give such a gene a constant other than 0.
 
-
-@pytest.mark.parametrize("n", ROWVAR_KEEPS_CONSTANT)
-def test_check_features_keeps_the_constants_seurats_rounding_keeps(n):
-    """``CheckFeatures`` compares a variance with exactly 0.
-
-    A gene no cell of a batch expresses is a constant other than 0 there when the
-    batches were scaled together, and Seurat keeps it unless the mean of its
-    copies comes back exact.
+    These are six genes of tests/data/integration in the 140 cells of batch a that
+    leave batch d out, as `integrate_layers` hands them over. Their exact variance is
+    0, but Seurat 6.0.1's `CheckFeatures` computes about 1e-33 and keeps all six.
     """
-    constant = np.repeat(-np.arange(1, 41)[:, None] / 7, n, axis=1)
-    seurat = [i for i, kept in enumerate(ROWVAR_KEEPS_CONSTANT[n]) if kept == "1"]
-    varying = np.random.default_rng(0).normal(size=(40, 8))
-    for order in "CF":                  # numpy's own sums depend on the layout
-        assert _check_features([varying, np.array(constant, order=order)]).tolist() == seurat
+    values = np.array([-0.3055983871800362, -0.2657223954829728, -0.2629624576037423,
+                       -0.27187439319183804, -0.26897552857679474, -0.25695746087053206])
+    constant = np.repeat(values[:, None], 140, axis=1)
+    varying = np.random.default_rng(0).normal(size=(6, 8))
+    for order in "CF":                  # rounding, in numpy too, depends on the layout
+        assert _check_features([varying, np.array(constant, order=order)]).tolist() == [*range(6)]
 
 
 def test_check_features_drops_features_constant_in_either_object():
@@ -162,8 +148,8 @@ def test_check_features_drops_features_constant_in_either_object():
     rng = np.random.default_rng(2)
     A = rng.normal(size=(40, 25))
     B = rng.normal(size=(40, 25))
-    A[7, :] = 3.0                       # constant in A only
-    B[19, :] = -1.0                     # constant in B only
+    A[7, :] = 0.0                       # not expressed in A
+    B[19, :] = 0.0                      # not expressed in B
 
     keep = _check_features([A, B])
     assert 7 not in keep and 19 not in keep

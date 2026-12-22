@@ -646,13 +646,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and 920 of the RPCA one move, by up to 0.12. The integration tutorial's CCA and RPCA
     rows are measured again against Seurat 5.5.1 and 6.0.1. With exact neighbours in
     Seurat 6.0.1 (`IFNB_EXACT_NN=1` for the verify script) both rows are ARI 1.0000.
-  - `method="cca"` leaves out a gene whose variance in either batch is exactly 0, as
-    Seurat does. A gene that no cell of a batch expresses is constant there, but its
-    computed variance is often about 1e-33 and not 0, so Seurat keeps most of these
-    genes: all 215 on ifnb. Which ones truecell kept depended on numpy's rounding. It
-    now rounds as Seurat's `RowVar` does, checked on 280 constants. ifnb is unchanged.
-    The scaled value itself can differ from Seurat's in its last digits, so in a small
-    batch one of these genes may still be kept on one side only.
+  - `method="cca"` keeps a gene that one batch does not express, as Seurat nearly
+    always does. In the joint `scale.data` such a gene is constant in that batch, and
+    Seurat drops it only if its computed variance is exactly 0; rounding mostly leaves
+    about 1e-33 (all 215 such genes on ifnb are kept). Which ones truecell kept depended
+    on numpy's rounding. ifnb is unchanged. In a small batch Seurat may still drop one
+    that truecell keeps, as the last digits of its value decide.
   - A gene with one value above 0 in every cell now scales to 0 in
     `find_transfer_anchors`, `map_query` and Mixscape. Rounding could scale it to ±1.
   - Not changed: for three or more batches Seurat's default merges along a guide tree;

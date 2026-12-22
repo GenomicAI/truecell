@@ -168,45 +168,23 @@ def _standardize_cols(mat: np.ndarray) -> np.ndarray:
     return (mat - mu) / sd
 
 
-def _eigen_row_means(mat: np.ndarray) -> np.ndarray:
-    """Row means with the rounding of Eigen's ``mean()``, which ``RowVar`` uses.
-
-    Eigen adds a row in four interleaved running sums (two registers of two
-    doubles), joins them, and adds the one to three values left over last.
-    """
-    n = mat.shape[1]
-    whole = n // 4 * 4
-    if whole:
-        a, b, c, d = (np.cumsum(mat[:, i:whole:4], axis=1)[:, -1] for i in range(4))
-        even, odd = a + c, b + d
-    else:
-        even = odd = np.zeros(mat.shape[0])
-    if n - whole >= 2:
-        even, odd = even + mat[:, whole], odd + mat[:, whole + 1]
-        whole += 2
-    total = even + odd
-    if whole < n:
-        total = total + mat[:, whole]
-    return total / n
-
-
 def _check_features(mats: list[np.ndarray]) -> np.ndarray:
     """Indices of the features ``CheckFeatures`` keeps, as ``RunCCA`` calls it.
 
-    A feature is dropped when its variance (``RowVar``) is exactly 0 in either
-    object. A gene no cell of an object expresses is 0 there once the object is
-    scaled on its own, and is dropped: 83 of the 2,000 anchor features on the
-    ifnb pair. ``integrate_layers`` takes batches from one joint scale.data,
-    where such a gene is some other constant. The mean of n equal numbers is
-    often off in the last digit, which leaves a variance near 1e-33, so Seurat
-    keeps most of those genes (all 215 on ifnb). Dropping them all, or trusting
-    numpy's rounding, gives another gene set; hence Eigen's sums here.
+    A feature that is 0 in every cell of either object is dropped: a gene the
+    object does not express, once it is scaled on its own. That is 83 of the
+    2,000 anchor features on the ifnb pair.
+
+    ``integrate_layers`` takes the batches from one joint scale.data, where a
+    gene that a batch does not express has another constant value there. Seurat
+    drops a feature whose computed variance is exactly 0, and that of a constant
+    is mostly about 1e-33: it keeps all 215 such genes on ifnb. Which ones it
+    drops hangs on the last digits of the value, more often in a small batch
+    (29 % of random constants over 60 cells, 0.4 % over 6,548). All are kept here.
     """
     ok = np.ones(mats[0].shape[0], dtype=bool)
     for mat in mats:
-        constant = np.flatnonzero(mat.max(axis=1) == mat.min(axis=1))
-        rows = mat[constant]
-        ok[constant[_eigen_row_means(rows) == rows[:, 0]]] = False
+        ok &= (mat != 0).any(axis=1)
     return np.where(ok)[0]
 
 
