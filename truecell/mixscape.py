@@ -164,7 +164,7 @@ def calc_perturb_sig(
     from .assay5 import create_assay5_object
 
     src = seurat.assays[assay]
-    all_feats, layer_cells = _layer_names(src, layer)
+    all_feats, layer_cells = _layer_names(src, layer, "calc_perturb_sig")
     # The object's cells, each found by name in the layer and the reduction: an
     # assay or a reduction may hold other cells, or the same in another order.
     cells = list(seurat.cell_names())
@@ -342,7 +342,7 @@ def run_mixscape(
         )
     # RunMixscape reads the data layer whatever `slot` says; slot = "scale.data"
     # only decides whether ScaleData runs on each gene's DE genes first.
-    _, cells = _layer_names(seurat.assays[assay], "data")
+    _, cells = _layer_names(seurat.assays[assay], "data", "run_mixscape")
 
     labels_vec = _aligned_meta(seurat, labels, cells)
     nt_idx = np.where(labels_vec == nt_class)[0]
@@ -596,7 +596,7 @@ def mixscape_lda(
     """
     from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 
-    have, cells = _layer_names(seurat.assays[assay], layer)
+    have, cells = _layer_names(seurat.assays[assay], layer, "mixscape_lda")
 
     labels_vec = _aligned_meta(seurat, labels, cells)
     nt_idx = np.where(labels_vec == nt_class)[0]
@@ -782,36 +782,30 @@ def _split_groups(seurat, split_by: Optional[str], cells) -> list[np.ndarray]:
     return groups
 
 
-def _layer_names(assay_obj, layer: str):
-    """``(feature_names, cell_names)`` of a layer, without reading the matrix."""
-    from .assay5 import Assay5
+def _layer_names(assay_obj, layer: str, needed_by: str = "Mixscape"):
+    """``(feature_names, cell_names)`` of a layer, the layer's own.
 
-    if isinstance(assay_obj, Assay5):
-        if layer not in assay_obj.layers:
-            raise KeyError(f"Layer {layer!r} not found on assay.")
-        feats = list(assay_obj._layer_features.get(layer, assay_obj._all_feature_names))
-        cells = list(assay_obj._layer_cells.get(layer, assay_obj._all_cell_names))
-        return feats, cells
-    return list(assay_obj._feature_names), list(assay_obj._cell_names)
+    ``scale.data`` holds only the genes that were scaled, in the order they were
+    asked for, on a v3 assay as on a v5 one: the assay's list named other genes'
+    rows there (#296).
+    """
+    from .markers import _get_expression_layer
+
+    _, feats, cells = _get_expression_layer(assay_obj, layer, needed_by)
+    return list(feats), cells
 
 
 def _layer_rows(assay_obj, layer: str, rows: Sequence[str]) -> np.ndarray:
     """Dense ``len(rows) × cells`` slice of a layer, subset before densifying."""
-    from .assay5 import Assay5
+    from .markers import _get_expression_layer
 
-    feats, _ = _layer_names(assay_obj, layer)
+    mat, feats, _ = _get_expression_layer(assay_obj, layer, "Mixscape")
     pos = {f: i for i, f in enumerate(feats)}
     missing = [f for f in rows if f not in pos]
     if missing:
         raise KeyError(
             f"{len(missing)} features not in layer {layer!r}: {missing[:5]}"
         )
-    if isinstance(assay_obj, Assay5):
-        mat = assay_obj.layers[layer]
-    else:
-        mat = getattr(assay_obj, layer.replace(".", "_"), None)
-        if mat is None:
-            mat = assay_obj.data
     return _dense(mat[[pos[f] for f in rows], :])
 
 

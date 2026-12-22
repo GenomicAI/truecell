@@ -358,6 +358,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Mixscape reads the right genes from a v3 assay's `scale.data` (#296).**
+  `scale.data` holds only the genes that were scaled, in their own order, but
+  `calc_perturb_sig(layer="scale.data")` took its rows by position in the assay's
+  gene list. It gave other genes' values without an error, or an `IndexError`.
+  `run_mixscape` and `mixscape_lda` did the same for DE genes the signature lacks.
+  The signature now equals Seurat's on v3 and v5 assays alike. A layer name the assay
+  does not have gave the `data` signature on v3 and a `KeyError` on v5; it is now the
+  `ValueError` of #289.
 - **BREAKING: module scores, HTO demultiplexing, GLM-PCA and plots no longer read
   another layer when the one they need is missing (#289).** Except for the plots,
   they did so without a word. Each now raises a `ValueError` that names what stopped,
