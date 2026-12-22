@@ -6,6 +6,7 @@ import warnings
 from collections.abc import Mapping
 
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 
 
@@ -170,6 +171,41 @@ def detached(value):
         return copy.deepcopy(value)
     except Exception:  # noqa: BLE001 - whatever the object's own copy hooks raise
         return value
+
+
+def slim_copy(value):
+    """A copy of ``value`` whose matrices are the same objects, and nothing else is.
+
+    For a copy made to save memory. Shared: arrays, sparse matrices, layers on
+    disk, the values of an image's coordinate tables, and a neighbour search
+    index. Every object, dict, list and table around them is new, at any depth.
+    """
+    from .lazy import is_lazy
+    from .logmap import LogMap
+
+    if isinstance(value, np.ndarray) or sp.issparse(value) or is_lazy(value):
+        return value
+    if isinstance(value, LogMap):
+        return value.copy()
+    if type(value) is dict:
+        return {k: slim_copy(v) for k, v in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(slim_copy(v) for v in value)
+    if isinstance(value, (pd.DataFrame, pd.Series, pd.Categorical)):
+        return value.copy()
+    try:
+        out = copy.copy(value)
+    except Exception:  # noqa: BLE001 - whatever the object's own copy hooks raise
+        return value
+    if type(value).__module__.split(".")[0] != "truecell":
+        return out
+    slots = [s for cls in type(value).__mro__ for s in vars(cls).get("__slots__", ())]
+    for name in [*slots, *getattr(value, "__dict__", {})]:
+        part = getattr(value, name, None)
+        if part is None or name == "alg_idx":
+            continue
+        setattr(out, name, part.copy(deep=False) if name == "_coords" else slim_copy(part))
+    return out
 
 
 def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:

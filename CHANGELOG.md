@@ -358,6 +358,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Nothing run on `diet_truecell`'s copy changes its input** (#257), as with Seurat's
+  `DietSeurat`. The two held the same reductions, graphs, neighbors, images, command
+  log, identities, SCT model tables and nested `misc` and `tools` values. So
+  `jack_straw` and `score_jackstraw` on the copy wrote their p-values into the input,
+  the `set_misc`, `set_key`, `set_default_assay` and `set_loadings` generics changed the
+  input's reductions and graphs, and `hto_demux`, `multiseq_demux`, `calc_perturb_sig`
+  and `run_mixscape` rewrote the records in the input's `misc`. Only the matrices are
+  shared now, to save memory: layers, embeddings, loadings, graphs, images and arrays
+  kept in `misc` or `tools`.
 - **`rename_cells` renames in Seurat's other ways, and its copy is independent**
   (#240), checked against SeuratObject 5.4.0's `RenameCells`.
   - `rename_cells(add_cell_id="P")` prefixes every name (`P_c1`), and a mapping
@@ -964,9 +973,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy rewrote the input's SCT models, so correcting the input afterwards was
   skipped. The copy now has its own feature table, variable-feature list, name
   lists and layer maps, and `prep_sct_find_markers` copies a model before it
-  updates it. The matrices are still shared, as documented. The copy still
-  shares its reductions, graphs, images and nested `misc` with the input
-  (#257); Seurat's `DietSeurat` shares nothing.
+  updates it. The matrices are still shared, as documented. The reductions,
+  graphs, images and nested `misc` followed in #257.
 - **`scale_data` clipped the negative tail.** It ended with
   `np.clip(x, -scale_max, scale_max)`; every ScaleData path in Seurat 6.0.1
   (dense, sparse, the `min.cells.to.block` block path, `do.scale = FALSE`,
