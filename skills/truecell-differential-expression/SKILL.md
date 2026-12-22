@@ -200,20 +200,6 @@ the same four as Seurat's `DEmethods_latent()`. `find_all_markers` and
   less, and a few by several times. To compare with an R session in
   another locale, set the categories in R's `levels()` order.
 
-**Give a batch column as 0/1 columns.** Seurat fits a category per level. truecell reads
-categories that are numbers as one number, without a warning, and stops on text
-([#382](https://github.com/GenomicAI/truecell/issues/382)). Until that is fixed, make a
-column for each level but the first and name those:
-
-```python
-import pandas as pd
-
-levels = pd.get_dummies(obj.meta_data["batch"], prefix="batch", drop_first=True, dtype=float)
-obj.add_meta_data(levels)
-truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
-                    test_use="LR", latent_vars=list(levels.columns))
-```
-
 **`mast` on an SCT assay is not comparable gene by gene with Seurat.** Many SCT genes have
 one repeated value, and MAST's rounding decides whether they shape the prior every gene
 shares; truecell leaves them out. Seurat's p-values for genes with hardly any spread can be
