@@ -27,7 +27,8 @@
       "RemoteUsername": "bnprks",
       "RemoteRepo": "BPCells",
       "RemoteRef": "HEAD",
-      "RemoteSha": "016296413cd7a5725c8b35816df02365d7def853"
+      "RemoteSha": "016296413cd7a5725c8b35816df02365d7def853",
+      "RemoteSubdir": "r"
     },
     "Biobase": {
       "Package": "Biobase",

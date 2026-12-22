@@ -22,6 +22,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+if str(HERE.parent) not in sys.path:
+    sys.path.insert(0, str(HERE.parent))
+
+from tutorials.r_versions import check_r_versions
+
 FIG = HERE / "figures_anchors"
 
 BLUE, ORANGE, GREY = "#3b6ea5", "#d1873b", "#8a8a8a"
@@ -78,7 +83,7 @@ def fig_agreement():
     plt.close(fig)
 
 
-def fig_correction():
+def fig_correction(seurat):
     """The corrected expression of the query half, both tools side by side."""
     fig, ax = plt.subplots(figsize=(8, 4.6))
     labels, py_vals, r_vals = [], [], []
@@ -90,7 +95,7 @@ def fig_correction():
         r_vals += [rj["delta_mean_abs"], rj["delta_frac_nonzero"]]
 
     x = np.arange(len(labels))
-    ax.bar(x - 0.19, r_vals, 0.38, label="Seurat 5.5.1", color=ORANGE)
+    ax.bar(x - 0.19, r_vals, 0.38, label=f"Seurat {seurat}", color=ORANGE)
     ax.bar(x + 0.19, py_vals, 0.38, label="truecell", color=BLUE)
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=9)
@@ -113,8 +118,10 @@ def main():
     if missing:
         print(f"Missing {missing}. Run the tutorial and anchors_verify.R first.")
         return 1
+    versions = check_r_versions(FIG, [f"r_{kind}" for r in ("cca", "rpca")
+                                      for kind in (f"anchors_{r}.csv", f"summary_{r}.json")])
     fig_agreement()
-    fig_correction()
+    fig_correction(versions["Seurat"])
     print(f"Wrote py_01_anchor_agreement.png and py_02_correction.png to {FIG.name}/")
     return 0
 

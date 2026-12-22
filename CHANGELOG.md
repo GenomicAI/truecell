@@ -363,16 +363,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for one. Each now ends by writing `r_versions.json`: the versions of R, Seurat,
   SeuratObject, sctransform and the packages the tutorial depends on, and the md5 of every
   file the run wrote. The tutorials' comparisons print the Seurat they compare with,
-  and stop when the record is missing, lacks a version, names a Seurat other than 5.5.1 or
-  6.0.1, or does not match the file. An R output made before this has no record, so run its
-  `*_verify.R` once more.
+  and stop when the record is missing or unreadable, lacks a version, names a Seurat other
+  than 5.5.1 or 6.0.1, or does not match the file. So do the figure scripts that draw R's
+  numbers. An R output made before this has no record, so run its `*_verify.R` once more.
   - The references under `tests/data` each carry a `versions` block. A new test finds every
     JSON there and fails on one without the block, or with versions that are not those in
     `renv.lock`.
   - The references still from 5.5.1 (DESeq2, the modularity optimiser, the spatial loaders,
     `SelectIntegrationFeatures`, `PrepSCTFindMarkers`, `FindNeighbors`) were made again on
-    6.0.1. Only DESeq2's `avg_log2FC` moved, by at most 9e-14 of its value.
-    `FindNeighbors`' and `PrepSCTFindMarkers`' have generator scripts now; they had none.
+    6.0.1. DESeq2's `avg_log2FC` moved, by at most 9e-14 of its value, and `FindNeighbors`'
+    distances, by at most 1e-14 of theirs; the rest are the same. `FindNeighbors`' and `PrepSCTFindMarkers`' have generator scripts now; they had none.
   - `renv.lock` lists the 164 R packages behind the references, written from the installed
     library by `tools/make_renv_lock.R`. `renv::restore()` has not been tried on it.
 - **BREAKING: `layer_data()` and `get_assay_data()` read `data` when no layer is named

@@ -21,22 +21,51 @@ SEURAT_VERSIONS = ("5.5.1", "6.0.1")
 #: What every record names, spelled as in ``renv.lock``.
 REQUIRED = ("R", "Seurat", "SeuratObject", "sctransform")
 RECORD = "r_versions.json"
+#: The script that writes each folder's R files.
+VERIFY_SCRIPTS = {folder: f"`Rscript tutorials/{script}_verify.R`" for folder, script in {
+    "figures": "pbmc3k",
+    "figures_advanced": "pbmc8k_subclustering",
+    "figures_anchors": "anchors",
+    "figures_cellcycle": "thp1_cellcycle",
+    "figures_de": "pbmc3k_de",
+    "figures_dimreduc": "pbmc3k_dimreduc",
+    "figures_hashing": "pbmc_hashing",
+    "figures_integration": "ifnb_integration",
+    "figures_lazy": "lazy_bpcells",
+    "figures_mixscape": "thp1_mixscape",
+    "figures_multimodal": "cbmc_citeseq",
+    "figures_objects": "pbmc3k_objects",
+    "figures_refmap": "panc8_reference_mapping",
+    "figures_sctransform": "pbmc3k_sctransform",
+    "figures_sketch": "ifnb_sketch",
+    "figures_spatial": "xenium_spatial",
+    "figures_svf": "xenium_svf",
+    "figures_visium": "visium",
+}.items()}
 
 
 def check_r_versions(folder: Path, files: Iterable[str], verbose: bool = True) -> dict[str, str]:
     """The versions the R run that wrote ``files`` in ``folder`` recorded.
 
     Raises :class:`~tutorials.bands.StaleReferenceError` when there is no record, when
-    it lacks a version, when it names a Seurat not in :data:`SEURAT_VERSIONS`, and when
+    it cannot be read or lacks a version, when it names a Seurat not in :data:`SEURAT_VERSIONS`, and when
     one of ``files`` is not the file that run wrote.
     """
-    again = f"Run the tutorial's *_verify.R again to write {folder.name}/ anew."
+    script = VERIFY_SCRIPTS.get(folder.name, "the tutorial's *_verify.R")
+    again = f"Run {script} again to write {folder.name}/ anew."
     path = folder / RECORD
     if not path.exists():
         raise StaleReferenceError(f"{folder.name}/{RECORD} is missing, so nothing says which "
                                   f"Seurat the R files there came from. {again}")
-    record = json.loads(path.read_text())
-    versions = record.get("versions") or {}
+    try:
+        record = json.loads(path.read_text())
+    except ValueError:          # empty, cut short, not text
+        record = None
+    parts = [record.get(k) for k in ("versions", "files")] if isinstance(record, dict) else []
+    if not parts or not all(isinstance(part, dict) for part in parts):
+        raise StaleReferenceError(f"{folder.name}/{RECORD} cannot be read as the record of an "
+                                  f"R run. {again}")
+    versions, written = parts
     unnamed = [name for name in REQUIRED if not versions.get(name)]
     if unnamed:
         raise StaleReferenceError(f"{folder.name}/{RECORD} has no version for "
@@ -45,7 +74,6 @@ def check_r_versions(folder: Path, files: Iterable[str], verbose: bool = True) -
         raise StaleReferenceError(
             f"The R files in {folder.name}/ came from Seurat {versions['Seurat']}. The tutorials "
             f"are checked against {' and '.join(SEURAT_VERSIONS)}. {again}")
-    written = record.get("files") or {}
     for name in files:
         if written.get(name) != hashlib.md5((folder / name).read_bytes()).hexdigest():
             why = "changed after" if name in written else "not written by"

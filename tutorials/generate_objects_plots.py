@@ -39,6 +39,7 @@ from tutorials.pbmc3k_objects_tutorial import (  # noqa: E402
     compare_anchors,
     run_full,
 )
+from tutorials.r_versions import check_r_versions
 from truecell.plotting import _palette  # noqa: E402
 
 FIGURES.mkdir(exist_ok=True)
@@ -126,6 +127,7 @@ def concordance_by_section(anchors):
     path = FIGURES / "r_anchors.json"
     if not path.exists():
         return None
+    check_r_versions(FIGURES, [path.name], verbose=False)
     table = compare_anchors(anchors, json.loads(path.read_text()))
     table["section"] = table["field"].str.split(".").str[0]
     grouped = table.groupby("section")["match"].agg(["sum", "count"])

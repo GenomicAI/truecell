@@ -19,7 +19,7 @@ ROOTS <- c("Seurat", "SeuratObject", "sctransform",
            "sp", "uwot")
 
 fields <- c("Repository", "RemoteType", "RemoteHost", "RemoteUsername", "RemoteRepo",
-            "RemoteRef", "RemoteSha")
+            "RemoteRef", "RemoteSha", "RemoteSubdir")
 installed <- installed.packages(fields = fields)
 installed <- installed[!duplicated(rownames(installed)), ]   # the first library on the path wins
 absent <- setdiff(ROOTS, rownames(installed))

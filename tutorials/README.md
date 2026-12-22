@@ -464,6 +464,11 @@ Rscript tutorials/xenium_spatial_verify.R      # R reference figures + r_referen
 python tutorials/compare_xenium_anchors.py     # prints the R-vs-Python parity table
 ```
 
+`figures_spatial/` is the one folder whose R numbers are in the repository. Its version
+record, `r_versions.json`, was added after `r_reference.json`, and a run on Seurat 6.0.1
+on 22 December 2026 reproduced both files byte for byte. Seurat 5.5.1 writes the same
+`r_reference.json`, so the record's checksum cannot tell which of the two wrote it.
+
 **What you'll learn:**
 - `load_xenium` — build an object with expression **and** centroids, keeping only
   `Gene Expression` features (like `LoadXenium`)

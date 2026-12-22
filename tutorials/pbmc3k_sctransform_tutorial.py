@@ -298,6 +298,7 @@ def report():
     from scipy.stats import pearsonr, spearmanr
 
     need = ["py_sct_model.csv", "r_sct_model.csv",
+            "py_variable_features.txt", "r_variable_features.txt",
             "py_anchors.json", "r_anchors.json"]
     missing = [f for f in need if not (FIGURES / f).exists()]
     if missing:
