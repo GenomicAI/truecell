@@ -1063,7 +1063,8 @@ def find_conserved_markers(
     ``max_pval`` (worst per-level p-value) and the combined p-value,
     ``minimump_p_val`` or ``sumlog_p_val`` after ``meta_method``, by which the
     rows are sorted. ``test_use="roc"`` has ``min_power``, the lowest per-level
-    power, instead of the last two.
+    power, instead of the last two, and is sorted by it, largest first. That is
+    truecell's addition: Seurat warns, and returns the per-level columns unsorted.
 
     Only genes that are markers in all levels tested are returned. When no gene
     passes the filters in one of them, nothing is conserved: the table has no
