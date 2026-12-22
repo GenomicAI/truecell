@@ -145,7 +145,8 @@ run_tsne(seurat, dims=range(5), reduction="pca", n_components=2, perplexity=30.0
          reduction_name="tsne", reduction_key="tSNE_", seed=42, assay=None) -> None
 run_umap(seurat, dims=None, reduction="pca", graph=None, n_components=2,
          n_neighbors=30, min_dist=0.3, metric="cosine", reduction_name="umap",
-         reduction_key=None, seed=42, assay=None) -> None    # key None: "umap" -> "umap_"
+         reduction_key=None, seed=42, assay=None, n_epochs=None) -> None
+                                     # key None: "umap" -> "umap_"; graph mode: 200 epochs
 glm_pca(seurat, n_components=10, features=None, assay=None, reduction_name="glmpca",
         reduction_key="GLMPC_", family="poisson", layer="counts", max_iter=100,
         tol=1e-4, penalty=1.0, learning_rate=0.1, theta=100.0, optimize_theta=True,

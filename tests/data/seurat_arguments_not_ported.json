@@ -395,7 +395,6 @@
     "learning.rate": null,
     "local.connectivity": null,
     "metric.kwds": null,
-    "n.epochs": null,
     "negative.sample.rate": null,
     "nn.name": null,
     "reduction.model": null,

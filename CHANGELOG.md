@@ -148,6 +148,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: `run_umap(graph=)` lays out the graph as Seurat's `RunUMAP.Graph`
+  does (#274).** The graph is laid out as given, where truecell laid out
+  `max(G, Gᵀ)`, so an asymmetric graph such as `RNA_nn` gives another layout; a
+  symmetric one such as `wsnn` or `RNA_snn` keeps it. The embedding is centred,
+  each coordinate's mean taken off, as `RunUMAP.Graph` centres it, so every graph
+  layout moves. A graph with no edges raises a clear error, where umap-learn
+  failed on a zero-size array. New `n_epochs`, Seurat's `n.epochs`:
+  `n_epochs=0` gives Seurat's layout: in the installed umap-learn 0.5.12, 0
+  epochs means no optimisation, so it is the spectral start alone (older
+  versions chose a number of epochs themselves). It was checked by calling
+  umap-learn's `simplicial_set_embedding` with Seurat's arguments from Python,
+  since Seurat 6.0.1's own call does not run on umap-learn 0.5.12. The default stays an optimised layout of
+  200 epochs, a deliberate difference written up in the fidelity page. In
+  reduction mode `n_epochs=None` leaves it to umap-learn, as before. The
+  docstring notes the memory a graph of many components takes (#274).
+
 - **BREAKING: `run_ica` runs its ICA as Seurat's `RunICA` does (#270).** It
   ran scikit-learn's `FastICA` from a random start, with 200 iterations and a
   tolerance of 1e-4, so its embeddings agreed with Seurat's at |r| 0.998 to
@@ -248,7 +264,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 387
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 386
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 30 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
