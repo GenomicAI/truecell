@@ -139,6 +139,7 @@ if str(_ROOT) not in sys.path:
 from tutorials.bands import (
     Band, check_bands, check_shared_groups, render_verdicts,
 )
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_de"
 IDENT_1, IDENT_2 = "0", "1"
@@ -458,6 +459,8 @@ def report_concordance():
             f"Missing R output for: {', '.join(missing)}\n"
             "Run: Rscript tutorials/pbmc3k_de_verify.R"
         )
+    read = [f"r_{t.lower()}{end}.csv" for t in TEST_MAP for end in ("", "_exact")]
+    check_r_versions(FIGURES, [f for f in read if (FIGURES / f).exists()])
     rows = []
     for test in TEST_MAP:
         # `float_precision="round_trip"` because pandas' default CSV *reader* is

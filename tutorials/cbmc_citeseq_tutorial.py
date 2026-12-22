@@ -54,6 +54,7 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
+from tutorials.r_versions import check_r_versions
 
 
 # Surface proteins in the CBMC panel, mapped to their encoding gene(s) for the
@@ -382,6 +383,8 @@ def report():
         print(f"  missing {missing} — run the tutorial and then "
               f"`Rscript tutorials/cbmc_citeseq_verify.R`")
         return
+
+    check_r_versions(FIGURES, [f for f in need if f.startswith("r_")])
 
     print("=" * 74)
     print("truecell vs Seurat — CITE-seq: CLR, WNN weights, annotation")

@@ -51,6 +51,7 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
+from tutorials.r_versions import check_r_versions
 
 
 # Markers shown in the vignette's FeaturePlots — these define the fine subsets
@@ -303,6 +304,8 @@ def report():
         print(f"  missing {missing} — run the tutorial and then "
               f"`Rscript tutorials/pbmc3k_sctransform_verify.R`")
         return
+
+    check_r_versions(FIGURES, [f for f in need if f.startswith("r_")])
 
     # `keep_default_na=False` because gene symbols include literal "NA"-like
     # tokens that pandas would otherwise read as missing.

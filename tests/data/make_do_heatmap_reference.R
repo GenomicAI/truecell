@@ -13,6 +13,8 @@
 # limits, disp.min above disp.max, a feature listed twice, and features none of
 # which is in the layer.
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite); library(ggplot2) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_do_heatmap_reference.R <out.json>")
 
@@ -53,7 +55,7 @@ run <- function(features, ...) {
        warning = warning_text)
 }
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   genes = genes, cells = colnames(obj), group = as.character(group), levels = levels(group),
   scaled = scaled, counts = unname(counts),
   missing = run(c("g01", "g20", "g03", "g30")),
@@ -65,4 +67,4 @@ out <- list(
   none = run(c("g20", "g30"))
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22), args[1])
-cat(sprintf("wrote %s: Seurat %s\n", args[1], out$seurat_version))
+cat(sprintf("wrote %s: Seurat %s\n", args[1], out$versions$Seurat))

@@ -49,6 +49,7 @@ from truecell.neighbors import find_neighbors
 from truecell.clustering import _res_label, find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_markers, find_all_markers
+from tutorials.r_versions import check_r_versions
 
 
 # ---------------------------------------------------------------------------
@@ -634,6 +635,9 @@ def report() -> None:
         print(f"  missing {missing} — run the tutorial and then "
               f"`Rscript tutorials/pbmc3k_verify.R`")
         return
+
+    r_files = [f for f in (*need, "r_resolutions.csv") if f.startswith("r_")]
+    check_r_versions(FIGURES, [f for f in r_files if (FIGURES / f).exists()])
 
     print("=" * 78)
     print("truecell vs Seurat — PBMC 3k guided clustering, end to end")

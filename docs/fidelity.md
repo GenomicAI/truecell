@@ -23,8 +23,11 @@ python tutorials/pbmc3k_de_tutorial.py --report   # compares; exits non-zero if 
 **Order matters, and the tools now enforce it.** Python runs first because it
 writes the handoff the R script reads. The references were taken on
 **Seurat 5.5.1** and every tutorial was re-run on **Seurat 6.0.1** in December 2026;
-[what moved](#what-moved-between-seurat-551-and-601) is below. The comparisons run
-against whatever Seurat is installed, and `tests/test_default_parity.py` pins 6.0.1.
+[what moved](#what-moved-between-seurat-551-and-601) is below. Each R script records the
+versions of R, Seurat, SeuratObject and sctransform it ran on in `r_versions.json`. The
+comparison prints the Seurat it read, and stops when that is neither 5.5.1 nor 6.0.1, or
+when there is no record. The references under `tests/data` carry the same versions, all
+6.0.1, and `renv.lock` lists the R packages behind them.
 
 ### Seurat's own fixes, checked one at a time
 
@@ -305,5 +308,6 @@ python tutorials/pbmc3k_de_tutorial.py --report
 ```
 
 Every vignette's header names the datasets it needs and the R packages beyond
-Seurat. Data downloads on first run to `~/.truecell_data/`; the full set is about
+Seurat, and `renv.lock` has the versions the references were made with. That file is
+written from an installed library, and `renv::restore()` has not been tried on it. Data downloads on first run to `~/.truecell_data/`; the full set is about
 770 MB.

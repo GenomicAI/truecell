@@ -20,6 +20,7 @@ import scipy.sparse as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests._r_outputs import record_r_versions
 import tutorials.pbmc3k_dimreduc_tutorial as tut  # noqa: E402
 from tutorials.pbmc3k_dimreduc_tutorial import (  # noqa: E402
     significant_dims,
@@ -362,6 +363,7 @@ def _write_fake_r_reference(obj, scores, js, dest):
     pd.DataFrame(emp, index=list(obj.reductions["pca"].features()),
                  columns=[f"PC{i + 1}" for i in range(emp.shape[1])]).rename_axis(
         "feature").to_csv(dest / "r_jackstraw_p.csv")
+    record_r_versions(dest)
 
 
 def test_every_band_is_populated_and_holds_against_an_identical_run(
@@ -406,6 +408,7 @@ def test_the_report_refuses_an_r_reference_from_a_different_run(
     stale = pd.read_csv(tmp_path / "r_pca.csv")
     stale.loc[0, "cell"] = "CELL_FROM_A_PREVIOUS_RUN"
     stale.to_csv(tmp_path / "r_pca.csv", index=False)
+    record_r_versions(tmp_path)
     summary = tut.summarize(obj, scores, js, verbose=False)
 
     with pytest.raises(StaleReferenceError, match="different cell set"):

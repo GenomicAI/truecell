@@ -39,6 +39,8 @@ HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_refmap")
 DATA <- Sys.getenv("PANC8_DATA", path.expand("~/.truecell_data/panc8"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 
 REFERENCE_TECH <- "celseq2"
 QUERY_TECH     <- "smartseq2"
@@ -192,4 +194,5 @@ try({
   cat("Wrote r_ref_pca.csv, r_query_ref_nn.csv, r_ref_umap.csv, r_reference_umap.csv\n")
 }, silent = FALSE)
 
+write_r_versions(FIG, c("irlba", "RANN", "uwot"))
 cat("\nDONE — wrote r_calls.csv + figures to", FIG, "\n")

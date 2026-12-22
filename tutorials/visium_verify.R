@@ -22,6 +22,8 @@ suppressMessages(library(jsonlite))
 TUT <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 OUT <- file.path(TUT, "figures_visium")
 dir.create(OUT, showWarnings = FALSE)
+source(file.path(TUT, "r_versions.R"))
+begin_r_outputs(OUT)
 DATA <- path.expand("~/.truecell_data/visium_mouse_brain")
 
 anchors <- list()
@@ -110,3 +112,5 @@ writeLines(toJSON(anchors, auto_unbox = TRUE, digits = 22),
 cat("Wrote", file.path(OUT, "r_anchors.json"), "\n")
 cat("  spots", length(Cells(img)), " radius", Radius(img@boundaries[["centroids"]]),
     " Radius(VisiumV2) NULL:", is.null(Radius(img)), "\n")
+
+write_r_versions(OUT, "irlba")

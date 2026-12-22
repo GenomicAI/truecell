@@ -1,7 +1,7 @@
 """`prep_sct_find_markers` — Seurat's PrepSCTFindMarkers.
 
 The R reference in ``data/prep_sct_r_reference.json`` was captured from a live
-Seurat 5.5.1 run: pbmc3k split in two, batch B thinned to ~35% of its counts so
+Seurat 6.0.1 run (``data/make_prep_sct_r_reference.R``; 5.5.1 gives the same): pbmc3k split in two, batch B thinned to ~35% of its counts so
 the medians genuinely differ (2196 vs 770), each half SCTransformed, merged, and
 ``PrepSCTFindMarkers`` run. It carries R's *fitted models* as well as its output,
 because truecell's SCTransform is deliberately not bit-identical to R's — R

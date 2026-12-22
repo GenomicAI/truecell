@@ -99,7 +99,7 @@ def test_the_runs_cover_the_cases():
 
 
 def test_the_reference_was_recorded_on_seurat_6_0_1():
-    assert R["seurat_version"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 def test_the_sketchs_pca_is_seurats(projected):

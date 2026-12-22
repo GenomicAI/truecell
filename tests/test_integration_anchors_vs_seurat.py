@@ -108,7 +108,7 @@ def test_reference_covers_the_cases():
     assert R["runs"]["default"]["params"]["k_filter"] == 200
     assert R["runs"]["nofilter"]["params"]["k_filter"] is None
     assert [r["params"]["scale"] for r in R["runs"].values()] == [True, True, False, False]
-    assert R["seurat_version"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 def test_most_integration_features_were_not_scaled_in_every_batch(batches):

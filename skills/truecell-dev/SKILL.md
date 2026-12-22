@@ -140,6 +140,17 @@ python tutorials/pbmc3k_de_tutorial.py --report   # compares; exits non-zero if 
 R reads. References were taken on **Seurat 5.5.1** and re-run on **6.0.1** (December 2026). Data caches to
 `~/.truecell_data/` (~770 MB for the full set).
 
+**Every R output names its versions.** A `*_verify.R` sources `tutorials/r_versions.R`,
+calls `begin_r_outputs(FIG)` before it writes anything and `write_r_versions(FIG, ...)`
+after its last file; that leaves `r_versions.json` beside the `r_*` files. The Python
+side calls `check_r_versions` (`tutorials/r_versions.py`) before it compares: it prints
+the Seurat it compares with, and stops when the record is missing, has no version, names
+a Seurat other than 5.5.1 or 6.0.1, or is about another run's files. A
+`tests/data/make_*.R` puts `versions = r_versions()` in its JSON, with the names of any
+other packages the numbers depend on. `tests/test_reference_versions.py` fails on a JSON
+under `tests/data` without that block, or with a version that is not `renv.lock`'s. After
+updating an R package, run `Rscript tools/make_renv_lock.R` and regenerate the references.
+
 Two datasets (`ifnb`, `panc8`) exist only as curated SeuratData `.rda` objects
 and need a one-time bridge so both languages read byte-identical counts:
 

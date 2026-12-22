@@ -14,6 +14,8 @@
 # DotPlot()$data and the limits of ggplot's colour scale; non-finite numbers
 # are written as the strings "Inf", "-Inf", "NaN" and "NA".
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite); library(ggplot2) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_dot_plot_reference.R <out.json>")
 
@@ -47,7 +49,7 @@ dp <- function(o, features = genes, ...) {
 }
 one <- subset(obj, idents = "f")
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   genes = genes, cells = colnames(counts), group = as.character(group), levels = levels_,
   counts = unname(counts),
   default = dp(obj),
@@ -60,4 +62,4 @@ out <- list(
   one_group_unscaled = dp(one, scale = FALSE)
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22, na = "string"), args[1])
-cat(sprintf("wrote %s: Seurat %s\n", args[1], out$seurat_version))
+cat(sprintf("wrote %s: Seurat %s\n", args[1], out$versions$Seurat))

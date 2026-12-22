@@ -10,12 +10,13 @@
 #   cd tests/data && Rscript make_ica_r_reference.R "$OUT/ica_scaled.csv"
 # Seurat 6.0.1, SeuratObject 5.4.0, ica 1.0-3, R 4.6.1.
 suppressPackageStartupMessages({library(Seurat); library(jsonlite)})
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 x <- as.matrix(read.csv(args[1], row.names = 1, check.names = FALSE))
 set.seed(42)
 ica <- Seurat:::RunICA.default(x, nics = 5, verbose = FALSE, seed.use = 42)
 L <- Loadings(ica)
-write_json(list(seurat = as.character(packageVersion("Seurat")),
-                ica = as.character(packageVersion("ica")),
+write_json(list(versions = r_versions("ica"),
                 features = rownames(L), loadings = unname(split(L, col(L)))),
            "ica_r_reference.json", digits = NA, auto_unbox = TRUE)

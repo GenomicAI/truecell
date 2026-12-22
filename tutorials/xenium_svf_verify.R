@@ -35,6 +35,8 @@ for (pkg in c("Rfast2")) {
 TUT <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG <- file.path(TUT, "figures_svf")
 dir.create(FIG, showWarnings = FALSE)
+source(file.path(TUT, "r_versions.R"))
+begin_r_outputs(FIG)
 
 DATA <- path.expand("~/.truecell_data/xenium_mouse_brain")
 ASSAY <- "Xenium"
@@ -159,3 +161,5 @@ write(toJSON(anchors, auto_unbox = TRUE, digits = 22, pretty = TRUE), out)
 cat("Wrote", out, "\n")
 cat(sprintf("  top %d: %s\n", TOP_N, paste(moransi$top_genes, collapse = ", ")))
 cat(sprintf("  I range: %.4f .. %.4f\n", moransi$i_min, moransi$i_max))
+
+write_r_versions(FIG, "Rfast2")

@@ -3,6 +3,8 @@
 # Run from tests/data:  Rscript make_orig_ident_reference.R
 # Seurat 6.0.1, SeuratObject 5.4.0, R 4.6.1.
 suppressPackageStartupMessages({library(Seurat); library(jsonlite)})
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 # factor() sorts levels by the collation locale; a UTF-8 session puts "a" before
 # "A". truecell sorts by code point, which is R's C locale.
 invisible(Sys.setlocale("LC_COLLATE", "C"))
@@ -35,5 +37,5 @@ cases <- list(
   many = list(names = c(paste0("S", 1:101, "_a"), paste0("S", 1:101, "_b"))),
   hundred = list(names = c(paste0("S", 1:100, "_a"), paste0("S", 1:100, "_b"))))
 out <- lapply(cases, function(cs) c(list(args = cs), do.call(mk, cs)))
-out$seurat <- as.character(packageVersion("Seurat"))
+out$versions <- lapply(r_versions(), unbox)
 write_json(out, "orig_ident_r_reference.json", auto_unbox = FALSE, digits = NA, pretty = FALSE)

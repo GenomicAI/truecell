@@ -37,6 +37,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 args <- commandArgs(trailingOnly = FALSE)
 here <- dirname(normalizePath(sub("^--file=", "", args[grep("^--file=", args)])))
@@ -100,7 +102,7 @@ runs <- list(
 )
 
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   normalization = lapply(list(lognormalize = lognorm, clr = clr, rc = rc), function(o)
     Command(o, "NormalizeData.RNA", "normalization.method")),
   variable_features = I(vf),

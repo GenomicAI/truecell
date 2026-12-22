@@ -86,6 +86,7 @@ from truecell.assay5 import create_assay5_object
 from truecell.preprocessing import normalize_data, find_variable_features, scale_data
 from truecell.reduction import run_pca
 from truecell.mixscape import calc_perturb_sig, run_mixscape, mixscape_lda
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_mixscape"
 
@@ -295,6 +296,7 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
                   "`Rscript tutorials/thp1_mixscape_verify.R` first.")
         return None
 
+    check_r_versions(path.parent, [path.name], verbose=verbose)
     r = pd.read_csv(path, float_precision="round_trip").set_index("cell")
     cells = obj.cell_names()
     r = r.reindex(cells)

@@ -501,6 +501,7 @@ same caveat as the other tutorials.
 | Clusters / niches, truecell v R (stochastic) | 19 / 6 v 20 / 6 | 19 / 6 v 20 / 6 |
 
 Seurat 5.5.1 and 6.0.1 write a byte-identical `r_reference.json`, so these figures hold for both.
+The committed file's record, `r_versions.json`, names 6.0.1.
 
 ---
 

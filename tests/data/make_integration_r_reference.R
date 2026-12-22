@@ -24,6 +24,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 seurat_imports <- parent.env(asNamespace("Seurat"))
 exact_svd <- function(A, nv, ...) {
@@ -83,7 +85,7 @@ runs <- list(
   unscaled_nofilter = run_one(1:10, NA, scale = FALSE)
 )
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   call = paste("NormalizeData, FindVariableFeatures(nfeatures = 100) and ScaleData per batch;",
                "FindIntegrationAnchors(anchor.features = 150, reference = 1, nn.method = 'rann')",
                "with an exact SVD in RunCCA"),

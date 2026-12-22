@@ -23,6 +23,8 @@ FIGURES <- if (dir.exists("tutorials")) {
 } else {
   "figures_objects"
 }
+source(file.path(dirname(FIGURES), "r_versions.R"))
+begin_r_outputs(FIGURES)
 DATA <- Sys.getenv("PBMC3K_DATA",
                    file.path(path.expand("~"), ".truecell_data", "pbmc3k",
                              "filtered_gene_bc_matrices", "hg19"))
@@ -269,3 +271,5 @@ out <- file.path(FIGURES, "r_anchors.json")
 write(toJSON(anchors, auto_unbox = TRUE, digits = 22, null = "null"), out)
 cat("wrote", out, "\n")
 cat("commands logged by Seurat:", paste(names(obj@commands), collapse = ", "), "\n")
+
+write_r_versions(FIGURES, c("irlba", "RANN"))

@@ -45,6 +45,8 @@ FIG  <- file.path(HERE, "figures_dimreduc")
 DATA <- Sys.getenv("PBMC3K_DATA",
                    path.expand("~/.truecell_data/pbmc3k/filtered_gene_bc_matrices/hg19"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 
 # Mirror the Python constants (pbmc3k_dimreduc_tutorial.py).
 N_PCS        <- 50
@@ -179,4 +181,5 @@ try({
          width = 6, height = 5, dpi = 150)
 }, silent = FALSE)
 
+write_r_versions(FIG, c("irlba", "ica", "Rtsne"))
 cat("\nDONE — wrote references + figures to", FIG, "\n")

@@ -90,6 +90,7 @@ from truecell.integration import run_harmony, integrate_layers
 from truecell.neighbors import find_neighbors
 from truecell.clustering import find_clusters
 from truecell.umap import run_umap
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_integration"
 
@@ -331,6 +332,7 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
                   "`Rscript tutorials/ifnb_integration_verify.R` first.")
         return None
 
+    check_r_versions(path.parent, [path.name], verbose=verbose)
     r = pd.read_csv(path, float_precision="round_trip").set_index("cell")
     cells = obj.cell_names()
     r = r.reindex(cells)

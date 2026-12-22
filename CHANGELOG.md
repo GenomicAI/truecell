@@ -358,6 +358,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every R reference says which Seurat it came from, and `--report` checks it (#218).** 17
+  of the 18 `tutorials/*_verify.R` scripts recorded no version, and no `--report` stopped
+  for one. Each now ends by writing `r_versions.json`: the versions of R, Seurat,
+  SeuratObject, sctransform and the packages the tutorial depends on, and the md5 of every
+  file the run wrote. The tutorials' comparisons print the Seurat they compare with,
+  and stop when the record is missing, lacks a version, names a Seurat other than 5.5.1 or
+  6.0.1, or does not match the file. An R output made before this has no record, so run its
+  `*_verify.R` once more.
+  - The references under `tests/data` each carry a `versions` block. A new test finds every
+    JSON there and fails on one without the block, or with versions that are not those in
+    `renv.lock`.
+  - The references still from 5.5.1 (DESeq2, the modularity optimiser, the spatial loaders,
+    `SelectIntegrationFeatures`, `PrepSCTFindMarkers`, `FindNeighbors`) were made again on
+    6.0.1. Only DESeq2's `avg_log2FC` moved, by at most 9e-14 of its value.
+    `FindNeighbors`' and `PrepSCTFindMarkers`' have generator scripts now; they had none.
+  - `renv.lock` lists the 164 R packages behind the references, written from the installed
+    library by `tools/make_renv_lock.R`. `renv::restore()` has not been tried on it.
 - **BREAKING: `layer_data()` and `get_assay_data()` read `data` when no layer is named
   (#259).** On a v5 assay they read the default layer, which is `counts` on every object
   truecell makes, so `layer_data(assay)` gave counts after `normalize_data`. Seurat's

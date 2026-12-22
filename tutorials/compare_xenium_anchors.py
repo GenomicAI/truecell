@@ -7,9 +7,15 @@ Reads both JSONs from tutorials/figures_spatial/:
   * r_reference.json  — written by xenium_spatial_verify.R
 """
 import json
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tutorials.r_versions import check_r_versions
+
 FIG = Path(__file__).parent / "figures_spatial"
+check_r_versions(FIG, ["r_reference.json"])
 py = json.loads((FIG / "anchors.json").read_text())
 r = json.loads((FIG / "r_reference.json").read_text())
 

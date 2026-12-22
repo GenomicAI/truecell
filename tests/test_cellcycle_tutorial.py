@@ -17,6 +17,7 @@ import scipy.sparse as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests._r_outputs import record_r_versions
 import tutorials.thp1_cellcycle_tutorial as tut  # noqa: E402
 from tutorials.thp1_cellcycle_tutorial import (  # noqa: E402
     phase_concordance,
@@ -177,6 +178,7 @@ def test_report_concordance_reads_fabricated_r_calls(scored):
         "R_IFN": np.asarray(meta[tut.IFN_NAME]),
     })
     df.to_csv(tmp / "r_calls.csv", index=False)
+    record_r_versions(tmp)
     out = tut.report_concordance(obj, verbose=False)
     assert out is not None
     assert out["phase_concordance"] == pytest.approx(1.0)
@@ -260,12 +262,14 @@ def test_exact_comparison_flags_a_difference_above_tolerance(scored):
     exact = np.asarray(meta[tut.EXACT_NAME], dtype=float)
     pd.DataFrame({**base, "R_IFN_exact": exact}).to_csv(tmp / "r_calls.csv",
                                                         index=False)
+    record_r_versions(tmp)
     assert tut.report_concordance(obj, verbose=False)["exact"]["within_tolerance"]
 
     nudged = exact.copy()
     nudged[0] += 1e-6            # far above EXACT_TOLERANCE, far below any score
     pd.DataFrame({**base, "R_IFN_exact": nudged}).to_csv(tmp / "r_calls.csv",
                                                           index=False)
+    record_r_versions(tmp)
     out = tut.report_concordance(obj, verbose=False)
     assert not out["exact"]["within_tolerance"]
     assert out["exact"]["max_abs_diff"] == pytest.approx(1e-6, rel=1e-6)
@@ -290,11 +294,13 @@ def test_transposed_multi_columns_are_detected(scored):
 
     pd.DataFrame({**base, "R_Multi1": cols[0], "R_Multi2": cols[1],
                   "R_Multi3": cols[2]}).to_csv(tmp / "r_calls.csv", index=False)
+    record_r_versions(tmp)
     assert tut.report_concordance(obj, verbose=False)["multi_not_transposed"]
 
     # Programs 1 and 2 swapped on the R side.
     pd.DataFrame({**base, "R_Multi1": cols[1], "R_Multi2": cols[0],
                   "R_Multi3": cols[2]}).to_csv(tmp / "r_calls.csv", index=False)
+    record_r_versions(tmp)
     assert not tut.report_concordance(obj, verbose=False)["multi_not_transposed"]
 
 

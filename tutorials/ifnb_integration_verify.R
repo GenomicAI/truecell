@@ -41,6 +41,8 @@ HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_integration")
 DATA <- Sys.getenv("IFNB_DATA", path.expand("~/.truecell_data/ifnb"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 
 HVG_TXT <- file.path(FIG, "hvg_features.txt")
 if (!file.exists(file.path(DATA, "matrix.mtx.gz")))
@@ -157,4 +159,5 @@ try({
          width = 7, height = 5, dpi = 150)
 }, silent = FALSE)
 
+write_r_versions(FIG, c("harmony", "irlba", "RcppAnnoy", "uwot"))
 cat("\nDONE — wrote r_calls.csv + figures to", FIG, "\n")
