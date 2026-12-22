@@ -57,6 +57,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import in_order, layer_names
 from .preprocessing import _clr_normalize
 
 
@@ -131,6 +132,9 @@ def hto_demux(
     Raises
     ------
     ValueError
+        When the assay has no ``counts``, which the background is fitted to, or
+        ``normalize=False`` and it has no ``data``. Seurat stops there too.
+    ValueError
         "Cells with zero counts exist as a cluster", as Seurat stops, when some
         cluster averages 0 for some hashtag in the layer the clusters are built
         on (``data``): typically barcodes with no hashtag counts, or a hashtag
@@ -154,7 +158,8 @@ def hto_demux(
             f"kfunc={kfunc!r} is not supported; choose from 'kmeans' or 'clara'."
         )
 
-    counts, data, feats, cells = _hto_matrices(seurat, assay, normalize, margin)
+    counts, data, feats, cells = _hto_matrices(
+        seurat, assay, normalize, margin, "hto_demux")
     n_htos, n_cells = data.shape
     if n_htos < 2:
         raise ValueError(
@@ -219,15 +224,16 @@ def _dense(mat) -> np.ndarray:
     return np.asarray(mat, dtype=float)
 
 
-def _hto_matrices(seurat, assay, normalize, margin):
+def _hto_matrices(seurat, assay, normalize, margin, needed_by, need_counts=True):
     """Return ``(counts, data, feature_names, cell_names)`` for the hashtag assay.
 
     ``counts`` are the raw hashtag counts (for the background fit) and ``data`` is
     the CLR-normalized matrix (for clustering and margins) — either recomputed
     from the counts (``normalize``) or taken from the assay's ``data`` layer.
+    A layer that is needed and missing is an error, as in Seurat (#289). With
+    ``need_counts=False`` and no ``normalize``, ``counts`` is not read and is None.
     """
-    from .assay5 import Assay5
-    from ._sparse import is_matrix_empty
+    from .assay5 import Assay5, read_layer
 
     if assay not in seurat.assays:
         raise KeyError(f"Assay {assay!r} not found on the object.")
@@ -236,24 +242,25 @@ def _hto_matrices(seurat, assay, normalize, margin):
     if isinstance(assay_obj, Assay5):
         feats = list(assay_obj._all_feature_names)
         cells = list(assay_obj._all_cell_names)
-        counts = assay_obj.layers.get("counts")
-        if counts is None:
-            counts = assay_obj.layers.get("data")
-        data_layer = assay_obj.layers.get("data")
     else:
         feats = list(assay_obj._feature_names)
         cells = list(assay_obj._cell_names)
-        counts = assay_obj.counts
-        data_layer = None if is_matrix_empty(assay_obj.data) else assay_obj.data
 
-    if counts is None:
-        raise ValueError(f"Assay {assay!r} has no counts to demultiplex.")
+    def read(layer, remedy=None):
+        """A layer that must be there (#289), in the assay's order (#250)."""
+        name, mat = read_layer(assay_obj, layer, needed_by, assay, remedy)
+        return in_order(_dense(mat), layer_names(assay_obj, name), features=feats,
+                        cells=cells, what=f"Layer {name!r} of assay {assay!r}")
 
-    counts = _dense(counts)
-    if normalize or data_layer is None:
+    counts = None
+    if need_counts or normalize:
+        counts = read("counts", None if need_counts else
+                      "pass normalize=False to use the data layer as it is")
+    if normalize:
         data = _clr_normalize(counts, margin=margin)
     else:
-        data = _dense(data_layer)
+        data = read("data", f"pass normalize=True, or run normalize_data(obj, assay={assay!r}, "
+                            "normalization_method='CLR') first")
     return counts, data, feats, cells
 
 

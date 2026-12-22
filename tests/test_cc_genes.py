@@ -57,6 +57,7 @@ def test_cell_cycle_scoring_defaults_to_the_2019_list(monkeypatch):
     # An object, as cell_cycle_scoring first checks the assay holds every cell (#304).
     obj = truecell.create_truecell_object(sp.csc_matrix(np.ones((2, 3))),
                                           feature_names=["a", "b"], cell_names=["c1", "c2", "c3"])
+    truecell.normalize_data(obj)
     with pytest.raises(StopIteration):
         module_score.cell_cycle_scoring(obj)
     assert seen["S.Score"] == REF["cc.genes.updated.2019"]["s.genes"]
