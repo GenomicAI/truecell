@@ -197,11 +197,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     one; it is the same image unless `image_resolution="hires"` was passed or
     the bundle has no low-resolution image.
 
-  The first two are listed as not yet fixed, the last three as kept. The
+  The first two have since been fixed, and the last three are listed as kept. The
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 388
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 387
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -376,6 +376,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
+  Seurat runs its default test through `presto::wilcoxauc` when presto is
+  installed, as it is for every reference here. truecell computed base R's
+  `wilcox.test`, which presto differs from in two ways, measured by feeding both
+  the same values:
+  - presto ranks each gene's values as single-precision floats, so doubles that
+    round to the same float tie (G044 on the transfer bundle: 0x1.36b9522d1bae1p+2
+    and 0x1.36b9522d1bae2p+2 share rank 334.5);
+  - its tie correction leaves out the group of tied values at the top of the
+    ranking (on counts, 29 of 90 genes).
+  `find_markers`, `find_all_markers` and `find_conserved_markers` now compute the
+  test as presto does. Every Wilcoxon run against Seurat 6.0.1 on the transfer
+  bundle (log-normalised, counts, scale.data, CLR and RC data, FindAllMarkers)
+  agrees to 5e-12, the reference's own rounding; it was up to 0.36 % apart (5e-5
+  on counts). On PBMC 3k's `find_all_markers` 1,243 of 3,440 p-values move, 54 by
+  more than 0.1 % and none by more than 0.29 %; the genes, their order, the fold
+  changes and the percentages are unchanged, as are the variable features, PCA and
+  clusters. A marker table is also faster (PBMC 3k, cluster 1 against 0: 1.4 s to
+  0.4 s), with the same peak memory. The cause was not LogNormalize: truecell's
+  sparse path is already Seurat's C++ `LogNorm` bit for bit on whole-number counts.
+  Two input forms were not, and now are:
+  - dense counts divided by the total before scaling; `LogNorm` scales by
+    `scale_factor / total` (2,083 of 36,823 values on the transfer bundle, one
+    unit in the last place);
+  - fractional counts were totalled pairwise, where `LogNorm` adds in stored
+    order (CSC and dense; CSR and on-disk counts already did).
 - **BREAKING: `do_heatmap(cells=)` sorts the cells by group, as `DoHeatmap`
   does (#292).** It drew them in the order given, so cells alternating between
   two groups drew as one-cell runs, and `mixscape_heatmap`, which passes the
@@ -1271,6 +1297,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     dark grey by `spatial_feature_plot`, which left it out. With a NaN on one of
     several images Seurat's `SpatialFeaturePlot` loses the shared maximum;
     truecell keeps it.
+- **BREAKING: `find_spatially_variable_features` scores one image and ranks by the
+  size of Moran's I (#206).** Without `image` it put the coordinates of every image
+  in one frame, so cells of different sections became neighbours and the scores
+  changed with where the second section lay. It now takes the assay's first image,
+  as Seurat does; call it once per image for the others. A list of images is still
+  pooled, for fields of view that share one coordinate frame. Genes were ranked by
+  signed I, which put a gene alternating between neighbouring cells, a strongly
+  negative I, last. They are now in order of `|I|`, which is Seurat's order for
+  every gene at the smallest p-value its permutations can give (227 of 248 on
+  2,000 Xenium cells). `moransi_rank` and `markvariogram_rank` run from 1 to the
+  number of genes, as Seurat's do; ties shared a rank. The I values are unchanged.
+  Checked against Seurat 6.0.1 on two sections with a checkerboard gene
+  (`tests/data/make_svf_ranking_reference.R`).
+- **BREAKING: `find_spatially_variable_features` defaults to the mark variogram, and
+  the mark variogram is now Seurat's (#282).** Seurat's `selection.method` resolves
+  to `"markvariogram"`; truecell's `method` defaulted to `"moransi"`. Pass
+  `method="moransi"` for the previous default. truecell's variogram was another
+  estimator, read at another distance: on 2,000 Xenium cells it shared 4 of Seurat's
+  top 10 genes (Spearman 0.77). It is now the translation-corrected curve of
+  `spatstat`'s `markvario` that Seurat reads, within 1.1e-11 there and 2e-9 on the
+  Visium mouse brain, with every gene at Seurat's rank. The full 36,602-cell slide
+  takes 3 s. Checked against Seurat 6.0.1
+  (`tests/data/make_markvariogram_reference.R`).
+  - `r_metric` is in the units of the coordinates, as `r.metric` is, not in
+    nearest-neighbour spacings. For cells five spacings apart, pass five times the
+    spacing. Beyond the largest distance the curve covers it warns and reads the
+    curve's end, where Seurat does so without a word.
+  - `bandwidth` is the standard deviation of the kernel, in the same units, and
+    defaults to R's rule. It was the half-width of a band, in spacings.
+  - `weights="knn"` without `method="moransi"` raises, so that a call written for
+    Moran's I does not get another statistic.
+- **BREAKING: `build_niche_assay` builds and clusters Seurat's niche assay (#207).** It
+  left the cell itself out of its neighbourhood and clustered unscaled proportions
+  from 10 starts. On the Xenium tutorial's 36,419 cells its niches had an adjusted Rand
+  index of 0.45 with Seurat's; now it is 0.9991, about as close as two R runs
+  with different seeds. Checked against Seurat 6.0.1
+  (`tests/data/make_niche_reference.R`), and the tutorial's R script now calls
+  `BuildNicheAssay` itself. As in Seurat:
+  - `k` counts the cell itself. The counts are scaled per group, and k-means runs on
+    the scaled values from 30 starts. The assay holds `counts`, `data` and `scale.data`.
+  - The niches are whole numbers from 1, not `"niche_1"`. `cluster_name` names their
+    column. `nCount_<assay>` and `nFeature_<assay>` are added too.
+  - The new assay becomes the active one. Set `obj.active_assay` back before reading a
+    gene without `assay=`.
+  - A cell without a label is counted in no group; it was a group named `"nan"`. The
+    groups follow a categorical's order, and numbers their value.
+  - An image with fewer than `k` cells uses all but one, with a warning; it was skipped.
+    More niches than distinct neighbourhoods raises.
+- **`subset` drops an image that none of the kept cells is on (#206)**, as Seurat's
+  does. It stayed in the object with no cells.
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
@@ -1636,10 +1712,11 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
     Seurat's 162 rows, where truecell returned 28.
   - Every other call on log-normalised data at the default layer is unchanged.
   The same runs found three differences: the negative-binomial p-values differ
-  from Seurat's `glm.nb` on rare genes (#235); Wilcoxon p-values follow base
+  from Seurat's `glm.nb` on rare genes (#235); Wilcoxon p-values followed base
   R's `wilcox.test` where Seurat uses presto, up to 0.36 % apart where values
-  tie (#236); and RC normalisation rounded differently from Seurat's, which
-  moved tied Wilcoxon p-values by up to 0.72 % (#237, since fixed: see above).
+  tie (#236, since fixed: see above); and RC normalisation rounded differently
+  from Seurat's, which moved tied Wilcoxon p-values by up to 0.72 % (#237, since
+  fixed: see above).
   `max_cells_per_ident` still subsamples before the fold change and the
   percentages, where Seurat subsamples only for the test (#177).
 

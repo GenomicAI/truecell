@@ -91,7 +91,7 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 388 Seurat arguments, many of which exist under another
+same-named parameter for 387 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
@@ -217,7 +217,7 @@ reimplemented from their papers, never translated, and bundled resources
   place of `DEenrichRPlot`).
 - **B4, annotation and deconvolution:** marker-set annotation, CellTypist-style
   logistic regression beside `transfer_data` (after #172), RCTD-style Visium
-  deconvolution, spatial domains building on `build_niche_assay` (after #207). The
+  deconvolution, spatial domains building on `build_niche_assay`. The
   Visium HD part needs M4.
 
 Later candidates: GPU (CuPy), MuData and SpatialData, Signac's annotation layer, RNA
@@ -689,39 +689,29 @@ relied on the defaults are unaffected.
   `truecell/spatial/variable_features.py`, dispatching on `method=`. Pure
   NumPy/SciPy — no `libpysal` and no `spatstat` equivalent needed.
 
-**`method="moransi"`** (default) builds a row-standardised sparse KNN weight
-matrix from `spatial_knn`, then computes `I = (N/S0)·(zᵀWz)/(zᵀz)` vectorised
-across all genes in one sparse matmul. Significance uses the closed-form
-`E[I] = −1/(N−1)` and normality-assumption variance (computed once, since it
-depends only on W) → z-score → two-sided p, plus BH adjustment. Writes
-`moransi` / `moransi_pval` / `moransi_padj` / `moransi_rank` into the assay's
-feature metadata (as `find_variable_features` does). Validated against a
-brute-force double sum.
+**`method="moransi"`** weights every pair of cells by `1/d²`, row-standardised, as
+`RunMoransI` does, evaluated in row blocks (`weights="knn"` is a sparse
+approximation). Significance uses the closed-form `E[I] = −1/(N−1)` and
+normality-assumption variance → z-score → two-sided p, plus BH adjustment. Writes
+`moransi` / `moransi_pval` / `moransi_padj` / `moransi_rank` (by `|I|`) into the
+assay's feature metadata (as `find_variable_features` does).
 
-**`method="markvariogram"`** computes the normalised mark variogram
-`γ(r) = E[½·(m_i − m_j)² | d_ij ≈ r] / Var(m)` — the expression difference
-between cells about `r` apart, relative to the gene's own variance. `γ ≈ 1`
-means two cells `r` apart differ as much as two picked at random (no structure);
-`γ < 1` means they still resemble each other. Writes `markvariogram` /
-`markvariogram_rank`; rank 1 = lowest γ. No p-value — the variogram has no
-closed-form null, and R does not offer one either. Also validated against a
-brute-force loop over every cell pair (`tests/test_markvariogram.py`).
+**`method="markvariogram"`** (default, as in Seurat, since #282) computes the
+normalised mark variogram `γ(r) = E[½·(m_i − m_j)² | d_ij ≈ r] / Var(m)` — the
+expression difference between cells about `r` apart, relative to the gene's own
+variance. `γ ≈ 1` means two cells `r` apart differ as much as two picked at random
+(no structure); `γ < 1` means they still resemble each other. Writes
+`markvariogram` / `markvariogram_rank`; rank 1 = lowest γ. No p-value — the
+variogram has no closed-form null, and R does not offer one either.
 
-- **Two deliberate departures from R,** both documented in the docstring:
-  - **`r_metric` is in nearest-neighbour spacings, not raw coordinate units.** R
-    passes `r.metric` straight through to `spatstat`, so the same script answers
-    differently on a slide in pixels and in microns, and the default of 5 is only
-    meaningful if you know your coordinate scale. Here `r_metric=5` means "five
-    cells apart" on any slide.
-  - **γ is a kernel-weighted (Nadaraya-Watson) ratio estimator**, not
-    `spatstat`'s translation-corrected one, so absolute γ values are close to but
-    not identical with R's. The gene *ranking* — what the function is for —
-    carries over.
+- **It is Seurat's number:** `spatstat`'s translation-corrected estimate at the
+  distance nearest `r_metric`, with `r_metric` in coordinate units
+  (`tests/test_markvariogram.py`).
 - **Performance:** the pairwise differences are never materialised (that array
   would be genes × pairs). Because the kernel matrix K is symmetric with a zero
   diagonal, `Σ_{i<j} K_ij·(m_i − m_j)² = Σ_i s_i·m_i² − mᵀKm` with `s = K·1`,
-  which is two sparse products regardless of how many pairs land in the band. A
-  `cKDTree` range query means only pairs near `r` are ever built.
+  which is two sparse products regardless of how many pairs there are. A
+  `cKDTree` range query finds the pairs, and only those the kernel reaches are kept.
 - **Caveat documented in the docstring:** when a few strongly spatial genes
   dominate library size, log-normalisation leaks their structure into flat genes
   and inflates their score — a property of compositional normalisation, not of
