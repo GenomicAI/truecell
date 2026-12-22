@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import by_cell_name
+
 
 def _res_label(r: float) -> str:
     """Format a resolution as R's ``as.character()`` would, for the column name.
@@ -128,11 +130,20 @@ def find_clusters(
     if graph_name not in seurat.graphs:
         raise KeyError(
             f"Graph '{graph_name}' not found. Run find_neighbors() first, or name "
-            "the graph with graph_name."
+            f"the graph with graph_name; the object has "
+            f"{', '.join(repr(g) for g in seurat.graphs) or 'no graphs'}."
         )
 
     graph = seurat.graphs[graph_name]
     mat = graph._matrix  # scipy sparse (cells × cells)
+    # The clusters go to the graph's cells by name (#291): a graph in another
+    # order gave each cell another cell's cluster. A graph over some of the cells,
+    # as find_neighbors makes on a reduction over some of them, clusters those,
+    # and the others get no cluster, as Seurat leaves them NA.
+    graph_cells = graph.cells()
+    object_cells = seurat.cell_names()
+    by_cell_name(graph_cells, object_cells, f"Graph {graph_name!r}")  # foreign cells raise
+    in_order = graph_cells == object_cells
 
     # Every argument is checked before the first resolution is clustered, so a
     # bad one raises before any clustering runs; a failure inside a later
@@ -222,6 +233,9 @@ def find_clusters(
         )
         present = sorted(set(str_labels),
                          key=lambda s: (not s.isdigit(), s.isdigit() and int(s), s))
+        if not in_order:
+            by_cell = dict(zip(graph_cells, str_labels))
+            str_labels = np.asarray([by_cell.get(c) for c in object_cells], dtype=object)
         columns.append((name, pd.Categorical(str_labels, categories=present)))
 
     # Seurat builds every column before it assigns any, so a resolution that fails

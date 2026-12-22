@@ -360,8 +360,7 @@
   "truecell.run_ica": {
     "ica.function": null,
     "ndims.print": "Only prints or plots; changes nothing computed.",
-    "nfeatures.print": "Only prints or plots; changes nothing computed.",
-    "rev.ica": null
+    "nfeatures.print": "Only prints or plots; changes nothing computed."
   },
   "truecell.run_mixscape": {
     "fine.mode": null,
@@ -393,7 +392,6 @@
     "learning.rate": null,
     "local.connectivity": null,
     "metric.kwds": null,
-    "n.epochs": null,
     "negative.sample.rate": null,
     "nn.name": null,
     "reduction.model": null,

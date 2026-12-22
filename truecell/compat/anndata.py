@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from .._layers import in_order, layer_names
+from .._layers import by_cell_name, in_order, layer_names
 
 if TYPE_CHECKING:
     # `truecell.truecell` pulls in the assay and reduction stack, which this module
@@ -186,9 +186,7 @@ def as_anndata(
     # ---- obsp ----
     obsp = {}
     for g_name, g in seurat.graphs.items():
-        obsp[g_name] = (in_order(g._matrix, (g.cells(), g.cells()), features=cells, cells=cells,
-                                 what=f"Graph {g_name!r}")
-                        if len(g.cells()) == len(cells) else g._matrix)
+        obsp[g_name] = _graph_by_cell(g, g_name, cells)
 
     # ---- uns ----
     uns = dict(seurat.misc)
@@ -396,6 +394,26 @@ def from_anndata(
 # ---------------------------------------------------------------------------
 # Space, both ways
 # ---------------------------------------------------------------------------
+
+def _graph_by_cell(graph, name: str, cells: list[str]):
+    """The graph as an ``obsp`` matrix: row and column for row with ``cells``.
+
+    A graph may hold only some of the cells (neighbours on a reduction over an
+    assay only some cells have), or hold them in another order. Its entries are
+    placed by cell name, and a cell it lacks gets an empty row and column.
+    """
+    held = list(graph.cells())
+    if len(held) == len(cells) and set(held) == set(cells):
+        # Every cell, perhaps in another order: put it in the object's (#250).
+        return in_order(graph._matrix, (held, held), features=cells, cells=cells,
+                        what=f"Graph {name!r}")
+    by_cell_name(held, cells, f"as_anndata: graph {name!r}")  # foreign cells raise
+    pos = {c: i for i, c in enumerate(cells)}
+    at = np.fromiter((pos[c] for c in held), dtype=np.int64, count=len(held))
+    m = sp.coo_matrix(graph._matrix)
+    return sp.csr_matrix((m.data, (at[m.row], at[m.col])),
+                         shape=(len(cells), len(cells)))
+
 
 def _centroids_of(image):
     """The Centroids that place an image's cells, or None when nothing does.

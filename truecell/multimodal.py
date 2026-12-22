@@ -96,15 +96,20 @@ def find_multi_modal_neighbors(
     if len(reduction_list) < 2:
         raise ValueError("find_multi_modal_neighbors needs at least 2 reductions.")
 
-    from .neighbors import _require_object_order
+    from .neighbors import _rows_by_cell
 
+    # Each reduction's rows by cell name, in the object's order (#291). Seurat
+    # names the joint graphs with every cell of the object, so each reduction
+    # has to hold them all.
+    rows_of = {}
     for r in reduction_list:
         if r not in seurat.reductions:
             raise KeyError(
                 f"Reduction '{r}' not found. Compute it before WNN "
                 "(e.g. run_pca for RNA, run_pca(reduction_name='apca') for ADT)."
             )
-        _require_object_order(seurat, r, "find_multi_modal_neighbors")
+        rows_of[r], _ = _rows_by_cell(seurat, r, "find_multi_modal_neighbors",
+                                      some_cells=False)
 
     cells = seurat.cell_names()
     n_cells = len(cells)
@@ -118,7 +123,7 @@ def find_multi_modal_neighbors(
     # Per-modality embeddings (optionally dim-subset, then L2-normalised).
     embs: list[np.ndarray] = []
     for m, r in enumerate(reduction_list):
-        e = seurat.reductions[r].cell_embeddings
+        e = np.asarray(seurat.reductions[r].cell_embeddings)[rows_of[r]]
         if dims_list is not None and dims_list[m] is not None:
             e = e[:, list(dims_list[m])]
         e = np.asarray(e, dtype=float)
@@ -138,7 +143,9 @@ def find_multi_modal_neighbors(
     wknn = _knn_union_graph(select_nn, n_cells)
     wsnn = _build_snn(select_nn, n_cells, select_nn.shape[1], prune_snn).tocsc()
 
-    assay_name = seurat.active_assay
+    # FindMultiModalNeighbors gives both graphs the first modality's assay.
+    assay_name = (seurat.reductions[reduction_list[0]].assay_used
+                  or seurat.active_assay)
     seurat.graphs[knn_graph_name] = Graph(matrix=wknn, cell_names=cells, assay_used=assay_name)
     seurat.graphs[snn_graph_name] = Graph(matrix=wsnn, cell_names=cells, assay_used=assay_name)
 

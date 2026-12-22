@@ -8,9 +8,13 @@ for, which are not always the same set.
 A linear reduction covers the cells of the layer it ran on. After a `merge`, an
 assay only some cells have, such as a protein assay one object had, gives a
 reduction over those cells, as Seurat's `RunPCA` does. `subset`, `fetch_data`,
-`as_anndata` and `dim_heatmap` read it by cell name. Neighbours, UMAP, t-SNE,
-Harmony, WNN and the embedding plots stop on it and ask for the object cut down
-to its cells: `obj.subset(cells=obj.reductions["apca"].cells())`.
+`as_anndata` and `dim_heatmap` read it by cell name, and so do neighbours, UMAP,
+t-SNE, Harmony, WNN and the embedding plots, whatever order its cells are in.
+`find_neighbors`, `run_umap` and `run_harmony` run on its cells alone, as
+Seurat's `FindNeighbors`, `RunUMAP` and Harmony's `RunHarmony` do; `find_clusters`
+on that graph leaves the other cells without a cluster, as Seurat leaves them NA.
+t-SNE, WNN and the embedding plots stop on it, as Seurat's `RunTSNE` does, and ask
+for the object cut down to its cells: `obj.subset(cells=obj.reductions["apca"].cells())`.
 
 `jack_straw` is the permutation test for how many PCs to keep. It is worth
 reading its docstring before trusting the number: R's `JackRandom` seeds each
