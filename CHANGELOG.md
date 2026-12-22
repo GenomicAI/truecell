@@ -519,6 +519,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **CCA, RPCA and sketching work when only some cells have the assay (#404).** After a
+  `merge` with an object that lacks it, `integrate_layers` stopped for `cca` and
+  `rpca`, and `leverage_score` and `sketch_data` stopped too. The assay's cells are now
+  integrated and sketched, as in Seurat: the new reduction holds them alone, and the
+  others have no leverage score.
+  - `sketch_data(assay=)` renames the assay it sketched. It renamed the active one.
+  - A cell without a `group_by` value stops all three methods with a message that says
+    so, in place of a `TypeError` or "No cells found".
 - **`meta_data` indexed by integer cell labels is attached (#402).**
   `create_truecell_object` turns a counts frame's integer column names into text, but
   matched `meta_data`'s integer index as it was, found no cell and left every column

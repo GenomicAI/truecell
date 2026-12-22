@@ -55,6 +55,7 @@ against the full dataset costs precisely what sketching is for.
 """
 from __future__ import annotations
 
+import copy
 import warnings
 from collections.abc import Hashable
 from typing import Optional, Union
@@ -118,7 +119,8 @@ def leverage_score(
     Returns
     -------
     numpy.ndarray
-        One leverage score per cell, in ``obj.cell_names()`` order.
+        One leverage score per cell, in ``obj.cell_names()`` order; NaN for a cell the
+        assay lacks, as after a ``merge``.
     """
     assay_name = assay or obj.active_assay
     assay_obj = obj.assays[assay_name]
@@ -126,11 +128,12 @@ def leverage_score(
 
     # (n_features × n_cells), left sparse when it already is: sketching exists to
     # keep large data cheap, and densifying here would give that away up front.
+    everyone, held = obj.cell_names(), set(assay_obj.cells())
+    cells = [c for c in everyone if c in held]
     A = in_order(_leverage_matrix(assay_obj, feats, layer, assay_name),
                  layer_names(assay_obj, layer),
-                 cells=obj.cell_names(), what=f"Layer {layer!r} of assay {assay_name!r}")
+                 cells=cells, what=f"Layer {layer!r} of assay {assay_name!r}")
     n_cells = A.shape[1]
-
     if n_cells < nsketch * 1.5:
         scores = _leverage_exact(A)
     else:
@@ -148,6 +151,10 @@ def leverage_score(
             )
             scores = _leverage_sketched(A[varies, :], nsketch, ndims or n_cells, eps, seed)
 
+    if len(cells) < len(everyone):
+        some = scores
+        scores = np.full(len(everyone), np.nan)
+        scores[[c in held for c in everyone]] = some
     if var_name is not None:
         obj.meta_data[var_name] = scores
     return scores
@@ -205,9 +212,13 @@ def sketch_data(
             f"Unknown sketch method {method!r}; expected 'LeverageScore' or 'Uniform'."
         )
 
-    n = len(obj)
+    # Only the cells the assay has can be drawn, as in Seurat.
+    source = assay or obj.active_assay
+    cell_names = obj.assays[source].cells()
+    row = {c: i for i, c in enumerate(obj.cell_names())}
+    n = len(cell_names)
     if method == "Uniform":
-        scores = np.ones(n)
+        scores = np.ones(len(obj))
         if var_name is not None:
             obj.meta_data[var_name] = scores
     else:
@@ -217,12 +228,14 @@ def sketch_data(
         )
 
     k = min(ncells, n)
+    scores = scores[[row[c] for c in cell_names]]
     probs = scores if scores.sum() > 0 else np.ones(n)
     idx = np.arange(n) if n < ncells else np.sort(RRandom(seed).sample_prob(probs, k))
-    cell_names = obj.cell_names()
     cells = [cell_names[i] for i in idx]
 
-    sketched = obj.subset(cells=cells)
+    view = copy.copy(obj)
+    view.active_assay = source      # the assay sketched is the one renamed below
+    sketched = view.subset(cells=cells)
     if sketched_assay and sketched_assay != sketched.active_assay:
         src = sketched.active_assay
         sketched.assays[sketched_assay] = sketched.assays.pop(src)
@@ -231,7 +244,7 @@ def sketch_data(
         "method": method,
         "ncells": k,
         "from_cells": n,
-        "source_assay": obj.active_assay,
+        "source_assay": source,
         "leverage_var": var_name,
     }
     return sketched
