@@ -1872,7 +1872,8 @@ def do_heatmap(
             stacklevel=2,
         )
 
-    groups = _get_groups(obj, group_by)
+    # A missing group is one group, "nan": as NaN, no two of its cells are equal.
+    groups = np.array(["nan" if pd.isna(g) else str(g) for g in _get_groups(obj, group_by)])
     at = {c: i for i, c in enumerate(obj.cell_names())}
 
     if cells is None:

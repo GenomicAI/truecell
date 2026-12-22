@@ -75,3 +75,14 @@ def test_the_order_is_the_same_every_call(obj):
     b = tc.do_heatmap(obj, [f"G{i}" for i in range(8)], cells=ALT)
     np.testing.assert_array_equal(a.axes[1].images[0].get_array(),
                                   b.axes[1].images[0].get_array())
+
+
+@pytest.mark.parametrize("categorical", [False, True])
+def test_cells_with_no_group_are_one_block(obj, categorical):
+    """Seurat stops on a missing group; truecell draws those cells last, together."""
+    kind = [None if i % 3 == 0 else "uv"[i % 2] for i in range(80)]
+    obj.meta_data["holes"] = pd.Categorical(kind) if categorical else kind
+    for cells in (None, CELLS[::-1]):
+        fig = tc.do_heatmap(obj, ["G0", "G1"], group_by="holes", cells=cells)
+        labels = [t.get_text() for t in fig.axes[0].texts]
+        assert len(labels) == 3 and set(labels) >= {"u", "v"}
