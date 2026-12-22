@@ -259,7 +259,7 @@ def test_a_missing_number_stays_missing():
     assert list(obj.idents.categories) == ["0", "1", "2"]
     assert pd.isna(obj.idents).sum() == 20
     obj.rename_idents({0: "A"})
-    assert list(obj.idents.categories) == ["1", "2", "A"]
+    assert list(obj.idents.categories) == ["A", "1", "2"]
 
 
 @pytest.mark.parametrize("column", ["int", "dbl"])

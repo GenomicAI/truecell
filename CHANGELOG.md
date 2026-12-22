@@ -467,6 +467,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `rename_idents` orders the identities as Seurat 6.0.1's `RenameIdents`
+  does (#364).** The new names come first, in the order given, then the identities not
+  renamed, in the order they had. truecell sorted them as text, so clusters 0, 1, 2 and
+  10 renamed to T, B, NK and Mono were drawn and tabulated B, Mono, NK, T. No number
+  changes; the order and colours of groups in plots and tables do.
+  - Colours and legends, the rows and panels of `dot_plot`, `vln_plot`, `ridge_plot` and
+    `do_heatmap`, `cells_by_identities`, and the columns of `average_expression` and
+    `aggregate_expression` follow the new order, and so does an object read back from
+    AnnData.
+  - `find_all_markers` lists the clusters in the identities' order. It sorted them.
+  - A new name given twice, or that another identity has, joins the two at its first
+    place. `"NA"` names the cells without an identity, and renames them when another
+    identity is renamed too.
+  - `stash_ident` saves a categorical column that keeps the order. It saved plain text.
+    pandas compares two categoricals only when their categories are the same, so compare
+    a stashed column with new identities as text: `obj.meta_data["old"].astype(str)`.
+  - `image_dim_plot` and `spatial_dim_plot` order their groups as the other group plots
+    do: a categorical's own order, and numbers as numbers. They put `"10"` before `"2"`.
+  - `run_mixscape`, `mixscape_lda` and `mixscape_heatmap` give the identities back in
+    the order they had.
+  - The PBMC 3k figures, the Xenium cluster map and the guided tour are drawn again.
+  - One departure stays: when a new name is also a metadata column's name, Seurat gives
+    the cells that column's values, and truecell gives them the name.
 - **BREAKING: a number names an identity, as in Seurat 6.0.1 (#359).**
   `find_markers(obj, ident_1=1)` stopped with "'int' object is not iterable". Python
   and NumPy numbers, alone or in lists, now stand for the name R gives them: `1` and

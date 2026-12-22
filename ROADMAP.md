@@ -1741,10 +1741,8 @@ Candidates, not commitments. Each says why it is open.
   say so, if it happens at all. The CITE-seq tutorial's R panel draws the bar to
   match (#138). Group order is no longer part of this: the plots follow a categorical
   column's categories since the fix for #143.
-- **Spatial plots still sort groups alphabetically.** `image_dim_plot` and
-  `spatial_dim_plot` use a plain `sorted()`, so they ignore a categorical's order and
-  put "10" before "2", unlike the other group plots. Changing it would move committed
-  spatial figures.
+- **Spatial plots sorted groups alphabetically — fixed (#364).** `image_dim_plot` and
+  `spatial_dim_plot` now order their groups as the other group plots do.
 - **Seurat 6.0.1 — done (2026-12-18).** Seurat 5.6.0, 6.0.0 and 6.0.1 are out. All 18
   tutorials were re-run on 6.0.1, `tests/data/seurat_formals.json` was refreshed, and
   `docs/parity.md` now lists every Seurat export with what truecell does about it.

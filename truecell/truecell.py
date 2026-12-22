@@ -13,6 +13,7 @@ from packaging.version import Version
 from ._utils import (
     detached,
     frame_names,
+    group_order,
     ident_labels,
     ident_name,
     ident_names,
@@ -187,6 +188,15 @@ class Truecell:
         name = _new_ident(ident)
         self._assign_idents(dict.fromkeys(cells, name))
 
+    def _ident_order(self) -> list[str]:
+        """The identity levels in the order plots and tables take them.
+
+        That is the levels' own, but for levels only sorted as text: "10" before "2" is
+        not an order to keep beside a new name.
+        """
+        levels = ident_names(self._active_ident.categories)
+        return group_order(levels, levels)
+
     def _assign_idents(self, names: Mapping[str, str | None]) -> None:
         """Seurat's ``Idents(x, cells = ) <-``: new names go first among the levels."""
         position = {c: i for i, c in enumerate(self.cell_names())}
@@ -197,12 +207,17 @@ class Truecell:
         for cell, name in names.items():
             current[position[cell]] = name
         carried = set(current)
-        levels = dict.fromkeys([*names.values(), *ident_names(self._active_ident.categories)])
+        levels = dict.fromkeys([*names.values(), *self._ident_order()])
         self._active_ident = pd.Categorical(
             current, categories=[lv for lv in levels if lv is not None and lv in carried])
 
     def stash_ident(self, save_name: str) -> "Truecell":
-        self.meta_data[save_name] = list(self._active_ident)
+        """Keep the identities in the metadata column ``save_name``.
+
+        The column is a categorical with the identities' levels in their order, as the
+        factor ``object[[save_name]] <- Idents(object)`` writes in R.
+        """
+        self.meta_data[save_name] = pd.Categorical(self._active_ident)
         return self
 
     def rename_idents(self, mapping: Mapping[Any, Any]) -> "Truecell":
@@ -212,20 +227,42 @@ class Truecell:
         renames identity ``"0"``. An identity the object does not have is skipped
         with a warning; when it has none of them, ``KeyError`` is raised. Seurat
         does the same.
+
+        The order follows Seurat too, and plots and tables follow it: the new names
+        first, in the order given, then the identities not renamed, in the order they
+        had. A new name that is given twice, or that another identity already has,
+        joins the two at its first place. ``"NA"`` names the cells without an identity,
+        and renames them if another identity is renamed with it; otherwise they stay
+        without one.
+
+        One departure: when a new name is also the name of a metadata column, Seurat
+        gives the cells that column's values. truecell gives them the name.
         """
         if any(pd.api.types.is_list_like(new) for _, new in mapping.items()):
             raise ValueError("Can only rename identity classes to one value")
         renamed: dict[str, str | None] = {}
         for old, new in mapping.items():
             renamed.setdefault(ident_name(old), _new_ident(new))
-        levels = set(ident_names(self._active_ident.categories))
+        labels = ident_labels(self._active_ident)
+        levels = self._ident_order()
+        # CellsByIdentities lists the cells without an identity under "NA".
+        carried = {"NA" if x is None else x for x in labels}
         unknown = [old for old in renamed if old not in levels]
         if renamed and len(unknown) == len(renamed):
             raise KeyError("Cannot find any of the provided identities: " + ", ".join(unknown))
-        for old in unknown:
-            warnings.warn(f"Cannot find identity {old}", UserWarning, stacklevel=2)
-        self._active_ident = pd.Categorical(
-            [renamed.get(x, x) for x in ident_labels(self._active_ident)])
+        # RenameIdents finds every identity's cells first and then goes through the pairs
+        # from the last to the first, each new name put before the levels there are.
+        used = {old: new for old, new in renamed.items() if old in carried}
+        for old in renamed:
+            if old not in used:
+                what = "No cell has" if old in levels else "Cannot find"
+                warnings.warn(f"{what} identity {old}", UserWarning, stacklevel=2)
+        if used:
+            new_labels = [used.get("NA") if x is None else used.get(x, x) for x in labels]
+            order = dict.fromkeys([*used.values(), *levels])
+            left = set(new_labels) - {None}
+            self._active_ident = pd.Categorical(
+                new_labels, categories=[x for x in order if x in left])
         return self
 
     def reorder_ident(

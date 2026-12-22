@@ -31,7 +31,14 @@ import numpy as np
 import pandas as pd
 
 from ._layers import in_order
-from ._utils import ident_labels, ident_name, ident_names, ident_sort_key, named_values
+from ._utils import (
+    group_order,
+    ident_labels,
+    ident_name,
+    ident_names,
+    ident_sort_key,
+    named_values,
+)
 
 if TYPE_CHECKING:
     # Annotation-only, so matplotlib stays an optional runtime dependency: the
@@ -655,30 +662,18 @@ def _group_levels(obj, group_by: str | None, groups: np.ndarray) -> list[str]:
     """The groups to draw, in the order to draw them.
 
     R draws a factor's levels in the order they are declared, so ``DotPlot`` and
-    ``VlnPlot`` follow ``factor(x, levels = ...)``, and ``ReorderIdent`` changes the
-    plots by changing the levels. A categorical's own order is followed here too.
-
-    The one exception is categories that are only the sorted order every categorical
-    starts with, which is what ``pd.Categorical(values)`` and ``rename_idents`` leave.
-    That order says nothing about the order wanted, and string order puts "10" before
-    "2", so those are sorted as any other column is: numbers numerically, then names.
-    Groups no cell belongs to are not drawn, as ggplot drops unused levels.
+    ``VlnPlot`` follow ``factor(x, levels = ...)``, and ``RenameIdents`` and
+    ``ReorderIdent`` change the plots by changing the levels. A categorical's own order
+    is followed here too, as :func:`group_order` says. Groups no cell belongs to are not
+    drawn, as ggplot drops unused levels.
     """
-    present = set(groups)
     column = obj.idents if group_by is None else obj.meta_data[group_by]
     categories = None
     if isinstance(column, pd.Categorical):
         categories = column.categories
     elif isinstance(column.dtype, pd.CategoricalDtype):
         categories = column.cat.categories
-    if categories is not None:
-        declared = ident_names(categories)
-        if declared != sorted(declared):
-            # A missing value comes through `astype(str)` as "nan" or as NaN, by pandas
-            # version, and no category names it: it goes last, as it always has.
-            return ([g for g in declared if g in present]
-                    + sorted(present - set(declared), key=ident_sort_key))
-    return sorted(present, key=ident_sort_key)
+    return group_order(groups, None if categories is None else ident_names(categories))
 
 
 def _strip_axes(ax):
@@ -2438,7 +2433,7 @@ def image_dim_plot(
     coords = coords.assign(group=coords["cell"].map(lab_by_cell).astype(str))
 
     images = list(dict.fromkeys(coords["image"]))
-    uniq = sorted(coords["group"].unique())
+    uniq = _group_levels(obj, group_by, coords["group"].unique())
     if cols is None:
         cols = dict(zip(uniq, _palette(len(uniq))))
 
@@ -2712,7 +2707,8 @@ def spatial_dim_plot(
     if not panels:
         raise ValueError("No spots left to plot: the images share no cells with the object.")
 
-    uniq = sorted({g for coords, _, _ in panels.values() for g in coords["group"]})
+    uniq = _group_levels(obj, group_by, np.concatenate(
+        [coords["group"].unique() for coords, _, _ in panels.values()]))
     if cols is None:
         cols = dict(zip(uniq, _palette(len(uniq))))
 
@@ -3140,7 +3136,7 @@ def mixscape_heatmap(
     # the DE off the mixscape classes — restored afterwards.
     names_1 = ident_names(ident_1)
     names_2 = None if ident_2 is None else ident_names(ident_2)
-    saved_ident = pd.Categorical(list(obj.idents))
+    saved_ident = obj.idents
     obj.idents = obj.meta_data[mixscape_class]
     try:
         markers = find_markers(

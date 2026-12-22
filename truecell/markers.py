@@ -13,10 +13,10 @@ import scipy.sparse as sp
 from scipy.stats import mannwhitneyu
 
 from ._utils import (
+    group_order,
     ident_labels,
     ident_name,
     ident_names,
-    ident_sort_key,
     named_values,
     unknown_idents_message,
 )
@@ -925,7 +925,8 @@ def find_all_markers(
 
     Mirrors R's FindAllMarkers(pbmc, only.pos = TRUE).
 
-    Returns a single DataFrame with an extra 'cluster' column. ``layer`` and
+    Returns a single DataFrame with an extra 'cluster' column, the clusters in the
+    order of the identity levels, as in the plots. ``layer`` and
     ``fc_layer`` are passed to :func:`find_markers`: the fold change and the
     percentages come from ``fc_layer`` (``data``), whichever layer is tested.
     On a layer that holds only some genes (``layer="scale.data"``), only those
@@ -969,7 +970,9 @@ def find_all_markers(
     """
     _check_test_use(test_use)
     _check_fc_layer(seurat, assay, fc_layer, test_use)
-    clusters = sorted(set(ident_labels(seurat.idents)) - {None}, key=ident_sort_key)
+    # Seurat's sort(unique(Idents(object))): the order of the levels.
+    clusters = group_order(set(ident_labels(seurat.idents)) - {None},
+                           ident_names(seurat.idents.categories))
     _cells_held(seurat, assay or seurat.active_assay)
     not_tested: list[tuple[str, str]] = []
     all_results = []

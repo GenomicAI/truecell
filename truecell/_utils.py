@@ -363,3 +363,23 @@ def ident_sort_key(label) -> tuple:
     if re.fullmatch(r"-?[0-9]+", text):
         return (0, int(text), "")
     return (1, 0, text)
+
+
+def group_order(present, categories=None) -> list[str]:
+    """The groups in ``present``, in the order R's factor would have them.
+
+    ``categories`` are the names a categorical declares, and ``None`` for any other
+    column. R follows a factor's levels in the order they are declared, and so does
+    this. The one exception is categories that are only the sorted order every
+    categorical starts with, which is what ``pd.Categorical(values)`` leaves. That order
+    says nothing about the order wanted, and string order puts "10" before "2", so those
+    are sorted as any other column is: numbers numerically, then names.
+    """
+    present = set(present)
+    declared = [] if categories is None else list(categories)
+    if declared == sorted(declared):
+        return sorted(present, key=ident_sort_key)
+    # A missing value may be in `present`, as "nan" or as NaN, and no category names
+    # it: it goes last.
+    return ([g for g in declared if g in present]
+            + sorted(present - set(declared), key=ident_sort_key))

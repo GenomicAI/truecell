@@ -378,7 +378,7 @@ def run_mixscape(
 
     # find_markers reads the active identity, so drive the gene-vs-NT DE off the
     # guide labels — restored afterwards.
-    saved_ident = pd.Categorical(list(seurat.idents))
+    saved_ident = seurat.idents
     seurat.idents = list(labels_vec)
     try:
         # Pass 1, as RunMixscape: every guide's DE genes first, a guide with
@@ -634,7 +634,7 @@ def mixscape_lda(
 
     # find_markers reads the active identity — drive the guide-vs-NT DE off the
     # guide labels, restored afterwards.
-    saved_ident = pd.Categorical(list(seurat.idents))
+    saved_ident = seurat.idents
     seurat.idents = list(labels_vec)
     try:
         for gene in genes:
