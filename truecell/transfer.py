@@ -482,8 +482,10 @@ def _refuse_sct(obj, role: str, what: str) -> None:
     reference's model), which truecell does not offer. ``role`` is
     ``"reference"`` or ``"query"``.
     """
+    from .assay5 import _is_sct_assay
+
     assay = obj.get_assay()
-    if (getattr(assay, "misc", None) or {}).get("SCTModel.list"):
+    if _is_sct_assay(assay):
         raise ValueError(
             f"The {role}'s active assay ({obj.active_assay!r}) is an SCTransform "
             f"assay. {what} scales its 'data' as log-normalised expression, which "

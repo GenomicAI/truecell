@@ -37,12 +37,21 @@ def from_plain(held: Any) -> Any:
     kind = held[_TYPE]
     if kind == "none":
         return None
+    if kind == "dict":
+        return {key: from_plain(value) for key, value in plain_entries(held).items()}
     values = held.get("values", {})
     items = [from_plain(values[str(i)]) for i in range(len(values))]
-    if kind == "dict":
-        keys = [str(k) for k in np.atleast_1d(held["keys"])] if items else []
-        return dict(zip(keys, items, strict=True))
     return {"list": list, "tuple": tuple}[str(kind)](items)
+
+
+def plain_entries(held: Any) -> dict:
+    """The entries of a dict `to_plain` stored, each still as stored, so that one that
+    cannot be read does not take the others with it."""
+    if not isinstance(held, Mapping) or held[_TYPE] != "dict":
+        raise TypeError("not a dict to_plain wrote")
+    values = held.get("values", {})
+    keys = [str(k) for k in np.atleast_1d(held["keys"])] if values else []
+    return dict(zip(keys, [values[str(i)] for i in range(len(values))], strict=True))
 
 
 def _encode(value: Any, name: str, lost: list[str]) -> Any:

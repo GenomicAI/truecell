@@ -47,8 +47,11 @@ ignores `uns["truecell"]`.
 
 - **Loadings.** `varm` has a row for every feature, so a PCA on the variable features has
   zeros for the rest, as in Scanpy. They come back for the features the PCA used.
-- **`X`.** It becomes the layer it was. In a file from elsewhere it is the counts, unless
-  `layers["counts"]` holds something else, Scanpy's usual place for the raw counts. Then
+- **`X`.** It becomes the layer it was, unless it has changed since. After
+  `adata.X = adata.layers["data"]` it is `data`, and with values that are in no layer, such
+  as scaled ones, it is a layer called `X`. A warning then says which layer the file no
+  longer has. Copy it first to keep it: `adata.layers["counts"] = adata.X.copy()`.
+  In a file from elsewhere it is the counts, unless `layers["counts"]` holds something else, Scanpy's usual place for the raw counts. Then
   `X` becomes `data`. A file that kept only a log-normalised `X`, as after Scanpy's
   `log1p`, still gives a layer called `counts`. Don't normalise it again: store it as
   `data` first, because `find_markers`, `add_module_score`, `scale_data` and most plots
@@ -58,6 +61,9 @@ ignores `uns["truecell"]`.
   would give it: `PC_`, `umap_`, `tSNE_`.
 - **Changes made in Scanpy.** A PCA run there since, or a new choice of variable genes,
   wins over what `uns["truecell"]` says.
+- **SCT models.** One that is damaged, or whose genes or cells have been renamed, is dropped
+  with a warning that says why. `prep_sct_find_markers` then stops on the assay. Run
+  `sctransform` again.
 
 A file with no `obs["ident"]`, such as one from Scanpy, gets its identities from the cell
 names, as `create_truecell_object` does: `S1_AAAC` gives `S1`, and plain barcodes give

@@ -412,12 +412,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `uns["pca"]["variance_ratio"]`, which Scanpy's elbow plot reads, is written too.
   - An SCT assay keeps its models, so after a reload `prep_sct_find_markers` re-corrects
     a merge, `merge` keeps both models and `find_transfer_anchors` refuses the assay, as
-    before saving. They were lost without a word. Whatever else in an assay's `misc` is
+    before saving. They were lost without a word. A model that comes back damaged is
+    dropped with a warning that says why, and `prep_sct_find_markers` stops on what is
+    left. Whatever else in an assay's `misc` is
     arrays, tables, numbers or text is kept, and the rest named in a warning.
   - Variable features keep their order (`var["highly_variable_rank"]`), and a v3
     assay's are written at all.
   - `X` comes back as the layer it was. It was always `counts`, which lost the `data` of
-    a v3 assay, and the normalised `X` of a Scanpy file with `layers["counts"]`.
+    a v3 assay, and the normalised `X` of a Scanpy file with `layers["counts"]`. An `X`
+    changed since is the layer it now equals, or one called `X`, with a warning.
   - Reduction keys, assay names, the graphs' assay, string columns and the command log
     come back. A reduction in a file with no key gets the one truecell's function would
     give it, `PC_` or `umap_`, not `PCA_` or `UMAP_`.

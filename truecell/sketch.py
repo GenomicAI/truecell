@@ -346,8 +346,10 @@ def project_data(
         raise KeyError(
             f"Sketch reduction {reduction!r} not found; run run_pca(sketch) first."
         )
+    from .assay5 import _is_sct_assay
+
     for role, obj in (("sketch", sketch), ("full object", full)):
-        if (getattr(obj.get_assay(), "misc", None) or {}).get("SCTModel.list"):
+        if _is_sct_assay(obj.get_assay()):
             raise ValueError(
                 f"The {role}'s active assay ({obj.active_assay!r}) is an "
                 "SCTransform assay. project_data scales its 'data' as "

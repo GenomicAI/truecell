@@ -65,7 +65,7 @@ from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
 from ._layers import in_order
-from .assay5 import Assay5
+from .assay5 import DROPPED_SCT_MODELS, Assay5, _is_sct_assay
 from .preprocessing import _latent_design, _regress_out
 
 _SQRT2PI = np.sqrt(2.0 * np.pi)
@@ -531,7 +531,7 @@ def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
     if named:
         return named.pop()
     orig = getattr(assay_obj, "assay_orig", None)
-    if models and orig and str(orig) != name:
+    if _is_sct_assay(assay_obj) and orig and str(orig) != name:
         return str(orig)
     if name == "SCT" and "RNA" in assays:
         return "RNA"
@@ -949,6 +949,11 @@ def prep_sct_find_markers(
     -------
     ``seurat``, with the SCT assay's ``counts`` and ``data`` layers replaced.
 
+    Raises
+    ------
+    KeyError : the object lacks the assay with the raw counts, or `from_anndata` had to
+        drop one of the models.
+
     Notes
     -----
     **Scale factor.** The target depth is ``log10(median(umi))`` — the median on
@@ -963,6 +968,15 @@ def prep_sct_find_markers(
     # from this one (diet_truecell, subset) may hold the same model dicts.
     models = {name: dict(model) for name, model in
               (getattr(sct, "misc", {}).get("SCTModel.list") or {}).items()}
+
+    dropped = (getattr(sct, "misc", None) or {}).get(DROPPED_SCT_MODELS)
+    if dropped:
+        raise KeyError(
+            f"assay {assay!r} lost SCT model(s) when it was read from a file: "
+            + "; ".join(f"{name!r}: {why}" for name, why in dropped.items())
+            + ". Its counts cannot be put on one scale without them. Run sctransform() "
+              "again from the raw counts."
+        )
 
     if len(models) <= 1:
         if verbose:

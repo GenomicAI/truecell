@@ -673,7 +673,7 @@ class StdAssay(KeyMixin, ABC):
                 f"object to make them again over every cell.",
                 skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),),
             )
-        sct = all(a.misc.get("SCTModel.list") for a in all_assays)
+        sct = all(_is_sct_assay(a) for a in all_assays)
         new_layers: dict = {}
         new_layer_features: dict = {}
         new_layer_cells: dict = {}
@@ -714,6 +714,12 @@ class StdAssay(KeyMixin, ABC):
         sct_models = _merge_sct_models(all_assays, namers)
         if sct_models:
             new_misc["SCTModel.list"] = sct_models
+        lost_models = [(str(name), why) for a in all_assays
+                       for name, why in (a.misc.get(DROPPED_SCT_MODELS) or {}).items()]
+        if lost_models:
+            names, reasons = zip(*lost_models)
+            new_misc[DROPPED_SCT_MODELS] = dict(
+                zip(_seurat_unique_levels(list(names)), reasons))
 
         meta = pd.DataFrame(index=features)
         for a in all_assays:
@@ -832,6 +838,17 @@ def _names_for(size: int, held: list[str] | None, every: list[str]) -> list[str]
     if held is None or (len(held) != size and len(every) == size):
         return every
     return held
+
+
+#: The ``misc`` entry in which `from_anndata` keeps, by name, why it dropped an SCT model.
+#: The assay's counts are still corrected by that model, so what needs the models stops.
+DROPPED_SCT_MODELS = "SCTModel.dropped"
+
+
+def _is_sct_assay(assay) -> bool:
+    """Whether `sctransform` made this assay: it has models, or had one a file lost."""
+    misc = getattr(assay, "misc", None) or {}
+    return bool(misc.get("SCTModel.list") or misc.get(DROPPED_SCT_MODELS))
 
 
 def _rename_model_cells(model, mapping: dict):

@@ -1386,9 +1386,19 @@ def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str 
 def _check_sct_depths(assay_obj, recorrect_umi: bool) -> None:
     """Seurat's ``ValidateSCTFindMarkers``: an assay with several SCT models must
     have every one's counts corrected to the lowest median depth among them."""
+    from .assay5 import DROPPED_SCT_MODELS
+
     models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
-    if not recorrect_umi or len(models) <= 1:
+    dropped = (getattr(assay_obj, "misc", None) or {}).get(DROPPED_SCT_MODELS) or {}
+    if not recorrect_umi or len(models) + len(dropped) <= 1:
         return
+    if dropped:
+        raise ValueError(
+            f"The assay had {len(models) + len(dropped)} SCT models and lost "
+            f"{', '.join(map(repr, dropped))} when it was read from a file, so whether its "
+            "counts are on one scale is not known. Run sctransform() again from the raw "
+            "counts, or pass `recorrect_umi=False` to use the counts as they are."
+        )
     stored = [model.get("median_umi") for model in models.values()]
     if any(depth is None for depth in stored):
         raise ValueError(

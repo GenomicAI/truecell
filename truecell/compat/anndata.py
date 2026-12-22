@@ -17,7 +17,7 @@ import scipy.sparse as sp
 from .._layers import in_order, layer_names
 from ..lazy import is_lazy
 from ..mixins.key_mixin import update_key
-from ._plain import from_plain, to_plain
+from ._plain import from_plain, plain_entries, to_plain
 
 if TYPE_CHECKING:
     # `truecell.truecell` pulls in the assay and reduction stack, which this module
@@ -278,7 +278,8 @@ def as_anndata(
     if "stdev" in reduction_entries.get("X_pca", {}):
         _write_variance(uns, **{k: v for k, v in reduction_entries["X_pca"].items()
                                 if k in ("stdev", "total_variance")})
-    record: dict = {"format": 1, "assay_key": assay_obj.key}
+    record: dict = {"format": 1, "assay_key": assay_obj.key,
+                    "shape": np.array([len(feature_names), len(cells)])}
     if assay_obj.assay_orig:
         record["assay_orig"] = str(assay_obj.assay_orig)
     if assay_obj.misc:
@@ -292,8 +293,16 @@ def as_anndata(
             )
         if plain is not None:
             record["assay_misc"] = plain
+        sizes = _sct_sizes(assay_obj.misc.get("SCTModel.list"), feature_names, cells)
+        if sizes is not None:
+            record["sct_models"] = sizes
     if x_layer is not None:
         record["x_layer"] = x_layer
+        record["x_check"] = _x_check(X, feature_names, cells)
+        same = [name for name, mat in full.items()
+                if name != x_layer and _same_matrix(X, mat)]
+        if same:
+            record["x_same_as"] = _text(same)
         record["layers"] = _text(full)
     for name, value in (("reductions", reduction_entries), ("graphs", graph_entries)):
         if value:
@@ -368,7 +377,8 @@ def from_anndata(
     ``assay`` names the assay. Left out, it is the name ``as_anndata`` wrote, or
     ``"RNA"`` for a file from elsewhere.
 
-    ``X`` is the layer ``as_anndata`` took it from. In a file from elsewhere it is
+    ``X`` is the layer ``as_anndata`` took it from. If it has changed since, it is the
+    layer it now equals, or one called ``X``, with a warning. In a file from elsewhere it is
     ``counts``, unless ``layers`` has a different ``counts``, Scanpy's usual place
     for the raw counts. Then ``X`` becomes ``data``, or ``X`` when there is a
     ``data`` layer too. The assay is always an ``Assay5``.
@@ -447,7 +457,7 @@ def from_anndata(
     if adata.X is not None or not layers:
         X_t = (_features_by_cells(adata.X) if adata.X is not None
                else sp.csc_matrix((len(features), len(cells))))
-        x_layer = _layer_of_x(X_t, layers, _one(record, "x_layer"))
+        x_layer = _layer_of_x(X_t, layers, record, features, cells)
         layers = {x_layer: X_t, **{k: v for k, v in layers.items() if k != x_layer}}
     order = ["scale.data" if name == "scale_data" else name for name in _names(record, "layers")]
     layers = {name: layers[name]
@@ -464,7 +474,7 @@ def from_anndata(
         cell_names=cells,
         meta_data=meta_data_var,
         assay_orig=_one(record, "assay_orig"),
-        misc=_read_assay_misc(record, cells),
+        misc=_read_assay_misc(record, features, cells),
         key=written_key or f"{assay.lower()}_",
         default=list(layers).index(x_layer),
     )
@@ -616,23 +626,150 @@ def _one(entry: Mapping, field: str, kind: type = str):
     return None
 
 
-def _read_assay_misc(record: Mapping, cells: list[str]) -> dict:
+#: What reading an entry that is not as `as_anndata` writes it can raise. JSON or dicts
+#: nested deeper than Python follows raise a RecursionError, caught beside these.
+_NOT_AS_WRITTEN = (KeyError, TypeError, ValueError, AttributeError)
+
+
+def _read_assay_misc(record: Mapping, features: list[str], cells: list[str]) -> dict:
+    """The assay's ``misc``, without the entries that cannot be read."""
+    from ..assay5 import DROPPED_SCT_MODELS
+
+    misc: dict = {}
+    held: dict = {}
+    if record.get("assay_misc") is not None:
+        try:
+            held = plain_entries(record["assay_misc"])
+        except _NOT_AS_WRITTEN:
+            _unreadable('uns["truecell"]["assay_misc"]')
+    models, dropped = _read_sct_models(held.get("SCTModel.list"), record, features, cells)
+    for name, value in held.items():
+        if name == "SCTModel.list":
+            if models:
+                misc[name] = models
+            continue
+        try:
+            misc[name] = from_plain(value)
+        except (*_NOT_AS_WRITTEN, RecursionError):
+            _unreadable(f'{name!r} of uns["truecell"]["assay_misc"]')
+    if dropped:
+        # Kept in the assay, so that what needs every model stops instead of going on
+        # with the ones left.
+        before = misc.get(DROPPED_SCT_MODELS)
+        misc[DROPPED_SCT_MODELS] = {**(before if isinstance(before, dict) else {}), **dropped}
+        warnings.warn(
+            "from_anndata dropped "
+            + "; ".join(f"SCT model {name!r}: {why}" for name, why in dropped.items())
+            + ". prep_sct_find_markers stops on this assay until sctransform() has been "
+              "run again.",
+            stacklevel=3,
+        )
+    return misc
+
+
+_SCT_TABLES = {"feature_attributes": ("theta", "(Intercept)", "log_umi"),
+               "cell_attributes": ("umi", "log_umi")}
+
+
+def _sct_sizes(models, features: list[str], cells: list[str]) -> pd.DataFrame | None:
+    """Per SCT model, the rows of its two tables and how many of those name a gene or a
+    cell the assay lacks (a subset by gene leaves the genes in the model)."""
+    if not isinstance(models, Mapping) or not models:
+        return None
+    known = {"feature_attributes": set(features), "cell_attributes": set(cells)}
+    sizes: dict = {f"{field}_{what}": [] for field in _SCT_TABLES for what in ("rows", "unknown")}
+    for model in models.values():
+        for field in _SCT_TABLES:
+            table = model.get(field) if isinstance(model, Mapping) else None
+            names = list(table.index) if isinstance(table, pd.DataFrame) else []
+            sizes[f"{field}_rows"].append(len(names))
+            sizes[f"{field}_unknown"].append(sum(n not in known[field] for n in names))
+    return pd.DataFrame(sizes, index=[str(name) for name in models])
+
+
+def _read_sct_models(held, record: Mapping, features: list[str],
+                     cells: list[str]) -> tuple[dict, dict]:
+    """The SCT models that are as they were written, and why each other one is not."""
     from ..assay5 import _subset_sct_models
 
-    held = record.get("assay_misc")
-    if held is None:
-        return {}
+    sizes = record.get("sct_models")
+    if sizes is None and held is None:
+        return {}, {}
+    columns = [f"{field}_{what}" for field in _SCT_TABLES for what in ("rows", "unknown")]
+    if not (isinstance(sizes, pd.DataFrame) and sizes.index.is_unique
+            and all(c in sizes and sizes[c].dtype.kind in "iu" for c in columns)):
+        _unreadable('uns["truecell"]["sct_models"]')
+        sizes = pd.DataFrame(columns=columns)
     try:
-        misc = dict(from_plain(held))
-        if "SCTModel.list" in misc:
-            # Cells taken out of the AnnData, or renamed there, leave their model too.
-            models = _subset_sct_models(misc.pop("SCTModel.list"), set(cells))
-            if models:
-                misc["SCTModel.list"] = models
-    except (KeyError, TypeError, ValueError, AttributeError):
-        _unreadable('uns["truecell"]["assay_misc"]')
-        return {}
-    return misc
+        stored = plain_entries(held) if held is not None else {}
+    except _NOT_AS_WRITTEN:
+        stored = {}
+    shape = _shape(record)
+    known = {"feature_attributes": set(features), "cell_attributes": set(cells)}
+    # Genes and cells taken out of the AnnData since are still in its models.
+    gone = {field: max(0, was - len(now)) for (field, now), was
+            in zip(known.items(), shape or (0, 0), strict=True)}
+
+    models: dict = {}
+    dropped: dict = {}
+    for name in dict.fromkeys([*map(str, sizes.index), *stored]):
+        if name not in stored:
+            dropped[name] = "it is not in the file"
+            continue
+        if name not in sizes.index:
+            dropped[name] = "the file has no record of its size"
+            continue
+        try:
+            model = from_plain(stored[name])
+        except (*_NOT_AS_WRITTEN, RecursionError):
+            dropped[name] = "it is not as as_anndata writes it"
+            continue
+        fault = _sct_model_fault(model, sizes.loc[name], known, gone)
+        if fault is None:
+            models[name] = model
+        else:
+            dropped[name] = fault
+    return _subset_sct_models(models, known["cell_attributes"]), dropped
+
+
+def _sct_model_fault(model, size, known: dict, gone: dict) -> str | None:
+    """What is wrong with an SCT model read from a file, or ``None``."""
+    if not isinstance(model, dict):
+        return "it is not a dict"
+    missing = [f for f in (*_SCT_TABLES, "median_umi", "umi_assay") if f not in model]
+    if missing:
+        return f"it has no {', '.join(missing)}"
+    for field, columns in _SCT_TABLES.items():
+        table = model[field]
+        if not isinstance(table, pd.DataFrame):
+            return f"its {field} is not a table"
+        missing = [c for c in columns if c not in table]
+        if missing:
+            return f"its {field} has no column {', '.join(missing)}"
+        text = [c for c in columns if table[c].dtype.kind not in "iuf"]
+        if text:
+            return f"{', '.join(text)} of its {field} does not hold numbers"
+        if len(table) != size[f"{field}_rows"] or not len(table):
+            return f"its {field} has {len(table)} rows and had {size[f'{field}_rows']}"
+        if not table.index.is_unique:
+            return f"its {field} names a row twice"
+        unknown = sum(name not in known[field] for name in table.index)
+        if unknown > size[f"{field}_unknown"] + gone[field]:
+            return f"{unknown} of the {len(table)} names in its {field} are not in the AnnData"
+    # A gene sctransform could not fit has no theta or coefficients, but some gene has.
+    genes, depths = model["feature_attributes"], model["cell_attributes"]
+    fitted = genes["theta"].notna() & np.isfinite(genes["(Intercept)"]) & np.isfinite(genes["log_umi"])
+    if not fitted.any():
+        return "no gene in its feature_attributes has a fit"
+    if not (np.isfinite(depths[["umi", "log_umi"]]).all(axis=None) and (depths["umi"] >= 0).all()):
+        return "its cell_attributes has a cell without a depth"
+    median = model["median_umi"]
+    if (isinstance(median, bool) or not isinstance(median, (int, float))
+            or not np.isfinite(median) or median <= 0):
+        return f"its median_umi is {median!r}"
+    if not isinstance(model["umi_assay"], str) or not model["umi_assay"]:
+        return f"its umi_assay is {model['umi_assay']!r}"
+    return None
 
 
 def _read_commands(record: Mapping) -> list:
@@ -832,13 +969,111 @@ def _features_by_cells(mat):
     return mat.T.tocsc() if sp.issparse(mat) else np.asarray(mat).T
 
 
-def _layer_of_x(X, layers: Mapping, recorded) -> str:
-    """The layer ``X`` is. ``layers`` are the others, already features × cells."""
-    if recorded is not None and recorded not in layers:
+def _layer_of_x(X, layers: Mapping, record: Mapping, features: list[str],
+                cells: list[str]) -> str:
+    """The layer ``X`` is. ``layers`` are the others, already features × cells.
+
+    ``X`` is the layer it was written as unless something says otherwise: it is one of
+    the other layers now, and was not when written, or its values have changed. Scanpy
+    works on ``X``, so ``adata.X = adata.layers["data"]`` is common. A layer lost with a
+    warning can be made again; one under another's name goes unnoticed.
+    """
+    unnamed = "X"
+    while unnamed in layers:
+        unnamed += "_"
+    recorded = _one(record, "x_layer")
+    if recorded is None or recorded in layers:
+        if "counts" not in layers or _same_matrix(X, layers["counts"]):
+            return "counts"
+        return "data" if "data" not in layers or _same_matrix(X, layers["data"]) else unnamed
+
+    same = [name for name, mat in layers.items() if _same_matrix(X, mat)]
+    if set(same) <= set(_names(record, "x_same_as")) and _is_x(X, record, features, cells):
         return recorded
-    if "counts" not in layers or _same_matrix(X, layers["counts"]):
-        return "counts"
-    return "data" if "data" not in layers or _same_matrix(X, layers["data"]) else "X"
+    if same:
+        found, name = f"it holds the {same[0]!r} layer now", same[0]
+    else:
+        found, name = "its values are not the ones written", unnamed
+    warnings.warn(
+        f"X was the {recorded!r} layer when as_anndata wrote it, but {found}. It comes back "
+        f"as {name!r}, and the assay has no {recorded!r} layer. To keep that layer, copy X "
+        f"to adata.layers[{recorded!r}] before changing X.",
+        stacklevel=3,
+    )
+    return name
+
+
+#: How many entries of ``X`` `as_anndata` writes down for `from_anndata` to look up.
+_X_SAMPLE = 2000
+
+
+def _x_check(X, features: list[str], cells: list[str]) -> dict:
+    """What `_is_x` needs to tell whether ``X`` has changed: its sum, its number of
+    nonzeros, whether it holds whole numbers only, and some entries by name, which can
+    still be looked up after genes or cells were taken out."""
+    rng = np.random.default_rng(0)
+    if sp.issparse(X):
+        X = X.tocsc()
+        at = np.unique(rng.integers(0, X.nnz, _X_SAMPLE)) if X.nnz else np.arange(0)
+        rows, cols = X.indices[at], np.searchsorted(X.indptr, at, side="right") - 1
+    else:
+        X = np.asarray(X)
+        at = np.unique(rng.integers(0, X.size, 10 * _X_SAMPLE)) if X.size else np.arange(0)
+        rows, cols = np.unravel_index(at, X.shape)
+    values = _looked_up(X, rows, cols)
+    kept = np.flatnonzero(values)
+    kept = np.sort(rng.permutation(kept)[:_X_SAMPLE])
+    total, nonzeros, whole = _summary(X)
+    return {"sum": total, "nonzeros": nonzeros, "whole": whole, "values": values[kept],
+            "features": _text(features[i] for i in rows[kept]),
+            "cells": _text(cells[i] for i in cols[kept])}
+
+
+def _is_x(X, record: Mapping, features: list[str], cells: list[str]) -> bool:
+    """Whether ``X`` holds what `_x_check` saw, whole or without some genes or cells."""
+    check, shape = record.get("x_check"), _shape(record)
+    if not isinstance(check, Mapping) or shape is None:
+        return False
+    try:
+        total, nonzeros, whole = float(check["sum"]), int(check["nonzeros"]), bool(check["whole"])
+        values = np.atleast_1d(check["values"]).astype(float)
+        row, col = ({name: i for i, name in enumerate(names)} for names in (features, cells))
+        at = [(row[f], col[c], v) for f, c, v in zip(
+            _names(check, "features"), _names(check, "cells"), values, strict=True)
+            if f in row and c in col]
+    except _NOT_AS_WRITTEN:
+        return False
+    if at:
+        rows, cols, wanted = (np.array(part) for part in zip(*at))
+        # Nearly equal, for an X stored in single precision since.
+        if not np.allclose(_looked_up(X, rows, cols), wanted, rtol=1e-5, atol=0, equal_nan=True):
+            return False
+    now = _summary(X)
+    if whole and not now[2]:
+        return False
+    if X.shape == shape:
+        return now[1] == nonzeros and bool(np.isclose(now[0], total, rtol=1e-6, equal_nan=True))
+    return whole or bool(at)
+
+
+def _looked_up(X, rows, cols) -> np.ndarray:
+    if not len(rows):
+        return np.zeros(0)
+    return np.asarray(X[rows, cols], dtype=float).ravel()
+
+
+def _summary(X) -> tuple[float, int, bool]:
+    """The sum, the number of nonzeros, and whether every value could be a count."""
+    values = X.data if sp.issparse(X) else np.asarray(X)
+    whole = values.dtype.kind in "bu" or bool(
+        (values >= 0).all() and (values == np.floor(values)).all())
+    return float(values.sum(dtype=float)), int(np.count_nonzero(values)), whole
+
+
+def _shape(record: Mapping) -> tuple[int, int] | None:
+    """How many features and cells the AnnData was written with."""
+    held = np.atleast_1d(record.get("shape", ()))
+    return (int(held[0]), int(held[1])) if held.shape == (2,) and held.dtype.kind in "iu" else None
 
 
 def _same_matrix(a, b) -> bool:
@@ -846,6 +1081,8 @@ def _same_matrix(a, b) -> bool:
         return False
     if sp.issparse(a) and sp.issparse(b):
         return a.nnz == b.nnz and (a != b).nnz == 0
+    if len({np.count_nonzero(m.data if sp.issparse(m) else m) for m in (a, b)}) > 1:
+        return False                     # without making a sparse layer dense
     a, b = (m.toarray() if sp.issparse(m) else np.asarray(m) for m in (a, b))
     return bool(np.array_equal(a, b))
 
@@ -879,7 +1116,7 @@ def _command_from(text: str):
             name=held["name"], time_stamp=datetime.fromisoformat(held["time_stamp"]),
             assay_used=held.get("assay_used"), call_string=str(held.get("call_string", "")),
             params=params, key=held.get("key"))
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (*_NOT_AS_WRITTEN, RecursionError):
         return None
 
 

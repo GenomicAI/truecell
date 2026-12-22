@@ -323,6 +323,90 @@ def test_the_total_variance_gives_scanpy_its_variance_ratio(trip):
 
 
 # ---------------------------------------------------------------------------
+# X changed since, and what it is then called
+# ---------------------------------------------------------------------------
+
+def _change_x(to):
+    def change(adata):
+        adata.X = to(adata)
+        return adata
+    return change
+
+
+@pytest.mark.parametrize("use_v5, was, now", [(True, "counts", "data"), (False, "data", "counts")])
+def test_x_that_is_another_layer_now_is_that_layer(trip, use_v5, was, now):
+    """``adata.X = adata.layers["data"]`` came back as the counts."""
+    obj = _standard(use_v5)
+    with pytest.warns(UserWarning, match=f"X was the '{was}' layer .* holds the '{now}' layer now"):
+        back = trip(obj, _change_x(lambda a: a.layers[now].copy())).get_assay()
+    assert list(back.layers) == [now] and back.default_layer == now
+    want = getattr(obj.get_assay(), "layers", None)
+    want = want[now] if want is not None else getattr(obj.get_assay(), now)
+    np.testing.assert_array_equal(_dense(back.layers[now]), _dense(want))
+
+
+def _log1p(adata):
+    return np.log1p(_dense(adata.X))
+
+
+def _scaled(adata):
+    values = _dense(adata.X)
+    return (values - values.mean(axis=0)) / values.std(axis=0)
+
+
+@pytest.mark.parametrize("cut", [False, True])
+@pytest.mark.parametrize("to", [_log1p, _scaled])
+@pytest.mark.parametrize("use_v5, was, other", [(True, "counts", "data"), (False, "data", "counts")])
+def test_x_with_other_values_has_no_layers_name(trip, use_v5, was, other, to, cut):
+    def change(adata):
+        if cut:
+            adata = adata[CELLS[5:25], GENES[::2]].copy()
+        return _change_x(to)(adata)
+
+    with pytest.warns(UserWarning, match=f"X was the '{was}' layer .* not the ones written"):
+        back = trip(_standard(use_v5), change).get_assay()
+    assert set(back.layers) == {"X", other}
+
+
+def test_one_changed_gene_is_seen(trip):
+    def change(adata):
+        adata.X = _dense(adata.X)
+        adata.X[:, 3] = 0
+        return adata
+
+    with pytest.warns(UserWarning, match="not the ones written"):
+        assert "counts" not in trip(_standard(), change).get_assay().layers
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("change", [
+    lambda a: a[CELLS[25:5:-1], GENES[::2]].copy(),
+    lambda a: a[:, GENES[:3]].copy(),
+    _change_x(lambda a: a.X.astype(np.float32)),
+    _change_x(lambda a: _dense(a.X)),
+])
+def test_x_cut_or_stored_another_way_keeps_its_name(trip, use_v5, change):
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="X was the")
+        back = trip(_standard(use_v5), change).get_assay()
+    assert set(back.layers) == {"counts", "data"}
+
+
+def test_x_kept_as_a_layer_before_it_changed(trip):
+    """What the warning advises."""
+    def change(adata):
+        adata.layers["counts"] = adata.X.copy()
+        return _change_x(lambda a: a.layers["data"].copy())(adata)
+
+    obj = _standard()
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="X was the")
+        back = trip(obj, change).get_assay()
+    for name in ("counts", "data"):
+        np.testing.assert_array_equal(_dense(back.layers[name]), _dense(obj.get_assay().layers[name]))
+
+
+# ---------------------------------------------------------------------------
 # An assay's misc: the SCT models
 # ---------------------------------------------------------------------------
 
@@ -401,6 +485,97 @@ def test_cells_taken_out_leave_their_sct_model(trip, sct_objects):
     assert renamed.assays["SCT"].misc.keys() == {"SCTModel.list"}
 
 
+def _entry(held, name):
+    """Where `to_plain` put one entry of a dict."""
+    return held["values"], str([str(k) for k in np.atleast_1d(held["keys"])].index(name))
+
+
+def _spoil_model(field, to):
+    """Puts ``to(old)`` in place of one field of the merge's second model; drops it if None."""
+    def change(adata):
+        values, at = _entry(adata.uns["truecell"]["assay_misc"], "SCTModel.list")
+        model = values[at]["values"][_entry(values[at], "model1.1")[1]]
+        inside, at = _entry(model, field)
+        new = to(inside[at])
+        if new is not None:
+            inside[at] = new
+            return adata
+        kept = [k for k in model["keys"] if k != field]
+        model["values"] = {str(i): inside[_entry(model, k)[1]] for i, k in enumerate(kept)}
+        model["keys"] = np.array(kept, dtype=object)
+        return adata
+    return change
+
+
+def _twice(table):
+    return table.set_axis([table.index[1], *table.index[1:]])
+
+
+@pytest.mark.parametrize("field, to, why", [
+    ("median_umi", lambda m: None, "it has no median_umi"),
+    ("feature_attributes", lambda t: None, "it has no feature_attributes"),
+    ("feature_attributes", lambda t: t.drop(columns="theta"), "has no column theta"),
+    ("cell_attributes", lambda t: t.drop(columns="umi"), "has no column umi"),
+    ("feature_attributes", lambda t: t.assign(theta="a"), "theta of its .* not hold numbers"),
+    ("feature_attributes", lambda t: t.assign(theta=np.nan), "no gene .* has a fit"),
+    ("cell_attributes", lambda t: t.assign(umi=np.nan), "a cell without a depth"),
+    ("cell_attributes", lambda t: t.iloc[:50], "has 50 rows and had 90"),
+    ("feature_attributes", _twice, "names a row twice"),
+    ("feature_attributes", lambda t: t.set_axis([f"n{i}" for i in range(len(t))]), "80 of the 80 names"),
+    ("cell_attributes", lambda t: t.set_axis([f"n{i}" for i in range(len(t))]), "90 of the 90 names"),
+    ("cell_attributes", lambda t: np.arange(3), "is not a table"),
+    ("median_umi", lambda m: "many", "median_umi is 'many'"),
+    ("umi_assay", lambda m: 3, "umi_assay is 3"),
+])
+def test_an_sct_model_that_is_not_whole_is_dropped_by_name(trip, sct_objects, field, to, why):
+    """With one of two models gone, the re-correction said "only one model" and stopped."""
+    merged = sct_objects[0].merge([sct_objects[1]])
+    with pytest.warns(UserWarning, match=f"dropped SCT model 'model1.1': .*{why}"):
+        back = trip(merged, _spoil_model(field, to))
+    assert list(back.assays["SCT"].misc["SCTModel.list"]) == ["model1"]
+    back.assays["RNA"] = merged.assays["RNA"]
+    for obj in (back, back.subset(cells=back.cell_names()[:120])):
+        with pytest.raises(KeyError, match="'model1.1'"):
+            truecell.prep_sct_find_markers(obj, verbose=False)
+        obj.idents = pd.Categorical(obj.meta_data["group"])
+        with pytest.raises(ValueError, match="lost 'model1.1'"):
+            truecell.find_markers(obj, "a", "b", assay="SCT")
+
+
+def _no_models(adata):
+    adata.uns["truecell"]["assay_misc"] = np.arange(3)
+    return adata
+
+
+def _another_list(adata):
+    values, at = _entry(adata.uns["truecell"]["assay_misc"], "SCTModel.list")
+    values[at] = np.arange(3)
+    return adata
+
+
+@pytest.mark.parametrize("change", [_no_models, _another_list])
+def test_an_sct_assay_without_any_of_its_models_is_still_one(trip, sct_objects, change):
+    x, y = sct_objects
+    with pytest.warns(UserWarning, match="dropped SCT model 'model1': it is not in the file"):
+        back = trip(x, change)
+    assert "SCTModel.list" not in back.assays["SCT"].misc
+    with pytest.raises(ValueError, match="is an SCTransform assay"):
+        truecell.find_transfer_anchors(back, trip(y))
+    for merged in (back.merge([trip(y)]), trip(y).merge([back]), trip(back)):
+        with pytest.raises(KeyError, match="'model1': it is not in the file"):
+            truecell.prep_sct_find_markers(merged, verbose=False)
+
+
+def test_genes_taken_out_leave_the_sct_models(trip, sct_objects):
+    merged = sct_objects[0].merge([sct_objects[1]])
+    want = merged.assays["SCT"].misc["SCTModel.list"]
+    genes = merged.assays["SCT"].features()[::2]
+    _same_models(trip(merged, lambda a: a[:, genes].copy()).assays["SCT"].misc["SCTModel.list"], want)
+    cut = merged.subset(features=genes)
+    _same_models(trip(cut).assays["SCT"].misc["SCTModel.list"],
+                 cut.assays["SCT"].misc["SCTModel.list"])
+
+
 def test_an_assay_s_plain_misc_comes_back_and_the_rest_is_named(trip):
     obj = _standard()
     kept = {"z/first": [1, "two", None, 2.5], "a": {"nested": (True, np.arange(3))}, "empty": {},
@@ -436,6 +611,31 @@ def test_a_command_that_cannot_be_read_is_left_out(trip):
         back = trip(obj, spoil)
     keys = [c.key for c in obj.commands]
     assert [c.key for c in back.commands] == [keys[0], *keys[3:]]
+
+
+def test_a_command_nested_too_deep_is_left_out(trip):
+    def spoil(adata):
+        log = list(adata.uns["truecell"]["commands"])
+        log[0] = '{"name": ' + "[" * 200_000 + "]" * 200_000 + "}"
+        adata.uns["truecell"]["commands"] = np.array(log, dtype=object)
+        return adata
+
+    obj = _standard()
+    with pytest.warns(UserWarning, match="left out 1 of the command log's"):
+        back = trip(obj, spoil)
+    assert [c.key for c in back.commands] == [c.key for c in obj.commands][1:]
+
+
+def test_one_bad_entry_of_the_misc_leaves_the_others(trip):
+    def spoil(adata):
+        values, at = _entry(adata.uns["truecell"]["assay_misc"], "bad")
+        values[at] = {"type": "dict", "values": {"0": 1}}
+        return adata
+
+    obj = _standard()
+    obj.get_assay().misc = {"bad": {"x": 1}, "good": 2}
+    with pytest.warns(UserWarning, match="left out 'bad' of"):
+        assert trip(obj, spoil).get_assay().misc == {"good": 2}
 
 
 def test_entries_of_another_kind_are_left_out(trip):
