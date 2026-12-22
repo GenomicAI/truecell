@@ -81,8 +81,10 @@ Everything caches to `~/.truecell_data/` (~770 MB for the full set).
 ```python
 from truecell.compat.anndata import as_anndata, from_anndata
 as_anndata(seurat, assay=None, spatial_key="spatial", fov_key="fov")
-from_anndata(adata, assay="RNA", spatial_key="spatial", fov_key="fov",
-             image_resolution="lowres") -> Truecell
+from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov",
+             image_resolution="lowres", names_field=1, names_delim="_") -> Truecell
+#   identities from obs["ident"] (as_anndata writes it), else from the cell names
+#   assay=None: the name as_anndata wrote, else "RNA"
 ```
 
 Space goes both ways in Scanpy's layout: `obsm["spatial"]` (x, y per cell),
@@ -137,14 +139,16 @@ sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000
 run_pca(seurat, n_pcs=50, features=None, assay=None, reduction_name="pca",
         reduction_key="PC_", seed=42, layer="scale.data") -> None
 run_ica(seurat, nics=50, features=None, assay=None, reduction_name="ica",
-        reduction_key="IC_", seed=42, layer="scale.data", max_iter=200) -> None
+        reduction_key="IC_", seed=42, layer="scale.data", max_iter=100,
+        tol=1e-6, rev_ica=False) -> None   # FastICA run as RunICA's; nics > features raises
 run_spca(seurat, graph, npcs=50, features=None, assay=None, reduction_name="spca",
          reduction_key="SPC_", seed=42, layer="scale.data") -> None     # graph is required
 run_tsne(seurat, dims=range(5), reduction="pca", n_components=2, perplexity=30.0,
          reduction_name="tsne", reduction_key="tSNE_", seed=42, assay=None) -> None
 run_umap(seurat, dims=None, reduction="pca", graph=None, n_components=2,
          n_neighbors=30, min_dist=0.3, metric="cosine", reduction_name="umap",
-         reduction_key=None, seed=42, assay=None) -> None    # key None: "umap" -> "umap_"
+         reduction_key=None, seed=42, assay=None, n_epochs=None) -> None
+                                     # key None: "umap" -> "umap_"; graph mode: 200 epochs
 glm_pca(seurat, n_components=10, features=None, assay=None, reduction_name="glmpca",
         reduction_key="GLMPC_", family="poisson", layer="counts", max_iter=100,
         tol=1e-4, penalty=1.0, learning_rate=0.1, theta=100.0, optimize_theta=True,
@@ -168,7 +172,7 @@ find_neighbors(seurat, dims=range(10), k_param=20, assay=None, reduction="pca",
 ```
 
 `return_neighbor=True` stores the raw KNN (indices + distances) as a `Neighbor`
-in `seurat.neighbors["<assay>.nn"]` and builds **no** graphs — Seurat's
+in `seurat.neighbors["<assay>.nn"]` (the reduction's assay) and builds **no** graphs — Seurat's
 `return.neighbor`. Note the dot: `RNA.nn` for the Neighbor, `RNA_nn`/`RNA_snn`
 for the graphs. Indices are 0-based where R's `Indices()` are 1-based.
 
@@ -182,8 +186,12 @@ find_multi_modal_neighbors(seurat, reduction_list=("pca", "apca"), dims_list=Non
                            sd_scale=1.0, cross_constant=None, smooth=False, seed=42) -> None
 ```
 
-- `find_neighbors` writes `graphs["{assay}_nn"]` and `graphs["{assay}_snn"]`.
-- `find_clusters` reads `{assay}_snn` unless `graph_name=` is given, and writes
+- `find_neighbors` writes `graphs["{assay}_nn"]` and `graphs["{assay}_snn"]`,
+  `{assay}` being the assay the reduction was made from, as in Seurat: a protein
+  PCA (`apca`, run on `ADT`) gives `ADT_nn` / `ADT_snn` whatever assay is active.
+  `assay=` is not used then (it warns if it differs).
+- `find_clusters` reads `{active assay}_snn` unless `graph_name=` is given (so
+  `graph_name="ADT_snn"` after neighbours on `apca`, as in Seurat), and writes
   `meta_data["seurat_clusters"]` plus the active identity.
 - `algorithm`: **1** = Louvain (default), **2** = Louvain with multilevel
   refinement, **3** = smart local moving, **4** = Leiden. For 1–3,
@@ -245,10 +253,12 @@ integrate_embeddings(anchors, reduction, new_reduction="integrated_dr",
 find_transfer_anchors(reference, query, anchor_features=None, reduction="pcaproject",
                       dims=30, k_anchor=5, k_filter=None, k_score=30, layer=None,
                       seed=42, scale=True, l2_norm=True,
-                      max_features=200) -> TransferAnchors
+                      max_features=200, normalization_method="LogNormalize",
+                      reference_reduction=None,
+                      recompute_residuals=True) -> TransferAnchors
 transfer_data(anchors, refdata, k_weight=50, sd_weight=1.0,
               refdata_features=None, l2_norm=False) -> pd.DataFrame
-map_query(anchors, refdata=None, reference_reduction="pca", reduction_model="umap",
+map_query(anchors, refdata=None, reference_reduction=None, reduction_model="umap",
           reduction_name="ref.umap", reduction_key="refUMAP_", k_weight=50,
           sd_weight=1.0, refdata_features=None, layer=None, new_reduction_name=None,
           projectumap_args=None)
@@ -304,15 +314,15 @@ mixscape_lda(seurat, labels="gene", nt_class="NT", assay="PRTB", de_assay="RNA",
 ## Spatial → `truecell-spatial`
 
 ```python
-load_xenium(path, assay="Xenium", fov="fov", fov_column=None, project="Xenium",
-            keep_controls=False)
-load_visium(path, assay="Spatial", project="Visium", image=True,
+load_xenium(path, assay="Xenium", fov="fov", fov_column=None,
+            project="SeuratProject", keep_controls=False)
+load_visium(path, assay="Spatial", project="SeuratProject", image=True,
             image_resolution="lowres", filter_by_tissue=True, slice_name="slice1",
             filename="filtered_feature_bc_matrix.h5")
 load_cosmx(path, expr_file=None, meta_file=None, assay="Nanostring", fov="fov",
-           fov_column=None, project="CosMx")
+           fov_column=None, project="SeuratProject")
 load_merscope(path, expr_file=None, meta_file=None, assay="Vizgen", fov="fov",
-              fov_column=None, project="MERSCOPE", keep_controls=False)
+              fov_column=None, project="SeuratProject", keep_controls=False)
 
 create_centroids(coords, nsides=0, radius=None, theta=None, assay="", key="centroids_")
 create_segmentation(coords, assay="", key="segmentation_")

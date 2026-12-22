@@ -626,34 +626,58 @@ _ON_ROWS = {
 }
 
 
-@pytest.mark.parametrize("function", list(_ON_ROWS))
-def test_what_reads_a_reduction_by_position_stops_and_runs_on_its_cells(function):
-    """They name what they make with the object's cells: the 80-cell PCA stops them.
+#: Seurat 6.0.1 runs FindNeighbors and RunUMAP on a reduction's cells, and so
+#: does Harmony's RunHarmony; RunTSNE stops ("subscript out of bounds"), and
+#: FindMultiModalNeighbors and the plots need every cell (#291).
+_ON_ITS_CELLS = ("find_neighbors", "run_umap", "run_harmony")
 
-    Seurat would run them on the 80 cells. Cut down to those cells, they run.
-    """
+
+@pytest.mark.parametrize("function", list(_ON_ROWS))
+def test_a_reduction_over_some_cells_runs_on_them_or_stops(function):
+    """On the 80-cell PCA they run on its 80 cells, as on an object cut down to them."""
     if function == "run_harmony":
         pytest.importorskip("harmonypy")
     obj = _with_pca("second")
-    with pytest.raises(ValueError, match=rf"{function} reads reduction 'pca' in the object's "
-                                         r"cell order, but it holds 80 of the object's 105"):
-        _ON_ROWS[function](obj)
+    obj.meta_data["orig.ident"] = ["a" if i % 2 else "b" for i in range(105)]
     cut = obj.subset(cells=obj.reductions["pca"].cells())
-    cut.meta_data["orig.ident"] = ["a" if i % 2 else "b" for i in range(80)]
-    result = _ON_ROWS[function](cut)
-    if hasattr(result, "savefig"):
-        import matplotlib.pyplot as plt
-        plt.close(result)
+    if function not in _ON_ITS_CELLS:
+        with pytest.raises(ValueError, match=rf"{function} needs a reduction over every "
+                                             r"cell, but 'pca' holds 80 of the object's 105"):
+            _ON_ROWS[function](obj)
+        result = _ON_ROWS[function](cut)          # cut down to those cells, it runs
+        if hasattr(result, "savefig"):
+            import matplotlib.pyplot as plt
+            plt.close(result)
+        return
+    _ON_ROWS[function](obj)
+    _ON_ROWS[function](cut)
+    if function == "find_neighbors":
+        for name in ("ADT_nn", "ADT_snn") if "ADT_snn" in obj.graphs else ("RNA_nn", "RNA_snn"):
+            assert obj.graphs[name].cells() == cut.graphs[name].cells() == cut.cell_names()
+            np.testing.assert_array_equal(obj.graphs[name].toarray(), cut.graphs[name].toarray())
+    elif function == "run_umap":
+        # umap-learn's layout differs run to run here, so only its cells compare.
+        assert obj.reductions["umap"].cells() == cut.reductions["umap"].cells()
+        assert obj.reductions["umap"].cell_embeddings.shape == (80, 2)
+    else:
+        assert obj.reductions["harmony"].cells() == cut.reductions["harmony"].cells()
+        np.testing.assert_allclose(obj.reductions["harmony"].cell_embeddings,
+                                   cut.reductions["harmony"].cell_embeddings)
 
 
-def test_a_reduction_in_another_order_stops_them_too():
-    """The same cells reversed: each cell would get another cell's neighbours (#291)."""
+def test_a_reduction_in_another_order_is_read_by_cell_name():
+    """The same cells reversed give each cell its own neighbours, as in Seurat (#291)."""
     obj = _with_pca("alone")
+    tc.find_neighbors(obj, dims=range(3), k_param=10)
+    want = {k: obj.graphs[k].toarray() for k in obj.graphs}
     pca = obj.reductions["pca"]
     obj.reductions["pca"] = tc.DimReduc(cell_embeddings=pca.cell_embeddings[::-1],
-                                        cell_names=pca.cells()[::-1], key="PC_")
-    with pytest.raises(ValueError, match="holds the object's cells in another order"):
-        tc.find_neighbors(obj, dims=range(3), k_param=10)
+                                        cell_names=pca.cells()[::-1], key="PC_",
+                                        assay_used=pca.assay_used)
+    obj.graphs.clear()
+    tc.find_neighbors(obj, dims=range(3), k_param=10)
+    for k, matrix in want.items():
+        np.testing.assert_array_equal(obj.graphs[k].toarray(), matrix)
 
 
 @pytest.mark.parametrize("order", ["first", "second"])

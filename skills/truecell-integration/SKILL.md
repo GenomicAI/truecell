@@ -63,10 +63,14 @@ Needs `pip install truecell[integration]` (harmonypy).
 | `rpca` | Large datasets, or batches with limited cell-type overlap. Conservative. |
 
 On the ifnb IFN-β benchmark Harmony and CCA reach batch mixing **0.991** and
-**0.992**, and RPCA **0.914**, each within 0.003 of Seurat's own. RPCA's lower
+**0.992**, and RPCA **0.915**, each within 0.003 of Seurat's own. RPCA's lower
 figure is Seurat's too: on RPCA's graph, Seurat's clustering splits CD14
 monocytes along the batch, and `find_clusters` returns that partition. Method
 choice is about the data's shape, not about accuracy here.
+
+With `cca` and `rpca` every batch is corrected onto the largest one. For two
+batches that is Seurat's rule. For three or more, Seurat's default merges along
+a guide tree instead; give Seurat the largest batch as `reference` to compare.
 
 ## Integration — the v4 anchor path
 
@@ -90,13 +94,29 @@ dr = truecell.integrate_embeddings(anchors, reduction=obj.reductions["pca"],
 `find_integration_anchors` scales each object on the anchor features itself
 (`scale=True`, as Seurat), without changing the objects, so objects that
 scaled only their own variable features go in as they are. With
-`scale=False` it uses `scale.data` as it is: each pair on the anchor features
-both of its objects scaled, as Seurat does, with a warning that names the
-others. `scale=True` refuses SCTransform objects: Seurat integrates them
+`scale=False` it uses `scale.data` as it is: with `"cca"`, each pair on the
+anchor features both of its objects scaled, as Seurat does, with a warning that
+names the others. `scale=True` refuses SCTransform objects: Seurat integrates them
 with `normalization.method = "SCT"` (`PrepSCTIntegration`, anchors on the
 residuals), which truecell does not offer, and `scale=False` is not that
 route. `dims=30` here is a **count**, not a
 0-based range — one of the few places in the API where that is true.
+
+`reduction="rpca"` reads each object's own `pca`, as Seurat does, so run it on
+every object first, with at least `dims` components:
+
+```python
+features = truecell.select_integration_features([obj_a, obj_b], nfeatures=2000)
+for obj in (obj_a, obj_b):
+    truecell.scale_data(obj, features=features)
+    truecell.run_pca(obj, n_pcs=30, features=features)
+anchors = truecell.find_integration_anchors(
+    [obj_a, obj_b], anchor_features=features, reduction="rpca", dims=30)
+```
+
+It uses the anchor features found in both objects' loadings, so a PCA on each
+object's own variable features leaves some out. `integrate_layers(method="rpca")`
+needs none of this: it runs a PCA per batch itself, as `RPCAIntegration` does.
 
 RPCA agrees with **100 % of Seurat's v4 anchors** (654/654) and 30/30 PCs on the
 v5 embedding (the 30/30 measured at 86e0df8, 25 Jul 2026, on Seurat 5.5.1, not re-measured on 21 Dec); CCA anchors agree 100 % on Seurat 6.0.1 (99.9 % on 5.5.1).
@@ -105,7 +125,8 @@ v5 embedding (the 30/30 measured at 86e0df8, 25 Jul 2026, on Seurat 5.5.1, not r
 
 ```python
 anchors = truecell.find_transfer_anchors(
-    reference=ref, query=qry, reduction="pcaproject", dims=30,
+    reference=ref, query=qry, dims=30,
+    reference_reduction="pca",      # the PCA ref already has; leave out to compute one
 )
 
 # Labels
@@ -114,8 +135,7 @@ qry.meta_data["predicted.id"] = pred["predicted.id"]
 qry.meta_data["prediction.score.max"] = pred["prediction.score.max"]
 
 # Labels + the reference's own UMAP, in one call
-pred = truecell.map_query(anchors, refdata="cell_type",
-                        reference_reduction="pca", reduction_model="umap")
+pred = truecell.map_query(anchors, refdata="cell_type", reduction_model="umap")
 # → qry.reductions["ref.pca"] (corrected across the anchors) and ["ref.umap"]
 
 # UMAP projection alone (no correction across anchors)
@@ -151,20 +171,25 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
   correction, as Seurat does, and places the query's canonical vectors,
   stored as `cca` whatever `new_reduction_name` says; `project_umap` does not
   take them as `query_reduction` (they are not PCA dimensions).
-- The anchors' reference PCA is recomputed from the reference's `data`, while
-  `ref.pca` is corrected in the reference's own PCA
-  (`reference_reduction="pca"`). Run that PCA on the variable features with
-  `scale_data`'s defaults, as Seurat's `MapQuery` workflow does, and keep the
-  anchors' `scale=True`, so the two are the same. `map_query` warns when they
-  are not (`scale=False`, a query missing some PCA genes, a PCA on other
-  genes); `ref.pca` is then not Seurat's. A query missing some of the PCA's
-  genes has no way round it yet: `find_transfer_anchors` has no
-  `reference_reduction`, so its anchors come from a PCA on the shared genes.
-  Anchors with more dimensions than the reference's PCA are an error.
-- An SCTransform reference or query is refused by `find_transfer_anchors`,
-  and by `project_umap` and `map_query` when they project the query, as
-  Seurat refuses either without `normalization.method = "SCT"`; map from a
-  `normalize_data` assay (`query.active_assay = "RNA"` after `sctransform`).
+- Give `find_transfer_anchors` the reference's PCA
+  (`reference_reduction="pca"`) whenever `map_query` follows, as Seurat's
+  `MapQuery` requires. The anchors, the weights and `ref.pca` then share one
+  space, whatever genes that PCA was run on. PCA genes the query lacks, or that
+  are not among the anchor features, are left out with a warning. Without it a
+  PCA is computed for the anchors on the shared features, and `map_query` warns
+  when that is not the stored one (its `ref.pca` is then not Seurat's).
+  `dims` beyond the stored PCA are an error.
+- SCTransform: `normalization_method="SCT"`, with the reference's SCT assay
+  active and a PCA run on it. The query needs only raw counts: its residuals
+  are computed under the reference's model, also when the query was
+  SCTransformed itself (`recompute_residuals=False` keeps its own). Keep the
+  query's `nCount_<assay>` column: without it truecell sums all of a cell's
+  counts, Seurat only the anchor features, and the anchors differ slightly.
+  `map_query` needs `reference_reduction="pca"` on these anchors. With
+  `"LogNormalize"` one SCTransform assay alone is refused, and two switch to
+  `"SCT"` with a warning, as in Seurat. `project_umap` projects log-normalised
+  `data` only; for SCT use `map_query`, or `query_reduction="ref.pca"`.
+  `"cca"` with `"SCT"`, `"rpca"` and `"lsiproject"` are not offered.
 - The anchor filter is off by default (`k_filter=None`, Seurat's `k.filter =
   NA`). `layer=` is deprecated and ignored.
 - `refdata` is a metadata column name on the reference, or an array/Series
@@ -180,8 +205,9 @@ Seurat (2,654)** and gives 2,393 of 2,394 query cells the same label (the one
 difference most likely comes from Seurat's approximate neighbour search inside
 `TransferData`); both are
 ~98.7 % accurate against held-out ground truth. `map_query`'s `ref.pca` matches
-Seurat 6.0.1's `MapQuery` to 7e-8. Balanced, skewed and one-type queries, the anchor filter,
-`reduction="cca"` and `map_query` are tested against stored Seurat results.
+Seurat 6.0.1's `MapQuery` to 1.1e-7. Balanced, skewed and one-type queries, the anchor filter,
+`reduction="cca"`, `reference_reduction`, SCT mapping (given the same model
+parameters) and `map_query` are tested against stored Seurat results.
 
 **Always keep the prediction score.** `prediction.score.max` is how you find the
 query cells whose type is absent from the reference — they get a confident-looking

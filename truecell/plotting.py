@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Optional, Union
 import numpy as np
 import pandas as pd
 
+from ._layers import in_order
 from ._utils import ident_sort_key
 
 if TYPE_CHECKING:
@@ -384,47 +385,59 @@ def _get_assay_obj(obj, assay: Optional[str]):
     return obj.assays[assay or obj.active_assay]
 
 
-def _get_data_matrix(assay_obj, layer: Optional[str] = None):
+def _get_data_matrix(assay_obj, layer: Optional[str] = None,
+                     assay: str | None = None):
     """Return the gene-expression matrix (genes × cells) from an assay.
 
-    A layer that was asked for and is missing is an error: this used to draw
-    ``data`` (or ``counts``) in its place without a word, so a heatmap with no
-    ``scale.data`` showed unscaled values and ``vln_plot(layer="counts")`` on
-    split counts showed ``data``. With no ``layer``, ``data`` is used, or
-    ``counts`` with a warning when there is no ``data``, as Seurat's FetchData.
+    ``data`` when no ``layer`` is named. A missing layer is an error: this used to
+    draw ``data`` (or ``counts``) in its place, so a heatmap with no ``scale.data``
+    showed unscaled values and ``vln_plot(layer="counts")`` on split counts showed
+    ``data`` (#197), and every plot drew ``counts`` when there was no ``data``
+    (#289). The plots where Seurat does that go through :func:`_layer_to_draw`.
     """
-    from ._sparse import is_matrix_empty
-    from .assay5 import Assay5, missing_layer_message
+    from .assay5 import read_layer
 
-    if isinstance(assay_obj, Assay5):
-        layers = assay_obj.layers
-        present = list(layers)
-        if layer == "scale_data" and layer not in layers:
-            layer = "scale.data"  # the v3 slot's spelling, accepted on v5 too
+    return read_layer(assay_obj, layer, "This plot", assay)[1]
+
+
+def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
+                   violin: bool = False) -> str | None:
+    """The layer ``vln_plot``, ``dot_plot`` and ``image_feature_plot`` read.
+
+    ``layer`` itself, but for a v5 assay with no ``data`` when none is named.
+    Seurat's ``VlnPlot``, and the ``FetchData`` default ``DotPlot`` and
+    ``ImageFeaturePlot`` use, then warn and read ``scale.data`` if there is one
+    (their search for "data" finds it), else ``counts``. Its other plots name
+    ``data`` and stop when neither is there, but with a ``scale.data`` they draw it
+    without a word; truecell's stop then too, a deliberate difference. Metadata
+    columns are in no layer.
+    """
+    from .aggregate import _seurat_layers
+    from .assay5 import Assay5, split_parts
+
+    assay_obj = _get_assay_obj(obj, assay)
+    if (layer is not None or not isinstance(assay_obj, Assay5)
+            or all(f in obj.meta_data.columns for f in features)):
+        return layer
+    found = _seurat_layers(assay_obj, "data")
+    if found == ["scale.data"]:
+        used = "scale.data"
+        why = ('Default search for "data" layer yielded no results; utilizing '
+               '"scale.data" layer instead.')
+    elif not found and ("counts" in assay_obj.layers or split_parts(assay_obj, "counts")):
+        used = "counts"
+        why = (f'Default search for "data" layer in "{assay or obj.active_assay}" assay '
+               'yielded no results; utilizing "counts" layer instead.' if violin else
+               "data layer is not found and counts layer is used.")
     else:
-        layers = {name: getattr(assay_obj, slot) for name, slot in
-                  (("counts", "counts"), ("data", "data"), ("scale.data", "scale_data"))
-                  if not is_matrix_empty(getattr(assay_obj, slot))}
-        present = list(layers)
-        if layer == "scale_data":
-            layer = "scale.data"
-    if layer is not None:
-        if layer in layers:
-            return layers[layer]
-        raise ValueError(missing_layer_message(layer, present, "This plot"))
-    if "data" in layers:
-        return layers["data"]
-    if "counts" in layers:
-        warnings.warn("The assay has no 'data' layer; plotting 'counts' instead, "
-                      "as Seurat does. Run normalize_data() for log-normalised values.",
-                      RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
-        return layers["counts"]
-    if not present:
-        raise ValueError("No layers available.")
-    raise ValueError(missing_layer_message("data", present, "This plot"))
+        return None        # `data`, whole or split
+    warnings.warn(f"{why} Run normalize_data(obj, assay={assay or obj.active_assay!r}) for "
+                  "log-normalised values.",
+                  RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
+    return used
 
 
-def _resolve_layer(assay_obj, layer: Optional[str] = None):
+def _resolve_layer(assay_obj, layer: Optional[str] = None, assay: str | None = None):
     """Return ``(matrix, feature_names)`` for *layer*, rows and names aligned.
 
     ``scale_data(obj, features = [...])`` scales only a subset, leaving a
@@ -434,7 +447,7 @@ def _resolve_layer(assay_obj, layer: Optional[str] = None):
     """
     from .assay5 import Assay5
 
-    mat = _get_data_matrix(assay_obj, layer)
+    mat = _get_data_matrix(assay_obj, layer, assay)
     if isinstance(assay_obj, Assay5):
         for name, candidate in assay_obj.layers.items():
             if candidate is mat:
@@ -474,7 +487,7 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
     The vector is the object's cells, in the object's order, found among the
     layer's cells by name. After ``merge`` an assay may hold only some of the
     cells (#304); a cell the layer lacks gets NaN, as Seurat's ``FetchData``
-    gives it ``NA``.
+    gives it ``NA``. The parts of a split layer are read together, as it reads them.
     """
     import scipy.sparse as sp
 
@@ -483,7 +496,15 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
         return obj.meta_data[feature].values.astype(float)
 
     assay_obj = _get_assay_obj(obj, assay)
-    mat, feat_names = _resolve_layer(assay_obj, layer)
+    from .assay5 import read_joined, split_parts
+
+    parts = split_parts(assay_obj, layer)
+    if parts:
+        mat, feat_names, layer_cells = read_joined(
+            assay_obj, layer, "This plot", assay or obj.active_assay, features=[feature])
+    else:
+        mat, feat_names = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
+        layer_cells = _layer_cell_names(assay_obj, mat)
 
     try:
         idx = feat_names.index(feature)
@@ -491,10 +512,11 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
         # Say so when the gene exists but this layer does not hold it, rather than
         # claiming it is missing, or reading some other gene's row.
         n_assay = len(assay_obj.features())
-        if len(feat_names) < n_assay and feature in assay_obj.features():
+        n_held = len({f for p in parts for f in assay_obj.features(p)} if parts else feat_names)
+        if n_held < n_assay and feature in assay_obj.features():
             raise KeyError(
                 f"Feature '{feature}' is not in layer '{layer or 'data'}': that layer holds "
-                f"{len(feat_names)} of the assay's {n_assay} features (scale_data() scales "
+                f"{n_held} of the assay's {n_assay} features (scale_data() scales "
                 f"only the variable features unless it is given others)."
             ) from None
         raise KeyError(f"Feature '{feature}' not found in assay or metadata.") from None
@@ -504,7 +526,6 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
         row = np.asarray(row.todense()).flatten()
     else:
         row = np.asarray(row).flatten()
-    layer_cells = _layer_cell_names(assay_obj, mat)
     cells = obj.cell_names()
     if layer_cells == cells:
         return row
@@ -537,8 +558,14 @@ def _layer_holds(obj, assay: str | None, layer: str | None) -> np.ndarray:
     layer of it, may hold only some of the cells (#304).
     """
     assay_obj = _get_assay_obj(obj, assay)
-    mat, _ = _resolve_layer(assay_obj, layer)
-    layer_cells = _layer_cell_names(assay_obj, mat)
+    from .assay5 import split_parts
+
+    parts = split_parts(assay_obj, layer)
+    if parts:
+        layer_cells = [c for p in parts for c in assay_obj.cells(p)]
+    else:
+        mat, _ = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
+        layer_cells = _layer_cell_names(assay_obj, mat)
     cells = obj.cell_names()
     if layer_cells == cells:
         return np.ones(len(cells), dtype=bool)
@@ -581,19 +608,19 @@ def _assay_cells(obj, assay: str | None) -> np.ndarray:
 def _get_embedding(obj, reduction: str, function: str) -> np.ndarray:
     """Return cell embeddings (n_cells × 2) for *reduction*, in the object's order.
 
-    The plots pair these rows with the object's metadata by position, so a
-    reduction over other cells, or in another order, stops here rather than
-    colour each point by another cell.
+    The plots pair these rows with the object's metadata by position, so the
+    rows are taken by cell name (#291); a reduction over other cells, or over
+    some of the object's, stops here rather than colour a point by another cell.
     """
     if reduction not in obj.reductions:
         available = list(obj.reductions.keys())
         raise KeyError(
             f"Reduction '{reduction}' not found. Available: {available}"
         )
-    from .neighbors import _require_object_order
+    from .neighbors import _rows_by_cell
 
-    _require_object_order(obj, reduction, function)
-    return obj.reductions[reduction].cell_embeddings[:, :2]
+    rows, _ = _rows_by_cell(obj, reduction, function, some_cells=False)
+    return np.asarray(obj.reductions[reduction].cell_embeddings)[rows, :2]
 
 
 def _axis_labels(obj, reduction: str) -> tuple[str, str]:
@@ -823,6 +850,7 @@ def vln_plot(
     axes_flat = axes.flatten()
 
     rng = np.random.default_rng(jitter_seed)
+    layer = _layer_to_draw(obj, features, assay, layer, violin=True)
 
     for i, feat in enumerate(features):
         ax = axes_flat[i]
@@ -1436,7 +1464,7 @@ def variable_feature_plot(
     plt = _mpl()
 
     assay_obj = _get_assay_obj(obj, assay)
-    feat_names = assay_obj._all_feature_names
+    feat_names = assay_obj.features()
     hvg_set = set(assay_obj.variable_features)
     top_labeled = assay_obj.variable_features[:n_label]
     is_hvg = np.array([f in hvg_set for f in feat_names])
@@ -1449,6 +1477,8 @@ def variable_feature_plot(
     # only thing on the figure that says which one you are looking at. Seurat
     # draws every value as it is, the most variable genes included (#211).
     md = getattr(assay_obj, "meta_data", None)
+    if md is None:
+        md = getattr(assay_obj, "meta_features", None)  # a v3 assay's
     stored = set(md.columns) if md is not None else set()
     use_sct = {"gmean", "residual_variance"} <= stored
     use_std_var = not use_sct and {"mean", "variance.standardized"} <= stored
@@ -1473,7 +1503,8 @@ def variable_feature_plot(
     else:
         # Nothing stored: Seurat stops here. truecell draws the variance of the
         # data layer instead, with the log x axis it has always had by default.
-        mat = _get_data_matrix(assay_obj)
+        mat, held = _resolve_layer(assay_obj, None, assay or obj.active_assay)
+        mat = in_order(mat, (held, []), features=feat_names)
         if sp.issparse(mat):
             means = np.array(mat.mean(axis=1)).flatten()
             sq_means = np.array(mat.power(2).mean(axis=1)).flatten()
@@ -1730,7 +1761,7 @@ def dim_heatmap(
     dims_0 = _pc_columns(dims, emb.shape[1], "dim_heatmap")
 
     assay_obj = _get_assay_obj(obj, None)
-    mat, scaled_feats = _resolve_layer(assay_obj, "scale.data")
+    mat, scaled_feats = _resolve_layer(assay_obj, "scale.data", obj.active_assay)
     scaled_row = {g: i for i, g in enumerate(scaled_feats)}
 
     # DimHeatmap's cells, found in the layer by name as Seurat's TopCells and
@@ -2203,6 +2234,10 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     groups = _get_groups(obj, group_by)[held]
     unique = _group_levels(obj, group_by, groups)
 
+    # Seurat undoes a log1p whichever layer it falls back to.
+    logged = layer in (None, "data")
+    layer = _layer_to_draw(obj, features, assay, layer)
+
     # A v5 layer may hold fewer cells than its assay. A cell it lacks has no value
     # of any of its features, and when no feature has a value there (a metadata
     # column has one in every cell), Seurat's FetchData leaves the cell out and
@@ -2220,7 +2255,6 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
             f"obj.subset(cells=obj.assays[{name!r}].cells({layer or 'data'!r}))."
         )
 
-    logged = layer in (None, "data")
     avg = np.zeros((len(features), len(unique)))
     pct = np.zeros((len(features), len(unique)))
     with np.errstate(over="ignore", invalid="ignore"):
@@ -2477,6 +2511,7 @@ def image_feature_plot(
     if coords.empty:
         raise ValueError("Object has no spatial coordinates to plot.")
 
+    layer = _layer_to_draw(obj, [feature], assay, layer)
     expr = _get_expression(obj, feature, assay, layer)
     # Seurat's ImageFeaturePlot (#278): the cutoffs come from every cell of the
     # object, the limits of the scale from the clipped values of each image.

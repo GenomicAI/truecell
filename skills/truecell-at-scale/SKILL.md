@@ -71,11 +71,13 @@ renamed to `sketched_assay` (default `"sketch"`) so the provenance is visible, a
 1. **PCA** — every full-dataset cell's `data` is scaled with the **sketch's**
    means and SDs and pushed through the sketch's loadings →
    `full.reductions[full_reduction]`. The full object needs no `scale.data`;
-   scale the sketch, not the full data. `dims=` picks the dimensions.
+   scale the sketch, not the full data. `dims=` picks the dimensions: a list or
+   `range(30)`, not `30`. `data` may be split into layers in either object.
 2. **Labels** — when `refdata=` is given: a weighted vote over each cell's
    `k_weight` nearest sketch cells *inside the projected reduction*, with the
-   sketch's own rows as reference (Seurat's `TransferSketchLabels`). Written to
-   `full.meta_data`.
+   sketch's own rows as reference (Seurat's `TransferSketchLabels`). `refdata`
+   is a sketch column, a list of them, or `{new column: sketch column}`. Written
+   to `full.meta_data`.
 3. **UMAP** — when `project_umap=True` and the sketch has a fitted UMAP model:
    the model places each cell from those same neighbours, as many as it was
    trained with → `full.reductions[full_umap_reduction]`. With `k_weight`

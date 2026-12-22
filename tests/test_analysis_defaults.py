@@ -58,6 +58,7 @@ def _stub_module_score(monkeypatch, s, g2m):
 def test_ctrl_defaults_to_the_size_of_the_smaller_gene_set(monkeypatch):
     """CellCycleScoring: `ctrl <- min(vapply(X = features, FUN = length, ...))`."""
     obj = _object(4)
+    normalize_data(obj)
     calls = _stub_module_score(monkeypatch, [0.1] * 4, [0.2] * 4)
     cell_cycle_scoring(obj, s_features=["g0", "g1", "g2"], g2m_features=["g3", "g4"])
     cell_cycle_scoring(obj, s_features=["g0", "g1", "g2"], g2m_features=["g3", "g4"], ctrl=7)
@@ -72,6 +73,7 @@ def test_phase_follows_seurats_rule(monkeypatch):
     # The pairs that separate R's rule from `<= 0` and from sending ties to G2M.
     assert {"S", "Undecided"} <= {c["phase"] for c in cases}
     obj = _object(len(cases))
+    normalize_data(obj)
     _stub_module_score(monkeypatch, [c["s"] for c in cases], [c["g2m"] for c in cases])
     cell_cycle_scoring(obj, s_features=["g0"], g2m_features=["g1"])
     assert list(obj.meta_data["Phase"]) == [c["phase"] for c in cases]
@@ -94,7 +96,8 @@ def test_dim_heatmap_draws_every_cell_by_default_highest_score_first():
     obj = _object(40, n_genes=30, seed=1)
     normalize_data(obj)
     scale_data(obj)
-    run_pca(obj, n_pcs=5)
+    # Every gene, as Seurat's RunPCA needs them named without variable features.
+    run_pca(obj, n_pcs=5, features=obj.feature_names())
     fig = dim_heatmap(obj, dims=1)
     try:
         ax = fig.axes[0]
