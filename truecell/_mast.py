@@ -15,24 +15,24 @@ What the papers and help pages leave open was read off MAST's output, on PBMC 3k
 made-up genes, and is marked "from output" below.
 
 The prior comes from the genes tested, so a gene's p-value depends on which others are
-tested with it, as in Seurat. Three things still differ. MAST's optimiser stops a little
+tested with it, as in Seurat. Three things still differ (sizes in docs/fidelity.md). MAST's optimiser stops a little
 short of the maximum, which moves the prior by about 5e-6 of itself. If the genes' variances
 are no more spread than chance makes them, ``d0`` has no finite maximum: MAST returns
 the large number it stopped at, and this another. A gene whose detected values are all
 equal is left out of the prior here; MAST leaves it out only when the variance it computes
-is exactly 0, which depends on rounding.
+is exactly 0, which depends on rounding; on SCT data that is a quarter of the genes.
 """
 from __future__ import annotations
 
 import numpy as np
 
-#: Gelman et al. (2008), section 2: the prior scale of the intercept and of the other
+#: Gelman et al. (2008): the prior scale of the intercept and of the other
 #: coefficients. The paper's priors are Cauchy; MAST's coefficients are those of normal
 #: priors with these standard deviations (from output, to 1e-6).
 _INTERCEPT_SCALE = 10.0
 _COEFFICIENT_SCALE = 2.5
 
-#: The values fitted at once, genes times distinct cells.
+#: The values worked on at once, genes times cells: 40 MB of doubles.
 _CHUNK = 5_000_000
 
 
@@ -47,7 +47,7 @@ def variance_prior(ss: np.ndarray, df: np.ndarray) -> tuple[float, float]:
     ``ss`` are the genes' sums of squares on ``df`` degrees of freedom. With a precision
     drawn from Gamma(shape ``d0/2``, rate ``d0 s0**2 / 2``) and ``ss`` times the precision
     chi-squared, integrating the precision out leaves a density of ``ss`` in ``d0`` and
-    ``s0**2`` alone (Finak et al. 2015; Smyth 2004, section 3). Its product over the genes is
+    ``s0**2`` alone (Finak et al. 2015; Smyth 2004). Its product over the genes is
     maximised. A gene without spread has no finite precision and takes no part (``?ebayes``).
     ``(0, 0)`` when no gene is left.
     """
@@ -146,13 +146,9 @@ def _detection_statistics(detect: np.ndarray, inputs: np.ndarray) -> np.ndarray:
     design = np.column_stack([np.ones(len(rows)), rows])
     order = np.argsort(which.ravel(), kind="stable")
     starts = np.r_[0, np.cumsum(cells)[:-1]]
-    out = np.empty(len(detect))
-    chunk = max(1, _CHUNK // len(rows))
-    for i in range(0, len(detect), chunk):
-        counts = np.add.reduceat(detect[i:i + chunk][:, order], starts, axis=1, dtype=float)
-        out[i:i + chunk] = (_deviance(counts, cells, np.delete(design, 1, axis=1))
-                            - _deviance(counts, cells, design))
-    return out
+    counts = np.add.reduceat(detect[:, order], starts, axis=1, dtype=float)
+    return (_deviance(counts, cells, np.delete(design, 1, axis=1))
+            - _deviance(counts, cells, design))
 
 
 def _residuals(y: np.ndarray, inputs: np.ndarray) -> tuple[float, int]:
@@ -162,13 +158,14 @@ def _residuals(y: np.ndarray, inputs: np.ndarray) -> tuple[float, int]:
     return float(np.sum((y - design @ coef) ** 2)), int(rank)
 
 
-def hurdle_pvalues(expr: np.ndarray, group: np.ndarray,
+def hurdle_pvalues(first: np.ndarray, second: np.ndarray,
                    latent: np.ndarray | None = None) -> np.ndarray:
-    """MAST's hurdle p-value of ``group`` for every gene (row) of ``expr``.
+    """MAST's hurdle p-value of the difference between two groups, for every gene (row).
 
-    ``group`` is 0 or 1 per cell; ``latent`` holds covariates, cells by columns, that both
-    models of both parts include. The statistics and the degrees of freedom of the two parts
-    add up (Finak et al. 2015). Which part counts is from output:
+    ``first`` and ``second`` are the groups' values, genes by cells; ``latent`` holds
+    covariates, the first group's cells and then the second's by columns, that both models
+    of both parts include. The statistics and the degrees of freedom of the two parts add up
+    (Finak et al. 2015). Which part counts is from output:
 
     * detection, 1 degree of freedom: any gene in one cell or more;
     * the detected values, 1 degree of freedom: with at least 2 residual degrees of freedom,
@@ -176,31 +173,41 @@ def hurdle_pvalues(expr: np.ndarray, group: np.ndarray,
     """
     from scipy.stats import chi2
 
-    group = np.asarray(group, dtype=float)
+    group = np.repeat([1.0, 0.0], [first.shape[1], second.shape[1]])
     inputs = _inputs(group, latent)
-    detect = expr > 0
-    n = detect.sum(axis=1)
-
+    genes = len(first)
+    n = np.zeros(genes, dtype=int)
+    statistic = np.zeros(genes)
     # Three sums of squares of the detected values: around their mean, which the prior
     # is fitted to (`model = "H0"`, from output), and without and with the group.
-    around_mean = np.zeros(len(expr))
-    without, with_group = np.zeros(len(expr)), np.zeros(len(expr))
-    values_count = np.zeros(len(expr), dtype=bool)
-    for i in np.flatnonzero(n):
-        cells = detect[i]
-        y = np.asarray(expr[i, cells], dtype=float)
-        around_mean[i] = _sum_of_squares(y)
-        if n[i] < 4:                                # at most 1 residual degree of freedom
-            continue
-        if inputs.shape[1] == 1:                    # the group alone: its two means
-            first = group[cells] == 1
-            without[i] = around_mean[i]
-            with_group[i] = _sum_of_squares(y[first]) + _sum_of_squares(y[~first])
-            values_count[i] = 0 < first.sum() < n[i]
-        else:
-            without[i], rank = _residuals(y, inputs[cells, 1:])
-            with_group[i], full = _residuals(y, inputs[cells])
-            values_count[i] = full > rank and n[i] - full >= 2
+    around_mean, without, with_group = np.zeros(genes), np.zeros(genes), np.zeros(genes)
+    values_count = np.zeros(genes, dtype=bool)
+
+    # A few genes at a time: the groups together, and what is made of them, would need
+    # several times the memory of the two matrices.
+    chunk = max(1, _CHUNK // len(group))
+    for start in range(0, genes, chunk):
+        part = slice(start, start + chunk)
+        expr = np.hstack([first[part], second[part]])
+        detect = expr > 0
+        n[part] = detect.sum(axis=1)
+        statistic[part] = _detection_statistics(detect, inputs)
+        for i in np.flatnonzero(n[part]) + start:
+            cells = detect[i - start]
+            y = np.asarray(expr[i - start, cells], dtype=float)
+            around_mean[i] = _sum_of_squares(y)
+            if n[i] < 4:                            # at most 1 residual degree of freedom
+                continue
+            if inputs.shape[1] == 1:                # the group alone: its two means
+                one = group[cells] == 1
+                without[i] = around_mean[i]
+                with_group[i] = _sum_of_squares(y[one]) + _sum_of_squares(y[~one])
+                values_count[i] = 0 < one.sum() < n[i]
+            else:
+                without[i], rank = _residuals(y, inputs[cells, 1:])
+                with_group[i], full = _residuals(y, inputs[cells])
+                values_count[i] = full > rank and n[i] - full >= 2
+    statistic[n == 0] = 0
 
     variance, weight = variance_prior(around_mean, n - 1)
     pseudo = variance * weight
@@ -209,7 +216,6 @@ def hurdle_pvalues(expr: np.ndarray, group: np.ndarray,
     # The shrunken variance is (sum of squares + d0 s0^2) / (n + d0) (Smyth 2004, with n for
     # the residual degrees of freedom: from output). The statistic is n times the log ratio
     # of the two models' (from output; the usual one when d0 = 0).
-    statistic = np.where(n > 0, _detection_statistics(detect, inputs), 0.0)
     v = values_count
     statistic[v] += n[v] * np.log((without[v] + pseudo) / (with_group[v] + pseudo))
     statistic = np.maximum(statistic, 0)

@@ -489,10 +489,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the same genes are significant. With two covariates, on another comparison, they are
     within 7.8e-5. A random split of one cluster gives no p below 1e-4; 0.2 % of the
     genes had one before.
-  - It takes 0.3 s for 13,714 genes instead of 24 s, and no longer needs statsmodels.
+  - It takes 0.3 s for 13,714 genes instead of 24 s, in about the memory the old code needed,
+    and no longer needs statsmodels.
   - A missing value in a covariate is an error for this test. It used to give every gene
     p = 1.
-  - `docs/fidelity.md` lists what can still differ. The code is written from the published
+  - `docs/fidelity.md` lists what can still differ, with sizes. On an SCT assay, where many
+    genes hold one repeated value, p-values are not comparable gene by gene with Seurat's.
+    The code is written from the published
     methods and MAST's output, not from its source, which is GPL.
 
 - **BREAKING: `test_use="bimod"` no longer depends on the value when a group's detected

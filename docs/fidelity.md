@@ -233,13 +233,26 @@ runs MAST with its defaults: each gene's variance is shrunk towards one estimate
 every gene tested, and the logistic coefficients have a weak prior. truecell does the
 same, written from the published methods, MAST's help pages and its output, not its GPL
 source (#374). On PBMC 3k every p-value is within 5.2e-5 of Seurat's, relative; the rest
-comes from where MAST's optimiser stops. Three cases can differ by more:
+comes from where MAST's optimiser stops. These cases can differ by more:
 
-- When the genes' variances are no more spread than chance makes them, the prior has no
-  finite best value, and each tool returns the large number it stopped at.
-- A gene whose detected values are all equal has no variance to learn from. truecell
-  leaves it out of the prior. MAST does so only when the variance it computes is exactly
-  0, which depends on rounding.
+- **SCT data: not comparable gene by gene.** A gene whose detected values are all equal has
+  no variance to learn from, and truecell leaves it out of the prior. MAST does so only when
+  the variance it computes is exactly 0, which depends on rounding. In log-normalised data
+  such genes are rare; on an SCT assay about 2,000 of the 8,000 genes tested hold one value,
+  log(2). They pull MAST's prior towards no variance at all, and genes with hardly any
+  spread then get far smaller p-values in Seurat. On PBMC 3k's SCT assay, each of 12
+  clusters against the rest with the default filters, the largest gap was over 15 decades
+  in 8 (RNFT1, cluster 10: 1e-76 in truecell, 6e-135 in Seurat) and 0.2 to 0.8 in the other
+  4. Up to 4 genes per cluster were significant in Seurat only. The typical gene differs by less
+  than 0.1 %. With those genes left out, the two agree to 4e-4 on cluster 10.
+- **Small units.** truecell's p-values do not depend on the unit of the data. Seurat's do when
+  the values are small: PBMC 3k's divided by 10 agree as before, but divided by 100 MAST's
+  optimiser stops at another prior, and p-values end up to 20 decades from truecell's.
+- **A few genes.** When the genes' variances are no more spread than chance makes them, the
+  prior has no finite best weight, and each tool returns the large number it stopped at. In
+  random panels of PBMC 3k's genes, a p-value differed by more than 1 % in 17 of 199 panels
+  of three genes and 5 of 199 of five or ten (37 % and 42 % at most), and in none of 80 of
+  thirty. In 2 panels of 480 MAST stopped with an error instead.
 - With one gene left to test, `FindMarkers` stops with an error and truecell gives its
   p-value.
 

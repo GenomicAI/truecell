@@ -126,7 +126,7 @@ def test_rare_genes_in_a_random_split_give_no_tiny_p():
     for row in expr:
         k = rng.integers(3, 8)
         row[rng.choice(200, k, replace=False)] = rng.normal(1.6, 0.3, k)
-    p = hurdle_pvalues(expr, np.repeat([1.0, 0.0], 100))
+    p = hurdle_pvalues(expr[:, :100], expr[:, 100:])
     assert p.min() > 1e-4
     assert np.mean(p < 0.05) < 0.05
 
@@ -151,11 +151,42 @@ def test_a_gene_of_equal_values_does_not_move_the_prior(equal):
     """Its sum of squares is 0 or, for some values, about 1e-31 (#375)."""
     rng = np.random.default_rng(2)
     expr = np.maximum(rng.normal(2, rng.gamma(4, 0.1, (30, 1)), (30, 40)), 0.1)
-    group = np.repeat([1.0, 0.0], 20)
     flat = np.where(np.arange(40) % 2, equal, 0.0)
-    np.testing.assert_allclose(hurdle_pvalues(np.vstack([expr, flat]), group)[:-1],
-                               hurdle_pvalues(expr, group), rtol=1e-9)
-    assert np.isfinite(hurdle_pvalues(flat[None], group)).all()      # no gene has any spread
+    both = np.vstack([expr, flat])
+    np.testing.assert_allclose(hurdle_pvalues(both[:, :20], both[:, 20:])[:-1],
+                               hurdle_pvalues(expr[:, :20], expr[:, 20:]), rtol=1e-9)
+    flat = flat[None]
+    assert np.isfinite(hurdle_pvalues(flat[:, :20], flat[:, 20:])).all()  # no spread anywhere
+
+
+@pytest.mark.parametrize("unit", [100, 0.01])
+def test_the_unit_of_the_data_does_not_matter(unit):
+    """In Seurat it does: MAST's optimiser stops at another prior when the values are small."""
+    rng = np.random.default_rng(4)
+    expr = np.maximum(rng.normal(1, rng.gamma(4, 0.1, (200, 1)), (200, 60)), 0)
+    np.testing.assert_allclose(hurdle_pvalues(expr[:, :30] * unit, expr[:, 30:] * unit),
+                               hurdle_pvalues(expr[:, :30], expr[:, 30:]), rtol=1e-5)
+
+
+@pytest.mark.parametrize("covariates", [0, 1])
+def test_genes_are_worked_on_in_slices_that_count_the_cells(monkeypatch, covariates):
+    """On PBMC 8k every gene was taken at once: 8.4 GB, for matrices of 2.3 GB."""
+    import tracemalloc
+
+    import truecell._mast as module
+
+    rng = np.random.default_rng(3)
+    expr = np.maximum(rng.normal(0, 1, (600, 2000)), 0)
+    latent = rng.normal(size=(2000, covariates)) if covariates else None
+    whole = hurdle_pvalues(expr[:, :900], expr[:, 900:], latent)
+    monkeypatch.setattr(module, "_CHUNK", 100_000)
+    hurdle_pvalues(expr[:20, :900], expr[:20, 900:], latent)        # its imports
+    tracemalloc.start()
+    sliced = hurdle_pvalues(expr[:, :900], expr[:, 900:], latent)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    np.testing.assert_allclose(sliced, whole, rtol=1e-12)
+    assert peak < (1 if covariates else 0.5) * expr.nbytes
 
 
 def test_covariates_that_add_nothing_change_nothing(r_obj):

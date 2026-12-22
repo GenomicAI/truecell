@@ -174,6 +174,12 @@ truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
 `latent_vars` is honoured by `LR`, `negbinom`, `poisson` and `mast` only —
 the same four as Seurat's `DEmethods_latent()`.
 
+**`mast` on an SCT assay is not comparable gene by gene with Seurat.** Many SCT genes have
+one repeated value, and MAST's rounding decides whether they shape the prior every gene
+shares; truecell leaves them out. Seurat's p-values for genes with hardly any spread can be
+tens of decades smaller. To compare with Seurat, run `mast` on the log-normalised RNA
+assay (`assay="RNA"`).
+
 **A deliberate MAST difference:** Seurat's `MASTDETest` fits `~ condition` alone
 and adds **no** cellular detection rate term. Leaving `latent_vars` empty is what
 matches Seurat. Adding CDR is the MAST paper's advice and a departure from
