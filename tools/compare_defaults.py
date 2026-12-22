@@ -361,10 +361,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
 
     # -- Not yet fixed.
-    ("truecell.viz_dim_loadings", "n_features"):
-        "Not yet fixed (#281): truecell's 15 counts per direction, 15 most positive and 15 "
-        "most negative, which is Seurat's balanced = TRUE; Seurat's default "
-        "(balanced = FALSE) shows the 30 largest by magnitude.",
     ("truecell.find_spatially_variable_features", "method"):
         "Not yet fixed (#282): match.arg makes Seurat's default 'markvariogram', the first "
         "choice; truecell defaults to 'moransi'.",
@@ -383,6 +379,8 @@ UNEVALUATED: dict[tuple[str, str], str] = {
         "!return.neighbor: truecell's None becomes not return_neighbor.",
     ("truecell.map_query", "projectumap_args"):
         "list(): truecell's None passes no arguments either.",
+    ("truecell.find_conserved_markers", "meta_method"):
+        "metap::minimump, the function: truecell's 'minimump' names the same method.",
     ("truecell.multiseq_demux", "qrange"):
         "seq(0.1, 0.9, by = 0.05): truecell's None sweeps the same 17 quantiles.",
     # Plotting choices, as the ones in KNOWN_DIVERGENCES: these differ.

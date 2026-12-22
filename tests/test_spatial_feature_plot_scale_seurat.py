@@ -153,3 +153,23 @@ def test_a_feature_missing_everywhere(obj):
         tc.image_feature_plot(obj, "none")
     _, panels, _ = _draw("spatial", obj, "none")
     np.testing.assert_allclose(np.unique(panels[0].get_facecolors(), axis=0), [GREY50])
+
+
+@pytest.mark.parametrize("plot", PLOTS)
+def test_a_nan_cutoff_clips_nothing(plot, obj):
+    """Seurat's default cutoffs are NA; passed on as NaN, they greyed every cell."""
+    _, plain, _ = _draw(plot, obj, "score")
+    _, with_nan, heard = _draw(plot, obj, "score", min_cutoff=np.nan, max_cutoff=np.nan)
+    assert [p.get_clim() for p in with_nan] == [p.get_clim() for p in plain]
+    for a, b in zip(with_nan, plain):
+        np.testing.assert_array_equal(a.get_facecolors(), b.get_facecolors())
+    assert heard == []
+
+
+def test_an_image_of_zeros_and_a_missing_cell_is_still_constant(obj):
+    """truecell's choice: Seurat's ``unique()`` counts the NA as a second value."""
+    n = len(CELLS)
+    obj.meta_data["zeros_nan"] = np.where(np.arange(n) == 0, np.nan, 0.0)
+    _, panels, heard = _draw("image", obj, "zeros_nan")
+    assert panels[0].get_clim() == (0.0, 1.0)
+    assert sum("same value" in h for h in heard) == 2
