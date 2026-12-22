@@ -251,6 +251,7 @@ once more, so R there may decide some of them differently; that was not measured
 Where a small panel leaves a wide gap in expression between the genes the model is
 estimated on, Seurat returns no model for the genes in the gap, and then no corrected
 counts or variable features at all. truecell interpolates their model and warns.
+Treat those genes' values as rough; the other genes are fitted as usual.
 
 **R's `clara` is architecture-dependent.** It gives different answers on arm64
 and x86_64. The port targets IEEE/x86_64 semantics on purpose rather than

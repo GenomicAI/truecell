@@ -880,6 +880,12 @@ def sctransform(
     Returns
     -------
     ``seurat``, with the new assay added.
+
+    Warns
+    -----
+    When genes are expressed at levels far from every gene the model could be
+    estimated on, as a small panel can have. Their model is interpolated, which
+    is rough. Seurat gives missing counts for every gene there.
     """
     if vst_flavor not in ("v1", "v2"):
         raise ValueError(f"vst_flavor must be 'v1' or 'v2', got {vst_flavor!r}")
