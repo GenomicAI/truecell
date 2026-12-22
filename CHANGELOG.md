@@ -376,6 +376,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: SCTransform v2's corrected counts are Seurat's** (#363). The SCT assay's
+  `counts`, and the `data` computed from them, were too high for genes with a small
+  mean: 9,050 of PBMC 3k's 12,572 genes, 57,843 entries (41,929 of them 0 in R), up to
+  76 where R has 30. The residual that is turned back into a count now has v2's minimum
+  variance, as the residuals in `scale.data` have. With it every entry equals Seurat
+  6.0.1's on PBMC 3k, PBMC 8k and ifnb. Markers, violins and feature plots on the SCT
+  assay change (for PBMC 3k's 34 dendritic cells some log2 fold changes were off by up to
+  4.2, and are now Seurat's); variable features, PCA, clusters and UMAP do not. `prep_sct_find_markers`
+  still corrects without the minimum, as Seurat's `PrepSCTFindMarkers` does, and
+  `vst_flavor="v1"` has none, so neither changes.
 - **BREAKING: SCTransform v2's model agrees with sctransform's** (#263). On structured
   counts some genes' regularized theta was up to 2.7 times R's (83 of the issue's 300
   genes more than 30 % off; PC 1's standard deviation 11 % high). What changed:

@@ -280,6 +280,8 @@ def write_anchors(sct, n_sct, n_std):
         "clip_sct_hi": float(np.sqrt(n_cells / 30.0)),
         "n_poisson_genes": int(np.isinf(md["theta"].to_numpy()).sum()),
         "residual_variance_sum": float(md["residual_variance"].sum()),
+        "corrected_counts_sum": float(assay.layers["counts"].sum()),
+        "corrected_counts_nonzero": int(assay.layers["counts"].count_nonzero()),
         "n_clusters_sct": int(n_sct),
         "n_clusters_std": int(n_std),
     }

@@ -38,6 +38,7 @@ R's side read from a table of 15 digits:
                        are infinite
 ``residual_variance``  9.8e-12 relative
 variable features      all 3,000, in the same order
+``counts``, ``data``   every entry equal
 =====================  ==========================================
 
 That is not so on every data set. The step-1 genes are weighted by a density that
@@ -74,6 +75,8 @@ _KSMOOTH_SD = 0.3706506
 # Genes fitted together in step 1. Small enough for the arrays to stay in cache.
 _FIT_AT_ONCE = 64
 _MAX_HALVINGS = 60
+# Genes whose counts are corrected together: this many dense rows are held in memory.
+_CORRECT_AT_ONCE = 500
 
 
 # ---------------------------------------------------------------------------
@@ -654,53 +657,45 @@ def _reg_model_pars(model_pars: np.ndarray, log10_gmean_step1: np.ndarray,
 # SCTransform
 # ---------------------------------------------------------------------------
 
-def _correct_counts(
-    counts_csr: sp.csr_matrix,
-    b0: np.ndarray,
-    b1: np.ndarray,
-    theta: np.ndarray,
-    log10_umi: np.ndarray,
-    target_log10_umi: float,
-    gene_chunk: int = 500,
-) -> sp.csc_matrix:
-    """sctransform's ``correct_counts``: re-express counts at a common depth.
+def _counts_at_depth(counts: sp.csr_matrix, model: dict[str, np.ndarray],
+                     cell_log10_umi: np.ndarray, log10_umi: float,
+                     min_variance: float = 0.0) -> sp.csc_matrix:
+    """The counts the model expects had every cell been sequenced to one depth.
 
-    Transcribed from ``sctransform::correct_counts``. Each cell's Pearson
-    residual is taken at *its own* sequencing depth, then read back out as a
-    count at ``target_log10_umi``::
+    Hafemeister & Satija (2019, Genome Biology 20:296, Methods) reverse the regression:
+    a count's Pearson residual at its own cell's depth is kept, and the count with that
+    residual at the common depth ``10^log10_umi`` is the corrected one. For a gene with
+    mean ``mu(d) = exp(intercept + slope d)`` at log10 depth ``d`` and variance
+    ``v(d) = mu + mu^2 / theta``::
 
-        mu       = exp(b0 + b1 * log10_umi)        # per cell, own depth
-        resid    = (y - mu) / sqrt(mu + mu^2/theta)
-        mu_t     = exp(b0 + b1 * target_log10_umi) # common depth
-        y_corr   = round(mu_t + resid * sqrt(mu_t + mu_t^2/theta)), floored at 0
+        residual  = (count - mu(cell)) / sqrt(v(cell))
+        corrected = mu(common) + residual * sqrt(v(common))
 
-    The residual here is **unclipped and has no variance floor** — those belong
-    to `scale.data`, not to the corrected counts, and R keeps them apart the
-    same way.
+    rounded, and 0 where it is negative. The residual is not clipped.
 
-    Shared by `sctransform` (which passes the object's own median depth) and
-    `prep_sct_find_markers` (which passes the minimum median across models) so
-    the two cannot drift into being two implementations of one formula — the
-    failure T-lazy found between the sparse and lazy paths, where they agreed
-    to 1e-14 until a tie-break turned that into 147 reordered features.
+    ``min_variance`` is v2's lower limit on the variance of a residual. It limits
+    ``v(cell)`` only, so a gene with a small mean, whose residuals it shrinks, comes back
+    smaller too (#363). :func:`sctransform` passes the limit its residuals had, and
+    :func:`prep_sct_find_markers` passes none, as Seurat does.
+
+    ``model`` holds ``intercept``, ``slope`` and ``theta``, one value for each row of
+    ``counts``.
     """
-    G = counts_csr.shape[0]
-    blocks = []
-    for start in range(0, G, gene_chunk):
-        end = min(start + gene_chunk, G)
-        y = counts_csr[start:end].toarray().astype(float)
-        th = theta[start:end, None]
-        # The exponent clip is on the per-cell mean only, matching the fit path
-        # below; the target-depth mean is a single column and cannot overflow
-        # the way a per-cell one can.
-        mu = np.exp(np.clip(b0[start:end, None] + b1[start:end, None] * log10_umi[None, :],
-                            -30, 30))
-        resid = (y - mu) / np.sqrt(mu + mu * mu / th)
-        mu_t = np.exp(b0[start:end, None] + b1[start:end, None] * target_log10_umi)
-        var_t = mu_t + mu_t * mu_t / th
-        blocks.append(sp.csr_matrix(
-            np.clip(np.round(mu_t + resid * np.sqrt(var_t)), 0.0, None)))
-    return sp.vstack(blocks, format="csc")
+    def moments(genes: slice, depth):
+        """Mean and variance of ``genes`` (rows) at each of ``depth`` (columns)."""
+        mean = np.exp(model["intercept"][genes, None]
+                      + np.multiply.outer(model["slope"][genes], depth))
+        return mean, mean + mean ** 2 / model["theta"][genes, None]
+
+    common = np.array([log10_umi])
+    parts = []
+    for start in range(0, counts.shape[0], _CORRECT_AT_ONCE):
+        genes = slice(start, start + _CORRECT_AT_ONCE)
+        mean, variance = moments(genes, cell_log10_umi)
+        residual = (counts[genes].toarray() - mean) / np.sqrt(np.maximum(variance, min_variance))
+        mean, variance = moments(genes, common)
+        parts.append(sp.csr_matrix(np.maximum(np.rint(mean + residual * np.sqrt(variance)), 0.0)))
+    return sp.vstack(parts, format="csc")
 
 
 def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
@@ -992,14 +987,12 @@ def sctransform(
         res_var[start:end] = z_clipped.var(axis=1, ddof=1)
         res_mean[start:end] = z_clipped.mean(axis=1)
 
-    # Corrected counts: the residual re-expressed at this object's median depth.
-    # `median(log10(umi))` rather than `log10(median(umi))` because that is what
-    # sctransform's `correct` does when no `scale_factor` is passed — it takes
-    # the median of the latent variable itself. `prep_sct_find_markers` is the
-    # one caller that *does* pass a scale factor, and there R uses
-    # `log10(median(umi))`; the two differ whenever the cell count is even.
-    corrected = _correct_counts(counts_csr, b0r, b1r, theta_r, log10_umi,
-                                median_log10_umi, gene_chunk)
+    # Corrected counts, at this object's median depth: the median of log10(umi), where
+    # `prep_sct_find_markers` takes log10 of the median umi. Seurat does the same, and the
+    # two differ when the number of cells is even.
+    corrected = _counts_at_depth(
+        counts_csr, {"intercept": b0r, "slope": b1r, "theta": theta_r}, log10_umi,
+        median_log10_umi, min_variance=max(min_var, 0.0))
 
     # ---- variable features by residual variance ----
     n_feat = min(n_features, G)
@@ -1145,10 +1138,13 @@ def prep_sct_find_markers(
     -----
     **Scale factor.** The target depth is ``log10(median(umi))`` — the median on
     the count scale — where an ordinary `sctransform` call uses
-    ``median(log10(umi))``. That asymmetry is R's, not a slip: ``correct_counts``
-    takes the median of the latent variable when no ``scale_factor`` is passed
-    and ``log10`` of the supplied one when there is. The two differ whenever a
-    model has an even number of cells.
+    ``median(log10(umi))``. That asymmetry is Seurat's, not a slip. The two differ
+    whenever a model has an even number of cells.
+
+    **Minimum variance.** v2's lower limit on a residual's variance, which
+    `sctransform` uses when it corrects counts, is not used here, as in Seurat. So
+    a gene with a small mean can get higher counts from this function than from
+    `sctransform`, even at the same depth.
     """
     sct = seurat.assays[assay]
     # Each model is copied before its median_umi is rewritten: an object made
@@ -1238,14 +1234,10 @@ def prep_sct_find_markers(
             continue
 
         sub = raw[[raw_gene_pos[g] for g in genes], :][:, [raw_cell_pos[c] for c in cells]]
-        corrected = _correct_counts(
-            sub.tocsr(),
-            fa.loc[genes, "(Intercept)"].to_numpy(dtype=float),
-            fa.loc[genes, "log_umi"].to_numpy(dtype=float),
-            fa.loc[genes, "theta"].to_numpy(dtype=float),
-            ca.loc[cells, "log_umi"].to_numpy(dtype=float),
-            target,
-        )
+        fitted = {part: fa.loc[genes, column].to_numpy(dtype=float) for part, column in
+                  (("intercept", "(Intercept)"), ("slope", "log_umi"), ("theta", "theta"))}
+        corrected = _counts_at_depth(
+            sub.tocsr(), fitted, ca.loc[cells, "log_umi"].to_numpy(dtype=float), target)
         coo = corrected.tocoo()
         finite = np.isfinite(coo.data)
         gidx = np.array([gene_pos[g] for g in genes])

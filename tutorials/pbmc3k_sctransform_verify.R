@@ -171,6 +171,9 @@ anchors <- list(
                        else model@arguments$vst.flavor,
   n_poisson_genes    = sum(is.infinite(fa$theta)),
   residual_variance_sum = sum(fa$residual_variance),
+  # The corrected counts, which markers, violins and feature plots read.
+  corrected_counts_sum     = sum(LayerData(sct, assay = "SCT", layer = "counts")),
+  corrected_counts_nonzero = Matrix::nnzero(LayerData(sct, assay = "SCT", layer = "counts")),
   n_clusters_sct     = n_sct,
   n_clusters_std     = n_std
 )
