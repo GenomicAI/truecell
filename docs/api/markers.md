@@ -42,6 +42,11 @@ expression wants. `AverageExpression` **means the back-transformed values** and
 is what a per-group expression summary wants. They are different functions, not
 two scalings of one — see each docstring.
 
+Both read every assay unless `assays=` says otherwise, and form and name the
+groups as Seurat 6.0.1 does: a cell with a missing `group_by` value is left out,
+and a name that does not start with a letter gets a `g`, so clusters `0`, `1`, …
+come back as `g0`, `g1`, …. Each comes with Seurat's message as a warning.
+
 On an assay only some cells have, as `merge` keeps a protein assay one object
 had, both read the assay's own cells by name, and a group with none of them has
 no column, as in Seurat. With several assays, each frame has its own groups. A
