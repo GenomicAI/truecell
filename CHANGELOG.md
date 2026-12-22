@@ -467,6 +467,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: genes with one value in every cell of an image no longer rank first as
+  spatially variable (#381).** `find_spatially_variable_features` gave some of them a
+  score near 0, the best there is, because rounding left them a tiny variance. A gene
+  undetected in one of two slices that were scaled together is such a gene. They get
+  `NaN` and rank last, for `markvariogram` and for `moransi` with either `weights`.
+  Seurat's `markvariogram` stops with an error on them, and its `moransi` can rank them
+  first.
+
 - **BREAKING: `test_use="mast"` runs MAST with its default priors, as Seurat does (#374).**
   Both parts of the hurdle model were fitted by plain maximum likelihood, so on PBMC 3k,
   cluster 0 against 1, 11,886 of 13,714 p-values were more than 1 % off, 33 genes were

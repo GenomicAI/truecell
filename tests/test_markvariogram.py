@@ -235,6 +235,37 @@ def test_moransi_also_survives_an_undetected_gene(spatial_obj):
     assert res.index[-1] == "silent"
 
 
+@pytest.mark.parametrize("options", [
+    {"method": "markvariogram"},
+    {"method": "moransi", "weights": "inverse_square"},
+    {"method": "moransi", "weights": "knn", "k": 8},
+])
+def test_a_gene_undetected_in_one_of_two_scaled_slices_is_ranked_last(options):
+    """Its scaled value is constant there and not 0, and rounding left it a score (#381)."""
+    rng = np.random.default_rng(0)
+    n, m = 120, 60
+    xy = rng.uniform(0, 30, (2 * n, 2))
+    X = rng.poisson(3, (m, 2 * n)).astype(float)
+    X[0] += np.round(xy[:, 0])                       # a gradient across the slide
+    X[m // 2:, :n] = 0                               # detected in the second slice only
+    genes = [f"g{i}" for i in range(m)]
+    obj = create_truecell_object(counts=sp.csc_matrix(X), feature_names=genes,
+                                 cell_names=[f"c{i}" for i in range(2 * n)])
+    cells = np.array(obj.cell_names())
+    obj.images = {}
+    for name, part in (("one", slice(0, n)), ("two", slice(n, 2 * n))):
+        coords = pd.DataFrame({"x": xy[part, 0], "y": xy[part, 1], "cell": cells[part]})
+        obj.images.update(create_fovs(coords, assay="RNA", default_name=name))
+    normalize_data(obj)
+    scale_data(obj, features=genes)
+
+    res = find_spatially_variable_features(obj, image="one", **options)
+    score, flat = res[options["method"]], genes[m // 2:]
+    assert score[flat].isna().all()
+    assert set(res.index[-len(flat):]) == set(flat)
+    assert res.index[0] == "g0" and score.drop(flat).notna().all()
+
+
 def test_both_methods_agree_on_the_top_gene(spatial_obj):
     """Two different statistics, one slide — they had better pick the same gene."""
     mv = find_spatially_variable_features(spatial_obj, layer="data", method="markvariogram")

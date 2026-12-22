@@ -469,6 +469,8 @@ def find_spatially_variable_features(
         structured, ≈ 1 = none) and ``markvariogram_rank``. There is no p-value —
         the variogram has no closed-form null, and R does not offer one either.
 
+    A gene with one value in every cell of the image gets ``NaN`` and ranks last.
+
     The same columns are also written into the assay's feature-level metadata,
     as ``find_variable_features`` does.
 
@@ -566,6 +568,10 @@ def find_spatially_variable_features(
     sub = data[rows, :][:, col_idx]
     X = np.asarray(sub.toarray() if sp.issparse(sub) else sub, dtype=float)
     Z = X - X.mean(axis=1, keepdims=True)
+    # The mean of equal values can miss them by rounding, and a row of 1e-17 would
+    # score. Exact zeros give NaN: a gene that is flat here, such as one undetected in
+    # this image but scaled together with another, has no spatial pattern.
+    Z[np.ptp(X, axis=1) == 0] = 0.0
 
     if method == "moransi":
         res = _moransi_table(Z, xy, genes, k=k, weights=weights)
