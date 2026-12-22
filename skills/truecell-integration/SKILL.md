@@ -101,16 +101,16 @@ names the others. `scale=True` refuses SCTransform objects: Seurat integrates th
 with `normalization.method = "SCT"` (`PrepSCTIntegration`, anchors on the
 residuals), which truecell does not offer, and `scale=False` is not that
 route. `dims=30` here is a **count**, not a
-0-based range — one of the few places in the API where that is true.
+0-based range; `find_transfer_anchors` takes either.
 
 `reduction="rpca"` reads each object's own `pca`, as Seurat does, so run it on
 every object first, with at least `dims` components:
 
 ```python
 features = truecell.select_integration_features([obj_a, obj_b], nfeatures=2000)
-for obj in (obj_a, obj_b):
-    truecell.scale_data(obj, features=features)
-    truecell.run_pca(obj, n_pcs=30, features=features)
+for batch in (obj_a, obj_b):
+    truecell.scale_data(batch, features=features)
+    truecell.run_pca(batch, n_pcs=30, features=features)
 anchors = truecell.find_integration_anchors(
     [obj_a, obj_b], anchor_features=features, reduction="rpca", dims=30)
 ```

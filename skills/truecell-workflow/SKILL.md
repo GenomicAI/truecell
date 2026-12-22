@@ -253,14 +253,15 @@ truecell.scale_data(obj, features=list(set(truecell.generics.variable_features(o
 fig = truecell.do_heatmap(obj, list(top["gene"]))
 fig = truecell.dot_plot(obj, canonical_markers)
 
-obj = obj.rename_idents({
+obj.rename_idents({
     "0": "Naive CD4 T", "1": "CD14+ Mono", "2": "Memory CD4 T", "3": "B",
 })
 obj.meta_data["cell_type"] = obj.idents
 ```
 
-`rename_idents` returns the object — rebind it. Stash the numeric labels first
-with `obj.stash_ident("seurat_clusters_orig")` if you may want them back.
+`rename_idents` changes the active identity in place. The numbers stay in
+`meta_data["seurat_clusters"]`; `obj.idents = obj.meta_data["seurat_clusters"]`
+brings them back.
 
 Full DE detail — all nine tests, pseudobulk, conserved markers — in
 `truecell-differential-expression`.
@@ -270,6 +271,7 @@ Full DE detail — all nine tests, pseudobulk, conserved markers — in
 | Symptom | Cause |
 |---|---|
 | `AttributeError: 'NoneType' object has no attribute …` | Rebound an in-place function: `obj = truecell.run_pca(obj)`. |
+| `ValueError: No variable features …` from `run_pca` | No `find_variable_features` call on that assay. For a small panel, such as proteins, pass `features=` with all of them. |
 | QC filter drops every cell | Filtered on a `percent.mt` column of all zeros — wrong pattern case for the species. |
 | `KeyError: 'RNA_snn'` in `find_clusters` | `find_neighbors` not run, or run on a different assay; pass `graph_name=`. |
 | `ValueError: … needs the 'scale.data' layer` from `run_pca` or `do_heatmap` | No `scale_data` call. Seurat's `RunPCA` and `DoHeatmap` stop the same way; nothing falls back to `data` any more. |

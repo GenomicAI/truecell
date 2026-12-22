@@ -105,8 +105,8 @@ name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, c
   `RunMarkVario`.
 - **Handled in code or tests, not recorded in `docs/fidelity.md`:** `LeverageScore`
   under 50 features, SCT `clip.range`, `AddModuleScore` on on-disk assays.
-- **Not done:** the remaining "Seurat 5.5.1" statements (#216), and the benchmark
-  rerun against 6.0.1 with matched threads, which sets the M3 targets.
+- **Not done:** the benchmark rerun against 6.0.1 with matched threads, which sets
+  the M3 targets.
 
 ### M1: core scRNA parity
 

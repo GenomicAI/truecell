@@ -23,11 +23,14 @@ pbmc <- NormalizeData(pbmc)          # R
 truecell.normalize_data(pbmc)          # Python — do NOT reassign
 ```
 
-Rebind only for `subset`, `merge`, `sketch_data`, `integrate_data`, and the
-`rename_idents` / `stash_ident` family.
+Rebind only for what builds a new object: `subset`, `merge`, `rename_cells`,
+`diet_truecell`, `split_object`, `sketch_data`, `integrate_data`, and on an assay
+`split_layers` and `join_layers`. `rename_idents` and `stash_ident` change the
+object in place and return it too, so rebinding them is harmless.
 
-**3. `dims = 1:10` → `dims=range(10)`.** 0-based, and this is the only indexing
-difference in the API.
+**3. `dims = 1:10` → `dims=range(10)`.** 0-based. A `Neighbor`'s indices are too. PC
+*numbers* stay as in R: `dims=[1, 2]` in `dim_heatmap` and `viz_dim_loadings`, `dim=1`
+in `top_features` and `top_cells`.
 
 **4. `rownames(obj)` → `truecell.generics.features(obj)`; `colnames(obj)` →
 `obj.cell_names()`.** Matrices are features × cells in both tools.
@@ -69,7 +72,8 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
 | `WhichCells(obj, idents=)` | `obj.which_cells(ident=)` |
-| `RenameIdents(obj, ...)` | `obj.rename_idents({...})` — rebind |
+| `RenameIdents(obj, ...)` | `obj.rename_idents({...})`, in place |
+| `RenameCells(obj, add.cell.id = "s1")` | `obj.rename_cells(add_cell_id="s1")` — rebind |
 | `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`). For variable features per sample, as Seurat picks them after `merge`, `split_layers(sample, layer="counts")` first |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
 | `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
@@ -152,8 +156,15 @@ obj.assays["ADT"] = create_assay5_object(counts=adt, feature_names=proteins,
                                          cell_names=obj.cell_names(), key="adt_")
 ```
 
-**`SplitObject(obj, split.by = "batch")`** — v5 splits *layers*, not objects:
-`obj.get_assay().split_layers(f)`, and `join_layers()` to put them back.
+**Splitting by batch** — `split_object(obj, split_by="batch")` gives a dict of objects,
+as `SplitObject` gives a list. To split the *layers* of one object, as v5 workflows
+do, assign the assay that comes back:
+
+```python
+f = list(obj.meta_data["batch"])
+obj.assays["RNA"] = obj.assays["RNA"].split_layers(f)       # counts.<batch>, data.<batch>
+obj.assays["RNA"] = obj.assays["RNA"].join_layers()         # and back
+```
 
 ## Comparing the two tools honestly
 

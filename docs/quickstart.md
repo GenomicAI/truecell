@@ -80,8 +80,9 @@ same count.
 !!! note "`scale_data` mutates in place"
     Seurat's functions return a modified object; truecell's write into the one you
     pass and return `None`. `pbmc = truecell.normalize_data(pbmc)` will leave you
-    holding `None` — a difference worth internalising early. `subset` is the
-    exception: it returns a new object, as it must.
+    holding `None` — a difference worth internalising early. The exceptions are the
+    calls that build another object, such as `subset`, `merge`, `rename_cells` and
+    `diet_truecell`: they return it and leave yours alone, so keep what they return.
 
 `find_variable_features` picks **1,999 of the same 2,000 genes** Seurat picks.
 The other is an exact tie at rank 2,000 (HEMGN and GINS2 have identical counts),
@@ -108,11 +109,10 @@ which R breaks by one ulp; see [Fidelity](fidelity.md#what-actually-differs).
     ```
 
 !!! warning "`dims` is 0-based here, 1-based in R"
-    `range(10)` and `1:10` are the same ten PCs. This is the one indexing
-    difference in the API, and it follows Python rather than R on purpose. The
-    two plots that title their panels by PC, `dim_heatmap` and
-    `viz_dim_loadings`, take PC numbers as Seurat does: `dims=[1, 2]` is PCs 1
-    and 2.
+    `range(10)` and `1:10` are the same ten PCs. This follows Python rather than R
+    on purpose. Where one PC is named by its number, truecell counts from 1 as
+    Seurat does: `dims=[1, 2]` is PCs 1 and 2 in `dim_heatmap` and
+    `viz_dim_loadings`, and so is `dim=` in `top_features` and `top_cells`.
 
 !!! tip "Use `nn.method = \"rann\"` when comparing against R"
     Seurat's default neighbour search is `annoy`, which is approximate; truecell's

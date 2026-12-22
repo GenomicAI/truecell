@@ -214,8 +214,8 @@ A selection that leaves no cells (`cells=[]`, `idents=[]`, or cells none of
 which carry `idents`) raises `ValueError("No cells found")`, as Seurat does.
 Cells with no identity keep it missing in the subset.
 
-`subset` returns a new object — this is the one place in the API where not
-rebinding is the bug. QC filtering is normally expressed as a boolean mask over
+`subset` returns a new object, so not rebinding is a bug here, as it is for `merge`,
+`rename_cells`, `diet_truecell` and an assay's `split_layers` / `join_layers`. QC filtering is normally expressed as a boolean mask over
 `obj.meta_data` turned into a barcode list, since there is no
 `subset(subset = expr)` string-expression form.
 

@@ -23,9 +23,22 @@ genomes); see `tests/test_readers_vs_seurat.py`.
 ## Bundled datasets
 
 `truecell.datasets` stands in for R's `SeuratData`. Each loader downloads on first
-call into `~/.truecell_data/` and returns a ready `Truecell` object; the whole set is
-roughly 770 MB cached. These are the datasets the [tutorials](../tutorials/README.md)
-run on, which is what makes each tutorial reproducible from a clean machine.
+call into `~/.truecell_data/`; the whole set is roughly 770 MB cached. `ifnb` and
+`panc8` download nothing: they read what `Rscript tutorials/export_seuratdata.R <name>`
+wrote there. These are the datasets the [tutorials](../tutorials/README.md) run on,
+which is what makes each tutorial reproducible from a clean machine.
+
+None of them returns a `Truecell` object. You build it from what they return, with
+[`create_truecell_object`](objects.md):
+
+| Loader | Returns |
+|---|---|
+| `pbmc3k`, `pbmc8k` | counts, gene names, cell names |
+| `ifnb`, `panc8` | counts, gene names, cell names, metadata |
+| `cbmc_citeseq` | RNA counts, gene names, protein counts, protein names, cell names |
+| `pbmc_hashing` | RNA counts, gene names, hashtag counts, hashtag names, cell names |
+| `thp1_eccite` | RNA counts, gene names, protein counts, protein names, metadata, cell names |
+| `xenium_mouse_brain`, `visium_mouse_brain` | the folder, for `load_xenium` and `load_visium` |
 
 ::: truecell.datasets.pbmc3k
 

@@ -385,9 +385,10 @@ PAGES = {
             lambda names: setattr(names["obj"], "idents", names["obj"].meta_data["seurat_clusters"]),
     }, needs=("pydeseq2",)),
     "skills/truecell-integration/SKILL.md": Page(_reference_and_query, before={
-        "anchors = truecell.find_integration_anchors(": lambda names: names.update(
-            obj_a=names["obj"].subset(cells=[c for c in names["obj"].cell_names() if c[0] == "r"]),
-            obj_b=names["obj"].subset(cells=[c for c in names["obj"].cell_names() if c[0] == "q"])),
+        "reduction=\"cca\", dims=30": lambda names: names.update(
+            {f"obj_{ab}": names["obj"].subset(
+                cells=[c for c in names["obj"].cell_names() if c.startswith(batch)])
+             for ab, batch in (("a", "ref"), ("b", "query"))}),
         "anchors = truecell.find_transfer_anchors(": lambda names: names.update(qry=names["query"]),
     }, needs=("harmonypy",)),
     "skills/truecell-multimodal/SKILL.md": Page(_multimodal, before={
@@ -410,6 +411,7 @@ PAGES = {
     "tutorials/truecell_guided_tour.ipynb": Page(_tour, before={
         "build_niche_assay(obj, group_by=": _a_whole_section,
         "sctransform(obj, vst_flavor=": _set(obj=study),
+        "sketch = sketch_data(obj": _set(obj=study),
         "project_data(obj, sketch, refdata=": lambda names: (
             _cluster_the_sketch(names), truecell.run_umap(names["sketch"], dims=range(10))),
     }, needs=("harmonypy", "matplotlib")),
@@ -609,7 +611,9 @@ def test_the_guided_tour_runs_on_pbmc3k(monkeypatch):
     pytest.importorskip("matplotlib").use("Agg")
     display = types.ModuleType("IPython.display")
     display.display = lambda figure: None
-    monkeypatch.setitem(sys.modules, "IPython", types.ModuleType("IPython"))
+    ipython = types.ModuleType("IPython")
+    ipython.get_ipython = lambda: None                 # matplotlib asks whether a shell is running
+    monkeypatch.setitem(sys.modules, "IPython", ipython)
     monkeypatch.setitem(sys.modules, "IPython.display", display)
     names: Names = {}
     with warnings.catch_warnings():
