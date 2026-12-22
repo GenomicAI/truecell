@@ -370,14 +370,15 @@ def group_order(present, categories=None) -> list[str]:
 
     ``categories`` are the names a categorical declares, and ``None`` for any other
     column. R follows a factor's levels in the order they are declared, and so does
-    this. The one exception is categories that are only the sorted order every
-    categorical starts with, which is what ``pd.Categorical(values)`` leaves. That order
-    says nothing about the order wanted, and string order puts "10" before "2", so those
-    are sorted as any other column is: numbers numerically, then names.
+    this. The one exception is categories in string order with "10" before "2", which is
+    what ``pd.Categorical(values)`` leaves. No one asked for that order, so those are
+    sorted as any other column is: numbers numerically, then names. String order with
+    its numbers in order is followed: "0_T cells", "1", "2" is what renaming "0" leaves.
     """
     present = set(present)
     declared = [] if categories is None else list(categories)
-    if declared == sorted(declared):
+    numbers = [int(name) for name in declared if re.fullmatch(r"-?[0-9]+", name)]
+    if not declared or (declared == sorted(declared) and numbers != sorted(numbers)):
         return sorted(present, key=ident_sort_key)
     # A missing value may be in `present`, as "nan" or as NaN, and no category names
     # it: it goes last.

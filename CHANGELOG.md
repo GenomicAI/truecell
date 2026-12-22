@@ -481,15 +481,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     place. `"NA"` names the cells without an identity, and renames them when another
     identity is renamed too.
   - `stash_ident` saves a categorical column that keeps the order. It saved plain text.
-    pandas compares two categoricals only when their categories are the same, so compare
-    a stashed column with new identities as text: `obj.meta_data["old"].astype(str)`.
+    pandas raises a `TypeError` when such a column is compared with identities that have
+    other levels, when text is added to it (`meta["old"] + "_x"`), and when a cell is
+    given a value that is not a level. Turn it into text first:
+    `meta["old"] = meta["old"].astype(str)`.
   - `image_dim_plot` and `spatial_dim_plot` order their groups as the other group plots
     do: a categorical's own order, and numbers as numbers. They put `"10"` before `"2"`.
   - `run_mixscape`, `mixscape_lda` and `mixscape_heatmap` give the identities back in
     the order they had.
   - The PBMC 3k figures, the Xenium cluster map and the guided tour are drawn again.
-  - One departure stays: when a new name is also a metadata column's name, Seurat gives
-    the cells that column's values, and truecell gives them the name.
+  - Two departures stay. When a new name is also a metadata column's name, Seurat gives
+    the cells that column's values, and truecell gives them the name. When what is left
+    is in text order with its numbers out of order, as `"10"`, `"2"` alone, Seurat keeps
+    that order and truecell takes 2, 10: `pd.Categorical` leaves the same order unasked.
 - **BREAKING: a number names an identity, as in Seurat 6.0.1 (#359).**
   `find_markers(obj, ident_1=1)` stopped with "'int' object is not iterable". Python
   and NumPy numbers, alone or in lists, now stand for the name R gives them: `1` and

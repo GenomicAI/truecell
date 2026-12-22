@@ -215,7 +215,8 @@ class Truecell:
         """Keep the identities in the metadata column ``save_name``.
 
         The column is a categorical with the identities' levels in their order, as the
-        factor ``object[[save_name]] <- Idents(object)`` writes in R.
+        factor ``object[[save_name]] <- Idents(object)`` writes in R. For text, to add a
+        suffix or write a name that is not a level, use ``.astype(str)``.
         """
         self.meta_data[save_name] = pd.Categorical(self._active_ident)
         return self

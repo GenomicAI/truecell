@@ -138,6 +138,24 @@ def test_levels_sorted_as_text_are_put_in_number_order_first():
         assert [x for x in obj.idents.categories if x != "0"] == ["T", "1", "2", "10"]
 
 
+@pytest.mark.parametrize("name", ["0_T cells", "+T", "(unknown)"])
+@pytest.mark.parametrize("clusters", [["0", "1", "2"], NAMES])
+@FIGURES
+def test_a_new_name_that_sorts_before_the_numbers_stays_first(name, clusters):
+    """These levels are in text order by chance, and still the order asked for."""
+    obj = _toy().subset(idents=clusters)
+    obj.rename_idents({0: name})
+    expected = [name, *clusters[1:]]
+    assert list(obj.idents.categories) == expected
+    violin = tc.vln_plot(obj, ["g1"])
+    assert [t.get_text() for t in violin.axes[0].get_xticklabels()] == expected
+    markers = tc.find_all_markers(obj, logfc_threshold=0, min_pct=0, return_thresh=1.1)
+    assert list(dict.fromkeys(markers["cluster"])) == expected
+    assert list(tc.cells_by_identities(obj)) == expected
+    obj.rename_idents({2: "X"})
+    assert list(obj.idents.categories) == ["X", name, *[c for c in clusters[1:] if c != "2"]]
+
+
 def test_a_level_no_cell_has_is_not_renamed():
     unused = ["9", *NAMES]
     with pytest.warns(UserWarning, match="No cell has identity 9"):
@@ -244,6 +262,20 @@ def test_stash_ident_writes_the_levels(renamed):
         renamed.idents = renamed.meta_data[column]
         assert list(renamed.idents.categories) == ORDER
         renamed.idents = pd.Categorical(np.repeat(NAMES, 20), categories=NAMES)
+
+
+def test_a_stashed_column_is_text_after_astype(renamed):
+    """What the changelog says to write where the categorical raises."""
+    renamed.stash_ident("old")
+    meta = renamed.meta_data
+    with pytest.raises(TypeError):
+        meta["old"] + "_x"
+    with pytest.raises(TypeError):
+        meta.loc["c1", "old"] = "new"
+    meta["old"] = meta["old"].astype(str)
+    assert (meta["old"] + "_x").iloc[0] == "T_x"
+    meta.loc["c1", "old"] = "new"
+    assert meta["old"].iloc[0] == "new"
 
 
 def test_stashed_identities_are_a_copy(renamed):
