@@ -703,7 +703,7 @@ def mixscape_lda(
     posterior = lda.predict_proba(features)          # cells × n_classes
     classes = [str(c) for c in lda.classes_]
 
-    from .dimreduc import DimReduc
+    from .dimreduc import DimReduc, store_reduction
 
     dr = DimReduc(
         cell_embeddings=embeddings,
@@ -720,7 +720,7 @@ def mixscape_lda(
             "npcs": npcs,
         },
     )
-    seurat.reductions[reduction_name] = dr
+    store_reduction(seurat, reduction_name, dr)
 
     target = seurat.cell_names()
 

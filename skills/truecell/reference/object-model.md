@@ -96,6 +96,7 @@ a.cells(layer=None) / a.features(layer=None)
 a.variable_features                  # property
 a.default_layer                      # property
 a.key                                # property, e.g. "rna_"
+                                     # one per object: a reduction whose key is taken gets one from its name
 a.calc_n(stored_entries=None)        -> pd.DataFrame     # nCount / nFeature
 a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()

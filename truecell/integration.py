@@ -12,7 +12,7 @@ from typing import Optional, Union
 import numpy as np
 import pandas as pd
 
-from .dimreduc import DimReduc
+from .dimreduc import DimReduc, store_reduction
 
 
 def run_harmony(
@@ -113,13 +113,13 @@ def run_harmony(
 
     dim_names = [f"{reduction_key}{i + 1}" for i in range(corrected.shape[1])]
 
-    seurat.reductions[reduction_name] = DimReduc(
+    store_reduction(seurat, reduction_name, DimReduc(
         cell_embeddings=corrected,
         assay_used=assay_name,
         key=reduction_key,
         cell_names=cells,
         feature_names=dim_names,
-    )
+    ))
 
 
 def integrate_layers(
@@ -399,4 +399,4 @@ def _integrate_anchor_reduction(
     )
 
     # Reindex the corrected embedding back to the original cell order.
-    seurat.reductions[new_reduction] = corrected.subset(cells=all_cells)
+    store_reduction(seurat, new_reduction, corrected.subset(cells=all_cells))

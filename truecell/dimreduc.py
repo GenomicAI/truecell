@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import warnings
 from collections.abc import Mapping
 from typing import Optional
 
@@ -10,6 +12,7 @@ from ._sparse import empty_dense, is_matrix_empty
 from ._utils import detached, new_cell_names
 from .jackstraw import JackStrawData
 from .mixins import KeyMixin
+from .mixins.key_mixin import update_key
 
 
 class DimReduc(KeyMixin):
@@ -282,3 +285,30 @@ class DimReduc(KeyMixin):
             f"DimReduc: {n_cells} cells × {n_dims} dimensions\n"
             f"  Key: {self._key!r}  Assay: {self.assay_used!r}  Global: {self.global_}"
         )
+
+
+def store_reduction(obj, name: str, reduction: DimReduc) -> DimReduc:
+    """``obj[[name]] <- reduction``: a key another reduction or assay has is changed.
+
+    ``fetch_data("PC_1")`` finds a column by its key, so two of one key hide each
+    other. As in SeuratObject, the later one gets a key made from its name, with a
+    warning. When that is taken too SeuratObject draws letters; this adds a number.
+    """
+    taken = {held.key for kind in (obj.assays, obj.reductions)
+             for other, held in kind.items() if not (kind is obj.reductions and other == name)}
+    old = reduction.key
+    if old and old in taken:
+        stem = update_key(name.lower())[:-1]
+        key, i = f"{stem}_", 1
+        while key in taken:
+            i += 1
+            key = f"{stem}x{i}_"
+        warnings.warn(f"Key {old!r} taken, using {key!r} instead", UserWarning,
+                      skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+        reduction._key = key
+        # Some reductions name their dimensions here, not features.
+        dims = [f"{old}{i + 1}" for i in range(reduction.cell_embeddings.shape[1])]
+        if reduction._feature_names == dims:
+            reduction._feature_names = [key + d[len(old):] for d in dims]
+    obj.reductions[name] = reduction
+    return reduction

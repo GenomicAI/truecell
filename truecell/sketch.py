@@ -67,7 +67,8 @@ import scipy.sparse as sp
 from ._layers import in_order, layer_names
 from ._r_random import RRandom
 from ._utils import ident_name, ident_names
-from .dimreduc import DimReduc
+from .dimreduc import DimReduc, store_reduction
+from .mixins.key_mixin import update_key
 from .reduction import _default_features, _get_scaled_data, _layer_feature_names
 
 
@@ -239,6 +240,7 @@ def sketch_data(
     if sketched_assay and sketched_assay != sketched.active_assay:
         src = sketched.active_assay
         sketched.assays[sketched_assay] = sketched.assays.pop(src)
+        sketched.assays[sketched_assay].key = update_key(sketched_assay)
         sketched.active_assay = sketched_assay
     sketched.misc["sketch"] = {
         "method": method,
@@ -472,32 +474,32 @@ def project_data(
         )
 
     # Every step has run: only now is ``full`` changed.
-    key = getattr(sketch_pca, "_key", "PC_") or "PC_"
     loadings = np.asarray(sketch_pca.feature_loadings)
-    full.reductions[full_reduction] = DimReduc(
+    store_reduction(full, full_reduction, DimReduc(
         cell_embeddings=full_pca,
         cell_names=full.cell_names(),
         feature_loadings=loadings[:, dims] if loadings.shape[0] else None,
         feature_names=list(sketch_pca.features(projected=False)),
         assay_used=full.active_assay,
-        key=key,
+        key=update_key(full_reduction),
         misc={"projected_from": reduction, "sketch_reduction": reduction,
               "dims": dims},
-    )
+    ))
     for column, values in labels.items():
         full.meta_data[column] = values
     if coords is not None:
-        dim_names = [f"refUMAP_{i + 1}" for i in range(coords.shape[1])]
-        full.reductions[full_umap_reduction] = DimReduc(
+        umap_key = update_key(full_umap_reduction)
+        dim_names = [f"{umap_key}{i + 1}" for i in range(coords.shape[1])]
+        store_reduction(full, full_umap_reduction, DimReduc(
             cell_embeddings=coords,
             cell_names=full.cell_names(),
             feature_names=dim_names,
             assay_used=full.active_assay,
-            key="refUMAP_",
+            key=umap_key,
             misc={"projected_from": umap_reduction, "reference_reduction": reduction,
                   "reference_dims": dims, "query_reduction": full_reduction,
                   "neighbors": idx, "neighbor_distances": dist},
-        )
+        ))
 
     return full
 

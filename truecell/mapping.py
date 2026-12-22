@@ -41,7 +41,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from .dimreduc import DimReduc
+from .dimreduc import DimReduc, store_reduction
 from .transfer import (
     TransferAnchors,
     _data_feature_names,
@@ -437,7 +437,7 @@ def map_query(
                 predictions[col].reindex(query.meta_data.index).to_numpy()
             )
     key = name.replace(".", "").replace("_", "") + "_"
-    query.reductions[name] = DimReduc(
+    store_reduction(query, name, DimReduc(
         cell_embeddings=corrected,
         cell_names=query.cell_names(),
         feature_names=[f"{key}{i + 1}" for i in range(corrected.shape[1])],
@@ -447,7 +447,7 @@ def map_query(
         # anchors' canonical vectors, not dimensions of the reference's PCA.
         misc=({"ref.dims": dims, "reference_reduction": space}
               if space == reference_reduction else {"reference_reduction": space}),
-    )
+    ))
     if placed is not None:
         coords, neighbors, distances = placed
         _store_umap(query, coords, reduction_name, reduction_key, {
@@ -679,7 +679,7 @@ def _store_umap(query, coords, reduction_name, reduction_key, misc) -> DimReduc:
         key=reduction_key,
         misc=misc,
     )
-    query.reductions[reduction_name] = projected
+    store_reduction(query, reduction_name, projected)
     return projected
 
 

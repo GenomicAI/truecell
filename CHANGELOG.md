@@ -212,6 +212,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: each reduction has its own key, and so has a sketched assay (#406).**
+  `fetch_data("PC_1")`
+  finds a column by its key and read the first match, so of two reductions with one
+  key only the first could be read. As in Seurat, a reduction whose key is taken gets
+  one made from its name, with a warning: a second Harmony run stored as `h2` has the
+  columns `h2_1`, `h2_2`. `project_data` gives `pca.full` the key `pcafull_` and
+  `ref.umap` the key `refumap_`, which were `PC_` and `refUMAP_`, and `sketch_data`
+  gives the sketched assay `sketch_`, which was `rna_`.
 - **BREAKING: truecell draws the cells and genes Seurat draws (#407).** Where Seurat
   calls R's `sample()` after a `set.seed`, truecell used NumPy's generator, and its
   results differed by the luck of the draw. It now uses R's generator with Seurat's

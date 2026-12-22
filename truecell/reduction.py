@@ -11,7 +11,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from .command import log_truecell_command
-from .dimreduc import DimReduc
+from .dimreduc import DimReduc, store_reduction
 
 # How many dropped features the warning spells out before summarising the rest.
 # Seurat names every one; on a query missing a few thousand of a reference's
@@ -144,7 +144,7 @@ def run_pca(
         feature_names=used,
     )
 
-    seurat.reductions[reduction_name] = dr
+    store_reduction(seurat, reduction_name, dr)
     log_truecell_command(
         seurat, "RunPCA", assay=assay_name,
         params={"n_pcs": n_pcs, "reduction_name": reduction_name, "seed": seed},
@@ -242,7 +242,7 @@ def run_spca(
     embeddings = X @ loadings                               # cells × npcs
     stdev = singular / np.sqrt(max(1, hsic.shape[0] - 1))
 
-    seurat.reductions[reduction_name] = DimReduc(
+    store_reduction(seurat, reduction_name, DimReduc(
         cell_embeddings=embeddings,
         feature_loadings=loadings,
         assay_used=assay_name,
@@ -251,7 +251,7 @@ def run_spca(
         cell_names=cells,
         feature_names=used,
         misc={"spca_graph": graph, "singular_values": singular},
-    )
+    ))
     log_truecell_command(seurat, "RunSPCA", assay=assay_name,
                          params={"graph": graph, "npcs": npcs,
                                  "reduction_name": reduction_name})
@@ -329,14 +329,14 @@ def run_ica(
     loadings = scaled @ embeddings  # (features × nics)
 
     cells = _layer_cell_names(assay_obj, layer)
-    seurat.reductions[reduction_name] = DimReduc(
+    store_reduction(seurat, reduction_name, DimReduc(
         cell_embeddings=embeddings,
         feature_loadings=loadings,
         assay_used=assay_name,
         key=reduction_key,
         cell_names=cells,
         feature_names=used,
-    )
+    ))
     log_truecell_command(
         seurat, "RunICA", assay=assay_name,
         params={"nics": nics, "reduction_name": reduction_name,
@@ -433,13 +433,13 @@ def run_tsne(
     coords = tsne.fit_transform(emb)
 
     dim_names = [f"{reduction_key}{i + 1}" for i in range(n_components)]
-    seurat.reductions[reduction_name] = DimReduc(
+    store_reduction(seurat, reduction_name, DimReduc(
         cell_embeddings=coords,
         assay_used=assay_name,
         key=reduction_key,
         cell_names=cells,
         feature_names=dim_names,
-    )
+    ))
 
 
 def _default_features(assay_obj, features: Optional[list[str]],

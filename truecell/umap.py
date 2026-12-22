@@ -10,7 +10,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from ._layers import by_cell_name, in_order
-from .dimreduc import DimReduc
+from .dimreduc import DimReduc, store_reduction
 from .mixins.key_mixin import update_key
 
 
@@ -115,14 +115,14 @@ def run_umap(
     if graph is not None:
         coords, cells = _umap_from_graph(seurat, graph, n_components, min_dist, seed,
                                          metric, 200 if n_epochs is None else n_epochs)
-        seurat.reductions[reduction_name] = DimReduc(
+        store_reduction(seurat, reduction_name, DimReduc(
             cell_embeddings=coords,
             assay_used=assay_name,
             key=key,
             cell_names=cells,
             feature_names=dim_names,
             misc={"umap_graph": graph},
-        )
+        ))
         return
 
     from umap import UMAP
@@ -157,14 +157,14 @@ def run_umap(
     )
     umap_coords = reducer.fit_transform(emb)  # (cells × n_components)
 
-    seurat.reductions[reduction_name] = DimReduc(
+    store_reduction(seurat, reduction_name, DimReduc(
         cell_embeddings=umap_coords,
         assay_used=assay_name,
         key=key,
         cell_names=cells,
         feature_names=dim_names,
         misc={"umap_model": reducer},
-    )
+    ))
 
 
 def _umap_from_graph(
