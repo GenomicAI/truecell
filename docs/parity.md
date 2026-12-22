@@ -54,7 +54,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `FindIntegrationAnchors` | `find_integration_anchors` |  |
 | `FindMarkers` | `find_markers` |  |
 | `FindMultiModalNeighbors` | `find_multi_modal_neighbors` |  |
-| `FindSpatiallyVariableFeatures` | `find_spatially_variable_features` | keeps constant features as rows; Seurat 6.0.1 drops them and warns when none vary (not compared against R) |
+| `FindSpatiallyVariableFeatures` | `find_spatially_variable_features` | genes with one value in every cell of the image get NaN and rank last; Seurat's markvariogram drops them or stops, and its moransi can rank them first (#381) |
 | `FindTransferAnchors` | `find_transfer_anchors` |  |
 | `FindVariableFeatures` | `find_variable_features` |  |
 | `GetAssay` | `Truecell.get_assay` |  |

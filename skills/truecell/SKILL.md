@@ -10,7 +10,7 @@ data structures and the same algorithms, checked against R Seurat (5.5.1, re-run
 test. Python **3.12+**, MIT; `truecell.__version__` is the installed release.
 
 - Docs: <https://genomicai.github.io/truecell/> · Repo: <https://github.com/GenomicAI/truecell>
-- 115 public names in `truecell.__all__`, all importable from the package root.
+- Every name in `truecell.__all__` is importable from the package root.
   Most of the generics are not among them (see contract 6 below).
 
 ```bash
@@ -39,24 +39,33 @@ Applies to `normalize_data`, `find_variable_features`, `scale_data`,
 `glm_pca`, `find_neighbors`, `find_multi_modal_neighbors`, `find_clusters`,
 `run_umap`, `run_harmony`, `integrate_layers`.
 
-Rebind **only** for the functions that build a new object:
-`subset`, `merge`, `sketch_data`, `integrate_data`.
+Rebind **only** for the functions that build a new object. Without rebinding, the
+result is lost:
+`subset`, `merge`, `rename_cells`, `diet_truecell`, `split_object` (a dict of objects),
+`sketch_data`, `integrate_data`; and on an assay, `split_layers`, `join_layers`,
+as in `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`. (`sketch_data` also
+writes the `leverage.score` column to the object you pass in.)
 
 A third group mutates in place *and* returns the same object it mutated
-(`sctransform`, `add_module_score`, `cell_cycle_scoring`, `hto_demux`,
-`multiseq_demux`, `calc_perturb_sig`, `run_mixscape`, `mixscape_lda`). Rebinding
+(`sctransform`, `prep_sct_find_markers`, `add_module_score`, `cell_cycle_scoring`,
+`hto_demux`, `multiseq_demux`, `calc_perturb_sig`, `run_mixscape`, `mixscape_lda`,
+`build_niche_assay`, `project_data`, `regroup_idents`, and the object's own
+`rename_idents`, `stash_ident`, `reorder_ident`, `add_meta_data`). Rebinding
 is harmless there but is not the idiom — call for effect everywhere except the
-four above.
+list above.
 
-Functions that compute a *result* rather than mutating return it: `find_markers`,
+Functions that compute a *result* return it: `find_markers`,
 `find_all_markers`, `find_conserved_markers`, `aggregate_expression`,
-`transfer_data`, `find_spatially_variable_features`, `composition_test`,
-`leverage_score`, and every plotting function (→ `matplotlib.figure.Figure`).
+`average_expression`, `transfer_data`, `find_spatially_variable_features`,
+`composition_test`, `top_features`, `hvf_info`, and every plotting function
+(→ `matplotlib.figure.Figure`). `map_query`, `leverage_score` and `jack_straw`
+do both: they return a result and store it on the object.
 
-**2. `dims` is 0-based.** `range(10)` here is `1:10` in R. This is the one
-indexing difference in the API and it follows Python on purpose. The two plots
-that title their panels by PC, `dim_heatmap` and `viz_dim_loadings`, take PC
-numbers as Seurat does (`dims=[1, 2]` is PCs 1 and 2) and refuse a 0.
+**2. `dims` is 0-based.** `range(10)` here is `1:10` in R, on purpose. So are a
+`Neighbor`'s indices. Where one PC is named by its number, truecell counts from 1
+as Seurat does: `dims=[1, 2]` is PCs 1 and 2 in `dim_heatmap` and
+`viz_dim_loadings`, which refuse a 0, and so is `dim=` in `top_features` and
+`top_cells`.
 
 **3. Matrices are features × cells** — genes as rows, same as Seurat, transposed
 relative to AnnData/scanpy. `create_truecell_object(counts, ...)` expects
@@ -64,7 +73,10 @@ genes × cells.
 
 **4. Expression lives in named layers**, not attributes: `counts` (raw),
 `data` (log-normalized), `scale.data` (z-scored). Read them with
-`obj.get_assay().layer_data("data")`.
+`obj.get_assay().layer_data("data")`. A function whose layer is missing stops and
+names it; it does not read another. So `run_pca` needs `scale_data` first, and
+variable features or `features=`. Only `vln_plot`, `dot_plot` and
+`image_feature_plot` fall back, with a warning.
 
 **5. Names are snake_case ports of Seurat's**: `FindMarkers` → `find_markers`,
 `RunPCA` → `run_pca`, `nn.method` → `nn_method`. Parameters that collide with
@@ -159,7 +171,9 @@ anything imports numba. Details: <https://genomicai.github.io/truecell/troublesh
 
 ## Known, deliberate differences from Seurat
 
-Not bugs; do not "fix" them, and do not report them as regressions.
+Not bugs; do not "fix" them, and do not report them as regressions. (Differences that
+*are* open defects have a list of their own:
+<https://genomicai.github.io/truecell/fidelity/#known-differences>.)
 
 - **Seurat's own clustering depends on the processor when edge weights tie exactly.**
   `find_clusters` is Seurat's optimiser and gives its labels on the same graph, but

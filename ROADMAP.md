@@ -105,8 +105,8 @@ name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, c
   `RunMarkVario`.
 - **Handled in code or tests, not recorded in `docs/fidelity.md`:** `LeverageScore`
   under 50 features, SCT `clip.range`, `AddModuleScore` on on-disk assays.
-- **Not done:** the remaining "Seurat 5.5.1" statements (#216), and the benchmark
-  rerun against 6.0.1 with matched threads, which sets the M3 targets.
+- **Not done:** the benchmark rerun against 6.0.1 with matched threads, which sets
+  the M3 targets.
 
 ### M1: core scRNA parity
 
@@ -309,8 +309,8 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   **0.867** vs Seurat's 0.914; fixed by per-object scaling + Seurat's
   reciprocal-embedding SD/L2 normalization + disabling the RPCA anchor filter, all
   with regression tests). `reduction="cca"` and `run_harmony` match Seurat to three
-  decimals; RPCA now integrates well, ~5% off Seurat on the residual (exact-vs-annoy
-  NN, sklearn-vs-irlba PCA).
+  decimals. RPCA was then about 5 % off; it is within 0.003 since the later fixes in
+  `integration_vignette.md`.
 - **R:** `FindIntegrationAnchors(list, reduction="cca")` → `IntegrateData(anchors)`
 - **Implemented:**
   1. `find_integration_anchors(objects, reduction, dims, k_anchor, k_filter, k_score, reference)` → `IntegrationAnchors`

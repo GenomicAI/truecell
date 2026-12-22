@@ -48,8 +48,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the multimodal skill quoted 97.68 % agreement on Mixscape calls, a figure from
   before `GetMissingPerturb` was ported. All 20,729 THP-1 cells now get Seurat's call,
   as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
-  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.917, and all three are within
-  0.001 of Seurat's, as the README says.
+  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.915, and all three are within
+  0.003 of Seurat's, as the README says.
+- **Every Python example in the README, the docs, the skills and the tutorials is
+  tested (#216).** `tests/test_doc_examples.py` runs each page's blocks in order on
+  small synthetic data. Calls in the Scanpy, SpatialData, geopandas and shapely
+  recipes, which need packages truecell does not install, have their arguments
+  checked against the signatures instead, and so do the vignettes' blocks. The tour's
+  code cells run on PBMC 3k in `tests/test_tutorial_smoke.py`, which CI's tutorial job
+  selects. The examples that failed are corrected:
+  - README: the object is created with its gene and cell names, and the DESeq2 example
+    sets the identities it compares.
+  - The workflow skill computed `percent.mt` with the human pattern and then
+    overwrote it with the mouse one, which is 0 in every cell of human data.
+  - The differential-expression and integration skills used `...` for values that
+    have to be given, and the integration skill's RPCA example reused the name `obj`.
+  - `docs/saving.md` used `truecell` without importing it.
+- **Advice in the docs and skills that no longer held (#216).**
+  - The skills said to rebind only for `subset`, `merge`, `sketch_data` and
+    `integrate_data`. `rename_cells`, `diet_truecell`, `split_object` and an assay's
+    `split_layers` and `join_layers` return new objects too; `rename_idents` and
+    `stash_ident` work in place.
+  - `docs/api/io.md` said the dataset loaders return a `Truecell` object. They return
+    matrices and names, or a folder; a table says which.
+  - The object-model reference said the integration functions need split layers.
+    `integrate_layers` gives the same result on joined ones.
+  - The differential-expression skill says what `max_cells_per_ident` changes besides
+    the p-values, and that groups of one or two cells are tested.
+  - Counts of public names, generics, modules and tests are gone from the texts, and
+    counts of lint and type errors from the comments in `pyproject.toml`.
+  - The reference-mapping vignette gave two figures for `ref.pca` against Seurat 6.0.1.
+    Both now read 1.1e-7, which its script prints. The share of query cells with the
+    same reference type around them is 99.71 % (99.75 % against 5.5.1), and the three
+    UMAP figures are rendered again: #236's rounding gives the UMAP another layout.
+- **`docs/fidelity.md` lists the known differences from Seurat that are still open
+  (#216)**, each with its issue. Its note on what the tutorials do not show named
+  `ProjectData`'s factor levels, SCT re-correction, the PCA feature cap and the image
+  orientation as unchecked; the table above it records all four as checked.
 - **`seed` is documented as having no effect where it has none.**
   `find_neighbors`, `find_integration_anchors` and `find_multi_modal_neighbors`
   described `seed` as seeding their PCA or neighbour steps, but only handed it to

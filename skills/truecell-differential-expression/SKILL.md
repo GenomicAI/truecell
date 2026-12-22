@@ -30,8 +30,10 @@ name, as in Seurat: `ident_1=1` is `ident_1="1"`, and `[0, 1]` works too. A labe
 cell has is an error that names it. To test something else, set the identity first:
 
 ```python
-obj.meta_data["seurat_clusters_orig"] = obj.idents      # keep the clusters
-obj = obj.rename_idents(...)                            # or set from a metadata column
+obj.stash_ident("clusters")                    # keep the clusters, as a metadata column
+obj.idents = obj.meta_data["condition"]        # test another column
+obj.idents = obj.meta_data["clusters"]         # and back
+obj.rename_idents({"0": "T", "1": "Mono"})     # or give the clusters names
 ```
 
 ## Choosing `test_use`
@@ -162,7 +164,13 @@ These are Seurat 5's defaults. Seurat 4 used `min_pct=0.1` and
 - `only_pos=True` — up in group 1 only. Standard for cluster markers.
 - `features=[...]` — restrict to a gene list, e.g. a pathway.
 - `max_cells_per_ident=N` — downsample each group; use on huge objects and
-  record that you did, since it changes the p-values.
+  record that you did. It changes the p-values, and here also `avg_log2FC`, `pct.1`,
+  `pct.2` and so the genes that pass the filters, where Seurat samples for the test
+  only ([#177](https://github.com/GenomicAI/truecell/issues/177)).
+
+A group of one or two cells is tested, where Seurat stops or leaves the cluster out
+([#178](https://github.com/GenomicAI/truecell/issues/178)). Check
+`obj.idents.value_counts()` first and ignore markers of a group that small.
 
 ## Covariates
 
@@ -191,6 +199,20 @@ the same four as Seurat's `DEmethods_latent()`. `find_all_markers` and
   the C locale (capitals before small letters). Another one moves most p-values by 1 % or
   less, and a few by several times. To compare with an R session in
   another locale, set the categories in R's `levels()` order.
+
+**Give a batch column as 0/1 columns.** Seurat fits a category per level. truecell reads
+categories that are numbers as one number, without a warning, and stops on text
+([#382](https://github.com/GenomicAI/truecell/issues/382)). Until that is fixed, make a
+column for each level but the first and name those:
+
+```python
+import pandas as pd
+
+levels = pd.get_dummies(obj.meta_data["batch"], prefix="batch", drop_first=True, dtype=float)
+obj.add_meta_data(levels)
+truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
+                    test_use="LR", latent_vars=list(levels.columns))
+```
 
 **`mast` on an SCT assay is not comparable gene by gene with Seurat.** Many SCT genes have
 one repeated value, and MAST's rounding decides whether they shape the prior every gene
@@ -244,7 +266,7 @@ avg = truecell.average_expression(obj, group_by="cell_type")     # genes x group
 **Test at the sample level** with DESeq2:
 
 ```python
-# obj.idents must hold the two conditions being compared
+obj.idents = obj.meta_data["condition"]        # the two conditions being compared
 de = truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
                          test_use="deseq2", sample_col="donor")
 ```

@@ -256,7 +256,7 @@ a `predicted.id` from the same reference label set — the concordance is a plai
 `celltype`. All computed from Seurat's `predicted.id` in the verify script's
 `r_calls.csv`.
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 95f68c4, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
@@ -264,20 +264,19 @@ a `predicted.id` from the same reference label set — the concordance is a plai
 | Same `predicted.id` per cell | **0.9996** (2,393 / 2,394) | **0.9996** (2,393 / 2,394) |
 | Accuracy vs truth, truecell / Seurat | **0.9871** / **0.9875** | **0.9871** / **0.9875** |
 | Mean `prediction.score.max`, truecell / Seurat | 0.9884 / 0.9886 | 0.9884 / 0.9886 |
-| `map_query` `ref.pca`, largest difference up to sign | 8.2e-02 | 6.8e-08 |
+| `map_query` `ref.pca`, largest difference up to sign | 8.2e-02 | 1.1e-07 |
 | Placed from the same 30 reference cells | 99.92 % | 100.00 % |
-| Same reference type around the cell in each UMAP | 99.62 % | 99.67 % |
+| Same reference type around the cell in each UMAP | 99.75 % | 99.71 % |
 
 The two Seurat versions give the same labels on all 2,394 query cells; the
 `map_query` rows differ because Seurat 5.5.1's `ref.pca` differs from 6.0.1's
 by as much as truecell's does.
 
 **truecell and Seurat annotate the query the same way.** They find the same
-number of anchors, 2,654 (counts only; the pairs were not compared on 21 Dec),
+number of anchors, 2,654 (counts only; the pairs were not compared),
 and give 2,393 of the 2,394 query cells the same label.
 
-Not re-measured on 21 Dec (earlier runs; today's handoff holds no per-cell
-truecell scores and only annoy-weighted R labels): the one cell that differs is
+From earlier runs, not measured again: the one cell that differs is
 split between types (truecell scored it alpha 0.44, ductal 0.32, acinar 0.16),
 so a change in which anchors weigh in tips it. The change most likely comes
 from Seurat's weighting step: `TransferData` finds each query cell's

@@ -151,10 +151,10 @@ target-version = "py312"
 #
 # Scope is pinned here rather than only in CI's command, so a bare `mypy` checks
 # exactly what CI checks. `ruff` takes its scope from the command line, where
-# `ruff check truecell` (75 errors) and `ruff check .` (163) are both correct and
-# easy to confuse.
+# `ruff check truecell` and `ruff check .` are both correct, give different counts
+# and are easy to confuse.
 files = ["truecell"]
 # The scientific stack (scipy, sklearn, numba, umap-learn, igraph, anndata, ...)
-# ships no type information. Without this, ~140 errors saying only "this third
-# party has no stubs" drown the ~80 that are about our own code.
+# ships no type information. Without this, errors saying only "this third party has
+# no stubs" drown the few that are about our own code.
 ignore_missing_imports = true

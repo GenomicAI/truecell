@@ -84,12 +84,12 @@ p-values differed by up to 6.4e-5 relative in 560 genes, none crossing 0.05.)
 | `avg_log2FC` (DE suite) | 1.8e-15 from truecell's on 5.5.1, bit-identical on 6.0.1 | One unit in the last place |
 
 **What this does not show.** The tutorials only exercise some of what 5.6 and 6.0
-changed. The cosine-distance fix in `FindNeighbors`, the PCA feature cap,
-per-feature `RunMarkVario`, factor levels in `ProjectData`, SCT re-correction after
-subsetting and the 6.0 image orientation are not covered by any tutorial, so
-truecell may still differ from 6.0.1 there. Each has a line in
-[`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md) as work to
-check.
+changed. The PCA feature cap, factor levels in `ProjectData`, SCT re-correction after
+subsetting and the 6.0 image orientation are in none of them; they were checked
+separately, in [the table above](#seurats-own-fixes-checked-one-at-a-time), and match.
+The other fixes, per-feature `RunMarkVario` among them, have no recorded result, so
+truecell may still differ from 6.0.1 there. "M0 leftovers" in
+[`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md) lists them.
 
 ### Two kinds of comparison, deliberately
 
@@ -140,6 +140,25 @@ is a hypothesis, not a finding.
 **A fix can make the headline number worse and still be the fix.** Sketching's
 `project_data` scored *above* Seurat while it was broken. When a divergence
 flatters the port, that is a reason to look harder, not to keep it.
+
+## Known differences still open { #known-differences }
+
+These are defects or gaps, not choices. Each has an issue, and leaves this list when
+the issue is fixed. The comparison is with Seurat 6.0.1.
+
+| Where | What differs | Issue |
+|---|---|---|
+| `integrate_layers(method="harmony")` | Runs when there is only one batch, where Seurat stops | [#175](https://github.com/GenomicAI/truecell/issues/175) |
+| `find_markers`, `find_all_markers`, `find_conserved_markers` | A group of one or two cells is tested. Seurat stops, or leaves the cluster out | [#178](https://github.com/GenomicAI/truecell/issues/178) |
+| `find_markers(max_cells_per_ident=)` | The fold change and `pct.1` / `pct.2` come from the sampled cells. Seurat samples for the test only | [#177](https://github.com/GenomicAI/truecell/issues/177) |
+| `find_markers(latent_vars=)`, `find_all_markers`, `find_conserved_markers` | A categorical column whose categories are numbers is used as one number, without a warning, and a text column stops with an error. Seurat fits both as categories | [#382](https://github.com/GenomicAI/truecell/issues/382) |
+| `transfer_data`, `map_query` | A `refdata` matrix whose columns are not the reference's cells is used as it is. Seurat reorders it by name, or skips it with a warning | [#224](https://github.com/GenomicAI/truecell/issues/224) |
+| `fetch_data` | One feature that does not exist raises `KeyError`. Seurat warns and leaves it out | [#255](https://github.com/GenomicAI/truecell/issues/255) |
+
+Arguments of Seurat's that a ported function does not take are in
+[`tests/data/seurat_arguments_not_ported.json`](https://github.com/GenomicAI/truecell/blob/main/tests/data/seurat_arguments_not_ported.json),
+with the reason, and functions not ported yet are in the
+[parity table](parity.md).
 
 ## What actually differs { #what-actually-differs }
 

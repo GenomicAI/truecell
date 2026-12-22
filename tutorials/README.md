@@ -794,8 +794,8 @@ query's own scaled data and skipped `MapQuery`'s correction across the anchors.
 With exact neighbours on the R side, truecell's `ref.pca` matches Seurat 6.0.1's
 `MapQuery` to 1.1e-7 on panc8 (values reach 84), every query cell is placed from
 the same 30 reference cells as in Seurat 6.0.1's `ProjectUMAP`, and the same
-reference cell type surrounds 99.7 % of the query cells in the two tools'
-reference UMAPs (99.6 % against 5.5.1). `panc8_reference_mapping_verify.R` writes Seurat's side, and the
+reference cell type surrounds 99.71 % of the query cells in the two tools'
+reference UMAPs (99.75 % against 5.5.1). `panc8_reference_mapping_verify.R` writes Seurat's side, and the
 tutorial's `--umap` run compares.
 
 ---

@@ -32,8 +32,8 @@ tests in.
 
 | Path | What |
 |---|---|
-| `truecell/` | The package. 59 source modules; `spatial/`, `compat/`, `mixins/` are subpackages. |
-| `tests/` | ~100 test modules. |
+| `truecell/` | The package. `spatial/`, `compat/`, `mixins/` are subpackages. |
+| `tests/` | The test modules. `test_doc_examples.py` runs every Python example in the README, `docs/` and the skills, and checks the vignettes' and the guided tour's calls against the signatures; `test_api_page_examples.py` runs those of `docs/api/`. An example that expects a new name needs it in `PAGES` in `test_doc_examples.py`. |
 | `tutorials/` | 18 vignettes + their Python and R scripts + `figures_*/`. Also the R-comparison apparatus. |
 | `docs/` | MkDocs site. `docs/tutorials` is a **symlink** to `../tutorials`. |
 | `tools/` | Build-time helpers: `griffe_sphinx_roles.py`, `mkdocs_html_relpaths.py`. Plus `find_dead_args.py` — an AST sweep for parameters never read in their own function body, or read only to be handed to a helper that never reads them; run it before trusting a signature. Every hit needs triage (dispatch adapters and protocol methods are legitimately unused). And `run_docs_snippet.py`, which runs the Python block on `docs/index.md` as published, for the macOS canary. And `compare_defaults.py`, which compares every ported default with Seurat's formals (dumped by `compare_defaults.R` into `tests/data/seurat_formals.json`); `tests/test_default_parity.py` runs it without R. A default it cannot evaluate must be named in its `UNEVALUATED` table, and a Seurat argument truecell has no parameter for must be mapped in `FUNCTION_RENAMES` or listed in `tests/data/seurat_arguments_not_ported.json` (`--write-not-ported` rewrites it, keeping the reasons); a new one of either fails the test, and so does a listed argument truecell has since ported, until `--write-not-ported` removes it. |
@@ -215,7 +215,7 @@ The second is **opt-in rather than skip-when-missing**, so a skip always means
 nobody asked, never that it passed. Run it before cutting a release — a green
 unit suite says nothing about whether the tutorials still work end to end.
 
-The `tutorials` CI job covers **part of the PBMC 3k slice** (11 of its 13 tests,
+The `tutorials` CI job covers **part of the PBMC 3k slice** (12 of its 14 tests,
 dataset cached, a skip counts as a failure). `lazy_bpcells` and `pbmc3k_de` are
 held out for runtime, so out-of-core and the DE tutorial are verified *only* by
 the command above. Everything needing one of the other eight datasets — ~200 MB
