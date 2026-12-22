@@ -59,6 +59,11 @@ Some things come back in another form:
 - A v3 `Assay` becomes an `Assay5`, with the same layers.
 - The file sorts reductions, graphs and `misc` by name, so they come back in that order.
 - An object with images gains a `fov` column in `meta_data`, naming each cell's image.
+- `X` gets its layer's name back if it is still the same: its sum, its number of nonzeros
+  and a sample of 2,000 entries are compared. It is not read whole, so after genes or cells
+  were taken out, a change to a single gene can go unnoticed. An `X` with no sampled entry
+  left, as after cutting it to a few genes, comes back as `X`, with a warning. Keep a copy
+  in `adata.layers["counts"]` before changing it.
 - An assay's own `misc` keeps arrays, tables, numbers, text, and dicts and lists of
   them. Anything else in it, such as a fitted model object, is left out, and `as_anndata`
   warns and names it.

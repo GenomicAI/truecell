@@ -296,6 +296,8 @@ def as_anndata(
         sizes = _sct_sizes(assay_obj.misc.get("SCTModel.list"), feature_names, cells)
         if sizes is not None:
             record["sct_models"] = sizes
+            record["sct_uncovered"] = _uncovered(
+                assay_obj.misc["SCTModel.list"], feature_names, cells)
     if x_layer is not None:
         record["x_layer"] = x_layer
         record["x_check"] = _x_check(X, feature_names, cells)
@@ -642,7 +644,7 @@ def _read_assay_misc(record: Mapping, features: list[str], cells: list[str]) -> 
             held = plain_entries(record["assay_misc"])
         except _NOT_AS_WRITTEN:
             _unreadable('uns["truecell"]["assay_misc"]')
-    models, dropped = _read_sct_models(held.get("SCTModel.list"), record, features, cells)
+    models, dropped = _read_sct_models(held, record, features, cells)
     for name, value in held.items():
         if name == "SCTModel.list":
             if models:
@@ -687,10 +689,22 @@ def _sct_sizes(models, features: list[str], cells: list[str]) -> pd.DataFrame | 
     return pd.DataFrame(sizes, index=[str(name) for name in models])
 
 
-def _read_sct_models(held, record: Mapping, features: list[str],
+def _uncovered(models: Mapping, features: list[str], cells: list[str]) -> np.ndarray:
+    """How many of the features, and of the cells, are in none of the SCT models."""
+    out = []
+    for field, names in zip(_SCT_TABLES, (features, cells), strict=True):
+        tables = [m.get(field) for m in models.values() if isinstance(m, Mapping)]
+        held = {name for t in tables if isinstance(t, pd.DataFrame) for name in t.index}
+        out.append(sum(name not in held for name in names))
+    return np.array(out)
+
+
+def _read_sct_models(stored_misc: Mapping, record: Mapping, features: list[str],
                      cells: list[str]) -> tuple[dict, dict]:
     """The SCT models that are as they were written, and why each other one is not."""
-    from ..assay5 import _subset_sct_models
+    from ..assay5 import DROPPED_SCT_MODELS, _subset_sct_models
+
+    held = stored_misc.get("SCTModel.list")
 
     sizes = record.get("sct_models")
     if sizes is None and held is None:
@@ -729,7 +743,28 @@ def _read_sct_models(held, record: Mapping, features: list[str],
             models[name] = model
         else:
             dropped[name] = fault
-    return _subset_sct_models(models, known["cell_attributes"]), dropped
+
+    # Names no model has are of genes or cells taken out, or of ones renamed: after
+    # adata[mask] with new obs_names the counts alone do not say which. What is left does.
+    if models and not dropped:
+        was = np.atleast_1d(record.get("sct_uncovered", ()))
+        was = was if was.shape == (2,) and was.dtype.kind in "iu" else (0, 0)
+        for field, what, now, then in zip(
+                _SCT_TABLES, ("genes", "cells"), _uncovered(models, features, cells), was,
+                strict=True):
+            if now <= then:
+                continue
+            for name, model in list(models.items()):
+                if not model[field].index.isin(known[field]).all():
+                    dropped[name] = (f"{now} of the AnnData's {len(known[field])} {what} are "
+                                     f"in no model, so they have been renamed")
+                    del models[name]
+    kept = _subset_sct_models(models, known["cell_attributes"])
+    if dropped or DROPPED_SCT_MODELS in stored_misc:
+        # Taken out or renamed, and with a model already gone the cells left do not say.
+        for name in models.keys() - kept.keys():
+            dropped[name] = "none of its cells are in the AnnData"
+    return kept, dropped
 
 
 def _sct_model_fault(model, size, known: dict, gone: dict) -> str | None:
@@ -988,12 +1023,13 @@ def _layer_of_x(X, layers: Mapping, record: Mapping, features: list[str],
         return "data" if "data" not in layers or _same_matrix(X, layers["data"]) else unnamed
 
     same = [name for name, mat in layers.items() if _same_matrix(X, mat)]
-    if set(same) <= set(_names(record, "x_same_as")) and _is_x(X, record, features, cells):
+    changed = _x_change(X, record, features, cells)
+    if set(same) <= set(_names(record, "x_same_as")) and changed is None:
         return recorded
     if same:
         found, name = f"it holds the {same[0]!r} layer now", same[0]
     else:
-        found, name = "its values are not the ones written", unnamed
+        found, name = changed, unnamed
     warnings.warn(
         f"X was the {recorded!r} layer when as_anndata wrote it, but {found}. It comes back "
         f"as {name!r}, and the assay has no {recorded!r} layer. To keep that layer, copy X "
@@ -1008,7 +1044,7 @@ _X_SAMPLE = 2000
 
 
 def _x_check(X, features: list[str], cells: list[str]) -> dict:
-    """What `_is_x` needs to tell whether ``X`` has changed: its sum, its number of
+    """What `_x_change` needs to tell whether ``X`` has changed: its sum, its number of
     nonzeros, whether it holds whole numbers only, and some entries by name, which can
     still be looked up after genes or cells were taken out."""
     rng = np.random.default_rng(0)
@@ -1029,11 +1065,14 @@ def _x_check(X, features: list[str], cells: list[str]) -> dict:
             "cells": _text(cells[i] for i in cols[kept])}
 
 
-def _is_x(X, record: Mapping, features: list[str], cells: list[str]) -> bool:
-    """Whether ``X`` holds what `_x_check` saw, whole or without some genes or cells."""
+def _x_change(X, record: Mapping, features: list[str], cells: list[str]) -> str | None:
+    """Why ``X`` may not hold what `_x_check` saw, whole or without some genes or cells,
+    or ``None`` when it does as far as the sum and the sample show."""
+    changed = "its values are not the ones written"
+    unknown = "what is left of the record does not show that its values are still the same"
     check, shape = record.get("x_check"), _shape(record)
     if not isinstance(check, Mapping) or shape is None:
-        return False
+        return unknown
     try:
         total, nonzeros, whole = float(check["sum"]), int(check["nonzeros"]), bool(check["whole"])
         values = np.atleast_1d(check["values"]).astype(float)
@@ -1042,18 +1081,19 @@ def _is_x(X, record: Mapping, features: list[str], cells: list[str]) -> bool:
             _names(check, "features"), _names(check, "cells"), values, strict=True)
             if f in row and c in col]
     except _NOT_AS_WRITTEN:
-        return False
+        return unknown
     if at:
         rows, cols, wanted = (np.array(part) for part in zip(*at))
         # Nearly equal, for an X stored in single precision since.
         if not np.allclose(_looked_up(X, rows, cols), wanted, rtol=1e-5, atol=0, equal_nan=True):
-            return False
+            return changed
     now = _summary(X)
     if whole and not now[2]:
-        return False
+        return changed
     if X.shape == shape:
-        return now[1] == nonzeros and bool(np.isclose(now[0], total, rtol=1e-6, equal_nan=True))
-    return whole or bool(at)
+        same = now[1] == nonzeros and np.isclose(now[0], total, rtol=1e-6, equal_nan=True)
+        return None if same else changed
+    return None if at else unknown
 
 
 def _looked_up(X, rows, cols) -> np.ndarray:

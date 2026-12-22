@@ -392,6 +392,21 @@ def test_x_cut_or_stored_another_way_keeps_its_name(trip, use_v5, change):
     assert set(back.layers) == {"counts", "data"}
 
 
+@pytest.mark.parametrize("to", [lambda x: x, lambda x: 10 * x])
+def test_x_with_no_entry_left_to_check_has_no_layers_name(trip, monkeypatch, to):
+    """Whole numbers passed for the counts, whatever had been done to them."""
+    monkeypatch.setattr("truecell.compat.anndata._X_SAMPLE", 5)
+
+    def change(adata):
+        looked_at = set(adata.uns["truecell"]["x_check"]["features"])
+        adata = adata[:, [g for g in GENES if g not in looked_at][:3]].copy()
+        return _change_x(lambda a: to(a.X))(adata)
+
+    with pytest.warns(UserWarning, match="X was the 'counts' layer .* does not show"):
+        back = trip(_standard(), change).get_assay()
+    assert set(back.layers) == {"X", "data"}
+
+
 def test_x_kept_as_a_layer_before_it_changed(trip):
     """What the warning advises."""
     def change(adata):
@@ -540,6 +555,71 @@ def test_an_sct_model_that_is_not_whole_is_dropped_by_name(trip, sct_objects, fi
         obj.idents = pd.Categorical(obj.meta_data["group"])
         with pytest.raises(ValueError, match="lost 'model1.1'"):
             truecell.find_markers(obj, "a", "b", assay="SCT")
+
+    # The cells of the model that is whole need no other.
+    whole = back.cell_names()[:90]
+    tables = []
+    for obj in (back, merged):
+        obj = obj.subset(cells=whole)
+        obj.idents = pd.Categorical(obj.meta_data["group"])
+        truecell.prep_sct_find_markers(obj, verbose=False)
+        tables.append(truecell.find_markers(obj, "a", "b", assay="SCT"))
+    pd.testing.assert_frame_equal(*tables, check_index_type=False)
+
+
+@pytest.mark.parametrize("kept, gone", [
+    (slice(0, None, 2), ["model1", "model1.1"]),        # some cells of each model
+    (slice(100, 150), ["model1", "model1.1"]),          # of the second only
+])
+def test_cells_renamed_after_others_were_taken_out(trip, sct_objects, kept, gone):
+    """The names no model knew passed for the cells taken out, and both models went
+    without a word."""
+    merged = sct_objects[0].merge([sct_objects[1]])
+
+    def change(adata):
+        adata = adata[merged.cell_names()[kept]].copy()
+        adata.obs_names = [f"new{i}" for i in range(adata.n_obs)]
+        return adata
+
+    with pytest.warns(UserWarning, match="cells are in no model, so they have been renamed"):
+        back = trip(merged, change)
+    assert list(back.assays["SCT"].misc) == ["SCTModel.dropped"]
+    assert list(back.assays["SCT"].misc["SCTModel.dropped"]) == gone
+    back.assays["RNA"] = merged.assays["RNA"]
+    with pytest.raises(KeyError, match="'model1.1'"):
+        truecell.prep_sct_find_markers(back, verbose=False)
+    back.idents = pd.Categorical(back.meta_data["group"])
+    with pytest.raises(ValueError, match="lost 'model1', 'model1.1'"):
+        truecell.find_markers(back, "a", "b", assay="SCT")
+
+
+def test_genes_renamed_after_others_were_taken_out(trip, sct_objects):
+    merged = sct_objects[0].merge([sct_objects[1]])
+    models = merged.assays["SCT"].misc["SCTModel.list"]
+    for model, rows in zip(models.values(), (slice(0, 45), slice(35, 80))):
+        model["feature_attributes"] = model["feature_attributes"].iloc[rows]
+
+    def change(adata):
+        adata = adata[:, ::3].copy()
+        adata.var_names = [f"new{i}" for i in range(adata.n_vars)]
+        return adata
+
+    with pytest.warns(UserWarning, match="genes are in no model, so they have been renamed"):
+        back = trip(merged, change)
+    assert list(back.assays["SCT"].misc["SCTModel.dropped"]) == ["model1", "model1.1"]
+
+
+def test_a_model_gone_and_the_cells_renamed(trip, sct_objects):
+    merged = sct_objects[0].merge([sct_objects[1]])
+
+    def change(adata):
+        adata = _spoil_model("median_umi", lambda m: None)(adata)[::4].copy()
+        adata.obs_names = [f"new{i}" for i in range(adata.n_obs)]
+        return adata
+
+    with pytest.warns(UserWarning, match="'model1': none of its cells are in the AnnData"):
+        back = trip(merged, change)
+    assert set(back.assays["SCT"].misc["SCTModel.dropped"]) == {"model1", "model1.1"}
 
 
 def _no_models(adata):

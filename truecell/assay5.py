@@ -557,6 +557,9 @@ class StdAssay(KeyMixin, ABC):
             kept = _subset_sct_models(self.misc["SCTModel.list"], keep_cell)
             if kept:
                 new.misc["SCTModel.list"] = kept
+                held = {c for model in kept.values() for c in model["cell_attributes"].index}
+                if keep_cell <= held:    # no cell of a dropped model is left
+                    new.misc.pop(DROPPED_SCT_MODELS, None)
             else:
                 new.misc.pop("SCTModel.list", None)
         # Carry the split provenance across: without it a subset of a split
