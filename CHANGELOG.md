@@ -73,8 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     matrices and names, or a folder; a table says which.
   - The object-model reference said the integration functions need split layers.
     `integrate_layers` gives the same result on joined ones.
-  - The differential-expression skill says what `max_cells_per_ident` changes besides
-    the p-values, and that groups of one or two cells are tested.
+  - The differential-expression skill said that `max_cells_per_ident` changes the
+    p-values only, which was not so until #177.
   - Counts of public names, generics, modules and tests are gone from the texts, and
     counts of lint and type errors from the comments in `pyproject.toml`.
   - The reference-mapping vignette gave two figures for `ref.pca` against Seurat 6.0.1.
@@ -328,7 +328,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 378
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 375
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 32 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -502,6 +502,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: a group of one or two cells is not tested for markers, as in Seurat
+  (#178).** `find_markers`, `find_all_markers` and `find_conserved_markers` have
+  Seurat's `min.cells.group` as `min_cells_group`, 3 by default. A two-cell cluster of
+  PBMC 3k used to come back with 537 markers.
+  - `find_markers` raises `ValueError`: "Cell group 1 has fewer than 3 cells".
+  - `find_all_markers` leaves such a cluster out, and `find_conserved_markers` such a
+    level, with a warning that says so. Seurat's `FindConservedMarkers` stops when it is
+    the second group that is too small.
+  - `run_mixscape` and `mixscape_lda` find no DE genes for a guide with fewer than three
+    cells, as Seurat's do, so its cells are called non-perturbed.
 - **BREAKING: `max_cells_per_ident` changes the test only, as in Seurat (#177).**
   `find_markers` and `find_all_markers` drew the cells before anything else, so
   `avg_log2FC`, `pct.1`, `pct.2` and the genes that pass `min_pct` and

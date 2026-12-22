@@ -149,7 +149,6 @@ the issue is fixed. The comparison is with Seurat 6.0.1.
 | Where | What differs | Issue |
 |---|---|---|
 | `integrate_layers(method="harmony")` | Runs when there is only one batch, where Seurat stops | [#175](https://github.com/GenomicAI/truecell/issues/175) |
-| `find_markers`, `find_all_markers`, `find_conserved_markers` | A group of one or two cells is tested. Seurat stops, or leaves the cluster out | [#178](https://github.com/GenomicAI/truecell/issues/178) |
 | `transfer_data`, `map_query` | A `refdata` matrix whose columns are not the reference's cells is used as it is. Seurat reorders it by name, or skips it with a warning | [#224](https://github.com/GenomicAI/truecell/issues/224) |
 | `fetch_data` | One feature that does not exist raises `KeyError`. Seurat warns and leaves it out | [#255](https://github.com/GenomicAI/truecell/issues/255) |
 

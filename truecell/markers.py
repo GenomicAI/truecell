@@ -555,6 +555,20 @@ def _order_like_seurat(results: pd.DataFrame) -> pd.DataFrame:
 _TESTS = ("wilcox", "t", "bimod", "LR", "negbinom", "poisson", "mast", "deseq2", "roc")
 
 
+class TooFewCellsError(ValueError):
+    """A group compared has fewer cells than ``min_cells_group``."""
+
+
+def _check_group_sizes(cells_1: list, cells_2: list, min_cells_group: int) -> None:
+    """Seurat's ``ValidateCellGroups``: stop on a group too small to test."""
+    for number, group in ((1, cells_1), (2, cells_2)):
+        if len(group) < min_cells_group:
+            raise TooFewCellsError(
+                f"Cell group {number} has fewer than {min_cells_group} cells ({len(group)}). "
+                "Pass a smaller min_cells_group to test it all the same."
+            )
+
+
 def _check_test_use(test_use: str) -> None:
     """Stop on a test truecell does not have, before any work is done (#182)."""
     if test_use not in _TESTS:
@@ -581,6 +595,7 @@ def find_markers(
     random_seed: int = 1,
     fc_layer: str = "data",
     recorrect_umi: bool = True,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -680,6 +695,10 @@ def find_markers(
                       ``power``, come from the cells drawn. The fold change, the
                       percentages and the ``min_pct`` and ``logfc_threshold``
                       filters use every cell.
+    min_cells_group : the fewest cells either group may have (Seurat's
+                      ``min.cells.group``), counted before
+                      ``max_cells_per_ident`` draws from them. A smaller group
+                      raises ``ValueError``.
 
     Returns
     -------
@@ -773,6 +792,7 @@ def find_markers(
             f"No cells {absent} are in assay {assay_name!r}, which holds "
             f"{len(held)} of the object's {len(cells)} cells."
         )
+    _check_group_sizes(cells_1, cells_2, min_cells_group)
 
     # Seurat's FindMarkers.StdAssay tests `layer` (counts for the count-based
     # tests, DEmethods_counts) and takes the fold change and the percentages
@@ -1011,6 +1031,7 @@ def find_all_markers(
     return_thresh: float = 1e-2,
     fc_layer: str = "data",
     recorrect_umi: bool = True,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
@@ -1042,7 +1063,8 @@ def find_all_markers(
     ``recorrect_umi`` is as in :func:`find_markers`.
 
     A ``test_use`` truecell does not have stops before any cluster is tested.
-    A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
+    A cluster with fewer than ``min_cells_group`` cells, or with fewer than that
+    outside it, is not tested either. A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
     left out with a ``RuntimeWarning`` naming it and the reason, as Seurat
     warns "When testing A versus all"; other errors are raised. An empty table
     warns "No DE genes identified", as Seurat's does.
@@ -1101,6 +1123,7 @@ def find_all_markers(
                 random_seed=random_seed,
                 fc_layer=fc_layer,
                 recorrect_umi=recorrect_umi,
+                min_cells_group=min_cells_group,
             )
             if len(df) > 0:
                 df = df.copy()
@@ -1201,6 +1224,7 @@ def find_conserved_markers(
     fc_layer: str = "data",
     meta_method: str = "minimump",
     recorrect_umi: bool = True,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
@@ -1242,8 +1266,9 @@ def find_conserved_markers(
     Only genes that are markers in all levels tested are returned. When no gene
     passes the filters in one of them, nothing is conserved: the table has no
     rows, and a warning names the level. A level that cannot be tested, such as one
-    without one of the clusters in ``ident_1`` or ``ident_2``, is skipped with a
-    warning; a cluster that no cell of the object has is an error. When that leaves a single
+    without one of the clusters in ``ident_1`` or ``ident_2``, or with fewer than
+    ``min_cells_group`` cells on either side, is skipped with a
+    warning (Seurat stops when it is the second side that is too small); a cluster that no cell of the object has is an error. When that leaves a single
     level, its markers come back as :func:`find_markers` gives them, with a
     warning and without the summary columns, as in Seurat. Cells with no value in
     ``grouping_var`` are left out, with a warning.
@@ -1342,6 +1367,7 @@ def find_conserved_markers(
                 features=features,
                 fc_layer=fc_layer,
                 recorrect_umi=False,
+                min_cells_group=min_cells_group,
             )
         except ValueError as e:
             warnings.warn(
