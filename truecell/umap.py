@@ -89,6 +89,11 @@ def run_umap(
     (Seurat 6.0.1's own call does not run on umap-learn 0.5.12, which does not
     accept its ``approx_pow``.)
 
+    With SciPy 1.13, laying out an asymmetric graph such as ``<assay>_nn`` twice in
+    one session mostly gives two layouts, whatever ``seed`` is: umap-learn's spectral
+    start uses a solver for symmetric matrices. ``<assay>_snn`` is not affected, and
+    with SciPy 1.18 both repeat.
+
     A graph of many separate components (isolated cells count) is laid out from
     the components' centroids, which umap-learn holds as a dense components ×
     cells array, about 16 bytes × components × cells with ``metric="cosine"``:
