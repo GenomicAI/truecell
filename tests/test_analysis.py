@@ -276,7 +276,8 @@ def test_scale_data_default_subset_features_then_pca():
     scale_data(obj)
     sd = obj.assays["RNA"].layers["scale.data"]
     assert sd.shape == (50, 80)
-    assert obj.assays["RNA"].features("scale.data") == obj.assays["RNA"].variable_features
+    rna = obj.assays["RNA"]
+    assert sorted(rna.features("scale.data")) == sorted(rna.variable_features)
     run_pca(obj, n_pcs=10)
     assert obj.reductions["pca"].cell_embeddings.shape == (80, 10)
 

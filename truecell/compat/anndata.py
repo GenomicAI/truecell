@@ -106,7 +106,7 @@ def as_anndata(
         feature_names = assay_obj._feature_names
 
     # Row for row with obs_names and var_names: a layer may hold the cells or the
-    # features in another order, as scale.data holds the variable features by rank.
+    # features in another order.
     def ordered(layer_name, mat):
         held = layer_names(assay_obj, layer_name)
         if mat.shape != (len(feature_names), len(cells)):

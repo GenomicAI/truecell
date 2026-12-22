@@ -358,6 +358,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `scale_data` stores the rows of `scale.data` in the assay's gene order**
+  (#244), whatever order `features` are in, and a repeated gene once, as Seurat does on
+  v3 and v5 assays. They were in the order of `features`, by default the variable
+  features by rank. The values are the same. Code that paired the rows of the matrix
+  with `variable_features` should read `assay.features("scale.data")`, or
+  `layer_data("scale.data", features=...)`. A PCA's loadings keep the order of the
+  variable features, also as in Seurat, and its numbers do not change. A v3 assay's
+  `subset(features=)` keeps `scale_data` in the order of the new assay.
 - **A v3 assay made from `data` alone has no `counts`** (#265), as Seurat's
   `CreateAssayObject(data = )`; it had zeros the size of `data`, which every function
   took for counts.

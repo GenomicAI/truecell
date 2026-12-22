@@ -992,7 +992,9 @@ def scale_data(
 
     Parameters
     ----------
-    features      : genes to scale (defaults to variable features)
+    features      : genes to scale (defaults to variable features). The rows of
+                    ``scale.data`` are in the assay's gene order whatever
+                    order these are in, as in Seurat
     vars_to_regress : metadata columns to regress out before scaling, by least
                     squares as Seurat's ``lm(GENE ~ vars)``: numbers as numbers,
                     text and categorical columns as one indicator per level,
@@ -1029,8 +1031,11 @@ def scale_data(
         else:
             features = assay_obj.var_features or all_features
 
-    feat_idx = [feat_idx_map[f] for f in features if f in feat_idx_map]
-    features_present = [all_features[i] for i in feat_idx]
+    # Each gene once, in the assay's order whatever order they are asked for in,
+    # as ScaleData's rows are. A PCA takes them in the order of *its* features.
+    wanted = set(features)
+    features_present = [f for f in assay_obj.features() if f in wanted and f in feat_idx_map]
+    feat_idx = [feat_idx_map[f] for f in features_present]
 
     # Get log-normalized data for the selected features (features × cells)
     data = _get_layer(assay_obj, layer)
@@ -1043,8 +1048,8 @@ def scale_data(
 
     # Regress out covariates
     if vars_to_regress:
-        wanted = set(_vars_list(vars_to_regress)) - set(seurat.meta_data.columns)
-        gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in wanted}
+        as_genes = set(_vars_list(vars_to_regress)) - set(seurat.meta_data.columns)
+        gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in as_genes}
         cells = assay_obj.cells(layer) if isinstance(assay_obj, Assay5) else assay_obj.cells()
         design = _latent_design(seurat.meta_data, vars_to_regress, cells, gene_rows)
         sub = _regress_out(sub, design)

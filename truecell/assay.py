@@ -339,8 +339,9 @@ class Assay(KeyMixin):
             new_sd = empty_dense(0, len(new_cells))
             new_scaled = []
         else:
-            keep = set(new_features)
-            sd_rows = [i for i, f in enumerate(self._scaled_features) if f in keep]
+            # In the new assay's order, as every slot is.
+            row_of = {f: i for i, f in enumerate(self._scaled_features)}
+            sd_rows = [row_of[f] for f in new_features if f in row_of]
             new_sd = sd[sd_rows, :][:, col_idx]
             new_scaled = [self._scaled_features[i] for i in sd_rows]
 
