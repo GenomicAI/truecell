@@ -472,14 +472,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as one number without a warning, so batches 1, 2 and 3 got a straight line instead of an
   effect each. Other text raised "could not convert string to float". This is for `LR`,
   `negbinom`, `poisson` and `mast`. Each level in use but the first now has its own 0/1 column,
-  as in `scale_data(vars_to_regress=)`, which shares the code. Results with numbers, logicals
-  and dates do not change. The p-values are those of Seurat 6.0.1, `mast`'s to about 1e-4
+  as in `scale_data(vars_to_regress=)`, which shares the code. Results with numbers,
+  logicals and dates change only where noted below. The p-values are those of Seurat 6.0.1, `mast`'s to about 1e-4
   (`tests/data/make_latent_vars_r_reference.R`). Also:
   - `mast` alone depends on the coding. It takes the first category, or the first text value
     in the C locale, as the level the others are compared with, counts categories no tested
     cell has, and uses R's polynomial contrasts for an ordered categorical.
+    Another first level moves most p-values by 1 % or less, a few by several times
+    (`docs/fidelity.md`).
+  - `LR` was wrong, without a warning, when one covariate gives another (`tech` and `dataset`,
+    or a batch under two names) or hardly varies for its size: date-times minutes apart gave
+    p-values up to 18 % off on made-up data. They are now Seurat's.
+  - `mast` leaves such date-times out, with a warning, as MAST does.
   - A cell with a missing value is left out of the `LR` fits, with a warning, as in Seurat.
-    For `negbinom` and `poisson` it is an error, as it was for `mast`. `LR`, `negbinom`
+    For `negbinom` and `poisson` it is an error, as it was for `mast`; Seurat's stop with one
+    covariate, and with two or more leave the cell out. `LR`, `negbinom`
     and `poisson` gave every gene p = 1.
   - A text or categorical covariate with one value in the cells tested, and an infinite value,
     are errors, as in Seurat.

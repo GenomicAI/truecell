@@ -279,6 +279,10 @@ def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]
         return 1.0
 
 
+#: ``glm`` drops a column with less than this share of its size outside the ones before it
+#: (R's ``glm.control``: ``epsilon / 1000``).
+_GLM_TOL = 1e-11
+
 #: Seurat's ``DEmethods_latent()``.
 _LATENT_TESTS = ("LR", "negbinom", "poisson", "mast")
 
@@ -293,8 +297,10 @@ def _latent_columns(
     none is left. The rest follows what Seurat 6.0.1 returns
     (tests/data/make_latent_vars_r_reference.R):
 
-    * a cell with a missing value is left out of an ``LR`` fit, and stops the others;
+    * a cell with a missing value is left out of an ``LR`` fit. MAST stops, and the count
+      models stop with one covariate and leave the cell out with more: all an error here;
     * a covariate that is the groups again is dropped by the count models and by MAST;
+    * MAST drops one that hardly varies for its size;
     * covariates that tell the groups apart leave ``LR`` with p = 1 for every gene, and
       the other tests with a p-value that depends on which level comes first. Both are
       an error here.
@@ -334,7 +340,7 @@ def _latent_columns(
 
     def tells_groups(columns) -> tuple[bool, int]:
         """Whether the groups are a combination of ``columns``, and how many of those count."""
-        basis = _column_space(np.column_stack([one, *columns]))
+        basis = _column_space(np.column_stack([one, *columns]), _GLM_TOL)
         rest = group - basis @ (basis.T @ group)
         return bool(np.linalg.norm(rest) < 1e-7 * np.linalg.norm(group)), basis.shape[1] - 1
 
@@ -349,10 +355,23 @@ def _latent_columns(
                 "for it.", UserWarning, stacklevel=3,
             )
             continue
+        if (test_use == "mast" and len(columns) == 1 and np.ptp(columns[0]) > 0
+                and _column_space(np.column_stack([one, *columns])).shape[1] == 1):
+            warnings.warn(
+                f"latent_vars column {name!r} varies by less than 1e-7 of its size, as times "
+                "minutes apart do in seconds since 1970. MAST drops it, and so does truecell, "
+                "so the p-values are not adjusted for it. Subtract its smallest value first.",
+                UserWarning, stacklevel=3,
+            )
+            continue
         kept += columns
     if not kept:
         return None, used
     latent = np.column_stack(kept)
+    if test_use == "LR":
+        # statsmodels fits wrongly, and says nothing, when a column depends on the others or
+        # is nearly constant (a date in seconds): give it R's columns, orthonormal.
+        latent = _column_space(np.column_stack([one, latent]), _GLM_TOL)[:, 1:]
     if tells_groups(kept)[0] or (test_use == "LR" and _separates(latent, group)):
         raise ValueError(
             f"latent_vars ({', '.join(map(str, names))}) tells the two groups apart, so the "
@@ -634,13 +653,16 @@ def find_markers(
                       fitted as numbers: make a batch coded 1, 2, 3
                       categorical, or it gets a straight line through its codes.
                       'mast' has a prior on each effect, so its p-values depend
-                      a little on the first level, the one the others are
-                      compared with: the first category, or for text the first
-                      in the C locale (capitals before small letters, "10"
-                      before "2"). R in a UTF-8 locale can sort text otherwise;
-                      set the categories to choose. A cell with a missing value
-                      is left out of the 'LR' fits, with a warning, and stops
-                      the other tests, as in Seurat.
+                      on the first level, the one the others are compared with
+                      (by 1 % or less for most genes, by several times for a
+                      few: docs/fidelity.md). It is the first category, or for
+                      text the first in the C locale (capitals before small
+                      letters, "10" before "2"). R in a UTF-8 locale can sort
+                      text otherwise; set the categories to choose. A cell with
+                      a missing value is left out of the 'LR' fits, with a
+                      warning, as in Seurat, and is an error in the other tests.
+                      (Seurat's 'negbinom' and 'poisson' stop on one covariate,
+                      but with two or more leave the cell out.)
                       Note that Seurat's ``MASTDETest`` fits ``~ condition``
                       alone — it adds **no** cellular detection rate term unless
                       you pass one — so leaving this empty is what matches

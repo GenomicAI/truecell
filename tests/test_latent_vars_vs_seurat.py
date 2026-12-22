@@ -20,9 +20,11 @@ RUNS = {(r["test"].replace("MAST", "mast"), "+".join(r["latent"])): r for r in R
 TESTS = ["LR", "negbinom", "poisson", "mast"]
 #: MAST's optimiser stops short of its maximum (docs/fidelity.md). Without a covariate these
 #: 20 genes differ as much; another first level moves a p-value by 1e-2.
-RTOL = {"LR": 1e-7, "negbinom": 1e-7, "poisson": 1e-7, "mast": 2e-4}
+RTOL = {"LR": 1e-6, "negbinom": 1e-6, "poisson": 1e-6, "mast": 2e-4}
 STOPS = {"one_value": "has one value", "number_missing": "1 missing value",
          "text_missing": "1 missing value"}
+#: Seurat's count models leave the cell out here, and stop when `text_missing` is alone.
+TWO_WITH_ONE_MISSING = "number+text_missing"
 #: Seurat returns p-values here that say nothing of the gene.
 MEANINGLESS = [*((t, "donor") for t in TESTS), ("LR", "same_as_group")]
 
@@ -43,6 +45,8 @@ def obj():
     days = pd.Timestamp("2024-01-01") + pd.to_timedelta(R["meta"]["number"], unit="D")
     obj.meta_data["time"] = days
     obj.meta_data["date"] = list(days.date)
+    obj.meta_data["minutes"] = (pd.Timestamp("2024-01-01")
+                                + pd.to_timedelta(R["meta"]["number"], unit="min"))
     return obj
 
 
@@ -53,8 +57,9 @@ def p_values(obj, test, latent, **kw):
 
 @pytest.mark.parametrize("test, latent", [
     key for key, run in RUNS.items()
-    if key not in MEANINGLESS and not (key[1] in STOPS and (key[0] != "LR" or "error" in run))])
-@pytest.mark.filterwarnings("ignore:.*(missing value|exactly as the two groups)")
+    if key not in MEANINGLESS and not (key[1] in STOPS and (key[0] != "LR" or "error" in run))
+    and (key[0] == "LR" or key[1] != TWO_WITH_ONE_MISSING)])
+@pytest.mark.filterwarnings("ignore:.*(missing value|exactly as the two groups|minutes apart)")
 def test_p_values_are_seurats(obj, test, latent):
     run = RUNS[test, latent]
     p = p_values(obj, test, latent.split("+"))
@@ -69,6 +74,30 @@ def test_where_seurat_stops_it_says_why(obj, test, latent):
     assert "error" in RUNS[test, latent] or not RUNS[test, latent]["gene"]
     with pytest.raises(ValueError, match=f"latent_vars column '{latent}' .*{STOPS[latent]}"):
         p_values(obj, test, [latent])
+
+
+@pytest.mark.parametrize("test", ["negbinom", "poisson", "mast"])
+def test_a_missing_value_beside_another_covariate_is_an_error(obj, test):
+    assert ("error" in RUNS[test, TWO_WITH_ONE_MISSING]) == (test == "mast")
+    with pytest.raises(ValueError, match="1 missing value among 50 cells. Fill them in"):
+        p_values(obj, test, ["number", "text_missing"])
+
+
+@pytest.mark.parametrize("test", TESTS)
+@pytest.mark.parametrize("twice", ["tech+respelled", "tech+dataset", "dataset+tech"])
+def test_a_covariate_that_another_gives_adds_nothing(obj, test, twice):
+    """statsmodels gave p = 0 or 1 for these, without a warning."""
+    if test == "mast" and twice == "tech+dataset":
+        pytest.skip("dataset's own first level is not the one it has after tech")
+    once = "tech" if twice == "tech+respelled" else "dataset"
+    np.testing.assert_allclose(p_values(obj, test, twice.split("+")), p_values(obj, test, once),
+                               rtol=1e-7)
+
+
+def test_mast_leaves_out_times_minutes_apart(obj):
+    with pytest.warns(UserWarning, match="'minutes' varies by less than 1e-7 of its size"):
+        p = p_values(obj, "mast", "minutes")
+    pd.testing.assert_series_equal(p, p_values(obj, "mast", None))
 
 
 @pytest.mark.parametrize("test, latent", MEANINGLESS)

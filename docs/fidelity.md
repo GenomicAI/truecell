@@ -263,7 +263,19 @@ returns p = 1 for every gene with `LR`, and with `negbinom`, `poisson` and MAST 
 that changes with the order of the levels. truecell raises an error. It also raises one for a
 name it cannot find when others are found; Seurat warns and fits without it. A gene or
 column name with a dash (`HLA-A`) works here, and stops Seurat, which pastes it into a formula.
-Text levels are sorted as in R's C locale; only `mast` depends on it, through the first level.
+A missing value is an error for `negbinom` and `poisson`; Seurat stops on it with one covariate,
+and with two or more fits without the cell.
+
+Only `mast` depends on the first level, which for text is the first in R's C locale. On panc8,
+alpha against beta cells (600 each, 3,001 genes) with `tech` or `dataset` as the covariate,
+each other choice of first level moved the p-values by a median of 0.1 to 1.2 % and by 4 to 80 %
+at the 99th percentile, 8.7 times at most. At most 2 genes changed significance. On 20 made-up
+genes, the order of an en_US locale moved them by up to 3 %.
+
+When one covariate gives another, as `dataset` gives `tech`, the second adds nothing, and
+truecell's p-values are Seurat's with the first left out. Seurat's own `negbinom` and `poisson`
+can differ for a gene that some batch does not express: rounding lets R keep the repeated
+column. With `["tech", "dataset"]` there, `negbinom` moved for 11 of 149 genes, 8 times at most.
 
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,

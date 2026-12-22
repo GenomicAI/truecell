@@ -27,10 +27,16 @@ counts <- matrix(rnbinom(20 * n, mu = rep(rexp(20, 0.3) + 0.5, n) * rep(effect, 
 spell <- function(x, y, z) unname(c(x = x, y = y, z = z)[batch])
 only_c <- ifelse(group == "c", "0", batch)      # a level that no tested cell has
 number <- spell(1, 2, 3)
+# Five labels on which statsmodels went wrong for all 20 genes when a covariate gives another.
+tech <- as.integer(strsplit(paste0("1115331444535353532425355355324255524215411134144545511521",
+                                   "33124412244521131"), "")[[1]])
 meta <- list(
   number = number, logical = batch == "x", text = batch,
   digits = spell("2", "10", "1"),               # "1", "10", "2" as text
   capitals = spell("b", "B", "a"),              # "B" before "a" in the C locale
+  tech = paste0("t", tech),
+  respelled = paste0("s", 9 - tech),            # `tech` again, by other names
+  dataset = paste0("d", tech, ifelse(tech < 3, seq_len(n) %% 2, 0)),    # gives `tech` too
   text_only_c = only_c, one_value = ifelse(group == "c", "p", "q"),
   same_as_group = group,
   donor = ifelse(group == "a", "d1", ifelse(batch == "x", "d2", "d3")),
@@ -48,9 +54,11 @@ for (name in names(factors)) {
 }
 object$date <- as.Date("2024-01-01") + number
 object$time <- as.POSIXct("2024-01-01", tz = "UTC") + 86400 * number
+object$minutes <- as.POSIXct("2024-01-01", tz = "UTC") + 60 * number
 
-covariates <- c(list("G5", c("text", "number"), c("factor", "G5")),
-                as.list(c(names(meta), names(factors), "date", "time")))
+covariates <- c(list("G5", c("text", "number"), c("factor", "G5"), c("tech", "respelled"),
+                     c("tech", "dataset"), c("dataset", "tech"), c("number", "text_missing")),
+                as.list(c(names(meta), names(factors), "date", "time", "minutes")))
 runs <- list()
 for (test in c("LR", "negbinom", "poisson", "MAST")) for (latent in covariates) {
   runs[[length(runs) + 1]] <- c(

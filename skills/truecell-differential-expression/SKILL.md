@@ -183,10 +183,13 @@ the same four as Seurat's `DEmethods_latent()`. `find_all_markers` and
   Seurat returns p-values that mean nothing. Use pseudobulk with the batches as replicates.
 - A covariate that splits the cells exactly as the groups do is left out with a warning
   (`LR`: an error). Read it: the p-values are not adjusted.
-- A missing value leaves the cell out of the `LR` fits, with a warning, and stops the others.
+- A missing value leaves the cell out of the `LR` fits, with a warning, and is an error in
+  the others.
+- `mast` leaves out date-times minutes apart, with a warning, as MAST does: subtract the first.
 - Genes and components work too: `latent_vars=["PC_1"]`.
-- `mast` alone depends, slightly, on the first level: the first category, or the first text
-  value in the C locale (capitals before small letters). To compare with an R session in
+- `mast` alone depends on the first level: the first category, or the first text value in
+  the C locale (capitals before small letters). Another one moves most p-values by 1 % or
+  less, and a few by several times. To compare with an R session in
   another locale, set the categories in R's `levels()` order.
 
 **`mast` on an SCT assay is not comparable gene by gene with Seurat.** Many SCT genes have

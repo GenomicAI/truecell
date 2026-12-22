@@ -1253,10 +1253,13 @@ def _covariate_columns(
     """
     n_missing = int(col.isna().sum())
     if n_missing:
+        # find_markers stops on purpose where Seurat's count models, given two
+        # covariates or more, leave the cell out.
+        seurat = " Seurat stops here too." if argument == "vars_to_regress" else ""
         raise ValueError(
             f"{argument} column {name!r} has {n_missing} missing "
-            f"value{'s' if n_missing > 1 else ''} among {len(col)} cells. Seurat "
-            "stops here too; fill them in, or drop those cells first."
+            f"value{'s' if n_missing > 1 else ''} among {len(col)} cells.{seurat} "
+            "Fill them in, or drop those cells first."
         )
     categorical = isinstance(col.dtype, pd.CategoricalDtype)
     numeric = not categorical and pd.api.types.infer_dtype(col, skipna=True) in (
