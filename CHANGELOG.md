@@ -364,7 +364,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `{old: new}` renames only the cells it names. A list as long as the active assay,
     when that assay holds only some of the cells, renames those.
   - `generics.rename_cells` works on an `Assay5` and on images (`FOV`, `VisiumV2`,
-    `Centroids`, `Segmentation`), where it raised `NotImplementedError`.
+    `Centroids`, `Segmentation`), where it raised `NotImplementedError`. There and on
+    a v3 assay or a reduction it takes a mapping too.
   - An image makes repeated new names unique as R's `make.unique` does (`a`, `a.1`); it
     kept them repeated. A `Truecell` object still refuses them.
   - The renamed object shares nothing with its input that can be changed in place.
