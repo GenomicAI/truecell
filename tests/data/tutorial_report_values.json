@@ -1,0 +1,558 @@
+{
+ "anchors_tutorial": {
+  "5.5.1": {
+   "cca: anchors compared": 2856.0,
+   "cca: Seurat's anchors found": 0.998601398601,
+   "cca: truecell's anchors in Seurat": 0.998950682057,
+   "cca: anchor scores, Pearson": 0.999857681344,
+   "cca: anchor scores the same": 0.974789915966,
+   "cca: mean correction, relative difference": 0.000220069284481,
+   "cca: values corrected, difference": 0.00035625,
+   "rpca: anchors compared": 654.0,
+   "rpca: Seurat's anchors found": 1.0,
+   "rpca: truecell's anchors in Seurat": 1.0,
+   "rpca: anchor scores, Pearson": 0.999974898234,
+   "rpca: anchor scores the same": 0.995412844037,
+   "rpca: mean correction, relative difference": 0.000485885858276,
+   "rpca: values corrected, difference": 0.00025875
+  },
+  "6.0.1": {
+   "cca: anchors compared": 2859.0,
+   "cca: Seurat's anchors found": 1.0,
+   "cca: truecell's anchors in Seurat": 1.0,
+   "cca: anchor scores, Pearson": 1.0,
+   "cca: anchor scores the same": 1.0,
+   "cca: mean correction, relative difference": 0.000228171584705,
+   "cca: values corrected, difference": 7.16666666667e-05,
+   "rpca: anchors compared": 654.0,
+   "rpca: Seurat's anchors found": 1.0,
+   "rpca: truecell's anchors in Seurat": 1.0,
+   "rpca: anchor scores, Pearson": 1.0,
+   "rpca: anchor scores the same": 1.0,
+   "rpca: mean correction, relative difference": 0.000490894160035,
+   "rpca: values corrected, difference": 0.00026
+  }
+ },
+ "cbmc_citeseq_tutorial": {
+  "5.5.1": {
+   "proteins compared": 13.0,
+   "cells compared": 8617.0,
+   "CLR statistics, largest difference": 4.88498130835e-15,
+   "ADT weight, Pearson": 0.990223917896,
+   "ADT weight, Spearman": 0.989624587685,
+   "ADT weight, median difference": 0.00708262076473,
+   "mean weights, largest relative difference": 0.00388963871875,
+   "cells labelled the same": 0.995822211907,
+   "RNA clusters, truecell - R": 0.0,
+   "WNN clusters, truecell - R": 0.0,
+   "counts that differ": 0.0
+  },
+  "6.0.1": {
+   "proteins compared": 13.0,
+   "cells compared": 8617.0,
+   "CLR statistics, largest difference": 4.88498130835e-15,
+   "ADT weight, Pearson": 0.990223917896,
+   "ADT weight, Spearman": 0.989624587685,
+   "ADT weight, median difference": 0.00708262076473,
+   "mean weights, largest relative difference": 0.00388963871875,
+   "cells labelled the same": 0.995822211907,
+   "RNA clusters, truecell - R": 0.0,
+   "WNN clusters, truecell - R": 0.0,
+   "counts that differ": 0.0
+  }
+ },
+ "compare_xenium_anchors": {
+  "5.5.1": {
+   "anchors compared": 41.0,
+   "anchors that differ": 0.0,
+   "odds ratios, largest relative difference": 3.88060826182e-05,
+   "clusters, truecell - R": -1.0,
+   "cells in the niche comparison": 36419.0,
+   "cells whose niche counts differ": 13.0,
+   "niches, adjusted Rand index": 0.999100230334
+  },
+  "6.0.1": {
+   "anchors compared": 41.0,
+   "anchors that differ": 0.0,
+   "odds ratios, largest relative difference": 3.88060826182e-05,
+   "clusters, truecell - R": -1.0,
+   "cells in the niche comparison": 36419.0,
+   "cells whose niche counts differ": 13.0,
+   "niches, adjusted Rand index": 0.999100230334
+  }
+ },
+ "ifnb_integration_tutorial": {
+  "5.5.1": {
+   "cells compared, fewest of the methods": 13999.0,
+   "pca: clusters, best ARI with Seurat": 0.977458892945,
+   "pca: ARI with the cell types, truecell - R": 0.00218120733854,
+   "pca: batch mixing, truecell - R": -0.00766699558162,
+   "harmony: clusters, best ARI with Seurat": 0.975526668434,
+   "harmony: ARI with the cell types, truecell - R": 0.0036615168121,
+   "harmony: batch mixing, truecell - R": 0.000356552500026,
+   "cca: clusters, best ARI with Seurat": 0.916825786095,
+   "cca: ARI with the cell types, truecell - R": 0.0539459392944,
+   "cca: batch mixing, truecell - R": 0.00101593752125,
+   "rpca: clusters, best ARI with Seurat": 0.952444373319,
+   "rpca: ARI with the cell types, truecell - R": 0.00183162029575,
+   "rpca: batch mixing, truecell - R": -0.00299166405396
+  },
+  "6.0.1": {
+   "cells compared, fewest of the methods": 13999.0,
+   "pca: clusters, best ARI with Seurat": 0.979368948144,
+   "pca: ARI with the cell types, truecell - R": 0.0032572656185,
+   "pca: batch mixing, truecell - R": -0.00477731431428,
+   "harmony: clusters, best ARI with Seurat": 0.975720880015,
+   "harmony: ARI with the cell types, truecell - R": 0.00415101663434,
+   "harmony: batch mixing, truecell - R": -0.000272895694346,
+   "cca: clusters, best ARI with Seurat": 0.911361748674,
+   "cca: ARI with the cell types, truecell - R": 0.0571103668453,
+   "cca: batch mixing, truecell - R": 0.000516501567065,
+   "rpca: clusters, best ARI with Seurat": 0.96055695381,
+   "rpca: ARI with the cell types, truecell - R": 0.00106002484236,
+   "rpca: batch mixing, truecell - R": -0.00164142132503
+  }
+ },
+ "ifnb_sketch_tutorial": {
+  "5.5.1": {
+   "cells compared, fewest of the comparisons": 13999.0,
+   "exact leverage, Spearman": 0.999999807128,
+   "exact leverage, Pearson": 0.999999920221,
+   "exact leverage, largest difference": 4.73174213478e-06,
+   "exact leverage, top 200 shared": 1.0,
+   "exact leverage, top 1000 shared": 1.0,
+   "exact leverage and rarity, truecell - R": 0.0,
+   "sketched leverage, Spearman": 0.946044211688,
+   "sketched leverage, Pearson": 0.925907658087,
+   "sketched leverage, top 200 shared": 0.58,
+   "sketched leverage, top 1000 shared": 0.793,
+   "sketched leverage summed, relative difference": 0.0120362831127,
+   "sketched leverage and rarity, truecell - R": -0.043956043956,
+   "exact and sketched leverage, Spearman": 0.304620148581,
+   "own sketch, cells labelled the same": 0.937424101722,
+   "own sketch, accuracy, truecell - R": -0.000642903064505,
+   "R's sketch, cells labelled the same": 1.0,
+   "R's sketch, accuracy, truecell - R": 0.0,
+   "lazy matrix, largest difference": 4.23272528138e-16
+  },
+  "6.0.1": {
+   "cells compared, fewest of the comparisons": 13999.0,
+   "exact leverage, Spearman": 0.999999807128,
+   "exact leverage, Pearson": 0.999999920221,
+   "exact leverage, largest difference": 4.73174213457e-06,
+   "exact leverage, top 200 shared": 1.0,
+   "exact leverage, top 1000 shared": 1.0,
+   "exact leverage and rarity, truecell - R": 0.0,
+   "sketched leverage, Spearman": 0.945757359192,
+   "sketched leverage, Pearson": 0.919020323515,
+   "sketched leverage, top 200 shared": 0.575,
+   "sketched leverage, top 1000 shared": 0.783,
+   "sketched leverage summed, relative difference": 0.0119669492411,
+   "sketched leverage and rarity, truecell - R": 0.0,
+   "exact and sketched leverage, Spearman": 0.304620148581,
+   "own sketch, cells labelled the same": 0.944496035431,
+   "own sketch, accuracy, truecell - R": -0.00850060718623,
+   "R's sketch, cells labelled the same": 1.0,
+   "R's sketch, accuracy, truecell - R": 0.0,
+   "lazy matrix, largest difference": 4.23272528138e-16
+  }
+ },
+ "lazy_bpcells_tutorial": {
+  "5.5.1": {
+   "anchors compared": 15.0,
+   "anchors that differ": 0.0,
+   "variable features shared with Seurat in memory": 1999.0,
+   "variable features shared with Seurat on BPCells": 1999.0
+  },
+  "6.0.1": {
+   "anchors compared": 15.0,
+   "anchors that differ": 0.0,
+   "variable features shared with Seurat in memory": 1999.0,
+   "variable features shared with Seurat on BPCells": 1999.0
+  }
+ },
+ "panc8_reference_mapping_tutorial": {
+  "5.5.1": {
+   "cells compared": 2394.0,
+   "transfer anchors": 2654.0,
+   "cells labelled the same": 0.999582289056,
+   "accuracy, truecell - R": -0.000417710944027,
+   "mean prediction score, truecell - R": -0.000183996774527,
+   "ref.pca, largest difference": 0.0824720997313,
+   "cells placed from the same reference cells": 0.999164578112,
+   "same type around the cell in the UMAP": 0.997493734336
+  },
+  "6.0.1": {
+   "cells compared": 2394.0,
+   "transfer anchors": 2654.0,
+   "cells labelled the same": 0.999582289056,
+   "accuracy, truecell - R": -0.000417710944027,
+   "mean prediction score, truecell - R": -0.000191248955498,
+   "ref.pca, largest difference": 1.12439241917e-07,
+   "cells placed from the same reference cells": 1.0,
+   "same type around the cell in the UMAP": 0.997076023392
+  }
+ },
+ "pbmc3k_de_tutorial": {
+  "5.5.1": {
+   "wilcox top50": 50.0,
+   "t top50": 50.0,
+   "bimod top50": 50.0,
+   "LR top50": 50.0,
+   "negbinom top50": 50.0,
+   "poisson top50": 50.0,
+   "mast top50": 50.0,
+   "deseq2 top50": 50.0,
+   "wilcox rho>5%": 1.0,
+   "t rho>5%": 1.0,
+   "bimod rho>5%": 0.999999999921,
+   "LR rho>5%": 0.999999999686,
+   "negbinom rho>5%": 0.999999994797,
+   "poisson rho>5%": 0.99999999204,
+   "mast rho>5%": 0.999999999764,
+   "deseq2 rho>5%": 0.9999983667,
+   "wilcox differ at padj .05": 0.0,
+   "t differ at padj .05": 0.0,
+   "LR differ at padj .05": 0.0,
+   "negbinom differ at padj .05": 0.0,
+   "poisson differ at padj .05": 0.0,
+   "bimod differ at padj .05": 2.0,
+   "mast differ at padj .05": 0.0,
+   "deseq2 differ at padj .05": 2.0,
+   "genes truecell tested, fewest of the nine tests": 13714.0,
+   "wilcox genes compared": 13714.0,
+   "t genes compared": 13268.0,
+   "bimod genes compared": 13709.0,
+   "LR genes compared": 13711.0,
+   "negbinom genes compared": 11357.0,
+   "poisson genes compared": 11357.0,
+   "mast genes compared": 13714.0,
+   "deseq2 genes compared": 13108.0,
+   "roc genes compared": 13714.0,
+   "wilcox max |log10 p ratio|": 6.2681285326e-14,
+   "t max |log10 p ratio|": 6.6041966547e-13,
+   "bimod max |log10 p ratio|": 1.37373269248e-12,
+   "LR max |log10 p ratio|": 1.22193459683e-05,
+   "negbinom max |log10 p ratio|": 5.40079986956e-10,
+   "poisson max |log10 p ratio|": 1.44324141624e-11,
+   "mast max |log10 p ratio|": 2.24839973975e-05,
+   "deseq2 slope of log10 p": 0.999346264081,
+   "deseq2 median |log10 p ratio|": 0.00118432447662,
+   "max |dlog2FC| (parity tests)": 1.7763568394e-15,
+   "roc max |dAUC|": 0.0005
+  },
+  "6.0.1": {
+   "wilcox top50": 50.0,
+   "t top50": 50.0,
+   "bimod top50": 50.0,
+   "LR top50": 50.0,
+   "negbinom top50": 50.0,
+   "poisson top50": 50.0,
+   "mast top50": 50.0,
+   "deseq2 top50": 50.0,
+   "wilcox rho>5%": 1.0,
+   "t rho>5%": 1.0,
+   "bimod rho>5%": 0.999999999724,
+   "LR rho>5%": 0.999999999686,
+   "negbinom rho>5%": 0.999999994797,
+   "poisson rho>5%": 0.99999999204,
+   "mast rho>5%": 0.999999999764,
+   "deseq2 rho>5%": 0.9999983667,
+   "wilcox differ at padj .05": 0.0,
+   "t differ at padj .05": 0.0,
+   "LR differ at padj .05": 0.0,
+   "negbinom differ at padj .05": 0.0,
+   "poisson differ at padj .05": 0.0,
+   "bimod differ at padj .05": 2.0,
+   "mast differ at padj .05": 0.0,
+   "deseq2 differ at padj .05": 2.0,
+   "genes truecell tested, fewest of the nine tests": 13714.0,
+   "wilcox genes compared": 13714.0,
+   "t genes compared": 13268.0,
+   "bimod genes compared": 13709.0,
+   "LR genes compared": 13711.0,
+   "negbinom genes compared": 11357.0,
+   "poisson genes compared": 11357.0,
+   "mast genes compared": 13714.0,
+   "deseq2 genes compared": 13108.0,
+   "roc genes compared": 13714.0,
+   "wilcox max |log10 p ratio|": 6.2681285326e-14,
+   "t max |log10 p ratio|": 6.6041966547e-13,
+   "bimod max |log10 p ratio|": 1.55690669475e-12,
+   "LR max |log10 p ratio|": 1.22193498722e-05,
+   "negbinom max |log10 p ratio|": 5.40079986956e-10,
+   "poisson max |log10 p ratio|": 1.44324141624e-11,
+   "mast max |log10 p ratio|": 2.24840516367e-05,
+   "deseq2 slope of log10 p": 0.999346264081,
+   "deseq2 median |log10 p ratio|": 0.00118432447662,
+   "max |dlog2FC| (parity tests)": 0.0,
+   "roc max |dAUC|": 0.0005
+  }
+ },
+ "pbmc3k_dimreduc_tutorial": {
+  "5.5.1": {
+   "cells_compared": 2700.0,
+   "pcs_compared": 20.0,
+   "features_compared": 2000.0,
+   "ica_components_compared": 20.0,
+   "jackstraw_keep_gap": 1.0,
+   "significant_agreement": 0.764705882353,
+   "pca_basis_aligned_through": 20.0,
+   "pca_basis_median_r": 1.0,
+   "feature_p_spearman_min": 0.988325393379,
+   "ica_mean_abs_r": 1.0,
+   "ica_min_abs_r": 1.0,
+   "ica_max_abs_diff": 2.90550028481e-10,
+   "tsne_cross_knn": 0.889604938272,
+   "tsne_kept_gap": 0.00516049382716
+  },
+  "6.0.1": {
+   "cells_compared": 2700.0,
+   "pcs_compared": 20.0,
+   "features_compared": 2000.0,
+   "ica_components_compared": 20.0,
+   "jackstraw_keep_gap": 1.0,
+   "significant_agreement": 0.764705882353,
+   "pca_basis_aligned_through": 20.0,
+   "pca_basis_median_r": 1.0,
+   "feature_p_spearman_min": 0.988325393379,
+   "ica_mean_abs_r": 1.0,
+   "ica_min_abs_r": 1.0,
+   "ica_max_abs_diff": 2.82231335524e-10,
+   "tsne_cross_knn": 0.885641975309,
+   "tsne_kept_gap": 0.0039012345679
+  }
+ },
+ "pbmc3k_objects_tutorial": {
+  "5.5.1": {
+   "anchors compared": 91.0,
+   "anchors that differ": 0.0
+  },
+  "6.0.1": {
+   "anchors compared": 91.0,
+   "anchors that differ": 0.0
+  }
+ },
+ "pbmc3k_sctransform_tutorial": {
+  "5.5.1": {
+   "genes modelled by one tool only": 0.0,
+   "detection rate, largest difference": 4.99600361081e-16,
+   "gmean, largest difference": 4.61852778244e-14,
+   "residual mean, largest difference": 7.75657316154e-13,
+   "residual variance, largest relative difference": 9.84094521203e-12,
+   "theta, largest relative difference": 4.48070007516e-11,
+   "intercept, largest relative difference": 6.48097557153e-14,
+   "log_umi, largest difference": 1.59872115546e-14,
+   "genes with a finite theta in both": 8724.0,
+   "genes compared, fewest of the columns": 12572.0,
+   "Poisson genes, Jaccard": 1.0,
+   "variable features in R's place, of 3,000": 3000.0,
+   "clip ranges and counts that differ": 0.0,
+   "SCT clusters, truecell - R": 0.0,
+   "LogNormalize clusters, truecell - R": 0.0,
+   "sum of the corrected counts, truecell - R": 0.0,
+   "corrected counts above 0, truecell - R": 0.0
+  },
+  "6.0.1": {
+   "genes modelled by one tool only": 0.0,
+   "detection rate, largest difference": 4.99600361081e-16,
+   "gmean, largest difference": 4.61852778244e-14,
+   "residual mean, largest difference": 7.77655717599e-13,
+   "residual variance, largest relative difference": 9.84693151211e-12,
+   "theta, largest relative difference": 4.48070007516e-11,
+   "intercept, largest relative difference": 6.48097557153e-14,
+   "log_umi, largest difference": 1.59872115546e-14,
+   "genes with a finite theta in both": 8724.0,
+   "genes compared, fewest of the columns": 12572.0,
+   "Poisson genes, Jaccard": 1.0,
+   "variable features in R's place, of 3,000": 3000.0,
+   "clip ranges and counts that differ": 0.0,
+   "SCT clusters, truecell - R": 0.0,
+   "LogNormalize clusters, truecell - R": 0.0,
+   "sum of the corrected counts, truecell - R": 0.0,
+   "corrected counts above 0, truecell - R": 0.0
+  }
+ },
+ "pbmc3k_tutorial": {
+  "5.5.1": {
+   "cells kept by one tool only": 0.0,
+   "cells compared": 2638.0,
+   "genes compared": 13714.0,
+   "cells compared at each resolution, fewest": 2638.0,
+   "per-cell QC metrics, largest difference": 5.3290705182e-15,
+   "VST statistics, largest relative difference": 2.62047780783e-13,
+   "variable features shared, of 2,000": 1999.0,
+   "variable features, rank correlation": 0.999990942919,
+   "PCA, mean matched |r|": 0.999433202051,
+   "PCA, lowest matched |r|": 0.994977232912,
+   "ARI at 0.4": 0.945402310581,
+   "ARI at 0.5": 0.956575471212,
+   "ARI at 0.8": 0.96549400519,
+   "ARI at 1.2": 0.941503951082,
+   "clusters, truecell - R": 0.0,
+   "best-match concordance": 0.983320697498,
+   "cells labelled the same": 0.983320697498,
+   "matched clusters labelled the same": 9.0,
+   "marker rows, truecell - R": -30.0,
+   "clusters with the same cells": 3.0,
+   "marker genes that differ, same cells": 0.0,
+   "marker log2FC difference, same cells": 4.61852778244e-14,
+   "marker p-values, largest |log10 ratio|, same cells": 8.52651282912e-14,
+   "marker pct.1 and pct.2, largest difference, same cells": 0.0,
+   "counts that differ": 0.0,
+   "SNN edges, relative difference": 0.00102799222838,
+   "SNN weights summed, relative difference": 0.00252073358399,
+   "normalised data summed, relative difference": 7.02854723715e-13,
+   "PC standard deviations, largest difference": 0.00314764518579
+  },
+  "6.0.1": {
+   "cells kept by one tool only": 0.0,
+   "cells compared": 2638.0,
+   "genes compared": 13714.0,
+   "cells compared at each resolution, fewest": 2638.0,
+   "per-cell QC metrics, largest difference": 5.3290705182e-15,
+   "VST statistics, largest relative difference": 2.62047780783e-13,
+   "variable features shared, of 2,000": 1999.0,
+   "variable features, rank correlation": 0.999990942919,
+   "PCA, mean matched |r|": 0.999433202051,
+   "PCA, lowest matched |r|": 0.994977232912,
+   "ARI at 0.4": 0.945402310581,
+   "ARI at 0.5": 0.956575471212,
+   "ARI at 0.8": 0.96549400519,
+   "ARI at 1.2": 0.941503951082,
+   "clusters, truecell - R": 0.0,
+   "best-match concordance": 0.983320697498,
+   "cells labelled the same": 0.983320697498,
+   "matched clusters labelled the same": 9.0,
+   "marker rows, truecell - R": -30.0,
+   "clusters with the same cells": 3.0,
+   "marker genes that differ, same cells": 0.0,
+   "marker log2FC difference, same cells": 4.61852778244e-14,
+   "marker p-values, largest |log10 ratio|, same cells": 8.52651282912e-14,
+   "marker pct.1 and pct.2, largest difference, same cells": 0.0,
+   "counts that differ": 0.0,
+   "SNN edges, relative difference": 0.00102799222838,
+   "SNN weights summed, relative difference": 0.00252073358399,
+   "normalised data summed, relative difference": 7.02854723715e-13,
+   "PC standard deviations, largest difference": 0.00314764518579
+  }
+ },
+ "pbmc8k_subclustering_tutorial": {
+  "5.5.1": {
+   "cells kept by one tool only": 0.0,
+   "cells compared": 7475.0,
+   "T/NK cells compared": 4635.0,
+   "per-cell QC metrics, largest difference": 5.3290705182e-15,
+   "global clusters, ARI": 1.0,
+   "broad lineage, cells labelled the same": 1.0,
+   "T/NK compartment, Jaccard": 1.0,
+   "T/NK subclusters, ARI": 1.0,
+   "T/NK subset, cells labelled the same": 1.0,
+   "counts that differ": 0.0,
+   "SNN weights summed, relative difference": 2.66345479767e-12,
+   "normalised data summed, relative difference": 8.18217908071e-13,
+   "PC standard deviations, largest difference": 4.61852778244e-14
+  },
+  "6.0.1": {
+   "cells kept by one tool only": 0.0,
+   "cells compared": 7475.0,
+   "T/NK cells compared": 4635.0,
+   "per-cell QC metrics, largest difference": 5.3290705182e-15,
+   "global clusters, ARI": 1.0,
+   "broad lineage, cells labelled the same": 1.0,
+   "T/NK compartment, Jaccard": 1.0,
+   "T/NK subclusters, ARI": 1.0,
+   "T/NK subset, cells labelled the same": 1.0,
+   "counts that differ": 0.0,
+   "SNN weights summed, relative difference": 2.66345479767e-12,
+   "normalised data summed, relative difference": 8.18217908071e-13,
+   "PC standard deviations, largest difference": 9.05941988094e-14
+  }
+ },
+ "pbmc_hashing_tutorial": {
+  "5.5.1": {
+   "cells compared": 39842.0,
+   "HTODemux, class the same": 0.998067366096,
+   "HTODemux, sample the same": 0.998067366096,
+   "MULTIseqDemux, call the same": 1.0
+  },
+  "6.0.1": {
+   "cells compared": 39842.0,
+   "HTODemux, class the same": 0.998067366096,
+   "HTODemux, sample the same": 0.998067366096,
+   "MULTIseqDemux, call the same": 1.0
+  }
+ },
+ "thp1_cellcycle_tutorial": {
+  "5.5.1": {
+   "cells compared": 20729.0,
+   "cells in the same phase": 0.959814752279,
+   "S score, Pearson": 0.997334610499,
+   "S score, Spearman": 0.975694663453,
+   "G2M score, Pearson": 0.999044522758,
+   "G2M score, Spearman": 0.97758596495,
+   "interferon score, Pearson": 0.999534009165,
+   "interferon score, Spearman": 0.999261048417,
+   "three programs at once, S, Pearson": 0.997206202992,
+   "three programs at once, G2M, Pearson": 0.998947935868,
+   "three programs at once, interferon, Pearson": 0.998443701866,
+   "three programs at once, columns in order": 1.0,
+   "score with every gene a control, largest difference": 6.66133814775e-15
+  },
+  "6.0.1": {
+   "cells compared": 20729.0,
+   "cells in the same phase": 0.959814752279,
+   "S score, Pearson": 0.997334610499,
+   "S score, Spearman": 0.975694663453,
+   "G2M score, Pearson": 0.999044522758,
+   "G2M score, Spearman": 0.97758596495,
+   "interferon score, Pearson": 0.999534009165,
+   "interferon score, Spearman": 0.999261048417,
+   "three programs at once, S, Pearson": 0.997206202992,
+   "three programs at once, G2M, Pearson": 0.998947935868,
+   "three programs at once, interferon, Pearson": 0.998443701866,
+   "three programs at once, columns in order": 1.0,
+   "score with every gene a control, largest difference": 6.66133814775e-15
+  }
+ },
+ "thp1_mixscape_tutorial": {
+  "5.5.1": {
+   "cells compared": 20729.0,
+   "KO / NP / NT, cells called the same": 1.0,
+   "guide and class, cells called the same": 1.0,
+   "LDA guide, cells called the same": 0.999903516812
+  },
+  "6.0.1": {
+   "cells compared": 20729.0,
+   "KO / NP / NT, cells called the same": 1.0,
+   "guide and class, cells called the same": 1.0,
+   "LDA guide, cells called the same": 1.0
+  }
+ },
+ "visium_tutorial": {
+  "5.5.1": {
+   "anchors compared": 26.0,
+   "anchors that differ": 0.0,
+   "variable features shared with Seurat": 2000.0
+  },
+  "6.0.1": {
+   "anchors compared": 26.0,
+   "anchors that differ": 0.0,
+   "variable features shared with Seurat": 2000.0
+  }
+ },
+ "xenium_svf_tutorial": {
+  "5.5.1": {
+   "anchors compared": 39.0,
+   "anchors that differ": 0.0,
+   "genes with Moran's I compared": 248.0,
+   "Moran's I over every gene, largest difference": 1.60427227058e-14
+  },
+  "6.0.1": {
+   "anchors compared": 39.0,
+   "anchors that differ": 0.0,
+   "genes with Moran's I compared": 248.0,
+   "Moran's I over every gene, largest difference": 1.60427227058e-14
+  }
+ }
+}

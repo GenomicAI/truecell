@@ -37,7 +37,8 @@ def comparison(reference):
 
 
 def test_the_reference_is_the_seurat_the_port_targets(reference):
-    assert (reference["seurat"], reference["seurat_object"]) == ("6.0.1", "5.4.0")
+    versions = reference["versions"]
+    assert (versions["Seurat"], versions["SeuratObject"]) == ("6.0.1", "5.4.0")
 
 
 def test_every_mapped_function_exists_on_both_sides(reference):
@@ -243,7 +244,7 @@ def test_an_argument_ported_since_it_was_listed_fails_until_its_line_goes(
         monkeypatch.setattr(cd, table, {})
     listed, formals = tmp_path / "np.json", tmp_path / "formals.json"
     listed.write_text('{"fake.f": {"min.cells.group": null}}')
-    formals.write_text(json.dumps({"seurat": "6.0.1", "seurat_object": "5.4.0", **reference}))
+    formals.write_text(json.dumps({"versions": {"Seurat": "6.0.1", "SeuratObject": "5.4.0"}, **reference}))
     # The defaults are bound when the functions are defined, so patch them there.
     monkeypatch.setattr(cd.load_reference, "__defaults__", (formals,))
     monkeypatch.setattr(cd.load_not_ported, "__defaults__", (listed,))
@@ -306,7 +307,7 @@ def test_the_command_line_fails_on_a_collision(monkeypatch, tmp_path, capsys):
     for table in ("EQUIVALENT", "KNOWN_DIVERGENCES", "UNEVALUATED"):
         monkeypatch.setattr(cd, table, {})
     formals, listed = tmp_path / "formals.json", tmp_path / "np.json"
-    formals.write_text(json.dumps({"seurat": "6.0.1", "seurat_object": "5.4.0", **reference}))
+    formals.write_text(json.dumps({"versions": {"Seurat": "6.0.1", "SeuratObject": "5.4.0"}, **reference}))
     listed.write_text("{}")
     monkeypatch.setattr(cd.load_reference, "__defaults__", (formals,))
     monkeypatch.setattr(cd.load_not_ported, "__defaults__", (listed,))
@@ -349,7 +350,10 @@ def test_a_renamed_argument_has_its_default_compared(reference):
     assert ("truecell.viz_dim_loadings", "n_features") not in compared    # 30 against 30
     assert ("truecell.viz_dim_loadings", "nfeatures") not in set(stats["not_ported"])
     assert ("truecell.calc_perturb_sig", "labels") in compared            # "gene" against "guide_ID"
-    assert ("truecell.find_spatially_variable_features", "method") in compared
+    # Compared under its other name, and Seurat's since #282.
+    svf = "truecell.find_spatially_variable_features"
+    assert (svf, "method") not in compared
+    assert (svf, "selection.method") not in stats["not_ported"]
     assert ("truecell.load_visium", "filter.matrix") not in {k for k in stats["not_ported"]}
     # Mapped after review: a default required by truecell, one that differs, and two
     # colour scales Seurat writes as an `if (blend)` expression.

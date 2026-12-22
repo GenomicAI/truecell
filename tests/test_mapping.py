@@ -460,6 +460,21 @@ def test_a_reference_pca_on_other_genes_is_reported():
         map_query(anchors, reduction_model=None)
 
 
+def test_projected_loadings_are_not_counted_as_missing_genes():
+    """The PCA was run on the anchor features; ``project_dim`` then gives it loadings
+    for every gene, and those are not genes it used (``features()`` lists them)."""
+    reference, query, _, _ = _ref_query()
+    pca = reference.reductions["pca"]
+    genes = pca.features() + ["EXTRA1", "EXTRA2"]
+    pca.set_loadings(np.ones((len(genes), pca.cell_embeddings.shape[1])), projected=True,
+                     feature_names=genes)
+    assert pca.features() == genes
+    anchors = find_transfer_anchors(reference, query, dims=20, scale=False)
+    with pytest.warns(UserWarning, match="scale=False") as caught:
+        map_query(anchors, reduction_model=None)
+    assert not [w for w in caught if "not among" in str(w.message)]
+
+
 def test_the_reduction_is_read_by_cell_name():
     """A PCA stored in another cell order gives the same ref.pca."""
     reference, query, _, _ = _ref_query()

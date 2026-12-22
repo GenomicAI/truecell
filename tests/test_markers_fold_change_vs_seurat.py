@@ -13,7 +13,8 @@ change from ``scale.data`` and from ``counts``; the negative-binomial test with
 ``slot = "scale.data"`` (it runs on counts, as Seurat's count-based tests do);
 CLR and RC data; DESeq2 with ``only.pos`` (the fold-change filter, ``fc >= 0``,
 decides which genes DESeq2 fits); and FindAllMarkers on the CLR data and on
-``scale.data``.
+``scale.data``. The ROC test's own ``avg_diff`` (#180) is checked on the
+log-normalised, scaled and CLR layers.
 
 Regenerate with:
 
@@ -80,7 +81,7 @@ SINGLE = [r for r in R["runs"] if not r.startswith("all_")]
 
 
 def test_the_reference_was_recorded_on_seurat_6_0_1():
-    assert R["seurat_version"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
     assert R["normalization"] == {"lognormalize": "LogNormalize", "clr": "CLR", "rc": "RC"}
 
 
@@ -125,23 +126,22 @@ def test_the_bonferroni_n_is_seurats(objects, run):
 
 @pytest.mark.parametrize("run", WILCOX)
 def test_the_wilcoxon_p_values_are_seurats(objects, run):
-    """Seurat runs the test through presto, whose p-values differ from base R's
-    wilcox.test, which truecell follows, where values tie (#236): G044 is
-    3.2180e-12 here, 3.2179e-12 in wilcox.test and 3.2296e-12 in presto, 0.36 %.
-    RC data are Seurat's bit for bit (#237), and on them, as on CLR data, the
-    p-values agree to 1e-11."""
+    """Seurat runs the test through presto, and truecell computes it as presto
+    does (#236): values ranked as floats, and no tie correction for the group at
+    the top. With base R's wilcox.test G044 was 0.36 % away (3.2180e-12 against
+    presto's 3.2296e-12). The reference keeps 12 significant digits."""
     ref = R["runs"][run]
     ours = _call(run, objects)
     theirs = pd.Series(ref["p_val"], index=ref["genes"]).loc[ours.index]
-    rtol = {"clr": 1e-11, "rc": 1e-11}.get(run, 5e-3)
-    np.testing.assert_allclose(ours["p_val"], theirs, rtol=rtol, atol=0)
+    np.testing.assert_allclose(ours["p_val"], theirs, rtol=1e-11, atol=0)
 
 
 def test_the_negative_binomial_runs_on_counts_whatever_layer_is_asked(objects):
     """DEmethods_counts: Seurat tests counts for negbinom whatever `slot` says.
     truecell read counts but indexed them by the asked layer's rows, so with
     scale.data it tested other genes. The p-values against Seurat's glm.nb are
-    #235; here they must be those of the same test asked on data."""
+    in test_glm_de_vs_seurat.py (#235); here they must be those of the same
+    test asked on data."""
     on_scale = _call("negbinom_scale", objects)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
@@ -207,8 +207,8 @@ def test_find_all_markers_on_clr_data_is_seurats_p_values_too(objects):
     merged = ours.reset_index(drop=True).merge(theirs, on=["cluster", "gene"])
     assert len(merged) == len(ref["gene"])
     np.testing.assert_array_equal(merged["pct.2_x"], merged["pct.2_y"])
-    # FindAllMarkers tests through presto (#236): 3 of the 142 differ, by 7e-6 at most.
-    np.testing.assert_allclose(merged["p_val"], merged["p"], rtol=1e-4, atol=0)
+    # FindAllMarkers tests through presto, as truecell does (#236).
+    np.testing.assert_allclose(merged["p_val"], merged["p"], rtol=1e-11, atol=0)
 
 
 def test_find_all_markers_on_scale_data_is_seurats(objects):
@@ -230,4 +230,48 @@ def test_find_all_markers_on_scale_data_is_seurats(objects):
     np.testing.assert_allclose(merged["avg_log2FC"], merged["fc"], rtol=1e-9, atol=1e-11)
     np.testing.assert_array_equal(merged["pct.1_x"], merged["pct.1_y"])
     np.testing.assert_array_equal(merged["pct.2_x"], merged["pct.2_y"])
-    np.testing.assert_allclose(merged["p_val"], merged["p"], rtol=1e-2, atol=0)   # presto, #236
+    np.testing.assert_allclose(merged["p_val"], merged["p"], rtol=1e-11, atol=0)  # presto, #236
+
+
+@pytest.mark.parametrize("run", list(R["roc"]))
+def test_the_roc_avg_diff_is_seurats(objects, run):
+    """MarkerTest takes ``ExpMean``, log(mean(expm1(x)) + 1), of each group in the
+    layer tested, scale.data and CLR data included. truecell took the plain mean
+    of the values, which gave some genes the opposite sign."""
+    ref = R["roc"][run]
+    obj = objects["clr" if run == "clr" else "lognormalize"]
+    kwargs = ({"layer": "scale.data", "features": R["variable_features"]}
+              if run == "scale_data" else {})
+    ours = tc.find_markers(obj, "Tc", "Mono", test_use="roc", **kwargs)
+    theirs = pd.DataFrame({k: ref[k] for k in ("myAUC", "avg_diff", "avg_log2FC")},
+                          index=ref["genes"])
+    assert sorted(ours.index) == sorted(theirs.index)
+    theirs = theirs.loc[ours.index]
+    np.testing.assert_allclose(ours["avg_diff"], theirs["avg_diff"], rtol=1e-9, atol=1e-11)
+    np.testing.assert_allclose(ours["avg_log2FC"], theirs["avg_log2FC"], rtol=1e-9, atol=1e-11)
+    np.testing.assert_allclose(ours["myAUC"], theirs["myAUC"], atol=5.0001e-4)   # R rounds
+
+
+def test_find_all_markers_carries_the_same_roc_avg_diff(objects):
+    obj = objects["lognormalize"]
+    every = tc.find_all_markers(obj, test_use="roc", return_thresh=None)
+    one = tc.find_markers(obj, "Tc", test_use="roc")
+    mine = every[every["cluster"] == "Tc"].set_index("gene")["avg_diff"].loc[one.index]
+    np.testing.assert_array_equal(mine, one["avg_diff"])
+
+
+def test_roc_on_large_counts_does_not_warn():
+    """expm1 overflows past 709: R gives Inf for one group, NaN for both, silently."""
+    import scipy.sparse as sp
+
+    m = np.array([[800., 900, 1, 2, 3, 1], [800, 900, 1, 800, 3, 1]])
+    obj = tc.create_truecell_object(sp.csc_matrix(m), feature_names=["one", "both"],
+                                    cell_names=[f"c{i}" for i in range(6)])
+    tc.normalize_data(obj)
+    obj.idents = ["A"] * 3 + ["B"] * 3
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = tc.find_markers(obj, "A", test_use="roc", layer="counts",
+                              min_pct=0, logfc_threshold=0)
+    assert out.loc["one", "avg_diff"] == np.inf
+    assert np.isnan(out.loc["both", "avg_diff"])

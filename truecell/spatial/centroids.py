@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Optional
 
 import numpy as np
 import pandas as pd
 
+from .._utils import detached, new_cell_names
+from ..io import _make_unique
 from .base import SpatialImage
 
 
@@ -90,11 +93,10 @@ class Centroids(SpatialImage):
         df["cell"] = df.index.to_numpy()
         return df
 
-    def rename_cells(self, new_names: list[str]) -> "Centroids":
-        if len(new_names) != len(self._coords):
-            raise ValueError("new_names length must match number of cells.")
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "Centroids":
+        new_names = new_cell_names(self.cells(), new_names)
         new_coords = self._coords.copy()
-        new_coords["cell"] = new_names
+        new_coords["cell"] = _make_unique(new_names)  # as Seurat's RenameCells
         return Centroids(
             coords=new_coords,
             nsides=self.nsides,
@@ -102,7 +104,7 @@ class Centroids(SpatialImage):
             theta=self.theta_,
             assay=self.assay,
             key=self._key,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
         )
 
     def subset(self, cells: list[str]) -> "Centroids":

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import copy
 import re
 import warnings
+from collections.abc import Mapping
 
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 
 
@@ -148,6 +151,88 @@ def unique_names(names: list[str]) -> bool:
     return len(names) == len(set(names))
 
 
+def detached(value):
+    """An independent copy of ``value``: a change to one never shows in the other.
+
+    What R's copy on modify gives. Two things stay shared: a matrix on disk (a
+    :class:`~truecell.lazy.LazyMatrix` or a memory map), which would be read
+    into memory, and an object that cannot be copied, such as an open file or a
+    search index.
+    """
+    from .lazy import is_lazy
+
+    if is_lazy(value) or isinstance(value, np.memmap):
+        return value
+    if type(value) is dict:
+        return {k: detached(v) for k, v in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(detached(v) for v in value)
+    try:
+        return copy.deepcopy(value)
+    except Exception:  # noqa: BLE001 - whatever the object's own copy hooks raise
+        return value
+
+
+def slim_copy(value):
+    """A copy of ``value`` whose matrices are the same objects, and nothing else is.
+
+    For a copy made to save memory. Shared: arrays, sparse matrices, layers on
+    disk, the values of an image's coordinate tables, and a neighbour search
+    index. Every object, dict, list and table around them is new, at any depth.
+    """
+    from .lazy import is_lazy
+    from .logmap import LogMap
+
+    if isinstance(value, np.ndarray) or sp.issparse(value) or is_lazy(value):
+        return value
+    if isinstance(value, LogMap):
+        return value.copy()
+    if type(value) is dict:
+        return {k: slim_copy(v) for k, v in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(slim_copy(v) for v in value)
+    if isinstance(value, (pd.DataFrame, pd.Series, pd.Categorical)):
+        return value.copy()
+    try:
+        out = copy.copy(value)
+    except Exception:  # noqa: BLE001 - whatever the object's own copy hooks raise
+        return value
+    if type(value).__module__.split(".")[0] != "truecell":
+        return out
+    slots = [s for cls in type(value).__mro__ for s in vars(cls).get("__slots__", ())]
+    for name in [*slots, *getattr(value, "__dict__", {})]:
+        part = getattr(value, name, None)
+        if part is None or name == "alg_idx":
+            continue
+        setattr(out, name, part.copy(deep=False) if name == "_coords" else slim_copy(part))
+    return out
+
+
+def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:
+    """``old_names`` with those in ``new_names`` (old name to new) replaced.
+
+    R's named ``new.names``. A name that is not among ``old_names`` raises, as
+    it stops Seurat.
+    """
+    mapping = {str(old): new for old, new in new_names.items()}
+    held = set(old_names)
+    unknown = [c for c in mapping if c not in held]
+    if unknown:
+        shown = ", ".join(unknown[:5]) + (", ..." if len(unknown) > 5 else "")
+        raise ValueError(f"new_names renames {len(unknown)} cell(s) not present ({shown}).")
+    return [mapping.get(c, c) for c in old_names]
+
+
+def new_cell_names(old_names: list[str], new_names) -> list:
+    """One new name for each of ``old_names``, from a list or a ``{old: new}`` mapping."""
+    if isinstance(new_names, Mapping):
+        return names_from_mapping(old_names, new_names)
+    if len(new_names) != len(old_names):
+        raise ValueError(f"new_names has {len(new_names)} names for {len(old_names)} cells; "
+                         "it must match the number of cells.")
+    return list(new_names)
+
+
 def validate_cell_names(names) -> list[str]:
     names = list(names)
     if not unique_names(names):
@@ -160,6 +245,29 @@ def validate_feature_names(names) -> list[str]:
     if not unique_names(names):
         raise ValueError("Feature names must be unique.")
     return names
+
+
+def frame_names(matrix, feature_names, cell_names):
+    """The names to give a matrix's rows and columns: the ones passed, or else a
+    pandas DataFrame's own index and columns, as ``CreateSeuratObject`` reads a
+    data frame's.
+
+    An axis pandas numbered itself (a ``RangeIndex`` from 0) has no names, so it
+    stays ``None`` and gets the generated ones.
+    """
+    import pandas as pd
+
+    def labels(axis):
+        if isinstance(axis, pd.RangeIndex) and axis.start == 0 and axis.step == 1:
+            return None
+        return [str(name) for name in axis]
+
+    if isinstance(matrix, pd.DataFrame):
+        if feature_names is None:
+            feature_names = labels(matrix.index)
+        if cell_names is None:
+            cell_names = labels(matrix.columns)
+    return feature_names, cell_names
 
 
 def sanitize_feature_names(names) -> list[str]:
@@ -192,6 +300,53 @@ def sanitize_feature_names(names) -> list[str]:
     return names
 
 
+def ident_name(value) -> str:
+    """An identity's name: the text R's ``as.character`` makes of ``value``.
+
+    Identities are text in Seurat, and a number stands for its name wherever one
+    is asked for, never for a position: ``1``, ``1.0`` and ``np.int64(1)`` are
+    all ``"1"``, and ``True`` is ``"TRUE"``.
+
+    One departure: R names the double 100000 ``"1e+05"`` and the integer
+    ``"100000"``. Here both are ``"100000"``.
+    """
+    if isinstance(value, (bool, np.bool_)):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (float, np.floating)):
+        return f"{float(value) + 0.0:.15g}"         # + 0.0 makes -0.0 plain 0.0
+    return str(value)
+
+
+def ident_names(values) -> list[str]:
+    """The names of one identity, or of several in a list, array or the like."""
+    if pd.api.types.is_list_like(values):
+        return [ident_name(v) for v in values]
+    return [ident_name(values)]
+
+
+def ident_labels(idents) -> np.ndarray:
+    """Each cell's identity by name, ``None`` for a cell that has none."""
+    factor = idents if isinstance(idents, pd.Categorical) else pd.Categorical(idents)
+    # Code -1 is a cell with no identity; it indexes the trailing None.
+    return np.array([*ident_names(factor.categories), None], dtype=object)[factor.codes]
+
+
+def named_values(values) -> np.ndarray:
+    """A column's values by name, as :func:`ident_name`; missing ones as they were."""
+    out = np.array(values, dtype=object)
+    present = ~pd.isna(out)
+    out[present] = ident_names(out[present])
+    return out
+
+
+def unknown_idents_message(names: list[str], known) -> str | None:
+    """Seurat's error for the ``names`` not in ``known``; ``None`` if all are."""
+    unknown = [n for n in dict.fromkeys(names) if n not in known]
+    if not unknown:
+        return None
+    return "Cannot find the following identities in the object: " + ", ".join(unknown)
+
+
 def ident_sort_key(label) -> tuple:
     """Sort key for group labels: numbers first, in numeric order, then names.
 
@@ -208,3 +363,24 @@ def ident_sort_key(label) -> tuple:
     if re.fullmatch(r"-?[0-9]+", text):
         return (0, int(text), "")
     return (1, 0, text)
+
+
+def group_order(present, categories=None) -> list[str]:
+    """The groups in ``present``, in the order R's factor would have them.
+
+    ``categories`` are the names a categorical declares, and ``None`` for any other
+    column. R follows a factor's levels in the order they are declared, and so does
+    this. The one exception is categories in string order with "10" before "2", which is
+    what ``pd.Categorical(values)`` leaves. No one asked for that order, so those are
+    sorted as any other column is: numbers numerically, then names. String order with
+    its numbers in order is followed: "0_T cells", "1", "2" is what renaming "0" leaves.
+    """
+    present = set(present)
+    declared = [] if categories is None else list(categories)
+    numbers = [int(name) for name in declared if re.fullmatch(r"-?[0-9]+", name)]
+    if not declared or (declared == sorted(declared) and numbers != sorted(numbers)):
+        return sorted(present, key=ident_sort_key)
+    # A missing value may be in `present`, as "nan" or as NaN, and no category names
+    # it: it goes last.
+    return ([g for g in declared if g in present]
+            + sorted(present - set(declared), key=ident_sort_key))

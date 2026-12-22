@@ -53,16 +53,16 @@ dimensionality reduction, clustering, and marker detection — entirely in Pytho
 - **Object slimming** — `diet_truecell` (Seurat's `DietSeurat`) strips an object to chosen assays, layers, features, reductions and graphs for saving or sharing. Returns a new object and leaves the input alone, sharing the surviving layers rather than copying them. **Note that `dimreducs` and `graphs` are keep-lists — calling it with no arguments removes every reduction and graph**, which is Seurat's behaviour too; name what you want kept
 - **Preprocessing** — `normalize_data`, `find_variable_features` (VST), `scale_data`, `percentage_feature_set`
 - **SCTransform** — `sctransform` (regularized negative-binomial Pearson residuals; `vst_flavor="v2"` by default, as Seurat 5, or `"v1"` for the 2019 model)
-- **Multi-sample SCT** — `prep_sct_find_markers` (Seurat's `PrepSCTFindMarkers`). SCTransform corrects each object's counts to *its own* median sequencing depth, so merging two SCTransformed objects leaves the halves on different scales and a fold change across the merge partly measures how deeply each batch was sequenced. Run it once after the merge, before any `find_markers` on the SCT assay; it re-corrects every cell to the minimum median UMI across the models and is a no-op on a single-model object. Verified against Seurat 5.5.1: given R's own fitted models, **0 of 13,953,800 entries differ**
+- **Multi-sample SCT** — `prep_sct_find_markers` (Seurat's `PrepSCTFindMarkers`). SCTransform corrects each object's counts to *its own* median sequencing depth, so merging two SCTransformed objects leaves the halves on different scales and a fold change across the merge partly measures how deeply each batch was sequenced. Run it once after the merge, before any `find_markers` on the SCT assay; it re-corrects every cell to the minimum median UMI across the models and is a no-op on a single-model object. Given Seurat 5.5.1's own fitted models, **0 of 13,953,800 entries differ**. It changes nothing when every model already has the minimum depth, as in Seurat 6.0.1
 - **Signature scoring** — `add_module_score`, `cell_cycle_scoring` (S/G2M + Phase)
 - **Dimensionality reduction** — `run_pca`, `run_spca` (supervised, off a cell graph), `run_ica`, `run_tsne`, `glm_pca` (Poisson or negative binomial, straight on counts)
 - **Batch correction / integration** — `run_harmony` (via harmonypy), CCA/RPCA anchors (`find_integration_anchors` + `integrate_data`), and the `integrate_layers` dispatcher (`method="harmony"|"cca"|"rpca"`)
-- **Reference mapping** — `find_transfer_anchors` (project a query into a reference; `pcaproject` or `cca`) + `transfer_data` (annotate the query with reference labels, or impute reference expression onto it); `map_query` corrects the query's projection across the anchors and places it in the reference's own UMAP in one call (`project_umap` places it without the correction)
+- **Reference mapping** — `find_transfer_anchors` (project a query into a reference, on log-normalised data or SCTransform residuals; `pcaproject`, into the reference's stored PCA if asked, or `cca`) + `transfer_data` (annotate the query with reference labels, or impute reference expression onto it); `map_query` corrects the query's projection across the anchors and places it in the reference's own UMAP in one call (`project_umap` places it without the correction)
 - **Scale (sketching)** — `sketch_data` draws a leverage-weighted subset of a huge dataset (rare states kept, not lost), `leverage_score` computes the per-cell scores via a CountSketch (no full SVD), and `project_data` extends the sketch's PCA/UMAP/labels back to every cell
 - **Scale (lazy on-disk matrices)** — `LazyMatrix` keeps a matrix out-of-core as memory-mapped compressed-sparse-column arrays (BPCells-style); `write_lazy_matrix` / `open_lazy_matrix` persist and map it, a slice reads only the touched cells off disk, `col_blocks` streams a million cells at bounded RAM, and it drops straight into an `Assay5` layer — no new dependency
 - **Cell hashing (demultiplexing)** — `hto_demux` (Seurat's `HTODemux`) demultiplexes pooled samples from hashtag counts: CLR normalize → cluster into `k = n_hashtags + 1` groups (`kfunc="clara"`, Seurat's k-medoids, or `"kmeans"`) → per-hashtag negative-binomial background threshold → singlet / doublet / negative calls, written to `meta_data` (`HTO_maxID`, `HTO_classification`, …) plus a `hash.ID` identity. `multiseq_demux` (Seurat's `MULTIseqDemux`) is the MULTI-seq alternative — a Gaussian-KDE quantile threshold per barcode, with an `autothresh` sweep — writing `MULTI_ID` / `MULTI_classification`
 - **Pooled CRISPR screens (Mixscape)** — `calc_perturb_sig` (Seurat's `CalcPerturbSig`) subtracts each cell's nearest non-targeting controls to isolate its perturbation signature, then `run_mixscape` (Seurat's `RunMixscape`) separates true knockouts from non-perturbed escapers per guide — gene-vs-NT DE, then an iterative 2-component normal mixture over the perturbation score, its non-perturbed component pinned at the NT cells as Seurat's `normalmixEM` pins it — writing `mixscape_class` (`"<gene> KO"` / `NP` / `NT`, also the identity), `mixscape_class.global`, and `mixscape_class_p_ko`. `mixscape_lda` (Seurat's `MixscapeLDA`) adds the supervised map on which each guide population forms its own cloud — per-guide DE-gene PCA subspaces, every cell projected onto each, then one linear discriminant analysis over the concatenation → an `lda` reduction plus `lda_assignments` / `LDAP_<class>`. Two diagnostics complete the workflow: `plot_perturb_score` (Seurat's `PlotPerturbScore`) overlays the NT control density against one guide's own along the perturbation score — the axis mixscape actually splits on, bimodal when the guide has a real effect — and `mixscape_heatmap` (Seurat's `MixscapeHeatmap`) shows the DE genes underneath it with every cell ordered by its knockout probability
-- **Nearest-neighbour graph** — `find_neighbors` (KNN + SNN). `return_neighbor=True` (Seurat's `return.neighbor`) stores the raw KNN — indices *and* distances — as a `Neighbor` under `<assay>.nn` instead of building graphs, and `compute_snn` controls the SNN independently. Verified against Seurat 5.5.1 on pbmc3k: **all 54,000 neighbour indices match**, distances to 1.1e-13
+- **Nearest-neighbour graph** — `find_neighbors` (KNN + SNN). `return_neighbor=True` (Seurat's `return.neighbor`) stores the raw KNN — indices *and* distances — as a `Neighbor` under `<assay>.nn` instead of building graphs, and `compute_snn` controls the SNN independently. On pbmc3k **all 54,000 of Seurat 5.5.1's neighbour indices match**, distances to 1.1e-13; 6.0.1 gives the same Euclidean distances
 - **Multimodal WNN** — `find_multi_modal_neighbors` (full two-stage port: per-cell RNA/protein weights via exponential kernel + softmax, then a joint neighbour search building the `wknn`/`wsnn` graphs)
 - **Clustering** — `find_clusters` runs Seurat's own modularity optimiser (Louvain, Louvain with multilevel refinement, smart local moving), translated from its C++ with the same restarts and random stream, so the same graph gives Seurat's partition label for label; Leiden via leidenalg
 - **UMAP** — `run_umap` (via umap-learn; embeds a reduction or a precomputed graph)
@@ -76,10 +76,10 @@ dimensionality reduction, clustering, and marker detection — entirely in Pytho
 - **PBMC 3k tutorial** — end-to-end validated against the official Seurat tutorial
 - **PBMC 8k advanced tutorial** — larger dataset + T/NK subclustering workflow
 - **CITE-seq multimodal tutorial** — RNA + surface protein (ADT) with CLR normalization and WNN joint clustering
-- **Cell-hashing tutorial** — `hto_demux` + `multiseq_demux` demultiplexing, 99.81% call-concordant with R Seurat's `HTODemux`
+- **Cell-hashing tutorial** — `hto_demux` + `multiseq_demux` demultiplexing, 99.81% call-concordant with R Seurat's `HTODemux` and 100% with its `MULTIseqDemux`
 - **Mixscape tutorial** — pooled-CRISPR `calc_perturb_sig` + `run_mixscape` + `mixscape_lda`, the same call as R Seurat for all 20,729 cells of the THP-1 ECCITE-seq screen
-- **Integration tutorial** — `run_harmony` / `integrate_layers` on the ifnb IFN-β benchmark; batch mixing lands within 0.003 of Seurat's for all three methods (Harmony 0.991, CCA 0.992, RPCA 0.914). The first tutorial to catch real defects: four RPCA-path bugs, all fixed — a crash on unequal batch sizes, a 4× under-integration, `integrate_layers` silently running v4's `IntegrateData` algorithm behind the v5 `IntegrateEmbeddings` API, and sklearn's randomized SVD drifting `run_pca`'s trailing components (RPCA's batch mixing rose from 0.222 to 0.867 as the first two were fixed)
-- **Reference mapping tutorial** — `find_transfer_anchors` / `transfer_data` / `map_query` on the panc8 cross-technology benchmark; with exact neighbours for the anchors, as many anchors as R Seurat (2,654) and the same label for 2,393 of 2,394 query cells, both ~98.7% accurate against the held-out cell types; `map_query`'s corrected projection (`ref.pca`) within 7e-8 of Seurat 6.0.1's `MapQuery`
+- **Integration tutorial** — `run_harmony` / `integrate_layers` on the ifnb IFN-β benchmark; batch mixing lands within 0.003 of Seurat's for all three methods (Harmony 0.991, CCA 0.992, RPCA 0.915). The first tutorial to catch real defects: four RPCA-path bugs, all fixed — a crash on unequal batch sizes, a 4× under-integration, `integrate_layers` silently running v4's `IntegrateData` algorithm behind the v5 `IntegrateEmbeddings` API, and sklearn's randomized SVD drifting `run_pca`'s trailing components (RPCA's batch mixing rose from 0.222 to 0.867 as the first two were fixed)
+- **Reference mapping tutorial** — `find_transfer_anchors` / `transfer_data` / `map_query` on the panc8 cross-technology benchmark; with exact neighbours for the anchors, as many anchors as R Seurat (2,654) and the same label for 2,393 of 2,394 query cells, both ~98.7% accurate against the held-out cell types; `map_query`'s corrected projection (`ref.pca`) within 1.1e-7 of Seurat 6.0.1's `MapQuery`
 - **Cell-cycle & module-score tutorial** — `cell_cycle_scoring` / `add_module_score` on the proliferating THP-1 line; per-cell phase is 96.0% concordant with R Seurat, as often as two NumPy seeds agree with each other, and the S/G2M/module scores correlate at Pearson ≥ 0.997 (residual is the control-gene RNG)
 - **Xenium spatial tutorial** — spatial neighbourhood/niche analysis, verified to 8 s.f. against R Seurat
 
@@ -289,10 +289,12 @@ python tutorials/run_scrna_pipeline.py --input data.h5ad --h5ad       # AnnData 
 from truecell import create_truecell_object
 
 pbmc = create_truecell_object(
-    counts,             # scipy.sparse CSC/CSR or numpy ndarray (genes × cells)
+    counts,               # scipy.sparse, numpy or a DataFrame (genes × cells)
+    feature_names=genes,  # a DataFrame names its own genes and cells
+    cell_names=cells,
     project="pbmc3k",
-    min_cells=3,        # filter genes present in fewer than N cells
-    min_features=200,   # filter cells with fewer than N detected genes
+    min_cells=3,          # filter genes present in fewer than N cells
+    min_features=200,     # filter cells with fewer than N detected genes
 )
 ```
 
@@ -341,24 +343,25 @@ from truecell import (
     find_markers, find_all_markers, find_conserved_markers, aggregate_expression,
 )
 
-markers = find_markers(pbmc, ident_1=1)
+markers = find_markers(pbmc, ident_1="1")          # ident_1=1 works too
 all_markers = find_all_markers(pbmc, only_pos=True, logfc_threshold=0.25)
 
 # Any of Seurat's nine tests. `negbinom` and `poisson` are its two GLM families
 # and read the counts layer; prefer `negbinom` — holding the dispersion at 1
 # makes `poisson` anti-conservative on overdispersed UMI counts.
-markers = find_markers(pbmc, ident_1=1, test_use="poisson")
-markers = find_markers(pbmc, ident_1=1, test_use="LR", latent_vars=["percent.mt"])
+markers = find_markers(pbmc, ident_1="1", test_use="poisson")
+markers = find_markers(pbmc, ident_1="1", test_use="LR", latent_vars=["percent.mt"])
 
 # Markers up in cluster 1 across every condition (one combined p per gene).
-conserved = find_conserved_markers(pbmc, ident_1=1, grouping_var="condition")
+conserved = find_conserved_markers(pbmc, ident_1="1", grouping_var="condition")
 
 # Pseudobulk counts summed per (cell type × donor) — input for sample-level DE.
 pseudobulk = aggregate_expression(pbmc, group_by=["cell_type", "donor"])
 
 # Pseudobulk DESeq2 between two conditions, one summed profile per donor (needs
-# `pip install truecell[deseq2]`). pbmc.idents must hold the two conditions.
+# `pip install truecell[deseq2]`). The identities must be the two conditions.
 # Without sample_col every cell is a replicate, as in Seurat's FindMarkers.
+pbmc.idents = pbmc.meta_data["condition"]
 de = find_markers(pbmc, ident_1="stim", ident_2="ctrl",
                   test_use="deseq2", sample_col="donor")
 ```
@@ -490,7 +493,7 @@ uv sync --all-extras --locked
 uv run pytest tests/ -q
 ```
 
-About 1,700 tests; CI runs them on Python 3.12, 3.13 and 3.14.
+CI runs them on Python 3.12, 3.13 and 3.14.
 
 A further smoke suite runs the tutorials end to end against real data. It is opt-in:
 it needs the cached datasets and takes minutes. CI runs the part that needs only
@@ -509,7 +512,7 @@ A green unit suite says nothing about the tutorials on its own.
 | Package | Purpose |
 |---------|---------|
 | numpy, scipy, pandas | Core numerics and data frames |
-| statsmodels | The `LR`, `poisson` and `mast` DE tests |
+| statsmodels | The `LR` DE test |
 | scikit-learn | PCA |
 | umap-learn | UMAP embedding |
 | numba | Seurat's modularity optimiser (`find_clusters`) |

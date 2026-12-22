@@ -39,6 +39,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 fw <- get("FindWeights", envir = asNamespace("Seurat"))
 formals(fw)$nn.method <- "rann"
@@ -217,7 +219,7 @@ map_query <- list(
 )
 
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions("uwot"),
   call = paste("FindTransferAnchors(reference, query, nn.method = 'rann', ...);",
                "TransferData(anchors, refdata = reference$type) with FindWeights",
                "on exact neighbours; RunCCA on an exact SVD in the cca run"),

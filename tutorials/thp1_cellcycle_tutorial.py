@@ -86,6 +86,8 @@ from truecell.datasets import thp1_eccite
 from truecell.truecell import create_truecell_object
 from truecell.preprocessing import normalize_data
 from truecell.module_score import add_module_score, cell_cycle_scoring, CC_GENES
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_cellcycle"
 
@@ -122,6 +124,35 @@ MULTI_NAME = "Multi"
 #: 1.8e-1 that separates two seeds at ctrl = 8, so a genuine binning defect
 #: cannot hide under it.
 EXACT_TOLERANCE = 1e-11
+
+
+def _moves(floor: float, measured: str, seurat: str) -> Band:
+    return Band(floor, 1, "The control genes are drawn at random and each tool has its own "
+                f"generator. Over seeds 0-30 of truecell, against Seurat's seed 1: {measured}. "
+                f"Seurat's own seeds 2-21 against its seed 1: {seurat}.", ".4f")
+
+
+#: The published numbers, as ranges ``--report`` fails outside of. Seurat 5.5.1 and 6.0.1
+#: write the same scores. truecell is as far from Seurat as Seurat is from itself.
+BANDS = {
+    "cells compared": compared(20729, "Every cell, with a phase and every score in both"),
+    "cells in the same phase": _moves(0.95, "0.9562-0.9599", "0.9558-0.9610"),
+    "S score, Pearson": _moves(0.996, "0.9972-0.9975", "0.9971-0.9975"),
+    "S score, Spearman": _moves(0.970, "0.9745-0.9777", "0.9736-0.9771"),
+    "G2M score, Pearson": _moves(0.998, "0.9990-0.9991", "0.9989-0.9991"),
+    "G2M score, Spearman": _moves(0.970, "0.9745-0.9781", "0.9753-0.9783"),
+    "interferon score, Pearson": _moves(0.999, "0.9995-0.9996", "0.9995-0.9996"),
+    "interferon score, Spearman": _moves(0.998, "0.9991-0.9993", "0.9992-0.9994"),
+    "three programs at once, S, Pearson": _moves(0.996, "0.9969-0.9973", "0.9970-0.9972"),
+    "three programs at once, G2M, Pearson": _moves(0.998, "0.9989-0.9990", "0.9988-0.9990"),
+    "three programs at once, interferon, Pearson": _moves(
+        0.997, "0.9981-0.9987", "0.9982-0.9987"),
+    "three programs at once, columns in order": Band(
+        1, 1, "Each column is its own program's: a swap leaves the correlations high."),
+    "score with every gene a control, largest difference": Band(
+        0, EXACT_TOLERANCE, "No draw is left, only the order of summation: 6.7e-15 against "
+        "both Seurats. See EXACT_TOLERANCE.", ".1e"),
+}
 
 
 def section(title: str) -> None:
@@ -307,6 +338,7 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
                   "`Rscript tutorials/thp1_cellcycle_verify.R` first.")
         return None
 
+    check_r_versions(path.parent, [path.name], verbose=verbose)
     r = pd.read_csv(path, float_precision="round_trip").set_index("cell")
     cells = obj.cell_names()
     r = r.reindex(cells)
@@ -321,12 +353,20 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         "ifn_score": score_correlation(meta[IFN_NAME].to_numpy(), r["R_IFN"].to_numpy()),
     }
 
+    pairs = {"R_Phase": PHASE_COL, "R_S_Score": S_COL, "R_G2M_Score": G2M_COL,
+             "R_IFN": IFN_NAME, "R_IFN_exact": EXACT_NAME,
+             **{f"R_Multi{i}": f"{MULTI_NAME}{i}" for i in (1, 2, 3)}}
+    out["n_compared"] = in_both(
+        *(side[c] for ours, theirs in ((c, k) for k, c in pairs.items())
+          if ours in meta.columns and theirs in r.columns
+          for side, c in ((meta, ours), (r, theirs))))
+
     # The deterministic regime, compared as an equality rather than a correlation.
     if "R_IFN_exact" in r.columns and EXACT_NAME in meta.columns:
         diff = np.abs(meta[EXACT_NAME].to_numpy() - r["R_IFN_exact"].to_numpy())
         out["exact"] = {
-            "max_abs_diff": float(np.nanmax(diff)),
-            "within_tolerance": bool(np.nanmax(diff) <= EXACT_TOLERANCE),
+            "max_abs_diff": float(np.max(diff)),
+            "within_tolerance": bool(np.max(diff) <= EXACT_TOLERANCE),
             "n_cells": int(np.isfinite(diff).sum()),
         }
 
@@ -386,6 +426,29 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
     return out
 
 
+def measure_bands(concordance) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
+    c = concordance or {}
+    out = {}
+    if "n_compared" in c:
+        out["cells compared"] = c["n_compared"]
+    if "phase_concordance" in c:
+        out["cells in the same phase"] = c["phase_concordance"]
+    for key, name in (("s_score", "S"), ("g2m_score", "G2M"), ("ifn_score", "interferon")):
+        if key in c:
+            out[f"{name} score, Pearson"] = c[key]["pearson"]
+            out[f"{name} score, Spearman"] = c[key]["spearman"]
+    for i, name in enumerate(("S", "G2M", "interferon"), start=1):
+        if "multi" in c:
+            out[f"three programs at once, {name}, Pearson"] = (
+                c["multi"][f"{MULTI_NAME}{i}"]["pearson"])
+    if "multi_not_transposed" in c:
+        out["three programs at once, columns in order"] = c["multi_not_transposed"]
+    if "exact" in c:
+        out["score with every gene a control, largest difference"] = c["exact"]["max_abs_diff"]
+    return out
+
+
 def run_full(data_dir=None, verbose=True, seed=1):
     """Load, normalize, score cell cycle + IFN module, summarize, compare to R."""
     t0 = time.time()
@@ -404,7 +467,7 @@ def run_full(data_dir=None, verbose=True, seed=1):
         print("  gene lists written to figures_cellcycle/ for the R reference")
 
     summary = summarize(obj, verbose=verbose)
-    report_concordance(obj, verbose=verbose)
+    summary["concordance"] = report_concordance(obj, verbose=verbose)
 
     if verbose:
         section("Summary")
@@ -412,9 +475,16 @@ def run_full(data_dir=None, verbose=True, seed=1):
     return obj, summary
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(
         description="THP-1 cell-cycle & module-score tutorial")
     parser.add_argument("--data-dir", default=None)
-    args = parser.parse_args()
-    run_full(data_dir=args.data_dir)
+    parser.add_argument("--report", action="store_true", help=REPORT_HELP)
+    args = parser.parse_args(argv)
+    _, summary = run_full(data_dir=args.data_dir)
+    enforce_bands(BANDS, measure_bands(summary["concordance"]),
+                  "Module scores against their declared bands", required=args.report)
+
+
+if __name__ == "__main__":
+    main()

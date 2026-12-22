@@ -21,6 +21,9 @@ obj = truecell.load_cosmx(path, assay="Nanostring", fov="fov")
 obj = truecell.load_merscope(path, assay="Vizgen", fov="fov", keep_controls=False)
 ```
 
+All four default to `project="SeuratProject"`, as Seurat's do. With plain barcodes that
+is every cell's `orig.ident`, so pass `project=` per section before merging several.
+
 `keep_controls=False` drops the negative-control / blank probes — keep them only
 when auditing the run's background.
 
@@ -126,12 +129,15 @@ type can reach p < 0.05, which the function warns about.
 
 ```python
 truecell.build_niche_assay(obj, group_by="cell_type", k=20, niches=4,
-                         assay_name="niche", cluster=True, seed=0)
+                         assay_name="niche", cluster=True, seed=0,
+                         cluster_name="niches")
+obj.active_assay = "Xenium"     # build_niche_assay leaves the niche assay active, as Seurat does
 fig = truecell.image_dim_plot(obj, group_by="niches")
 ```
 
-Each cell is described by the composition of its `k` nearest neighbours; those
-profiles are clustered into `niches` tissue neighbourhoods. `k` sets the spatial
+Each cell is described by how many of its `k` nearest cells, **itself included**, are of
+each type; the counts are scaled per type and clustered into `niches` tissue
+neighbourhoods, numbered from 1. A cell without a label is counted in no type. `k` sets the spatial
 scale — a small `k` finds tight micro-environments, a large one finds regions.
 Sweep it rather than accepting the default; `niches` likewise.
 
@@ -145,19 +151,31 @@ svf = truecell.find_spatially_variable_features(
 top = svf.head(20)          # rank 1 is the most spatially structured
 ```
 
+**Name the method.** Left out, it is `"markvariogram"`, as in Seurat, not Moran's I.
+
 It reads `scale.data` by default, as Seurat does, so run `scale_data` over those
 features first, or pass `layer="data"` to rank log-normalized values. Moran's I
 is the same on both except where scaling clipped a value at 10.
+
+It scores **one image**: the assay's first unless `image=` names another, as in
+Seurat, so call it once per section. `image=[...]` pools images in one coordinate
+frame, which is right only for fields of view of a single section. Moran's I is ranked
+by its magnitude, so a gene that alternates between neighbouring cells (negative I)
+ranks high too; read the sign before calling a gene clustered. A gene with one value in
+every cell of the image, such as an undetected one, gets `NaN` and ranks last.
 
 **`weights="inverse_square"` is the default and reproduces R exactly** — 1/d²
 between every pair of cells, row-standardised. It is O(n²). `weights="knn"` is an
 approximation trading that for O(nk); reach for it only when the slide is too
 large to wait on, and say which you used.
 
-`method="markvariogram"` is the alternative. Its `r_metric=5.0` is **in units of
-the median nearest-neighbour spacing** — the default means "five cells apart" —
-and `bandwidth` is the half-width of the band around it. Widen `bandwidth` on a
-sparse slide where the band catches too few pairs.
+`method="markvariogram"` gives Seurat's values and ranks, and is the faster of the two on
+a large slide; it has no p-value. On a regular grid of spots with the default `r_metric`,
+rounding noise in R can move a value slightly (5.5e-4 on 1,050 spots, two genes swapped). Lower is more structured, and about 1 is none. Its
+`r_metric=5.0` is **in the units of the coordinates**, as Seurat's `r.metric` is: 5 µm on
+Xenium, 5 full-resolution pixels on Visium, closer than neighbours usually are, so the
+default compares each cell with those next to it. For a larger scale pass a distance, such
+as `5 * spacing`.
 
 Pass `features=` (the variable features are a good default) — running on a full
 panel is much slower and rarely tells you more.
@@ -193,7 +211,7 @@ Use `image_*` for imaging-based platforms (Xenium/CosMx/MERSCOPE) and
 from truecell.compat.anndata import as_anndata, from_anndata
 
 adata = as_anndata(obj)                     # obsm["spatial"], obs["fov"], uns["spatial"]
-obj = from_anndata(adata, assay="Xenium")   # images rebuilt, a VisiumV2 included
+obj = from_anndata(adata)                   # images rebuilt, a VisiumV2 included
 ```
 
 `as_anndata` writes space in Scanpy's layout. `obsm["spatial"]` holds each cell's point,
@@ -210,7 +228,7 @@ the recipes, checked through zarr.
 
 | Symptom | Cause |
 |---|---|
-| `from_anndata` gives an `RNA` assay on a Xenium file | Pass `assay=`; it is not read from `uns`. |
+| `from_anndata` gives an `RNA` assay on a Xenium file | `as_anndata` did not write the file, so it has no assay name. Pass `assay=`. |
 | `obj.images` empty after loading | Wrong path level — point at the directory holding the matrix and `spatial/`, not one above. |
 | Plot is mirrored vertically | `flip_y`; toggle it. |
 | `find_spatially_variable_features` never returns | `weights="inverse_square"` is O(n²) over all cells. Restrict `features=`, or use `weights="knn"` and note the approximation. |

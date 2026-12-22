@@ -121,6 +121,21 @@ def test_cca_ignores_a_constant_shift_in_one_cells_profile():
     assert np.abs(eb - eb2).max() < 1e-9
 
 
+def test_check_features_keeps_a_gene_one_batch_does_not_express():
+    """Batches scaled together give such a gene a constant other than 0.
+
+    These are six genes of tests/data/integration in the 140 cells of batch a that
+    leave batch d out, as `integrate_layers` hands them over. Their exact variance is
+    0, but Seurat 6.0.1's `CheckFeatures` computes about 1e-33 and keeps all six.
+    """
+    values = np.array([-0.3055983871800362, -0.2657223954829728, -0.2629624576037423,
+                       -0.27187439319183804, -0.26897552857679474, -0.25695746087053206])
+    constant = np.repeat(values[:, None], 140, axis=1)
+    varying = np.random.default_rng(0).normal(size=(6, 8))
+    for order in "CF":                  # rounding, in numpy too, depends on the layout
+        assert _check_features([varying, np.array(constant, order=order)]).tolist() == [*range(6)]
+
+
 def test_check_features_drops_features_constant_in_either_object():
     """``RunCCA`` runs ``CheckFeatures`` on *both* objects' scale.data.
 
@@ -133,8 +148,8 @@ def test_check_features_drops_features_constant_in_either_object():
     rng = np.random.default_rng(2)
     A = rng.normal(size=(40, 25))
     B = rng.normal(size=(40, 25))
-    A[7, :] = 3.0                       # constant in A only
-    B[19, :] = -1.0                     # constant in B only
+    A[7, :] = 0.0                       # not expressed in A
+    B[19, :] = 0.0                      # not expressed in B
 
     keep = _check_features([A, B])
     assert 7 not in keep and 19 not in keep
@@ -316,6 +331,9 @@ def test_rpca_and_cca_find_different_anchors():
     which pairs are anchors, while both still recovering real structure.
     """
     objs = _pair()
+    for obj in objs:
+        scale_data(obj)
+        run_pca(obj, n_pcs=10, features=obj.feature_names())
     cca = find_integration_anchors(objs, reduction="cca", dims=10)
     rpca = find_integration_anchors(objs, reduction="rpca", dims=10)
     cca_pairs = set(zip(cca.anchors["cell1"], cca.anchors["cell2"]))
@@ -456,47 +474,24 @@ def test_pca_loadings_are_exact_not_randomized():
     assert np.array_equal(got, _pca_loadings(mat, k, seed=999))
 
 
-def test_integrate_layers_makes_the_largest_batch_the_reference():
-    """Seurat corrects the smaller dataset onto the larger one.
-
-    ``PairwiseIntegrateReference`` reverses the merge pair when the second
-    object is bigger, so the reference is whichever batch has more cells. Taking
-    the first batch is invisible on an even split and pulls the wrong way on a
-    real one.
+def test_integrate_layers_corrects_the_smaller_batch_onto_the_larger():
+    """``PairwiseIntegrateReference`` reverses the merge pair when the second
+    object is bigger. Taking the first batch as the reference is invisible on an
+    even split and pulls the wrong way on a real one.
     """
-    import truecell.anchors as A
-    from truecell.integration import _integrate_anchor_reduction
-
-    captured = {}
-    # _integrate_anchor_reduction imports from .anchors at call time, so the
-    # patch has to land on the source module, not on truecell.integration.
-    original = A.find_integration_anchors
-
-    def spy(objects, **kw):
-        captured["reference"] = kw.get("reference")
-        captured["sizes"] = [len(o.cell_names()) for o in objects]
-        return original(objects, **kw)
+    from truecell.integration import integrate_layers
 
     objs = _pair(n=90)
     small = objs[0].subset(cells=objs[0].cell_names()[:40])
     merged = small.merge([objs[1]])
     merged.meta_data["batch"] = (["a"] * 40) + (["b"] * 90)
     scale_data(merged)
-    run_pca(merged, n_pcs=10)
-
-    A.find_integration_anchors = spy
-    try:
-        _integrate_anchor_reduction(
-            merged, group_by="batch", reduction="cca",
-            new_reduction="int", k_weight=15, dims=10,
-        )
-    finally:
-        A.find_integration_anchors = original
-
-    assert captured["sizes"] == [40, 90], "the spy must actually have run"
-    assert captured["reference"] == 1, (
-        "the larger batch (index 1) must be the reference"
-    )
+    run_pca(merged, n_pcs=10, features=merged.feature_names())
+    integrate_layers(merged, method="cca", group_by="batch", new_reduction="int",
+                     k_weight=15, dims=10)
+    moved = (merged.reductions["int"].cell_embeddings
+             != merged.reductions["pca"].cell_embeddings).any(axis=1)
+    assert moved[:40].all() and not moved[40:].any()
 
 
 def test_integrate_data_leaves_the_reference_untouched():
@@ -541,7 +536,8 @@ def _batched(n_a=90, n_b=140, n_pcs=10):
     merged = a.merge([b])
     merged.meta_data["batch"] = (["a"] * n_a) + (["b"] * n_b)
     scale_data(merged)
-    run_pca(merged, n_pcs=n_pcs)
+    # No variable features here, so name every gene, as Seurat's RunPCA needs.
+    run_pca(merged, n_pcs=n_pcs, features=merged.feature_names())
     return merged, n_a, n_b
 
 
@@ -631,13 +627,16 @@ def _own_features(objs, n_own=40):
 def test_scale_true_is_scaling_every_object_on_the_anchor_features(reduction):
     """``scale=True`` builds the anchors from each object's ``data`` scaled on
     every anchor feature, whatever its scale.data holds: the same anchors as
-    scaling each object on them by hand and passing ``scale=False``."""
+    scaling each object on them by hand and passing ``scale=False``. Both read
+    the same ``pca``."""
     features = [f"g{i}" for i in range(120)]
+    by_hand, own = _pair(), _own_features(_pair())
+    for hand, obj in zip(by_hand, own):
+        scale_data(hand, features=features)
+        run_pca(hand, n_pcs=10, features=features)
+        obj.reductions["pca"] = hand.reductions["pca"]
     by_default = find_integration_anchors(
-        _own_features(_pair()), anchor_features=features, reduction=reduction, dims=10)
-    by_hand = _pair()
-    for obj in by_hand:
-        scale_data(obj, features=features)
+        own, anchor_features=features, reduction=reduction, dims=10)
     scaled = find_integration_anchors(
         by_hand, anchor_features=features, reduction=reduction, dims=10, scale=False)
     assert list(by_default.anchor_features) == features
@@ -672,8 +671,8 @@ def test_scale_false_says_which_features_it_leaves_out():
     # The anchor set keeps every feature, as Seurat's anchor.features does; the
     # pair ran on the ten both objects scaled.
     assert list(anchors.anchor_features) == features
-    assert _pair_features(objs, features, 0, "scale.data") == {
-        1: [f"g{i}" for i in range(30, 40)]}
+    assert _pair_features(objs, features, [(0, 1)], "scale.data") == {
+        (0, 1): [f"g{i}" for i in range(30, 40)]}
 
 
 def test_a_feature_missing_from_an_object_is_left_out_with_a_warning():
@@ -763,6 +762,9 @@ def test_rpca_scales_each_batch_on_the_anchor_features():
     labels = merged.meta_data["batch"]
     batches = [merged.subset(cells=[c for c in merged.cell_names() if labels.loc[c] == g])
                for g in pd.unique(labels)]
+    for batch in batches:                       # the PCA RPCAIntegration gives each batch
+        scale_data(batch, features=feats)
+        run_pca(batch, n_pcs=10, features=feats)
     expected = find_integration_anchors(batches, **{**seen["kw"], "scale": True})
     assert seen["anchors"].anchor_features == expected.anchor_features == feats
     pd.testing.assert_frame_equal(seen["anchors"].anchors.reset_index(drop=True),

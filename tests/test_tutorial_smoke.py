@@ -17,9 +17,12 @@ path, top to bottom, against real data. The pandas 3 regression lived in the
 middle of ``run_tutorial()`` — importable helpers and unit fixtures would not
 have reached it. Worth running before cutting a release.
 """
+import ast
+import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -80,6 +83,33 @@ def test_tutorial_runs_to_completion(script, dataset):
         f"--- stderr ---\n{proc.stderr[-3000:]}"
     )
     assert proc.stdout.strip(), f"tutorials/{script} produced no output"
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_the_guided_tour_runs_on_pbmc3k(monkeypatch):
+    """Every code cell of the notebook, in order. IPython is not needed: the tour only
+    asks it to display its figures."""
+    if not (DATA_ROOT / "pbmc3k").is_dir():
+        pytest.skip("dataset 'pbmc3k' not cached")
+    import matplotlib
+    matplotlib.use("Agg")
+    ipython, display = types.ModuleType("IPython"), types.ModuleType("IPython.display")
+    display.display = lambda figure: None
+    ipython.get_ipython = lambda: None      # matplotlib asks both when it opens a figure
+    ipython.version_info = (9, 0, 0)
+    monkeypatch.setitem(sys.modules, "IPython", ipython)
+    monkeypatch.setitem(sys.modules, "IPython.display", display)
+
+    notebook = REPO_ROOT / "tutorials" / "truecell_guided_tour.ipynb"
+    names = {}
+    try:
+        for number, cell in enumerate(json.loads(notebook.read_text(encoding="utf-8"))["cells"]):
+            if cell["cell_type"] == "code":
+                code = "\n".join(line for line in "".join(cell["source"]).splitlines()
+                                 if not line.startswith("%"))
+                exec(compile(ast.parse(code), f"<guided tour, cell {number}>", "exec"), names)  # noqa: S102
+    finally:
+        sys.modules["matplotlib.pyplot"].close("all")
 
 
 def test_ifnb_rpca_matches_seurat_batch_mixing():

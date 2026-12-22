@@ -299,7 +299,7 @@ def test_pair_features_intersects_against_the_layer_of_both_objects():
     b_feats = list(b.assays["RNA"]._scaled_features)[:12]
     scale_data(b, features=b_feats)
 
-    shared = _pair_features([a, b], list(a.get_assay().features()), 0, "scale.data")[1]
+    shared = _pair_features([a, b], list(a.get_assay().features()), [(0, 1)], "scale.data")[0, 1]
     assert shared, "the two objects do share scaled features"
     a_scaled = set(a.assays["RNA"]._scaled_features)
     b_scaled = set(b.assays["RNA"]._scaled_features)

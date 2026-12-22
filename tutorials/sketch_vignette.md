@@ -429,7 +429,7 @@ path is faithful.
 Rscript tutorials/export_seuratdata.R ifnb      # one-time counts export
 python  tutorials/ifnb_sketch_tutorial.py       # writes the shared lists
 Rscript tutorials/ifnb_sketch_verify.R          # ~3 min
-python  tutorials/ifnb_sketch_tutorial.py       # re-run → prints the R-vs-Python concordance
+python  tutorials/ifnb_sketch_tutorial.py --report  # re-run → prints the R-vs-Python concordance
 python  tutorials/generate_sketch_plots.py
 ```
 

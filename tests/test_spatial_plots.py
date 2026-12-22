@@ -101,6 +101,20 @@ def test_spatial_dim_plot_draws_the_tissue_image(visium):
     assert ax.images[0].get_array().shape[:2] == (LOWRES_PX, LOWRES_PX)
 
 
+def test_spatial_dim_plot_draws_renamed_identities_in_their_order(visium):
+    """It sorted the groups as text (#364)."""
+    visium.idents = [["2", "10", "1"][i % 3] for i in range(N_SPOTS)]
+
+    def legend():
+        fig = spatial_dim_plot(visium)
+        found = [lg for lg in [*fig.legends, *(ax.get_legend() for ax in fig.axes)] if lg]
+        return [t.get_text() for t in found[0].get_texts()]
+
+    assert legend() == ["1", "2", "10"]
+    visium.rename_idents({"2": "T", "10": "B"})
+    assert legend() == ["T", "B", "1"]
+
+
 def test_spatial_feature_plot_draws_the_tissue_image(visium):
     fig = spatial_feature_plot(visium, "Gad1")
     ax = fig.axes[0]

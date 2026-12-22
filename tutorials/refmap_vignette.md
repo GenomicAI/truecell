@@ -157,8 +157,9 @@ predictions <- TransferData(
 from truecell.transfer import find_transfer_anchors, transfer_data
 
 anchors = find_transfer_anchors(
-    reference, query, anchor_features=hvg,
-    reduction="pcaproject", dims=30, k_anchor=5)
+    reference, query, reference_reduction="pca",
+    reduction="pcaproject", anchor_features=hvg,
+    dims=30, k_anchor=5)
 
 predictions = transfer_data(anchors, refdata="celltype",
                             k_weight=50)
@@ -171,10 +172,10 @@ predictions = transfer_data(anchors, refdata="celltype",
 Both calls use Seurat's defaults: no anchor filter (`k.filter = NA`), and
 weights on the query's projection before L2 normalisation. The R side searches
 for neighbours exactly (`nn.method = "rann"`), as truecell does, in place of the
-approximate default (annoy). It also passes the reference PCA it has just
-computed (`reference.reduction = "pca"`), which is the PCA `FindTransferAnchors`
-would compute itself, and the reference's variable features, which are the
-default anyway. Both tools find **2,654** anchors and transfer with high
+approximate default (annoy). Both also pass the reference PCA just computed
+(`reference.reduction = "pca"`, `reference_reduction="pca"`), as `MapQuery`
+needs; it is the PCA `FindTransferAnchors` would compute itself here. They pass
+the reference's variable features too, which are the default anyway. Both tools find **2,654** anchors and transfer with high
 confidence: mean `prediction.score.max` 0.988 (truecell) and 0.989 (Seurat).
 
 ---
@@ -228,7 +229,7 @@ technologies. The corrected projection is stored as `ref.pca`, and the
 reference's UMAP model places it as `ref.umap`, from each cell's nearest
 reference cells in `ref.pca`'s dimensions: by cosine distance, as many as the
 model was trained with (30 here), as Seurat's `MapQuery` searches them. On panc8, with exact neighbours
-on the R side, `ref.pca` matches Seurat 6.0.1's to 7e-8 (values reach 84), the
+on the R side, `ref.pca` matches Seurat 6.0.1's to 1.1e-7 (values reach 84), the
 correction moves single PCA coordinates by up to 23 units, and every query cell is placed
 from the same 30 reference cells as in Seurat 6.0.1. Seurat 5.5.1's own `ref.pca`
 differs from 6.0.1's by 8e-2, so against 5.5.1 the gap is 8e-2 and 2,392 of the
@@ -255,7 +256,7 @@ a `predicted.id` from the same reference label set — the concordance is a plai
 `celltype`. All computed from Seurat's `predicted.id` in the verify script's
 `r_calls.csv`.
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 95f68c4, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
@@ -263,20 +264,19 @@ a `predicted.id` from the same reference label set — the concordance is a plai
 | Same `predicted.id` per cell | **0.9996** (2,393 / 2,394) | **0.9996** (2,393 / 2,394) |
 | Accuracy vs truth, truecell / Seurat | **0.9871** / **0.9875** | **0.9871** / **0.9875** |
 | Mean `prediction.score.max`, truecell / Seurat | 0.9884 / 0.9886 | 0.9884 / 0.9886 |
-| `map_query` `ref.pca`, largest difference up to sign | 8.2e-02 | 6.8e-08 |
+| `map_query` `ref.pca`, largest difference up to sign | 8.2e-02 | 1.1e-07 |
 | Placed from the same 30 reference cells | 99.92 % | 100.00 % |
-| Same reference type around the cell in each UMAP | 99.62 % | 99.67 % |
+| Same reference type around the cell in each UMAP | 99.75 % | 99.71 % |
 
 The two Seurat versions give the same labels on all 2,394 query cells; the
 `map_query` rows differ because Seurat 5.5.1's `ref.pca` differs from 6.0.1's
 by as much as truecell's does.
 
 **truecell and Seurat annotate the query the same way.** They find the same
-number of anchors, 2,654 (counts only; the pairs were not compared on 21 Dec),
+number of anchors, 2,654 (counts only; the pairs were not compared),
 and give 2,393 of the 2,394 query cells the same label.
 
-Not re-measured on 21 Dec (earlier runs; today's handoff holds no per-cell
-truecell scores and only annoy-weighted R labels): the one cell that differs is
+From earlier runs, not measured again: the one cell that differs is
 split between types (truecell scored it alpha 0.44, ductal 0.32, acinar 0.16),
 so a change in which anchors weigh in tips it. The change most likely comes
 from Seurat's weighting step: `TransferData` finds each query cell's
@@ -310,7 +310,7 @@ Seurat, and the same test file checks `ref.pca` against Seurat's
 Rscript tutorials/export_seuratdata.R panc8            # one-time counts export (~117 MB SeuratData pkg)
 python  tutorials/panc8_reference_mapping_tutorial.py  # writes HVGs, prints accuracy + per-class recall
 Rscript tutorials/panc8_reference_mapping_verify.R     # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/panc8_reference_mapping_tutorial.py --umap  # re-run → the R-vs-Python concordance, map_query's included
+python  tutorials/panc8_reference_mapping_tutorial.py --report  # re-run → the R-vs-Python concordance, map_query's included
 python  tutorials/generate_refmap_plots.py             # Truecell figures → figures_refmap/py_*.png
 ```
 

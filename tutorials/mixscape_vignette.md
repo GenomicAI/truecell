@@ -242,8 +242,8 @@ finds exactly that structure.
 </tr>
 </table>
 
-The genes underneath the score — DE between `NT` and `IFNGR2 KO`, every cell
-ordered by its knockout probability — show the expression block turning on in step
+The genes underneath the score — DE between `NT` and `IFNGR2 KO`, each class one
+block of cells ordered by their knockout probability — show the expression block turning on in step
 with the posterior, the escapers at the low-probability end still looking like
 control.
 
@@ -341,7 +341,7 @@ fit starts where R's does.
 ```bash
 python tutorials/thp1_mixscape_tutorial.py    # downloads ~66 MB, writes HVGs, prints the report
 Rscript tutorials/thp1_mixscape_verify.R      # Seurat reference → r_calls.csv + r_*.png
-python tutorials/thp1_mixscape_tutorial.py    # re-run: now prints the R-vs-Python concordance
+python tutorials/thp1_mixscape_tutorial.py --report  # re-run: now prints the R-vs-Python concordance
 python tutorials/generate_mixscape_plots.py   # Truecell figures → figures_mixscape/py_*.png
 ```
 

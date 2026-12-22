@@ -54,6 +54,8 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
+from tutorials.bands import Band, compared, enforce_bands, in_both, require_files, rounding
+from tutorials.r_versions import check_r_versions
 
 
 # Surface proteins in the CBMC panel, mapped to their encoding gene(s) for the
@@ -369,19 +371,55 @@ def write_anchors(obj):
           "  then  python tutorials/cbmc_citeseq_tutorial.py --report")
 
 
-def report():
-    """Compare the CLR transform, the WNN weights and the annotation."""
+_WNN = ("No seed in it. Seurat looks for the neighbours with annoy, which misses some, and "
+        "truecell looks for them exactly: ")
+
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = {
+    "proteins compared": compared(13, "The whole panel"),
+    "cells compared": compared(8617, "Every cell, with a weight and a label in both"),
+    "CLR statistics, largest difference": rounding(
+        "mean, SD, minimum and maximum of each protein", "4.9e-15"),
+    "ADT weight, Pearson": Band(0.985, 1, _WNN + "0.9902 on both Seurats.", ".4f"),
+    "ADT weight, Spearman": Band(0.985, 1, _WNN + "0.9896 on both Seurats.", ".4f"),
+    "ADT weight, median difference": Band(0, 0.01, _WNN + "0.0071 on both Seurats."),
+    "mean weights, largest relative difference": Band(
+        0, 0.01, _WNN + "3.9e-3 for RNA and 3.1e-3 for ADT, on both Seurats.", ".1e"),
+    "cells labelled the same": Band(
+        0.96, 1, "Follows the RNA clusters: over seeds 0-29 of find_clusters it is 0.970-0.996, "
+        "median 0.978. A whole cluster gets one label, so the clusters a seed gives decide it. "
+        "The spread is Seurat's own, whose optimiser this is.",
+        ".4f"),
+    "RNA clusters, truecell - R": Band(
+        -1, 1, "Seurat finds 16 on the Mac and 15 on x86-64 Linux; truecell finds 15 or 16 "
+        "over seeds 0-29 of find_clusters."),
+    "WNN clusters, truecell - R": Band(
+        0, 0, "21 in both, and in truecell for every one of seeds 0-29."),
+    "counts that differ": Band(0, 0, "Cells, genes and proteins: read from the same files."),
+}
+#: Printed by ``--report`` and not judged.
+NOT_BANDED = {
+    "ADT weight, largest difference": "one cell of 8,617 decides it (0.84); the "
+    "correlations and the median have bands.",
+    "mean ADT weight by cell type": "a table to read a difference in the labels by; the "
+    "weights and the labels have bands.",
+}
+
+
+def report() -> dict[str, float]:
+    """Compare the CLR transform, the WNN weights and the annotation.
+
+    Returns the numbers :data:`BANDS` judges.
+    """
     import json
 
     from scipy.stats import pearsonr, spearmanr
 
     need = ["py_adt_clr.csv", "r_adt_clr.csv", "py_cell_weights.csv",
             "r_cell_weights.csv", "py_anchors.json", "r_anchors.json"]
-    missing = [f for f in need if not (FIGURES / f).exists()]
-    if missing:
-        print(f"  missing {missing} — run the tutorial and then "
-              f"`Rscript tutorials/cbmc_citeseq_verify.R`")
-        return
+    require_files(FIGURES, need, "Run the tutorial and then "
+                  "`Rscript tutorials/cbmc_citeseq_verify.R`.")
+    check_r_versions(FIGURES, [f for f in need if f.startswith("r_")])
 
     print("=" * 74)
     print("truecell vs Seurat — CITE-seq: CLR, WNN weights, annotation")
@@ -394,9 +432,13 @@ def report():
     print(f"\n  ADT CLR normalisation — {len(prot)} proteins, no RNG anywhere")
     print(f"  {'statistic':<12}{'max|diff|':>14}")
     print(f"  {'-' * 26}")
+    worst = []
     for col in ("mean", "sd", "min", "max"):
         d = np.abs(py.loc[prot, col].to_numpy() - r.loc[prot, col].to_numpy()).max()
+        worst.append(d)
         print(f"  {col:<12}{d:>14.3e}")
+    seen = {"proteins compared": len(prot),
+            "CLR statistics, largest difference": np.max(worst)}
 
     # ---- 2. the WNN weights, per cell, on shared barcodes -------------------
     pw = pd.read_csv(FIGURES / "py_cell_weights.csv", float_precision="round_trip").set_index("cell")
@@ -404,9 +446,14 @@ def report():
     cells = pw.index.intersection(rw.index)
     pw, rw = pw.loc[cells], rw.loc[cells]
     a, b = pw["ADT.weight"].to_numpy(), rw["ADT.weight"].to_numpy()
+    seen["cells compared"] = in_both(a, b, pw["RNA.weight"], rw["RNA.weight"],
+                                     pw["protein_celltype"], rw["protein_celltype"])
     print(f"\n  WNN modality weights — {len(cells)} shared barcodes")
     print(f"    ADT weight  pearson {pearsonr(a, b).statistic:.4f}   "
           f"spearman {spearmanr(a, b).statistic:.4f}")
+    seen["ADT weight, Pearson"] = pearsonr(a, b).statistic
+    seen["ADT weight, Spearman"] = spearmanr(a, b).statistic
+    seen["ADT weight, median difference"] = np.median(np.abs(a - b))
     print(f"    mean        truecell {a.mean():.4f}   R {b.mean():.4f}   "
           f"diff {abs(a.mean() - b.mean()):.4f}")
     print(f"    max|diff| per cell {np.abs(a - b).max():.4f}   "
@@ -433,6 +480,7 @@ def report():
               f"{f(py_n, 8, 'd')}{f(r_n, 8, 'd')}")
 
     same = (pw["protein_celltype"].to_numpy() == rw["protein_celltype"].to_numpy())
+    seen["cells labelled the same"] = same.mean()
     print(f"\n  Per-cell cell-type concordance: {same.mean():.4f} "
           f"({same.sum()}/{len(cells)})")
 
@@ -452,16 +500,34 @@ def report():
         else:
             verdict = f"rel {abs(x - y) / max(abs(y), 1e-12):.2e}"
         print(f"  {k:<20}{x!s:>20}{y!s:>20}   {verdict}")
+    # an anchor that is not there compares as nan, which no band holds
+    diff = {k: pa.get(k, np.nan) - ra.get(k, np.nan) for k in (
+        "n_cells", "n_genes", "n_proteins", "n_rna_clusters", "n_wnn_clusters",
+        "mean_rna_weight", "mean_adt_weight", "adt_weight_sum")}
+    # np.max and not max, which can drop a nan
+    seen["mean weights, largest relative difference"] = np.max(
+        [abs(diff[k]) / ra.get(k, np.nan)
+         for k in ("mean_rna_weight", "mean_adt_weight", "adt_weight_sum")])
+    seen["RNA clusters, truecell - R"] = diff["n_rna_clusters"]
+    seen["WNN clusters, truecell - R"] = diff["n_wnn_clusters"]
+    seen["counts that differ"] = sum(diff[k] != 0 for k in ("n_cells", "n_genes", "n_proteins"))
+    return seen
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="CBMC CITE-seq multimodal tutorial")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--report", action="store_true",
-                        help="compare against the R reference and exit")
-    args = parser.parse_args()
+                        help="compare against the R reference and exit, with an error "
+                             "when a number is outside its band")
+    args = parser.parse_args(argv)
     if args.report:
-        report()
+        enforce_bands(BANDS, report(), "CITE-seq against its declared bands",
+                      not_banded=NOT_BANDED)
     else:
         obj, _, _ = run_full(data_dir=args.data_dir)
         write_anchors(obj)
+
+
+if __name__ == "__main__":
+    main()

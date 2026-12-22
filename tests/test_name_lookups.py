@@ -184,3 +184,15 @@ def test_fetch_data_stops_when_nothing_is_found(use_v5, asked, layer):
 def test_fetch_data_with_every_name_present_does_not_warn(use_v5, recwarn):
     assert list(_object(use_v5).fetch_data(["g2", "nCount_RNA"]).columns) == ["g2", "nCount_RNA"]
     assert not recwarn.list
+
+
+def test_fetch_data_reads_a_split_layer_and_leaves_out_what_no_part_holds():
+    # features() now stops for a layer the assay lacks, and a split "data" is one.
+    obj = _object(True)
+    obj.get_assay()._drop_layer("scale.data")
+    obj.assays["RNA"] = obj.get_assay().split_layers(list("aabbab"))
+    with pytest.raises(KeyError, match="'data' not found. It is split into"):
+        obj.get_assay().features("data")
+    with pytest.warns(UserWarning, match=": zz$"):
+        got = obj.fetch_data(["g1", "zz"])
+    np.testing.assert_allclose(got["g1"], [0.1, 0.5, 0.9, 1.3, 1.7, 2.1])

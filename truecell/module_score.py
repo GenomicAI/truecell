@@ -19,31 +19,21 @@ from .lazy import is_lazy
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _assay_data(seurat, assay: Optional[str], layer: str = "data"):
-    """Return (matrix features×cells, feature_names, cell_names) from an assay layer.
+def _assay_data(seurat, assay: Optional[str], layer: str, needed_by: str) -> list[tuple]:
+    """(matrix features×cells, feature_names, cell_names) from an assay layer, one for
+    each part when the layer is split (``data.x``, ``data.y``).
 
-    The cells are the layer's own, which after ``merge`` may be only some of the
-    object's (#304).
+    The features and cells are the layer's own: ``scale.data`` holds only the
+    features that were scaled, and after ``merge`` a layer may hold only some of
+    the object's cells (#304). A layer the assay lacks is an error (#289).
     """
-    from .assay5 import Assay5
-    from ._sparse import is_matrix_empty
+    from .assay5 import split_parts
+    from .markers import _get_expression_layer
 
-    assay_obj = seurat.assays[assay or seurat.active_assay]
-    if isinstance(assay_obj, Assay5):
-        key = layer if layer in assay_obj.layers else (
-            "data" if "data" in assay_obj.layers else "counts")
-        # The layer's own features: scale.data holds only the ones that were
-        # scaled, so the assay's list names the wrong rows of it.
-        feats = assay_obj._layer_features.get(key, assay_obj._all_feature_names)
-        cells = assay_obj._layer_cells.get(key, assay_obj._all_cell_names)
-        return assay_obj.layers[key], feats, list(cells)
-    else:
-        feats = assay_obj._feature_names
-        cells = list(assay_obj.cells())
-        if layer == "counts":
-            return assay_obj.counts, feats, cells
-        data = assay_obj.data
-        return (data if not is_matrix_empty(data) else assay_obj.counts), feats, cells
+    name = assay or seurat.active_assay
+    assay_obj = seurat.assays[name]
+    return [_get_expression_layer(assay_obj, part, needed_by, name)
+            for part in split_parts(assay_obj, layer) or [layer]]
 
 
 def _scores_by_cell(seurat, assay: str | None, layer_cells: list[str]):
@@ -211,6 +201,59 @@ def _match_programs(programs, labels, feat_names, search: bool) -> list[list[str
 # AddModuleScore  (mirrors R AddModuleScore())
 # ---------------------------------------------------------------------------
 
+def _program_scores(mat, feat_names: list[str], programs, labels, pool, nbin: int,
+                    ctrl: int, seed: int, search: bool) -> list[np.ndarray]:
+    """Each program's score in the cells of one layer, or one part of a split one."""
+    rng = np.random.default_rng(seed)
+    matched = _match_programs(programs, labels, feat_names, search)
+    feat_idx = {f: i for i, f in enumerate(feat_names)}
+    pool = [g for g in pool if g in feat_idx]
+
+    # Average expression per pooled gene, then equal-frequency bins.
+    pool_rows = [feat_idx[g] for g in pool]
+    if sp.issparse(mat) or is_lazy(mat):
+        data_avg = np.asarray(mat[pool_rows, :].mean(axis=1)).flatten()
+    else:
+        data_avg = np.asarray(mat)[pool_rows, :].mean(axis=1)
+    # Tiny jitter breaks ties so qcut can form `nbin` equal-frequency bins.
+    jitter = rng.standard_normal(len(data_avg)) / 1e30
+    bins = pd.qcut(data_avg + jitter, q=min(nbin, len(pool)), labels=False, duplicates="drop")
+    gene_to_bin = {g: int(b) for g, b in zip(pool, bins)}
+    bin_to_genes: dict[int, list[str]] = {}
+    for gene_name, bin_idx in gene_to_bin.items():
+        bin_to_genes.setdefault(bin_idx, []).append(gene_name)
+
+    n_cells = mat.shape[1]
+    scored = []
+    for used in matched:
+        # Control gene set: per program-gene, sample `ctrl` from its bin.
+        # A dict, not a set: a mean depends on the order its terms are added,
+        # and Python randomises str hashing per process, so iterating a set of
+        # gene names gave a control score that differed in its last bits from
+        # one run to the next. First-seen order is also R's — `AddModuleScore`
+        # applies `unique()` to the sampled names and indexes the matrix with
+        # the result.
+        ctrl_genes: dict[str, None] = {}
+        for g in used:
+            b = gene_to_bin.get(g)
+            if b is None:
+                continue
+            candidates = bin_to_genes.get(b, [])
+            if not candidates:
+                continue
+            size = min(ctrl, len(candidates))
+            picked = rng.choice(candidates, size=size, replace=False)
+            ctrl_genes.update(dict.fromkeys(picked.tolist()))
+
+        feat_scores = _mean_over_rows(mat, [feat_idx[g] for g in used])
+        if ctrl_genes:
+            ctrl_scores = _mean_over_rows(mat, [feat_idx[g] for g in ctrl_genes])
+        else:
+            ctrl_scores = np.zeros(n_cells)
+        scored.append(feat_scores - ctrl_scores)
+    return scored
+
+
 def add_module_score(
     seurat,
     features: Union[Sequence[str], Sequence[Sequence[str]], dict],
@@ -241,6 +284,12 @@ def add_module_score(
     the controls are drawn and the scores computed over those cells, and every
     other cell gets NaN, as Seurat gives it ``NA`` (#304).
 
+    The parts of a split layer (``data.x``, ``data.y``) are scored one at a time, each
+    with its own bins and controls and the same seed, as in Seurat.
+
+    A ``layer`` the assay lacks raises ``ValueError``, as Seurat stops: run
+    ``normalize_data`` first, or pass ``layer="counts"`` to score raw counts.
+
     Parameters
     ----------
     features : a single gene list, a list of gene lists, or a name->list dict.
@@ -257,8 +306,6 @@ def add_module_score(
     -------
     ``seurat``, with one metadata column added per program.
     """
-    rng = np.random.default_rng(seed)
-
     # Normalise `features` into (labels, list-of-lists).
     if isinstance(features, dict):
         labels = list(features.keys())
@@ -270,54 +317,16 @@ def add_module_score(
         programs = [list(features)]
         labels = [f"{name}1"]
 
-    mat, feat_names, layer_cells = _assay_data(seurat, assay, layer)
-    by_cell = _scores_by_cell(seurat, assay, layer_cells)
-    matched = _match_programs(programs, labels, feat_names, search)
-    feat_idx = {f: i for i, f in enumerate(feat_names)}
-    pool = list(pool) if pool is not None else list(feat_names)
-    pool = [g for g in pool if g in feat_idx]
-
-    # Average expression per pooled gene, then equal-frequency bins.
-    pool_rows = [feat_idx[g] for g in pool]
-    if sp.issparse(mat) or is_lazy(mat):
-        data_avg = np.asarray(mat[pool_rows, :].mean(axis=1)).flatten()
-    else:
-        data_avg = np.asarray(mat)[pool_rows, :].mean(axis=1)
-    # Tiny jitter breaks ties so qcut can form `nbin` equal-frequency bins.
-    jitter = rng.standard_normal(len(data_avg)) / 1e30
-    bins = pd.qcut(data_avg + jitter, q=min(nbin, len(pool)), labels=False, duplicates="drop")
-    gene_to_bin = {g: int(b) for g, b in zip(pool, bins)}
-    bin_to_genes: dict[int, list[str]] = {}
-    for gene_name, bin_idx in gene_to_bin.items():
-        bin_to_genes.setdefault(bin_idx, []).append(gene_name)
-
-    n_cells = mat.shape[1]
-    for label, used in zip(labels, matched):
-        # Control gene set: per program-gene, sample `ctrl` from its bin.
-        # A dict, not a set: a mean depends on the order its terms are added,
-        # and Python randomises str hashing per process, so iterating a set of
-        # gene names gave a control score that differed in its last bits from
-        # one run to the next. First-seen order is also R's — `AddModuleScore`
-        # applies `unique()` to the sampled names and indexes the matrix with
-        # the result.
-        ctrl_genes: dict[str, None] = {}
-        for g in used:
-            b = gene_to_bin.get(g)
-            if b is None:
-                continue
-            candidates = bin_to_genes.get(b, [])
-            if not candidates:
-                continue
-            size = min(ctrl, len(candidates))
-            picked = rng.choice(candidates, size=size, replace=False)
-            ctrl_genes.update(dict.fromkeys(picked.tolist()))
-
-        feat_scores = _mean_over_rows(mat, [feat_idx[g] for g in used])
-        if ctrl_genes:
-            ctrl_scores = _mean_over_rows(mat, [feat_idx[g] for g in ctrl_genes])
-        else:
-            ctrl_scores = np.zeros(n_cells)
-        scores = feat_scores - ctrl_scores
+    layers = _assay_data(seurat, assay, layer, "add_module_score")
+    by_cell = _scores_by_cell(seurat, assay, [c for *_, cells in layers for c in cells])
+    # Every gene, in the assay's order: the draw of the controls depends on it.
+    pool = (list(pool) if pool is not None
+            else seurat.assays[assay or seurat.active_assay].features())
+    # Every part before any column is written: one that cannot be scored stops here.
+    scored = [_program_scores(mat, names, programs, labels, pool, nbin, ctrl, seed, search)
+              for mat, names, _ in layers]
+    for label, parts in zip(labels, zip(*scored)):
+        scores = np.concatenate(parts) if len(parts) > 1 else parts[0]
         if by_cell is not None:
             scores = np.where(by_cell >= 0, scores[np.maximum(by_cell, 0)], np.nan)
         seurat.meta_data[label] = scores
@@ -415,7 +424,8 @@ def cell_cycle_scoring(
     value where TRUE/FALSE needed"). This stops before scoring, with the object
     unchanged; cut the object down to the assay's cells first (#304).
     """
-    _, _, layer_cells = _assay_data(seurat, assay, layer)
+    layer_cells = [c for *_, cells in _assay_data(seurat, assay, layer, "cell_cycle_scoring")
+                   for c in cells]
     if _scores_by_cell(seurat, assay, layer_cells) is not None:
         name = assay or seurat.active_assay
         lacking = len(set(seurat.cell_names()) - set(layer_cells))

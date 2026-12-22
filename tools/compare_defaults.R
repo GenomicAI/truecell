@@ -19,6 +19,8 @@ suppressPackageStartupMessages({
   library(SeuratObject)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "tutorials", "r_versions.R"))
 
 deparse_default <- function(x) {
   # A formal with no default is the empty symbol; JSON has no such thing.
@@ -36,9 +38,7 @@ for (spec in specs) {
 }
 
 out <- list(
-  seurat = as.character(packageVersion("Seurat")),
-  seurat_object = as.character(packageVersion("SeuratObject")),
-  r = paste(R.version$major, R.version$minor, sep = "."),
+  versions = r_versions(),
   functions = functions
 )
 write(toJSON(out, auto_unbox = TRUE, na = "null", null = "null", pretty = TRUE), args[[2]])

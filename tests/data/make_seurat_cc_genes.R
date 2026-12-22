@@ -8,9 +8,11 @@
 # three other genes in place of MCM2, RPA2 and BRIP1. Both are data
 # in the installed Seurat package, so this reads nothing from the network.
 suppressPackageStartupMessages({library(Seurat); library(jsonlite)})
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 out <- commandArgs(trailingOnly = TRUE)[1]
 lists <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   cc.genes = Seurat::cc.genes,
   cc.genes.updated.2019 = Seurat::cc.genes.updated.2019
 )

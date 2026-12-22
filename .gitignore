@@ -52,6 +52,8 @@ truecell_data/
 tutorials/output/
 
 # Regenerable tutorial intermediates (kept out of the repo; figures are committed)
+tutorials/figures*/r_versions.json
+!tutorials/figures_spatial/r_versions.json
 tutorials/figures_hashing/r_calls.csv
 tutorials/figures_mixscape/r_calls.csv
 tutorials/figures_mixscape/hvg_features.txt
@@ -90,10 +92,13 @@ tutorials/figures_objects/hvg_features.txt
 tutorials/figures_objects/cells.txt
 tutorials/figures_objects/py_anchors.json
 tutorials/figures_objects/r_anchors.json
+tutorials/figures_spatial/py_niches.csv
+tutorials/figures_spatial/r_niches.csv
 tutorials/figures_svf/cells.txt
 tutorials/figures_svf/py_anchors.json
 tutorials/figures_svf/r_anchors.json
 tutorials/figures_svf/r_moransi.csv
+tutorials/figures_svf/py_moransi.csv
 tutorials/figures_de/groups.csv
 tutorials/figures_de/py_summary.json
 tutorials/figures_de/py_*.csv

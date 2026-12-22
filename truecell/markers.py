@@ -5,14 +5,21 @@ Mirrors Seurat's FindMarkers() and FindAllMarkers().
 from __future__ import annotations
 
 import warnings
-from typing import Optional, Union
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 from scipy.stats import mannwhitneyu
 
-from ._utils import ident_sort_key
+from ._utils import (
+    group_order,
+    ident_labels,
+    ident_name,
+    ident_names,
+    named_values,
+    unknown_idents_message,
+)
 from .lazy import is_lazy
 
 # Seurat's `pseudocount.use`, added to each group's *summed* un-logged expression
@@ -179,6 +186,47 @@ def _dense_rows(m, rows: np.ndarray) -> np.ndarray:
     return np.asarray(m)[rows, :].astype(float, copy=False)
 
 
+def _presto_wilcox_pvalue(x1: np.ndarray, x2: np.ndarray) -> float:
+    """Two-sided Wilcoxon rank-sum p-value as presto computes it.
+
+    Seurat 6.0.1's default test runs through ``presto::wilcoxauc`` when presto
+    is installed (otherwise limma, then base R's ``wilcox.test``). presto uses
+    the normal approximation with a continuity correction and a tie correction,
+    as ``wilcox.test(exact = FALSE)`` does, with two differences (#236):
+
+    * it ranks the values as C++ ``float``, so two doubles that round to the
+      same single-precision value tie;
+    * its tie list leaves out the group of tied values at the top of the
+      ranking, so those ties do not shrink the variance. Ranks are still
+      averaged over that group.
+
+    Checked against presto 1.0.0 on the transfer bundle: log-normalised, RC,
+    CLR, count and scale.data layers agree to 5e-12 (``wilcox.test`` is up to
+    0.36 % away on log-normalised data, 5e-5 on counts).
+    """
+    from scipy.special import ndtr
+    from scipy.stats import rankdata
+
+    n1, n2 = len(x1), len(x2)
+    values = np.concatenate([x1, x2]).astype(np.float32)
+    ranks = rankdata(values)
+    ustat = ranks[:n1].sum() - n1 * (n1 + 1) / 2
+    ties = np.unique(values, return_counts=True)[1][:-1].astype(float)
+    n = n1 + n2
+    n1n2 = n1 * n2
+    # The textbook normal approximation: the variance of U with ties is
+    # n1*n2/12 * ((N + 1) - sum(t^3 - t) / (N*(N - 1))). It is factored this way
+    # so that it rounds as presto's result does.
+    z = ustat - 0.5 * n1n2
+    z = z - np.sign(z) * 0.5
+    rhs = (n ** 3 - n - np.sum(ties ** 3 - ties)) * (1 / (12 * (n ** 2 - n)))
+    sigma = np.sqrt(n1n2 * rhs)
+    if not sigma > 0:
+        return 1.0
+    p = 2 * ndtr(-abs(z / sigma))
+    return float(p) if np.isfinite(p) else 1.0
+
+
 def _roc_auc(x1: np.ndarray, x2: np.ndarray) -> tuple[float, float]:
     """Return (AUC, power) for classifying group 1 vs group 2 by expression.
 
@@ -194,6 +242,11 @@ def _roc_auc(x1: np.ndarray, x2: np.ndarray) -> tuple[float, float]:
     except ValueError:
         auc = 0.5
     return float(auc), float(abs(2.0 * auc - 1.0))
+
+
+def _exp_mean(m: np.ndarray) -> np.ndarray:
+    """Seurat's ``ExpMean`` of each row: ``log(mean(exp(x) - 1) + 1)``."""
+    return np.log1p(np.expm1(m).mean(axis=1))
 
 
 def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
@@ -226,40 +279,167 @@ def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]
         return 1.0
 
 
+#: ``glm`` drops a column with less than this share of its size outside the ones before it
+#: (R's ``glm.control``: ``epsilon / 1000``).
+_GLM_TOL = 1e-11
+
+#: Seurat's ``DEmethods_latent()``.
+_LATENT_TESTS = ("LR", "negbinom", "poisson", "mast")
+
+
+def _latent_columns(
+    seurat, latent_vars, cells_1: list[str], cells_2: list[str], test_use: str,
+) -> tuple[Optional[np.ndarray], np.ndarray]:
+    """The covariates of ``find_markers`` as numbers, and which cells the fit uses.
+
+    One row per cell used, ``cells_1`` first, with the columns R's model formula makes
+    of each variable (:func:`truecell.preprocessing._covariate_columns`); ``None`` if
+    none is left. The rest follows what Seurat 6.0.1 returns
+    (tests/data/make_latent_vars_r_reference.R):
+
+    * a cell with a missing value is left out of an ``LR`` fit. MAST stops, and the count
+      models stop with one covariate and leave the cell out with more: all an error here;
+    * a covariate that is the groups again is dropped by the count models and by MAST;
+    * MAST drops one that hardly varies for its size;
+    * covariates that tell the groups apart leave ``LR`` with p = 1 for every gene, and
+      the other tests with a p-value that depends on which level comes first. Both are
+      an error here.
+    """
+    from .preprocessing import _column_space, _covariate_columns, _vars_list
+
+    names = list(dict.fromkeys(_vars_list(latent_vars)))
+    cells = cells_1 + cells_2
+    table = {}
+    for name in names:
+        if name in seurat.meta_data.columns:
+            table[name] = seurat.meta_data.loc[cells, name]
+        else:                                       # a gene or a component, as FetchData's
+            found = seurat.fetch_data([name], cells=cells)
+            if list(found.columns) != [name]:
+                raise KeyError(f"latent_vars: {name!r} is several columns "
+                               f"({', '.join(found.columns)}); name the ones to use.")
+            table[name] = found[name]
+
+    used = np.ones(len(cells), dtype=bool)
+    if test_use == "LR":
+        for col in table.values():
+            used &= col.notna().to_numpy()
+        if not used.all():
+            warnings.warn(
+                f"{int((~used).sum())} of the {len(cells)} cells have a missing value in "
+                f"latent_vars ({', '.join(n for n in names if table[n].isna().any())}) and "
+                "are left out of the LR fits, as in Seurat. Fold changes and percentages "
+                "use every cell.",
+                UserWarning, stacklevel=3,
+            )
+    group = np.repeat([1.0, 0.0], [len(cells_1), len(cells_2)])[used]
+    if group.min() == group.max():
+        raise ValueError("latent_vars has a missing value in every cell of one group, so "
+                         "there is nothing to compare.")
+    one = np.ones((len(group), 1))
+
+    def tells_groups(columns) -> tuple[bool, int]:
+        """Whether the groups are a combination of ``columns``, and how many of those count."""
+        basis = _column_space(np.column_stack([one, *columns]), _GLM_TOL)
+        rest = group - basis @ (basis.T @ group)
+        return bool(np.linalg.norm(rest) < 1e-7 * np.linalg.norm(group)), basis.shape[1] - 1
+
+    kept: list[np.ndarray] = []
+    for name in names:
+        columns = _covariate_columns(name, table[name][used], argument="latent_vars",
+                                     declared=test_use == "mast")
+        if test_use != "LR" and tells_groups(columns) == (True, 1):
+            warnings.warn(
+                f"latent_vars column {name!r} splits the cells exactly as the two groups do. "
+                "It is left out, as Seurat leaves it out, so the p-values are not adjusted "
+                "for it.", UserWarning, stacklevel=3,
+            )
+            continue
+        if (test_use == "mast" and len(columns) == 1 and np.ptp(columns[0]) > 0
+                and _column_space(np.column_stack([one, *columns])).shape[1] == 1):
+            warnings.warn(
+                f"latent_vars column {name!r} varies by less than 1e-7 of its size, as times "
+                "minutes apart do in seconds since 1970. MAST drops it, and so does truecell, "
+                "so the p-values are not adjusted for it. Subtract its smallest value first.",
+                UserWarning, stacklevel=3,
+            )
+            continue
+        kept += columns
+    if not kept:
+        return None, used
+    latent = np.column_stack(kept)
+    if test_use == "LR":
+        # statsmodels fits wrongly, and says nothing, when a column depends on the others or
+        # is nearly constant (a date in seconds): give it R's columns, orthonormal.
+        latent = _column_space(np.column_stack([one, latent]), _GLM_TOL)[:, 1:]
+    if tells_groups(kept)[0] or (test_use == "LR" and _separates(latent, group)):
+        raise ValueError(
+            f"latent_vars ({', '.join(map(str, names))}) tells the two groups apart, so the "
+            "difference between them cannot be separated from the covariates: "
+            + ("Seurat gives p = 1 for every gene here."
+               if test_use == "LR" else
+               "Seurat's p-values here depend on which level comes first.")
+            + " This is what happens when each batch is in one group only."
+        )
+    return latent, used
+
+
+def _separates(latent: np.ndarray, group: np.ndarray) -> bool:
+    """Whether a logistic model on ``latent`` alone predicts every cell's group."""
+    import statsmodels.api as sm
+
+    X = np.column_stack([np.ones(len(group)), latent])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        deviance = sm.GLM(group, X, family=sm.families.Binomial()).fit().deviance
+    return bool(deviance < 1e-6)
+
+
+#: ``GLMDETest``'s ``min.cells``, which ``FindMarkers`` passes as ``min.cells.feature``.
+_GLM_MIN_CELLS = 3
+
+
+def _glm_skips(counts: np.ndarray, group: np.ndarray) -> bool:
+    """The genes Seurat's ``GLMDETest`` skips before fitting: detected in fewer
+    than 3 cells in both groups, or with no variance. Seurat drops them from its
+    output; here they get p = 1 (see the divergence note in `find_markers`)."""
+    in_1 = group == 1
+    if (np.count_nonzero(counts[in_1] > 0) < _GLM_MIN_CELLS
+            and np.count_nonzero(counts[~in_1] > 0) < _GLM_MIN_CELLS):
+        return True
+    return bool(np.all(counts == counts[0]))
+
+
+def _glm_design(group: np.ndarray, latent: Optional[np.ndarray]) -> np.ndarray:
+    """Intercept, group, covariates, in ``GLMDETest``'s order. Its group factor puts the
+    1 on the *second* group, so this does: the other coding gives the same p-value up to
+    rounding, and rounding is what is left between truecell and R here."""
+    cols = [np.ones(len(group)), 1 - group]
+    if latent is not None and latent.size:
+        cols.append(latent)
+    return np.column_stack(cols)
+
+
 def _negbinom_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
     """Negative-binomial GLM Wald test on counts (Seurat's 'negbinom').
 
-    Seurat's ``GLMDETest`` fits ``MASS::glm.nb`` — theta and the coefficients both
-    by **maximum likelihood** — and reads the **Wald** p-value off the group
-    coefficient (``summary(...)$coef[2, 4]``). :mod:`truecell._glm_nb` fits that
-    estimator, and its docstring says why it is not ``statsmodels``'
-    ``NegativeBinomial``: that fit's answer on some genes moved with the
-    statsmodels version.
-
-    Before that, a fixed method-of-moments dispersion plus a likelihood-ratio
-    test stood here, which is a different estimator *and* a different statistic.
-    On pbmc3k it read HLA-DRA at 5.5e-128 against R's 1.1e-321 — the ordering of
-    the top genes largely survived (Spearman 0.94 on expressed genes), but the
-    values did not, and anyone thresholding on p or comparing against an R run
-    saw numbers that were wrong by ~190 orders of magnitude.
+    Seurat's ``GLMDETest`` fits ``MASS::glm.nb`` and reads the **Wald** p-value
+    off the group coefficient (``summary(...)$coef[2, 4]``), whatever state the
+    fit stopped in. :mod:`truecell._glm_nb` fits the same model from the same
+    starting values and under the same stopping rules, because on rare genes the
+    fit stops far from the likelihood's maximum and Seurat's p-value is the one
+    from where it stopped (#235). A fit that R abandons with an error (Seurat then drops the
+    gene) gives p = 1 here.
     """
-    from ._glm_nb import wald_pvalue
+    from ._glm_nb import FitFailed, wald_pvalue
 
     y = counts.astype(float)
-    if y.mean() <= 0:
+    if _glm_skips(y, group):
         return 1.0
-
-    n = len(y)
-    cols = [np.ones(n), group]
-    if latent is not None and latent.size:
-        cols.append(latent)
-    X = np.column_stack(cols)
     try:
-        p = wald_pvalue(y, X)
-    except (np.linalg.LinAlgError, ValueError, FloatingPointError):
+        p = wald_pvalue(y, _glm_design(group, latent))
+    except (FitFailed, np.linalg.LinAlgError):
         return 1.0
-    # glm.nb can fail to converge on near-empty genes; R drops those rows, and a
-    # non-finite p here means the same thing — no evidence, not strong evidence.
     return 1.0 if not np.isfinite(p) else p
 
 
@@ -269,12 +449,13 @@ def _poisson_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.n
     The other half of Seurat's ``GLMDETest``: where ``negbinom`` fits
     ``MASS::glm.nb``, this fits ``glm(family = "poisson")`` and reads the same
     **Wald** p-value off the group coefficient (``summary(...)$coef[2, 4]``).
-    Both run on the **counts** layer, not the normalized one.
+    Both run on the **counts** layer, not the normalized one. The fit
+    (:func:`truecell._glm_nb.glm_fit`) starts and stops as ``glm``'s does; ``statsmodels``' ``GLM``, used before
+    #235, starts and stops IRLS by other rules, and was up to 15 % away from
+    R's on PBMC 3k.
 
-    The p-value is normal-based rather than t-based, on both sides: a Poisson
-    GLM holds its dispersion fixed at 1, so R's ``summary.glm`` reports a z
-    value, and ``statsmodels``' ``GLM`` likewise leaves ``use_t`` off when the
-    family's scale is fixed.
+    The p-value is normal-based rather than t-based: a Poisson GLM holds its
+    dispersion fixed at 1, so R's ``summary.glm`` reports a z value.
 
     **This test is anti-conservative on scRNA-seq, by construction.** Fixing the
     dispersion at 1 asserts ``Var = mean``, and UMI counts are overdispersed, so
@@ -284,93 +465,16 @@ def _poisson_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.n
     ``negbinom`` estimates the dispersion instead and is the better-calibrated
     of the two. It is offered because Seurat offers it, and it is fast.
     """
-    import statsmodels.api as sm
+    from ._glm_nb import FitFailed, poisson_wald_pvalue
 
     y = counts.astype(float)
-    if y.mean() <= 0:
+    if _glm_skips(y, group):
         return 1.0
-
-    n = len(y)
-    cols = [np.ones(n), group]
-    if latent is not None and latent.size:
-        cols.append(latent)
-    X = np.column_stack(cols)
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            fit = sm.GLM(y, X, family=sm.families.Poisson()).fit()
-        p = float(fit.pvalues[1])
-    except Exception:
+        p = poisson_wald_pvalue(y, _glm_design(group, latent))
+    except (FitFailed, np.linalg.LinAlgError):
         return 1.0
-    # A gene with no variance leaves the group coefficient exactly 0 (p = 1
-    # already); one that fails to converge gives a non-finite p. Both mean "no
-    # evidence" — see the divergence note in `find_markers`' docstring.
     return 1.0 if not np.isfinite(p) else p
-
-
-def _mast_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
-    """MAST two-part hurdle likelihood-ratio test (Finak 2015; Seurat's 'MAST').
-
-    Fits a *discrete* logistic model of detection (``expr > 0``) and a
-    *continuous* Gaussian model of the log-expression among detected cells, each
-    as ``~ group (+ latent)``. Because the hurdle likelihood factorises into its
-    detection and magnitude parts, the combined LR statistic is the sum of the
-    two components' statistics tested on the sum of their degrees of freedom.
-    Components that carry no information (constant detection, or magnitude seen in
-    only one group) contribute 0 df and are dropped.
-    """
-    import statsmodels.api as sm
-    from scipy.stats import chi2
-
-    n = len(expr)
-    detect = (expr > 0).astype(float)
-
-    def _design(mask: np.ndarray, include_group: bool) -> np.ndarray:
-        cols = [np.ones(int(mask.sum()))]
-        if include_group:
-            cols.append(group[mask])
-        if latent is not None and latent.size:
-            cols.append(latent[mask])
-        return np.column_stack(cols)
-
-    stat = 0.0
-    df = 0
-
-    # ---- discrete component: logistic LRT on the group term ------------------
-    if 0.0 < detect.sum() < n:  # detection varies → group term is estimable
-        allmask = np.ones(n, dtype=bool)
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                full = sm.GLM(detect, _design(allmask, True),
-                              family=sm.families.Binomial()).fit()
-                red = sm.GLM(detect, _design(allmask, False),
-                             family=sm.families.Binomial()).fit()
-            d = red.deviance - full.deviance
-            if np.isfinite(d) and d > 0:
-                stat += d
-                df += 1
-        except Exception:
-            pass
-
-    # ---- continuous component: Gaussian LRT among detected cells -------------
-    pos = expr > 0
-    if pos.sum() >= 3 and np.unique(group[pos]).size > 1 and np.ptp(expr[pos]) > 0:
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                full = sm.OLS(expr[pos], _design(pos, True)).fit()
-                red = sm.OLS(expr[pos], _design(pos, False)).fit()
-            d = 2.0 * (full.llf - red.llf)
-            if np.isfinite(d) and d > 0:
-                stat += d
-                df += 1
-        except Exception:
-            pass
-
-    if df == 0:
-        return 1.0
-    return float(chi2.sf(stat, df=df))
 
 
 def _bimod_likelihood(x: np.ndarray, xmin: float = 0.0) -> float:
@@ -391,9 +495,9 @@ def _bimod_likelihood(x: np.ndarray, xmin: float = 0.0) -> float:
     lik_a = n_zero * np.log(1 - alpha)
     if n_pos == 0:
         return float(lik_a)
-    sd = np.std(x_pos, ddof=1) if n_pos >= 2 else 1.0
-    if sd == 0:
-        sd = 1.0  # degenerate all-equal detected values (Seurat guards n<2 only)
+    # Equal detected values, one or more, have no spread to fit: SD 1. Compared as values,
+    # since np.std of equal numbers can be 1e-16. (Seurat guards one value only.)
+    sd = 1.0 if np.ptp(x_pos) == 0 else np.std(x_pos, ddof=1)
     lik_b = n_pos * np.log(alpha) + float(np.sum(norm.logpdf(x_pos, loc=x_pos.mean(), scale=sd)))
     return float(lik_a + lik_b)
 
@@ -462,8 +566,8 @@ def _check_test_use(test_use: str) -> None:
 
 def find_markers(
     seurat,
-    ident_1: Union[str, list[str]],
-    ident_2: Optional[Union[str, list[str]]] = None,
+    ident_1: str | float | list[Any],
+    ident_2: str | float | list[Any] | None = None,
     assay: Optional[str] = None,
     layer: Optional[str] = None,
     test_use: str = "wilcox",
@@ -471,11 +575,12 @@ def find_markers(
     min_pct: float = 0.01,
     logfc_threshold: float = 0.1,
     features: Optional[list[str]] = None,
-    latent_vars: Optional[list[str]] = None,
+    latent_vars: str | list[str] | None = None,
     sample_col: Optional[str] = None,
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
     fc_layer: str = "data",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -483,8 +588,11 @@ def find_markers(
 
     Parameters
     ----------
-    ident_1         : cluster label(s) for group 1
-    ident_2         : cluster label(s) for group 2 (None = all others)
+    ident_1         : cluster label(s) for group 1, alone or in a list. A number
+                      stands for the cluster of that name, as in Seurat:
+                      ``1`` and ``"1"`` are the same cluster
+    ident_2         : cluster label(s) for group 2 (None = all others). A label
+                      in either that no cell has is an error
     assay           : the assay to test (default: the active one). If it holds
                       only some of the object's cells, as after a merge where
                       only one object had it, only those are compared, as in
@@ -507,14 +615,23 @@ def find_markers(
                       no recorded normalisation, such as one read from AnnData,
                       is treated as log-normalised, as Seurat treats an object
                       without the command.
+    recorrect_umi   : for an SCT assay with several models, whether to stop unless
+                      ``prep_sct_find_markers`` has put their counts on one depth
+                      (default). ``False`` tests the counts as they are; Seurat
+                      advises it for a subset of an object already prepared, whose
+                      medians have moved. It corrects nothing itself.
     test_use        : statistical test — 'wilcox' (default), 't', 'bimod'
                       (McDavid 2013 bimodal LRT), 'LR' (logistic-regression LRT),
                       'negbinom' (negative-binomial GLM Wald test on counts),
                       'poisson' (Poisson GLM Wald test on counts — fast, but
                       anti-conservative on overdispersed UMI data; prefer
                       'negbinom'), 'mast' (MAST two-part hurdle LRT on
-                      log-normalized data), 'deseq2' (DESeq2 as Seurat runs it:
-                      size factors, local dispersion trend and Wald test on
+                      log-normalized data, with MAST's default priors; the one
+                      on the variances is estimated from all genes that pass
+                      the filters, so those move every p-value. On an SCT
+                      assay it is not comparable gene by gene with Seurat's,
+                      see Notes), 'deseq2' (DESeq2 as Seurat runs it: size
+                      factors, local dispersion trend and Wald test on
                       counts, every cell a replicate unless ``sample_col``
                       aggregates them; needs ``pip install truecell[deseq2]``),
                       or 'roc' (AUC classifier power).
@@ -527,10 +644,25 @@ def find_markers(
                       minimum fold change. Seurat 5's default, 0.1.
     features        : restrict to these genes (default: all). Genes that
                       ``fc_layer`` does not hold are left out; Seurat stops.
-    latent_vars     : metadata columns to regress out as covariates in the
-                      'LR', 'negbinom', 'poisson' and 'mast' models — the same
-                      four Seurat's ``DEmethods_latent()`` names for its
-                      ``latent.vars``.
+    latent_vars     : covariates for the 'LR', 'negbinom', 'poisson' and 'mast'
+                      models — the same four Seurat's ``DEmethods_latent()``
+                      names for its ``latent.vars``: metadata columns, or genes
+                      and components (``"PC_1"``), as Seurat's ``FetchData``
+                      finds them. Text and categorical columns are fitted as in
+                      R, one effect per level. Numbers, logicals and dates are
+                      fitted as numbers: make a batch coded 1, 2, 3
+                      categorical, or it gets a straight line through its codes.
+                      'mast' has a prior on each effect, so its p-values depend
+                      on the first level, the one the others are compared with
+                      (by 1 % or less for most genes, by several times for a
+                      few: docs/fidelity.md). It is the first category, or for
+                      text the first in the C locale (capitals before small
+                      letters, "10" before "2"). R in a UTF-8 locale can sort
+                      text otherwise; set the categories to choose. A cell with
+                      a missing value is left out of the 'LR' fits, with a
+                      warning, as in Seurat, and is an error in the other tests.
+                      (Seurat's 'negbinom' and 'poisson' stop on one covariate,
+                      but with two or more leave the cell out.)
                       Note that Seurat's ``MASTDETest`` fits ``~ condition``
                       alone — it adds **no** cellular detection rate term unless
                       you pass one — so leaving this empty is what matches
@@ -551,17 +683,41 @@ def find_markers(
     Seurat's order: by p_val, ties to the larger |pct.1 - pct.2|.
     For 'roc': columns myAUC, avg_diff, power, avg_log2FC, pct.1, pct.2, by
     power and then myAUC, both descending, with no p-value — matching Seurat.
+    ``avg_diff`` is Seurat's: the difference between the groups' natural
+    ``log(mean(expm1(x)) + 1)`` in the layer tested, whichever it is.
+
+    Raises
+    ------
+    ValueError
+        As Seurat stops, when the layer tested or ``fc_layer`` is missing or still
+        split. An object that was never normalised has no ``data`` layer: run
+        ``normalize_data`` first, or pass ``layer="counts", fc_layer="counts"``.
+        (An ``Assay`` made from counts is tested on them, since Seurat's
+        ``CreateAssayObject`` copies counts to data.) Also when an SCT assay holds
+        several models with unequal median depths, as after a merge: run
+        ``prep_sct_find_markers`` first, or see ``recorrect_umi``. And when
+        ``latent_vars`` has a text or categorical column with one value in the
+        cells tested, an infinite value, or columns that tell the two groups apart
+        (each batch in one group only), where Seurat's p-values mean nothing.
 
     Notes
     -----
     **Divergence, 'negbinom' and 'poisson'.** Seurat's ``GLMDETest`` *drops* a
     gene from its output when the gene is detected in fewer than ``min.cells``
-    (3) cells in **both** groups, or has zero variance across them; it flags
-    those with a sentinel p-value of 2 and deletes the rows. Here they are
+    (3) cells in **both** groups, or has zero variance across them, or when
+    ``glm.nb`` stops with an error; it flags those with a sentinel p-value of 2
+    and deletes the rows. Here they are
     returned with ``p_val = 1.0`` instead — no evidence rather than no row —
     which keeps the frame's gene set identical across every ``test_use`` and
     keeps ``p_val`` a p-value. The ``min_pct`` pre-filter already removes most
     such genes before either rule could fire.
+
+    **Divergence, 'mast' on an SCT assay.** A quarter of the genes tested there have one
+    repeated value, log(2), in every cell that has them. MAST lets rounding decide whether
+    such a gene shapes the variance prior that all genes share; here it never does. A gene
+    with hardly any spread can then have a far smaller p-value in Seurat (up to 58
+    decades on PBMC 3k), and a few genes change significance. Log-normalised data is not
+    affected.
 
     **Divergence, a tested layer without every gene.** ``scale.data`` usually
     holds only the variable features. Genes that pass the filters (computed
@@ -573,21 +729,22 @@ def find_markers(
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
-    idents = list(seurat.idents)
+    idents = ident_labels(seurat.idents)
 
-    # Resolve ident strings
-    ident_1_set = {str(ident_1)} if isinstance(ident_1, str) else {str(i) for i in ident_1}
-    if ident_2 is None:
-        ident_2_set = {str(i) for i in set(idents) if str(i) not in ident_1_set}
-    else:
-        ident_2_set = {str(ident_2)} if isinstance(ident_2, str) else {str(i) for i in ident_2}
+    # Identities are compared by name, so 1 finds cluster "1". One the object does
+    # not have is an error, as Seurat's WhichCells(idents = ) stops.
+    names_1 = ident_names(ident_1) if ident_1 is not None else []
+    if not names_1:
+        raise ValueError("At least 1 ident must be specified in ident_1")
+    names_2 = ident_names(ident_2) if ident_2 is not None else None
+    message = unknown_idents_message(names_1 + (names_2 or []), set(idents) - {None})
+    if message:
+        raise ValueError(message)
+    in_1 = set(names_1)
+    in_2 = set(idents) - in_1 if names_2 is None else set(names_2)
+    cells_1 = [c for c, i in zip(cells, idents) if i in in_1]
+    cells_2 = [c for c, i in zip(cells, idents) if i in in_2]
 
-    # Cell indices for each group
-    cells_1 = [c for c, i in zip(cells, idents) if str(i) in ident_1_set]
-    cells_2 = [c for c, i in zip(cells, idents) if str(i) in ident_2_set]
-
-    if not cells_1:
-        raise ValueError(f"No cells found with ident {ident_1}.")
     if not cells_2:
         # `ident_2=None` means "every other ident", so name what was searched
         # rather than a parameter the caller never passed.
@@ -625,11 +782,13 @@ def find_markers(
     # come from the tested layer, always un-logged with expm1: wrong for CLR
     # protein data, for counts, and NaN for scale.data.
     _check_fc_layer(seurat, assay_name, fc_layer, test_use)
+    _check_sct_depths(assay_obj, recorrect_umi)
+    _check_layers_present(assay_obj, assay_name, test_use, layer, fc_layer)
     fc_scaled = _is_scale_layer(fc_layer)
     fc_col = "avg_diff" if fc_scaled else "avg_log2FC"
     test_layer = "counts" if test_use in _COUNT_TESTS else layer
-    data, feature_names, data_cells = _get_expression_layer(assay_obj, test_layer)
-    fc_data, fc_features, fc_cells = _get_expression_layer(assay_obj, fc_layer)
+    data, feature_names, data_cells = _get_expression_layer(assay_obj, test_layer, "find_markers")
+    fc_data, fc_features, fc_cells = _get_expression_layer(assay_obj, fc_layer, "find_markers")
     # Each layer finds the groups' cells by name: the two need not hold the same
     # cells, or hold them in the same order.
     tested = "counts layer" if test_layer == "counts" else "layer tested"
@@ -712,10 +871,9 @@ def find_markers(
     # Per-cell covariates for the regression-based tests. Mirrors Seurat's
     # `DEmethods_latent()` — negbinom, poisson, MAST, LR.
     latent = None
-    if latent_vars and test_use in ("LR", "negbinom", "poisson", "mast"):
-        lat1 = seurat.meta_data.loc[cells_1, latent_vars].to_numpy(dtype=float)
-        lat2 = seurat.meta_data.loc[cells_2, latent_vars].to_numpy(dtype=float)
-        latent = np.vstack([lat1, lat2])
+    fitted = np.ones(n1 + n2, dtype=bool)           # the cells in the fit
+    if latent_vars and test_use in _LATENT_TESTS and len(test_indices) > 0:
+        latent, fitted = _latent_columns(seurat, latent_vars, cells_1, cells_2, test_use)
 
     # ---- ROC test: returns AUC / power, no p-value (matches Seurat) ----------
     if test_use == "roc":
@@ -725,12 +883,13 @@ def find_markers(
             )
         aucs = np.empty(len(test_indices))
         powers = np.empty(len(test_indices))
-        avg_diff = np.empty(len(test_indices))
         for i in range(len(test_indices)):
             auc, power = _roc_auc(mat1[i, :], mat2[i, :])
             aucs[i] = auc
             powers[i] = power
-            avg_diff[i] = mat1[i, :].mean() - mat2[i, :].mean()
+        # Counts past 709 overflow expm1, and Inf - Inf is NaN, as in R.
+        with np.errstate(over="ignore", invalid="ignore"):
+            avg_diff = _exp_mean(mat1) - _exp_mean(mat2)
         roc_res = pd.DataFrame(
             {
                 "myAUC": aucs,
@@ -763,19 +922,7 @@ def find_markers(
             if x1.sum() == 0 and x2.sum() == 0:
                 p_vals[i] = 1.0
             else:
-                # mannwhitneyu (asymptotic) applies the tie correction and
-                # continuity correction that base-R wilcox.test / presto use —
-                # essential for scRNA data, which is dominated by zero ties.
-                # scipy.stats.ranksums does NOT correct for ties.
-                try:
-                    _, p = mannwhitneyu(
-                        x1, x2, alternative="two-sided",
-                        use_continuity=True, method="asymptotic",
-                    )
-                except ValueError:
-                    # Raised only when every value in both groups is identical.
-                    p = 1.0
-                p_vals[i] = p if not np.isnan(p) else 1.0
+                p_vals[i] = _presto_wilcox_pvalue(x1, x2)
     elif test_use == "t":
         from scipy.stats import ttest_ind
         for i in range(len(test_indices)):
@@ -787,15 +934,15 @@ def find_markers(
         for i in range(len(test_indices)):
             p_vals[i] = _bimod_pvalue(mat1[i, :], mat2[i, :])
     elif test_use == "LR":
-        group = np.concatenate([np.ones(n1), np.zeros(n2)])
+        group = np.concatenate([np.ones(n1), np.zeros(n2)])[fitted]
         for i in range(len(test_indices)):
-            expr = np.concatenate([mat1[i, :], mat2[i, :]])
+            expr = np.concatenate([mat1[i, :], mat2[i, :]])[fitted]
             p_vals[i] = _lr_pvalue(expr, group, latent)
     elif test_use == "mast":
-        group = np.concatenate([np.ones(n1), np.zeros(n2)])
-        for i in range(len(test_indices)):
-            expr = np.concatenate([mat1[i, :], mat2[i, :]])
-            p_vals[i] = _mast_pvalue(expr, group, latent)
+        # Every gene that passed the filters at once: they share a variance prior.
+        from ._mast import hurdle_pvalues
+
+        p_vals = hurdle_pvalues(mat1, mat2, latent)
     elif test_use in ("negbinom", "poisson"):
         # Seurat's two GLMDETest families. Both run on counts, which is the
         # tested layer for them (`_COUNT_TESTS`), so `mat1`/`mat2` are counts.
@@ -851,12 +998,14 @@ def find_all_markers(
     random_seed: int = 1,
     return_thresh: float = 1e-2,
     fc_layer: str = "data",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
     Mirrors R's FindAllMarkers(pbmc, only.pos = TRUE).
 
-    Returns a single DataFrame with an extra 'cluster' column. ``layer`` and
+    Returns a single DataFrame with an extra 'cluster' column, the clusters in the
+    order of the identity levels, as in the plots. ``layer`` and
     ``fc_layer`` are passed to :func:`find_markers`: the fold change and the
     percentages come from ``fc_layer`` (``data``), whichever layer is tested.
     On a layer that holds only some genes (``layer="scale.data"``), only those
@@ -874,6 +1023,11 @@ def find_all_markers(
     was 3,036 rows against Seurat's 3,446 spread over one fewer cluster, and on
     the two clusters whose membership matched Seurat exactly the filtered table
     reproduces Seurat's gene set exactly (151 and 242 genes).
+
+    When the layer or the SCT models stop :func:`find_markers` (a missing ``data``
+    layer, a merge without ``prep_sct_find_markers``), no cluster is tested: the
+    table is empty and the warnings give the reason, as in Seurat.
+    ``recorrect_umi`` is as in :func:`find_markers`.
 
     A ``test_use`` truecell does not have stops before any cluster is tested.
     A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
@@ -895,7 +1049,9 @@ def find_all_markers(
     """
     _check_test_use(test_use)
     _check_fc_layer(seurat, assay, fc_layer, test_use)
-    clusters = sorted(set(str(i) for i in seurat.idents), key=ident_sort_key)
+    # Seurat's sort(unique(Idents(object))): the order of the levels.
+    clusters = group_order(set(ident_labels(seurat.idents)) - {None},
+                           ident_names(seurat.idents.categories))
     _cells_held(seurat, assay or seurat.active_assay)
     not_tested: list[tuple[str, str]] = []
     all_results = []
@@ -907,9 +1063,11 @@ def find_all_markers(
     # cluster. (Seurat's other tests go through FindMarkers and stop with
     # "subscript out of bounds"; truecell tests the layer's genes for them too.)
     assay_obj = seurat.assays[assay or seurat.active_assay]
-    tested = _get_expression_matrix(
-        assay_obj, "counts" if test_use in _COUNT_TESTS else layer)[1]
-    held = None if len(tested) == len(assay_obj.features()) else list(tested)
+    test_layer = "counts" if test_use in _COUNT_TESTS else layer or "data"
+    held = None
+    if _has_layer(assay_obj, test_layer):          # else find_markers says it is missing
+        tested = _get_expression_matrix(assay_obj, test_layer, "find_all_markers")[1]
+        held = None if len(tested) == len(assay_obj.features()) else list(tested)
     threshold = (0.0 if test_use == "wilcox" and _is_scale_layer(layer)
                  else logfc_threshold)
 
@@ -930,6 +1088,7 @@ def find_all_markers(
                 max_cells_per_ident=max_cells_per_ident,
                 random_seed=random_seed,
                 fc_layer=fc_layer,
+                recorrect_umi=recorrect_umi,
             )
             if len(df) > 0:
                 df = df.copy()
@@ -1017,9 +1176,9 @@ def _combine_pvalues(p: np.ndarray, method: str) -> np.ndarray:
 
 def find_conserved_markers(
     seurat,
-    ident_1: Union[str, list[str]],
+    ident_1: str | float | list[Any],
     grouping_var: str,
-    ident_2: Optional[Union[str, list[str]]] = None,
+    ident_2: str | float | list[Any] | None = None,
     assay: Optional[str] = None,
     layer: Optional[str] = None,
     test_use: str = "wilcox",
@@ -1029,6 +1188,7 @@ def find_conserved_markers(
     features: Optional[list[str]] = None,
     fc_layer: str = "data",
     meta_method: str = "minimump",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
@@ -1039,11 +1199,12 @@ def find_conserved_markers(
     ``meta_method``.
 
     Every argument not listed below is forwarded verbatim to
-    :func:`find_markers`.
+    :func:`find_markers`, except that the layers and the SCT models
+    (``recorrect_umi``) are checked once, on the whole assay, as in Seurat.
 
     Parameters
     ----------
-    ident_1      : cluster label(s) for group 1.
+    ident_1      : cluster label(s) for group 1, as text or numbers.
     grouping_var : metadata column whose levels define the independent
                    comparisons (e.g. condition, batch, donor).
     ident_2      : cluster label(s) for group 2 (None = all other cells).
@@ -1069,7 +1230,8 @@ def find_conserved_markers(
     Only genes that are markers in all levels tested are returned. When no gene
     passes the filters in one of them, nothing is conserved: the table has no
     rows, and a warning names the level. A level that cannot be tested, such as one
-    without ``ident_1``, is skipped with a warning. When that leaves a single
+    without one of the clusters in ``ident_1`` or ``ident_2``, is skipped with a
+    warning; a cluster that no cell of the object has is an error. When that leaves a single
     level, its markers come back as :func:`find_markers` gives them, with a
     warning and without the summary columns, as in Seurat. Cells with no value in
     ``grouping_var`` are left out, with a warning.
@@ -1111,14 +1273,14 @@ def find_conserved_markers(
         )
         cells = [c for c, keep in zip(cells, has_value) if keep]
         raw_group = raw_group[has_value]
-    group_of = raw_group.astype(str)
+    group_of = pd.Series(named_values(raw_group), index=raw_group.index)
     # Seurat's levels.split is names(sort(table(var))): the smallest level first,
     # ties in the table's own order (factor levels, else sorted). R's sort is
     # stable, and so is Python's.
     present = set(group_of)
     if isinstance(raw_group.dtype, pd.CategoricalDtype):
         base = list(dict.fromkeys(
-            str(c) for c in raw_group.cat.categories if str(c) in present))
+            c for c in ident_names(raw_group.cat.categories) if c in present))
     else:
         # R's table() sorts the column's own values, so numbers go in number order.
         values = list(dict.fromkeys(raw_group))
@@ -1126,13 +1288,33 @@ def find_conserved_markers(
             values = sorted(values)
         except TypeError:                       # mixed types have no order of their own
             values = sorted(values, key=str)
-        base = list(dict.fromkeys(str(v) for v in values))
+        base = list(dict.fromkeys(ident_name(v) for v in values))
     size = group_of.value_counts()
     levels = sorted(base, key=lambda lv: int(size[lv]))
+
+    # Checked once, on the whole assay as Seurat does: a level's cells alone may
+    # hold a single SCT model, or other medians.
+    assay_obj = seurat.assays[assay or seurat.active_assay]
+    _check_sct_depths(assay_obj, recorrect_umi)
+    _check_layers_present(assay_obj, assay or seurat.active_assay, test_use, layer, fc_layer)
+
+    names = ident_names(ident_1) + (ident_names(ident_2) if ident_2 is not None else [])
+    ident_of = dict(zip(seurat.cell_names(), ident_labels(seurat.idents)))
+    message = unknown_idents_message(names, set(ident_of.values()))
+    if message:
+        raise ValueError(message)
 
     per_level: dict[str, pd.DataFrame] = {}
     for level in levels:
         level_cells = [c for c, g in zip(cells, group_of) if g == level]
+        here = {ident_of[c] for c in level_cells}
+        absent = [n for n in dict.fromkeys(names) if n not in here]
+        if absent:
+            warnings.warn(
+                f"Skipping {grouping_var}={level!r}: it has no cells with ident "
+                f"{', '.join(absent)}", RuntimeWarning, stacklevel=2
+            )
+            continue
         sub = seurat.subset(cells=level_cells)
         try:
             df = find_markers(
@@ -1147,6 +1329,7 @@ def find_conserved_markers(
                 logfc_threshold=logfc_threshold,
                 features=features,
                 fc_layer=fc_layer,
+                recorrect_umi=False,
             )
         except ValueError as e:
             warnings.warn(
@@ -1277,14 +1460,77 @@ def _deseq2_pvalues(
 # Helper
 # ------------------------------------------------------------------
 
+def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str | None,
+                          fc_layer: str) -> None:
+    """Stop when the layer tested, or the fold change's, is missing or split.
+
+    Raw counts are not to be tested as if they were log values. Seurat finds the
+    layer empty and stops.
+    """
+    from .assay5 import Assay5
+
+    tested = "counts" if test_use in _COUNT_TESTS else layer or "data"
+    for asked in dict.fromkeys((tested, fc_layer)):
+        name = "scale.data" if _is_scale_layer(asked) else asked
+        if _has_layer(assay_obj, name):
+            continue
+        if isinstance(assay_obj, Assay5):
+            if any(assay_obj._stem_of(key) == name for key in assay_obj.layers):
+                raise ValueError(
+                    f"{name} layers are not joined. Join them first: obj.assays[{assay_name!r}] "
+                    f"= obj.assays[{assay_name!r}].join_layers()."
+                )
+        elif name == "data" and _has_layer(assay_obj, "counts"):
+            continue              # CreateAssayObject starts `data` as a copy of counts
+        remedy = {
+            "data": f" Run normalize_data(obj, assay={assay_name!r}) first. To compare the raw counts instead, "
+                    "pass layer='counts' and fc_layer='counts'. If the counts layer "
+                    "already holds log-normalised values, as an AnnData's X often does, "
+                    "store them as the data layer with set_layer_data('data', ...).",
+            "scale.data": f" Run scale_data(obj, assay={assay_name!r}) first.",
+        }.get(name, "")
+        raise ValueError(f"Layer {name!r} is empty in assay {assay_name!r}.{remedy}")
+
+
+def _check_sct_depths(assay_obj, recorrect_umi: bool) -> None:
+    """Seurat's ``ValidateSCTFindMarkers``: an assay with several SCT models must
+    have every one's counts corrected to the lowest median depth among them."""
+    from .assay5 import DROPPED_SCT_MODELS
+
+    models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
+    dropped = (getattr(assay_obj, "misc", None) or {}).get(DROPPED_SCT_MODELS) or {}
+    if not recorrect_umi or len(models) + len(dropped) <= 1:
+        return
+    if dropped:
+        raise ValueError(
+            f"The assay had {len(models) + len(dropped)} SCT models and lost "
+            f"{', '.join(map(repr, dropped))} when it was read from a file, so whether its "
+            "counts are on one scale is not known. Run sctransform() again from the raw "
+            "counts, or pass `recorrect_umi=False` to use the counts as they are."
+        )
+    stored = [model.get("median_umi") for model in models.values()]
+    if any(depth is None for depth in stored):
+        raise ValueError(
+            "SCT assay does not contain median UMI information. Run "
+            "`prep_sct_find_markers()` before running `find_markers()` or invoke "
+            "`find_markers(recorrect_umi=False)`."
+        )
+    lowest = min(float(np.median(model["cell_attributes"]["umi"])) for model in models.values())
+    if any(float(depth) != lowest for depth in stored):
+        raise ValueError(
+            "Object contains multiple models with unequal library sizes. Run "
+            "`prep_sct_find_markers()` before running `find_markers()`. (For a subset of "
+            "an object that was prepared, `recorrect_umi=False` keeps its counts.)"
+        )
+
+
 def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
     """The spellings a layer name can arrive as.
 
     Seurat's layer is ``scale.data`` and the Python API argument is
     ``scale_data``; both reach here, and the Assay5 layer dict is keyed with the
-    dotted form. Matching only one spelling means the other misses the dict and
-    falls through to the ``data`` fallback below — silently, with the right
-    shape, which is the whole problem.
+    dotted form. Matching only one spelling means the other misses the dict, and
+    a layer that is there is reported missing.
     """
     if layer is None:
         return ()
@@ -1334,8 +1580,9 @@ def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int
     return [at[c] for c in cells]
 
 
-def _get_expression_matrix(assay_obj, layer: Optional[str]):
-    """Return (matrix features×cells, feature_names) using best available layer.
+def _get_expression_matrix(assay_obj, layer: Optional[str], needed_by: str = "This call",
+                           assay: str | None = None):
+    """Return (matrix features×cells, feature_names) of one layer.
 
     The names returned are the **layer's own**, not the assay's. Only
     ``scale.data`` holds a subset — ``scale_data()`` defaults to the variable
@@ -1345,35 +1592,25 @@ def _get_expression_matrix(assay_obj, layer: Optional[str]):
     one, reachable through ``find_markers(layer=...)`` and the two aggregation
     functions.
     """
-    mat, feature_names, _ = _get_expression_layer(assay_obj, layer)
+    mat, feature_names, _ = _get_expression_layer(assay_obj, layer, needed_by, assay)
     return mat, feature_names
 
 
-def _get_expression_layer(assay_obj, layer: str | None):
+def _get_expression_layer(assay_obj, layer: str | None, needed_by: str = "This call",
+                          assay: str | None = None):
     """:func:`_get_expression_matrix`, plus the layer's own cell names.
 
     For callers that find columns by cell. An object's ``cell_names()`` name its
     metadata rows, which is not the same list as a layer's columns once the two
     have drifted apart, and a column found by position in one then reads another
     cell in the other.
-    """
-    from .assay5 import Assay5
 
-    if isinstance(assay_obj, Assay5):
-        for key in (*_layer_aliases(layer), "data", "counts"):
-            if key in assay_obj.layers:
-                features = assay_obj._layer_features.get(key, assay_obj._all_feature_names)
-                cells = assay_obj._layer_cells.get(key, assay_obj._all_cell_names)
-                return assay_obj.layers[key], list(features), list(cells)
-        raise ValueError("No expression data layer found in Assay5.")
-    feature_names = assay_obj._feature_names
-    cell_names = list(assay_obj._cell_names)
-    from ._sparse import is_matrix_empty
-    if layer == "counts":
-        return assay_obj.counts, feature_names, cell_names
-    if layer in ("scale_data", "scale.data"):
-        return assay_obj.scale_data, assay_obj.features("scale_data"), cell_names
-    # Prefer log-normalized data
-    if not is_matrix_empty(assay_obj.data):
-        return assay_obj.data, feature_names, cell_names
-    return assay_obj.counts, feature_names, cell_names
+    A missing layer raises, naming ``needed_by``: this used to read ``data``, then
+    ``counts``, in its place (#289).
+    """
+    from ._layers import layer_names
+    from .assay5 import read_layer
+
+    name, mat = read_layer(assay_obj, layer, needed_by, assay)
+    features, cells = layer_names(assay_obj, name)
+    return mat, features, cells

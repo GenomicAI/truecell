@@ -110,7 +110,7 @@ def test_reference_covers_the_cases():
 
 
 def test_reference_was_recorded_on_seurat_6_0_1():
-    assert R["seurat_version"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 @pytest.mark.parametrize("name", RUNS)

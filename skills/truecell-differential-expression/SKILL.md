@@ -25,12 +25,15 @@ conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="cond
 ```
 
 `ident_1` / `ident_2` match the **active identity** (`obj.idents`), which
-`find_clusters` sets to the cluster labels. To test something else, set the
-identity first:
+`find_clusters` sets to the cluster labels. A number stands for the cluster of that
+name, as in Seurat: `ident_1=1` is `ident_1="1"`, and `[0, 1]` works too. A label no
+cell has is an error that names it. To test something else, set the identity first:
 
 ```python
-obj.meta_data["seurat_clusters_orig"] = obj.idents      # keep the clusters
-obj = obj.rename_idents(...)                            # or set from a metadata column
+obj.stash_ident("clusters")                    # keep the clusters, as a metadata column
+obj.idents = obj.meta_data["condition"]        # test another column
+obj.idents = obj.meta_data["clusters"]         # and back
+obj.rename_idents({"0": "T", "1": "Mono"})     # or give the clusters names
 ```
 
 ## Choosing `test_use`
@@ -41,13 +44,13 @@ with `avg_log2FC` agreeing to 1.8e-15.
 
 | `test_use` | What it is | Reach for it when |
 |---|---|---|
-| `"wilcox"` | Tie-corrected rank-sum. **Default.** | Almost always. Fast, non-parametric, the field's convention. |
+| `"wilcox"` | Tie-corrected rank-sum, computed as presto (which Seurat uses) does. **Default.** | Almost always. Fast, non-parametric, the field's convention. |
 | `"t"` | Student's t on log-normalized data | A parametric cross-check on `wilcox`. |
 | `"bimod"` | McDavid 2013 bimodal likelihood-ratio test | Genes that are bimodal rather than shifted — on/off rather than up/down. |
 | `"LR"` | Logistic-regression LRT | You need covariates: pass `latent_vars=["percent.mt"]`. |
-| `"negbinom"` | Negative-binomial GLM Wald test **on counts** | UMI counts directly, no normalization assumption. Slow. |
+| `"negbinom"` | Negative-binomial GLM Wald test **on counts**, fitted as `MASS::glm.nb` fits it, including where it stops short on rare genes | UMI counts directly, no normalization assumption. Slow. |
 | `"poisson"` | Poisson GLM Wald test **on counts** | Counts, when speed matters more than calibration. Anti-conservative on overdispersed UMIs — prefer `negbinom`. |
-| `"mast"` | MAST two-part hurdle LRT | The hurdle model — detection and magnitude tested jointly. Supports `latent_vars`. |
+| `"mast"` | MAST two-part hurdle LRT with MAST's default priors, as Seurat runs it | The hurdle model — detection and magnitude tested jointly. Supports `latent_vars`. The variance prior is estimated from the genes tested, so the filters and `features=` move its p-values. |
 | `"deseq2"` | DESeq2 as Seurat runs it, on counts | Reproducing a Seurat DESeq2 result (every cell a replicate), or sample-level inference with `sample_col=`. Needs `pip install truecell[deseq2]`. |
 | `"roc"` | AUC classifier power | Ranking markers by how well they separate, with no p-value at all. |
 
@@ -68,7 +71,19 @@ truecell.find_markers(merged, "0", "1", assay="SCT")
 SCTransform corrects each object's counts to *its own* median sequencing depth,
 so without this a fold change across the merge partly measures how deeply each
 batch was sequenced. It is a no-op on a single-model object, so it is safe to
-call unconditionally.
+call unconditionally. As in Seurat, `find_markers` raises "Object contains multiple
+models with unequal library sizes" when it was not run; `find_all_markers` returns an
+empty table and gives that reason in a warning per cluster. A **subset** of a prepared
+object raises too, because its medians moved: pass `recorrect_umi=False` to keep the
+prepared counts, as Seurat advises.
+
+## The `data` layer must exist
+
+`find_markers` raises "Layer 'data' is empty" on an object that was never normalised
+(it used to test the raw counts as if they were log values). Run `normalize_data`
+first. `layer="counts"` alone still needs `data`, for the fold change; to compare raw
+counts pass `layer="counts", fc_layer="counts"`. Any other layer you name must exist
+too, and split layers must be joined.
 
 ## An assay only some cells have
 
@@ -94,7 +109,9 @@ The strongest markers are the ones that tie, so this decides a "top N":
 
 `roc` returns a different frame — `myAUC`, `avg_diff`, `power`, `avg_log2FC`,
 `pct.1`, `pct.2`, sorted by `power`, **with no p-value**. Matching Seurat. Code
-that assumes `p_val` exists breaks on `roc`.
+that assumes `p_val` exists breaks on `roc`. Its `avg_diff` is the difference between
+the groups' `log(mean(expm1(x)) + 1)` in the layer tested, a natural log; use
+`avg_log2FC` for the fold change.
 
 `find_all_markers` adds `cluster` and `gene` columns and keeps rows with
 `p_val < return_thresh` (0.01). For `roc`, which has no p-value, it keeps `myAUC`
@@ -147,7 +164,13 @@ These are Seurat 5's defaults. Seurat 4 used `min_pct=0.1` and
 - `only_pos=True` — up in group 1 only. Standard for cluster markers.
 - `features=[...]` — restrict to a gene list, e.g. a pathway.
 - `max_cells_per_ident=N` — downsample each group; use on huge objects and
-  record that you did, since it changes the p-values.
+  record that you did. It changes the p-values, and here also `avg_log2FC`, `pct.1`,
+  `pct.2` and so the genes that pass the filters, where Seurat samples for the test
+  only ([#177](https://github.com/GenomicAI/truecell/issues/177)).
+
+A group of one or two cells is tested, where Seurat stops or leaves the cluster out
+([#178](https://github.com/GenomicAI/truecell/issues/178)). Check
+`obj.idents.value_counts()` first and ignore markers of a group that small.
 
 ## Covariates
 
@@ -157,7 +180,31 @@ truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
 ```
 
 `latent_vars` is honoured by `LR`, `negbinom`, `poisson` and `mast` only —
-the same four as Seurat's `DEmethods_latent()`.
+the same four as Seurat's `DEmethods_latent()`. `find_all_markers` and
+`find_conserved_markers` do not take it.
+
+- **A batch column must be text or categorical.** Those are fitted as in R, one effect per
+  level. A batch stored as the numbers 1, 2, 3 is fitted as a number, a straight line through
+  the codes, here and in Seurat:
+  `obj.meta_data["batch"] = obj.meta_data["batch"].astype("category")`.
+- **Each batch in one group only is an error.** The groups cannot be told from the batches.
+  Seurat returns p-values that mean nothing. Use pseudobulk with the batches as replicates.
+- A covariate that splits the cells exactly as the groups do is left out with a warning
+  (`LR`: an error). Read it: the p-values are not adjusted.
+- A missing value leaves the cell out of the `LR` fits, with a warning, and is an error in
+  the others.
+- `mast` leaves out date-times minutes apart, with a warning, as MAST does: subtract the first.
+- Genes and components work too: `latent_vars=["PC_1"]`.
+- `mast` alone depends on the first level: the first category, or the first text value in
+  the C locale (capitals before small letters). Another one moves most p-values by 1 % or
+  less, and a few by several times. To compare with an R session in
+  another locale, set the categories in R's `levels()` order.
+
+**`mast` on an SCT assay is not comparable gene by gene with Seurat.** Many SCT genes have
+one repeated value, and MAST's rounding decides whether they shape the prior every gene
+shares; truecell leaves them out. Seurat's p-values for genes with hardly any spread can be
+tens of decades smaller. To compare with Seurat, run `mast` on the log-normalised RNA
+assay (`assay="RNA"`).
 
 **A deliberate MAST difference:** Seurat's `MASTDETest` fits `~ condition` alone
 and adds **no** cellular detection rate term. Leaving `latent_vars` empty is what
@@ -205,7 +252,7 @@ avg = truecell.average_expression(obj, group_by="cell_type")     # genes x group
 **Test at the sample level** with DESeq2:
 
 ```python
-# obj.idents must hold the two conditions being compared
+obj.idents = obj.meta_data["condition"]        # the two conditions being compared
 de = truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
                          test_use="deseq2", sample_col="donor")
 ```
@@ -229,6 +276,12 @@ follow from DESeq2 itself:
 `avg_log2FC` is Seurat's fold change on `fc_layer` (`data`) for every test, `deseq2`
 included, not DESeq2's own `log2FoldChange`. `negbinom`, `poisson` and `deseq2`
 test `counts` whatever `layer` says, as in Seurat.
+
+`negbinom` and `poisson` keep a row for every gene. Seurat's `GLMDETest` drops a
+gene detected in fewer than 3 cells in **both** groups, or with no variance, or
+whose `glm.nb` fit stops with an error; truecell gives those `p_val = 1`. A real
+fit can also give 1 (equal group means), so filtering on `p_val < 1` is close to
+Seurat's gene set but not exactly it.
 
 ## Conserved markers
 

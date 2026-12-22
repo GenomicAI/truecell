@@ -79,9 +79,17 @@ def test_no_markers_in_any_level_is_an_empty_table_too():
 
 
 def test_no_level_that_can_be_tested_raises():
+    obj = _issue()
+    obj.idents = [f"{i} {s}" for i, s in zip(obj.idents, obj.meta_data["stim"])]
+    stims = sorted(set(obj.meta_data["stim"]))
     with pytest.warns(RuntimeWarning, match="Skipping"), \
             pytest.raises(ValueError, match="No level of 'stim' could be tested"):
-        tc.find_conserved_markers(_issue(), "nope", grouping_var="stim")
+        tc.find_conserved_markers(obj, [f"A {s}" for s in stims], grouping_var="stim")
+
+
+def test_an_ident_no_cell_has_is_named():
+    with pytest.raises(ValueError, match="identities in the object: nope$"):
+        tc.find_conserved_markers(_issue(), ["A", "nope"], grouping_var="stim")
 
 
 # ---------------------------------------------------------------------------

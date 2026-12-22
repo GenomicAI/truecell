@@ -136,14 +136,14 @@ def _zero_diagonal(g):
 
 def test_the_data_of_an_asymmetric_graph_is_not_symmetrized(monkeypatch):
     """RunUMAP.Graph: `diag(object) <- 0; data <- object`, with no
-    symmetrization (#307). The graph laid out stays max(G, G^T) (#274)."""
+    symmetrization (#307), and the graph laid out is that graph too (#274)."""
     seen = _spy(monkeypatch)
     obj = _object(9, singletons=3, symmetric=False)
     _umap(obj, seed=42)
     want = _zero_diagonal(obj.graphs["G"])
     assert (abs(want - want.T) > 0).nnz > 0  # the input is asymmetric
     assert (abs(seen["data"] - want) > 0).nnz == 0
-    assert (abs(seen["graph"] - want.maximum(want.T)) > 0).nnz == 0
+    assert (abs(seen["graph"] - want) > 0).nnz == 0
 
 
 def test_pruning_the_graph_laid_out_leaves_the_data_whole(monkeypatch):
@@ -184,9 +184,10 @@ def test_an_asymmetric_graph_places_its_components_from_the_graph_as_given():
 
     def layout(data):
         coords, _ = umap_.simplicial_set_embedding(
-            data=data, graph=sym.tocoo(copy=True),
+            data=data, graph=given.tocoo(copy=True),
             random_state=check_random_state(42), **kw)
-        return np.asarray(coords)
+        coords = np.asarray(coords, dtype=float)
+        return coords - coords.mean(axis=0)     # centred, as RunUMAP.Graph (#274)
 
     np.testing.assert_array_equal(ours, layout(given.copy()))
     assert np.abs(ours - layout(sym.copy())).max() > 1

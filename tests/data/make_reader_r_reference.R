@@ -13,6 +13,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 stopifnot(requireNamespace("hdf5r", quietly = TRUE))
 # Read10X orders feature types with factor(), whose order follows the collation
 # locale. Pinned to C (code-point order), which is what truecell does.
@@ -74,7 +76,7 @@ cases <- list(
 )
 
 out <- list(
-  seurat = as.character(packageVersion("Seurat")),
+  versions = r_versions("hdf5r"),
   read10x_reader = if (requireNamespace("data.table", quietly = TRUE) &&
                        requireNamespace("R.utils", quietly = TRUE)) "fread" else "read.delim",
   cases = lapply(cases, describe)

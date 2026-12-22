@@ -15,7 +15,8 @@ import truecell as tc
 from truecell._utils import ident_sort_key
 
 # Twelve clusters so that string order ("10" before "2") differs from numeric order.
-MIXED_ORDER = ["1", "2", "3", "4", "6", "7", "8", "9", "10", "11", "B", "T cell"]
+# Seurat's RenameIdents puts the new names first, in the order they were given (#364).
+MIXED_ORDER = ["T cell", "B", "1", "2", "3", "4", "6", "7", "8", "9", "10", "11"]
 
 
 @pytest.mark.parametrize("labels,expected", [
@@ -53,7 +54,7 @@ def mixed():
     o.idents = o.meta_data["cl"]
     o.rename_idents({"0": "T cell", "5": "B"})
     o.meta_data["mixed_split"] = ["B" if i % 3 == 0 else str(i % 3 + 8) for i in range(n_cells)]
-    assert sorted({str(i) for i in o.idents}, key=ident_sort_key) == MIXED_ORDER
+    assert list(o.idents.categories) == MIXED_ORDER
     return o
 
 
@@ -81,7 +82,7 @@ def _yticks(ax):
     ("dot_plot", lambda o: tc.dot_plot(o, features=["G00", "G01"]),
      lambda f: _yticks(f.axes[0])),
 ])
-def test_partly_renamed_identities_plot_numbers_first(mixed, name, call, read):
+def test_partly_renamed_identities_plot_the_new_names_first(mixed, name, call, read):
     plt = pytest.importorskip("matplotlib.pyplot")
     fig = call(mixed)
     try:
@@ -212,7 +213,7 @@ def test_a_declared_order_is_followed(categories, expected):
 
 
 def test_the_default_sorted_categories_say_nothing_about_the_order_wanted():
-    """`pd.Categorical(["10", "2", "1"])` and `rename_idents` leave string-sorted categories:
+    """`pd.Categorical(["10", "2", "1"])` leaves string-sorted categories:
     "1", "10", "2". Those are not an order anyone chose, so numbers sort as numbers."""
     for values in (["10", "2", "1", "B", "T cell"], ["2", "10", "1"]):
         cat = pd.Categorical(values)

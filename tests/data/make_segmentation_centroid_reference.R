@@ -7,6 +7,8 @@
 # which is sp's label point for the cell's ring. Doubles are written as hex so they come
 # back to the bit.
 suppressPackageStartupMessages({ library(SeuratObject); library(sp); library(jsonlite) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_segmentation_centroid_reference.R <out.json>")
 set.seed(11)
@@ -46,9 +48,7 @@ via_as <- via_as[match(cells, via_as$cell), ]
 stopifnot(identical(via_as$x, cen$x), identical(via_as$y, cen$y))
 
 write_json(list(
-  r = R.version.string, arch = R.version$arch,
-  seuratobject = as.character(packageVersion("SeuratObject")),
-  sp = as.character(packageVersion("sp")),
+  versions = r_versions("sp"), arch = R.version$arch,
   polygons = lapply(polygons, function(p) list(cell = p$cell, x = I(hex(p$x)), y = I(hex(p$y)))),
   centroid_x = I(hex(cen$x)), centroid_y = I(hex(cen$y))
 ), args[1], auto_unbox = TRUE, pretty = TRUE)

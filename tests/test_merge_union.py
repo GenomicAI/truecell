@@ -16,7 +16,6 @@ import pytest
 import scipy.sparse as sp
 
 import truecell as tc
-from truecell.anchors import _pair_weight_embedding
 from truecell.spatial.centroids import create_centroids
 from truecell.spatial.fov import FOV
 from truecell.spatial.segmentation import create_segmentation
@@ -234,19 +233,24 @@ def test_add_cell_ids_and_repeated_names_together():
     assert m.cell_names() == ["p_x0_1", "p_x1_1", "p_x0_2", "p_x1_2"]
 
 
-def test_the_weight_embedding_does_not_depend_on_shared_barcodes():
-    """integrate_data merges reference and query for the weight PCA; a barcode
-    both use must not change, or break, the query's rows."""
+def _integrated(ref, query, features):
+    anchors = tc.find_integration_anchors([ref, query], anchor_features=features, dims=5,
+                                          k_filter=None, k_score=10, reference=0)
+    return np.asarray(tc.integrate_data(anchors, k_weight=10).assays["integrated"].data)
+
+
+def test_integrated_values_do_not_depend_on_shared_barcodes():
+    """integrate_data weights in a PCA of the pair; a barcode both use must not
+    change, or break, the query's values."""
     genes = [f"g{i}" for i in range(40)]
     ref = _obj(genes, [f"c{i}" for i in range(30)], seed=1)
     query = _obj(genes, [f"q{i}" for i in range(20)], seed=2)
     twin = _obj(genes, [f"c{i}" for i in range(20)], seed=2)   # same counts, ref's names
     for o in (ref, query, twin):
         tc.normalize_data(o)
-    features = genes[:30]
-    np.testing.assert_allclose(
-        _pair_weight_embedding(ref, twin, features, dims=5, seed=0),
-        _pair_weight_embedding(ref, query, features, dims=5, seed=0), rtol=1e-10, atol=1e-12)
+    with pytest.warns(UserWarning, match="Renaming to enforce unique cell names"):
+        got = _integrated(ref, twin, genes[:30])
+    np.testing.assert_allclose(got, _integrated(ref, query, genes[:30]), rtol=1e-10, atol=1e-12)
 
 
 def test_an_assay_merged_with_no_other_gains_nothing_and_stays_joinable():
@@ -307,22 +311,6 @@ def test_merge_warnings_point_at_the_callers_line():
                                           k_filter=10, k_score=10)
     assert _warned_files(lambda: tc.integrate_data(anchors, k_weight=10), dropped) == [__file__]
     assert _warned_files(lambda: tc.integrate_data(anchors, k_weight=10), repeated) == [__file__]
-
-
-def test_the_weight_embedding_does_not_warn_about_a_layer_it_makes_again():
-    """integrate_data's weight step scales the pair itself, so a scale.data
-    only one object has is nothing to tell the user about."""
-    genes = [f"g{i}" for i in range(40)]
-    ref = _obj(genes, [f"c{i}" for i in range(30)], seed=1)
-    query = _obj(genes, [f"q{i}" for i in range(20)], seed=2)
-    for o in (ref, query):
-        tc.normalize_data(o)
-    want = _pair_weight_embedding(ref, query, genes[:30], dims=5, seed=0)
-    tc.scale_data(ref, features=genes)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", UserWarning)
-        got = _pair_weight_embedding(ref, query, genes[:30], dims=5, seed=0)
-    np.testing.assert_allclose(got, want, rtol=1e-10, atol=1e-12)
 
 
 def test_merge_renames_the_cells_only_an_images_outlines_hold():

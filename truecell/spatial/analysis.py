@@ -14,12 +14,15 @@ so anything with populated ``seurat.images`` works — including objects built b
 """
 from __future__ import annotations
 
+import warnings
 from typing import Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 from scipy.spatial import cKDTree
+
+from .._utils import ident_name, named_values
 
 
 # ---------------------------------------------------------------------------
@@ -96,6 +99,12 @@ def spatial_knn(
 # Nearest-neighbour distance between groups
 # ---------------------------------------------------------------------------
 
+def _label_column(seurat, group_by: str) -> pd.Series:
+    """The column as text, its numbers named as R names them (``1`` for 1.0)."""
+    column = seurat.meta_data[group_by]
+    return column.astype(str).where(column.isna(), named_values(column))
+
+
 def nearest_neighbor_distance(
     seurat,
     group_by: str,
@@ -111,17 +120,18 @@ def nearest_neighbor_distance(
 
     Returns a DataFrame: ``cell, image, reference, target, distance``.
     """
-    target = reference if target is None else target
-    labels = seurat.meta_data[group_by].astype(str)
-    same = str(target) == str(reference)
+    reference = ident_name(reference)
+    target = reference if target is None else ident_name(target)
+    labels = _label_column(seurat, group_by)
+    same = target == reference
     out = []
     for nm in _image_names(seurat, image):
         coords = seurat.images[nm].get_tissue_coordinates()
         cells = list(coords.index)
         lab = labels.reindex(cells).astype(str).to_numpy()
         xy = coords[["x", "y"]].to_numpy(dtype=float)
-        ref_mask = lab == str(reference)
-        tgt_mask = lab == str(target)
+        ref_mask = lab == reference
+        tgt_mask = lab == target
         if ref_mask.sum() == 0 or tgt_mask.sum() < (2 if same else 1):
             continue
         tree = cKDTree(xy[tgt_mask])
@@ -132,8 +142,8 @@ def nearest_neighbor_distance(
             dist = np.atleast_1d(dist)
         out.append(pd.DataFrame({
             "cell": [c for c, m in zip(cells, ref_mask) if m],
-            "image": nm, "reference": str(reference),
-            "target": str(target), "distance": dist,
+            "image": nm, "reference": reference,
+            "target": target, "distance": dist,
         }))
     if not out:
         return pd.DataFrame(columns=["cell", "image", "reference", "target", "distance"])
@@ -160,7 +170,7 @@ def local_neighborhood(
     ``prop_<reference>`` is the "local density" of that type; the ``n_<group>``
     columns are the raw neighbourhood composition.
     """
-    labels = seurat.meta_data[group_by].astype(str)
+    labels = _label_column(seurat, group_by)
     groups = sorted(labels.dropna().unique())
     out = []
     for nm in _image_names(seurat, image):
@@ -171,7 +181,7 @@ def local_neighborhood(
         lab = labels.reindex(cells).astype(str).to_numpy()
         xy = coords[["x", "y"]].to_numpy(dtype=float)
         ref_idx = (np.arange(len(cells)) if reference is None
-                   else np.where(lab == str(reference))[0])
+                   else np.where(lab == ident_name(reference))[0])
         if ref_idx.size == 0:
             continue
         _, idx = cKDTree(xy).query(xy[ref_idx], k=k + 1)
@@ -192,6 +202,81 @@ def local_neighborhood(
 # Niche assay  (Seurat v5 BuildNicheAssay)
 # ---------------------------------------------------------------------------
 
+def _centroid_coordinates(seurat, name: str) -> pd.DataFrame:
+    """One point per cell of an image: its centroids, whichever boundary is the default."""
+    from .centroids import Centroids
+
+    image = seurat.images[name]
+    boundaries = getattr(image, "boundaries", None)
+    if not boundaries:
+        return image.get_tissue_coordinates()
+    for boundary in boundaries.values():
+        if isinstance(boundary, Centroids):
+            return boundary.get_tissue_coordinates()
+    raise ValueError(f"Image {name!r} has no centroids, which the neighbourhoods are built from; "
+                     "`Segmentation.as_centroids()` makes them.")
+
+
+def _neighbourhood_counts(
+    seurat, group_by: str, image: str | Sequence[str] | None, k: int
+) -> tuple[np.ndarray, list[str], list[str]]:
+    """``(groups x cells counts, groups, cells)`` of BuildNicheAssay's ``sum.mtx``."""
+    from ..object_helpers import _as_r_text, _meta_column
+
+    column = _meta_column(seurat, group_by)
+    position = {c: i for i, c in enumerate(seurat.meta_data.index)}
+    rows, neighbours, imaged = [], [], 0            # rows and neighbours index the object's cells
+    for nm in _image_names(seurat, image):
+        coords = _centroid_coordinates(seurat, nm)
+        unknown = [c for c in coords.index if c not in position]
+        if unknown:
+            raise ValueError(f"Image {nm!r} holds cells the object lacks, such as {unknown[0]!r}.")
+        at = np.array([position[c] for c in coords.index], dtype=int)
+        n, within = len(at), k
+        if n < k:
+            within = n - 1
+            warnings.warn(
+                f"k={k} is larger than the {n} cells of image {nm!r}; using {within}, as Seurat does.",
+                UserWarning, stacklevel=3,
+            )
+        if within < 1:
+            raise ValueError(f"Image {nm!r} has too few cells for a neighbourhood.")
+        xy = coords[["x", "y"]].to_numpy(dtype=float)
+        found = at[spatial_knn(xy, k=within, query=xy)[1]]        # the cell itself included
+        rows.append(np.repeat(at, within))
+        neighbours.append(found.ravel())
+        imaged += n
+    row, neighbour = np.concatenate(rows), np.concatenate(neighbours)
+    held = np.unique(row)                           # in the object's order, as Seurat stores them
+    if imaged > len(held):
+        raise ValueError("A cell is in more than one image: name the one to use with `image=`.")
+
+    # R's sort(unique(labels)): the levels of a factor in their order, numbers by
+    # value, text by code point. A cell without a label belongs to no group.
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        level = column.cat.codes.to_numpy()                       # -1 for a missing value
+        labels = _as_r_text(pd.Series(column.cat.categories))
+    else:
+        values = pd.Series(column.dropna().unique(), dtype=column.dtype)
+        numeric = pd.api.types.is_numeric_dtype(column.dtype)
+        values = values.sort_values(key=None if numeric else lambda v: v.astype(str))
+        labels = _as_r_text(values)
+        level = pd.Index(labels).get_indexer(pd.Index(_as_r_text(column), dtype=object))
+    used = np.unique(level[held])
+    used = used[used >= 0]
+    if used.size == 0:
+        raise ValueError(f"No cell of the image has a value in {group_by!r}.")
+    groups = [str(labels[i]) for i in used]
+    if "" in groups:
+        raise ValueError(f"{group_by!r} has an empty label, which cannot name a feature.")
+    code = np.where(np.isin(level, used), np.searchsorted(used, level), -1)
+
+    grouped = code[neighbour] >= 0
+    counts = np.zeros((len(groups), len(position)))
+    np.add.at(counts, (code[neighbour[grouped]], row[grouped]), 1.0)
+    return counts[:, held], groups, [str(seurat.meta_data.index[i]) for i in held]
+
+
 def build_niche_assay(
     seurat,
     group_by: str,
@@ -201,30 +286,65 @@ def build_niche_assay(
     assay_name: str = "niche",
     cluster: bool = True,
     seed: int = 0,
+    cluster_name: str = "niches",
 ) -> "object":
     """Build a neighbourhood-composition assay and cluster cells into niches.
 
-    Mirrors Seurat v5's ``BuildNicheAssay``: each cell's feature vector is the
-    count of every ``group_by`` category among its ``k`` spatial neighbours.
-    The composition matrix is stored as a new assay (``assay_name``); when
-    ``cluster`` is True the proportions are k-means clustered into ``niches``
-    groups and written to ``meta_data['niches']``.
+    Mirrors Seurat v5's ``BuildNicheAssay``. Each cell is described by how many of
+    its ``k`` nearest cells, itself among them, belong to each ``group_by`` category.
+    Those counts are the new assay's ``counts`` and ``data``; ``scale_data`` scales
+    each category to mean 0 and SD 1, and k-means (30 starts) clusters the scaled
+    values. The object is changed in place and returned:
+
+    * ``assays[assay_name]`` is added, and **becomes the active assay**, as in Seurat.
+      Set ``seurat.active_assay`` back before plotting a gene.
+    * ``meta_data`` gains ``nCount_<assay>``, ``nFeature_<assay>`` and
+      ``cluster_name``, whole numbers from 1. Cells outside the images get a missing
+      value.
+
+    A cell without a ``group_by`` value is counted in no category, so the cells around
+    it have fewer than ``k`` neighbours in the assay; it is placed in a niche itself.
+
+    Parameters
+    ----------
+    group_by     : metadata column of cell labels, such as cell types.
+    image        : image(s) to use (default: all; Seurat takes one ``fov``). Neighbours
+                   are found within an image, and the images are scaled and clustered
+                   together.
+    k            : cells in a neighbourhood, the cell itself included
+                   (``neighbors.k``).
+    niches       : number of niches (``niches.k``).
+    assay_name   : name of the new assay (``assay``).
+    cluster      : False stops after scaling, without the niches.
+    seed         : seeds k-means.
+    cluster_name : metadata column for the niches (``cluster.name``).
+
+    Notes
+    -----
+    k-means starts at random in both tools, so the niches' numbers differ from R's,
+    and with many niches so can a few cells' membership.
+    Seurat finds neighbours with annoy, which is approximate; the search here is exact.
+    Where several cells are equally far away, as on a Visium grid, which of them
+    count among the ``k`` is arbitrary in both.
     """
     from ..assay5 import create_assay5_object
+    from ..preprocessing import scale_data
 
-    comp = local_neighborhood(seurat, group_by, reference=None, k=k, image=image)
-    if comp.empty:
-        raise ValueError("No cells with enough neighbours to build a niche assay.")
-    groups = [c[2:] for c in comp.columns if c.startswith("n_")]
-    comp = comp.set_index("cell")
-    mat = comp[[f"n_{g}" for g in groups]].to_numpy(dtype=float).T   # groups × cells
-    cells = list(comp.index)
-
+    counts, groups, cells = _neighbourhood_counts(seurat, group_by, image, k)
+    distinct = np.unique(counts, axis=1).shape[1]
+    if cluster and niches > distinct:
+        raise ValueError(f"niches={niches} is more than the {distinct} distinct neighbourhoods.")
+    mat = sp.csc_matrix(counts)
     assay = create_assay5_object(
-        counts=sp.csc_matrix(mat), feature_names=groups, cell_names=cells,
-        key=f"{assay_name.lower()}_",
+        counts=mat, feature_names=groups, cell_names=cells, key=f"{assay_name.lower()}_",
     )
+    assay.set_layer_data("data", mat, cell_names=cells, feature_names=assay.features())
     seurat.assays[assay_name] = assay
+    seurat.active_assay = assay_name
+    index = seurat.meta_data.index
+    for name, values in assay.calc_n().items():
+        seurat.meta_data[f"{name}_{assay_name}"] = values.reindex(index).to_numpy()
+    scale_data(seurat, assay=assay_name)
 
     if cluster:
         try:
@@ -232,8 +352,9 @@ def build_niche_assay(
         except ImportError as e:  # pragma: no cover
             raise ImportError("scikit-learn is required for niche clustering "
                               "(pip install 'truecell[analysis]').") from e
-        props = comp[[f"prop_{g}" for g in groups]].fillna(0).to_numpy()
-        km = KMeans(n_clusters=niches, random_state=seed, n_init=10).fit(props)
-        niche_lab = pd.Series([f"niche_{c + 1}" for c in km.labels_], index=cells)
-        seurat.meta_data["niches"] = niche_lab.reindex(seurat.meta_data.index).values
+        profiles = assay.layer_data("scale.data").toarray().T
+        km = KMeans(n_clusters=niches, random_state=seed, n_init=30).fit(profiles)
+        niche = pd.Series(km.labels_ + 1, index=cells, dtype="Int64").reindex(index)
+        seurat.meta_data[cluster_name] = (
+            niche if niche.isna().any() else niche.astype(np.int64)).array
     return seurat

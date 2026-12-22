@@ -41,34 +41,26 @@ tests now, 683 and 480 cells, except where a passage says otherwise.
    estimator *and* a different statistic. It read HLA-DRA at 5.5e-128 against
    R's 1.1e-321. The first fix called statsmodels' ``NegativeBinomial``, whose
    BFGS fit failed on some genes, and on different ones in different statsmodels
-   versions: 49/50 on the top 50 under 0.15.0. truecell now fits glm.nb's
-   estimator itself (``truecell/_glm_nb.py``). Above 5 % detection the p-values
-   agree to a median below 1e-9 decades, and no gene lands on the other side of
-   ``p_val_adj`` = 0.05; the same bits come out under statsmodels 0.14.6 and 0.15.0.
+   versions: 49/50 on the top 50 under 0.15.0. truecell then fitted glm.nb's
+   estimator itself, to the likelihood's maximum, which on rare genes is not
+   where glm.nb stops (#235: 1e8-fold apart on the transfer bundle, 1.3 % here).
+   ``truecell/_glm_nb.py`` now starts and stops where glm.nb does, so every
+   p-value is Seurat's to 1.2e-9 relative.
 
 Added later: ``poisson``
 ------------------------
 The ninth test, and the other half of Seurat's ``GLMDETest`` — ``glm(family =
 "poisson")`` on the counts layer, Wald p-value off the group coefficient. It
 lands at **50/50 on the top 50**, ``avg_log2FC`` exact to 1.8e-15 (0 against
-Seurat 6.0.1), p-value
-Spearman **0.9999989** on genes detected above 5 %, and **zero** disagreements
-on which genes clear ``p_val_adj < 0.05``.
+Seurat 6.0.1), and every p-value Seurat's to 3.3e-11 relative (#235).
 
-**The residual is R's, and this is the third time that has been true here.**
-truecell's p-values sit within ~6 significant figures of Seurat's rather than
-being bit-identical, and the gap grows with significance (median |Δlog10 p|
-1.8e-6 below ``-log10 p = 2``, rising to 1.1e-4 above 150) — the signature of
-tail amplification, not of a wrong statistic. At z ≈ 37 a shift of 0.005 in z
-moves p by 20 %. Chasing it down on the earlier partition of 692 and 515 cells:
-on GPX1, R's default ``glm.control(epsilon = 1e-8)`` stops at **iteration 5**
-with z = 37.002168 and p = 1.0568e-299, while ``epsilon = 1e-14`` takes **6** and
-gives z = 36.997126, p = 1.27368e-299 — which is truecell's answer, matching R's
-own converged coefficient to **14 significant figures**. Re-running the top 200
-genes at both tolerances closed 9/10 of the median gap (5.9e-5 → 6.6e-6) and
-57/58 of the worst case (8.1e-2 → 1.4e-3). truecell is the more converged of the
-two, so no "fix" was applied; see the Visium tutorial for the first instance of a
-difference being Seurat's.
+Until #235 the fit was statsmodels' GLM, which iterates further than R's
+``glm.control(epsilon = 1e-8)`` lets ``glm`` go: on GPX1 (on the earlier
+partition of 692 and 515 cells) R stops at iteration 5 with z = 37.002168 where
+a tighter tolerance gives z = 36.997126, and at z ≈ 37 that moves p by 20 %.
+Seurat's answer is the one at iteration 5, so truecell's own
+IRLS (``truecell/_glm_nb.py``) starts from the same means, ``y + 0.1``, applies the
+same deviance test, and stops there too.
 
 **Divergence on the gene set, and it is exact.** R returns 11,357 genes to
 truecell's 13,714. All **2,357** of the difference fail Seurat's
@@ -76,7 +68,8 @@ truecell's 13,714. All **2,357** of the difference fail Seurat's
 sentinel p-value of 2 and deletes the rows; 446 of those are not expressed at
 all. truecell returns them with ``p_val = 1`` instead — no evidence rather than
 no row — which keeps the frame's gene set the same across every ``test_use``.
-Verified gene-by-gene, not assumed: the two sets coincide exactly.
+Verified gene-by-gene, not assumed: the two sets coincide exactly. (Before #235
+only the 446 unexpressed genes got 1; the rest were fitted anyway.)
 
 Changed later: ``deseq2``
 -------------------------
@@ -94,9 +87,11 @@ p-value Spearman **0.9999984** on genes detected above 5 %, and 718 of Seurat's
 
 Differences left standing, and why
 ----------------------------------
-* **``mast`` is a hand-rolled hurdle model**, not a call to the MAST package —
-  which is not installable as a Python dependency. Spearman 0.948 on p-values and
-  the same top 50 genes.
+* **``mast``'s variance prior stops a little elsewhere.** The hurdle model is written
+  from the published methods (``truecell/_mast.py``), with the priors MAST uses by
+  default (#374). Every p-value is within 5.2e-5 of Seurat's, relative, because the two
+  optimisers stop at slightly different points. Without the priors it was a Spearman of
+  0.948, and 33 genes fell on the other side of an adjusted p of 0.05.
 * **Seurat rounds ``myAUC`` to three decimals** inside ``DifferentialAUC``, so
   the ROC comparison is exact only to 5e-4. That is R's rounding, not a
   divergence — worth stating, because it looks like one.
@@ -136,9 +131,8 @@ _ROOT = Path(__file__).parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from tutorials.bands import (
-    Band, check_bands, check_shared_groups, render_verdicts,
-)
+from tutorials.bands import Band, check_shared_groups, compared, enforce_bands, in_both
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_de"
 IDENT_1, IDENT_2 = "0", "1"
@@ -183,30 +177,97 @@ _PARITY_TOP50 = (
     "cut the 50th and 51st genes sit 4.99 decades apart in truecell and 4.92 in "
     "Seurat.")
 
+_UNDERFLOW = ("Every gene but those whose p underflows to 0 in one tool and not quite in the "
+              "other. On both Seurats ")
+_GLM = "Seurat reports no gene found in under three cells of both groups; every other is here."
+
 BANDS: dict[str, Band] = {
     **{f"{t} top50": Band(TOP_N, TOP_N, _PARITY_TOP50, fmt=".0f")
        for t in RANKED_TESTS},
-    **{f"{t} rho>5%": Band(low, 1.0, why) for t, low, why in (
-        ("wilcox", 0.9999,
-         "Identical rank-sum statistic; measured 1.0 to nine decimal places."),
+    **{f"{t} rho>5%": Band(low, 1.0, why, fmt=".7g") for t, low, why in (
+        ("wilcox", 0.999999,
+         ("presto's rank-sum statistic, as Seurat runs it (#236): the p-values "
+         "themselves agree to 1.4e-13, so the ranks are exact.")),
         ("t", 0.9999, "Identical Welch t; measured exactly 1.0."),
         ("bimod", 0.9999,
          "Identical likelihood-ratio test; measured 1.0 to nine decimal places."),
         ("LR", 0.9999,
          "Identical logistic-regression LRT; measured 1.0 to nine decimal places."),
-        ("negbinom", 0.9999,
-         "truecell fits glm.nb's own estimator, theta and coefficients by "
-         "maximum likelihood: 0.9999996. It read 0.9217, against a floor of "
-         "0.88, while it ran statsmodels' BFGS fit."),
-        ("poisson", 0.9999,
-         "Identical Poisson GLM Wald test; measured 0.9999989. The residual is "
-         "R's glm.control(epsilon = 1e-8) stopping an iteration early, not a "
-         "difference in the statistic — see the convergence note in the module "
-         "docstring."),
-        ("mast", 0.99,
-         "truecell's hurdle model is hand-rolled rather than a call to the MAST "
-         "package, so this is the closest a reimplementation gets: 0.9993."),
+        ("negbinom", 0.999999,
+         ("truecell starts and stops the fit where glm.nb does (#235): "
+         "0.99999999. It read 0.9999996 while truecell maximised the "
+         "likelihood fully, and 0.9217 while it ran statsmodels' BFGS fit.")),
+        ("poisson", 0.999999,
+         ("The same starting means and stopping rule as R's glm (#235): "
+         "0.99999999. It read "
+         "0.9999989 while statsmodels' GLM, started and stopped by other rules, fitted it.")),
+        ("mast", 0.999999,
+         ("The hurdle model with MAST's default priors (#374): 0.9999999998. It read "
+         "0.9993 without them.")),
         ("deseq2", 0.9999, "DESeq2's Wald test as DESeq2DETest runs it: 0.9999984."),
+    )},
+    **{f"{t} differ at padj .05": Band(0, high, why, fmt=".0f") for t, high, why in (
+        *((t, 0, ("Both tools put every gene on the same side of adjusted p = 0.05, on "
+                  "Seurat 5.5.1 and 6.0.1."))
+          for t in ("wilcox", "t", "LR", "negbinom", "poisson", "mast")),
+        ("bimod", 2, ("2 of 13,714 genes, on both Seurats, ZSCAN5A and CTD-2201I18.1. In one "
+         "group the few cells with the gene all have the same value, a standard deviation of "
+         "0, for which Seurat's likelihood is infinite and its p is 0; truecell gives 1, on purpose: see "
+         "'What actually differs' in docs/fidelity.md.")),
+        ("deseq2", 4, ("2 of 13,714 genes, on both Seurats, NMI and TWF2, whose adjusted p is "
+         "0.0490 and 0.0495 in Seurat and 0.0511 and 0.0512 in truecell.")),
+    )},
+    "genes truecell tested, fewest of the nine tests": compared(
+        13714, "Every gene in three cells or more"),
+    **{f"{t} genes compared": Band(low, high, why, fmt=".0f") for t, low, high, why in (
+        ("wilcox", 13714, 13714, "Every gene."),
+        ("t", 13268, 13268, ("Every gene but the 446 found in neither group, where Seurat's p "
+         "is NaN and truecell's 1.")),
+        ("bimod", 13707, 13714, _UNDERFLOW + "13,709: S100A4, S100A6 and RPS27, and the two "
+         "genes named under `differ at padj .05`."),
+        ("LR", 13709, 13714, _UNDERFLOW + "13,711: S100A9, CST3 and FTL."),
+        ("negbinom", 11357, 11357, _GLM),
+        ("poisson", 11357, 11357, _GLM),
+        ("mast", 13714, 13714, "Every gene: the six whose p is below 5e-324 are 0 in both."),
+        ("deseq2", 13108, 13108, ("Every gene but the 606 without a p-value in Seurat (Cook's "
+         "outliers and genes in neither group), where truecell's p is 1.")),
+        ("roc", 13714, 13714, "Every gene."),
+    )},
+    **{f"{t} max |log10 p ratio|": Band(0, high, why, fmt=".2e") for t, high, why in (
+        ("wilcox", 1e-12,
+         ("truecell computes the Wilcoxon test as presto does (#236), so every "
+         "p-value is Seurat's to the last digits: 6.3e-14 in log10, 1.4e-13 "
+         "relative, against both 5.5.1 and 6.0.1. It was 0.63 % relative while "
+         "truecell followed base R's wilcox.test.")),
+        ("t", 1e-11, ("The same Welch t and the same tail: 6.6e-13 on both Seurats, at S100A6, "
+         "whose p is 1e-304.")),
+        ("bimod", 1e-11, "The same likelihoods: 1.6e-12 on Seurat 6.0.1 and 1.4e-12 on 5.5.1."),
+        ("LR", 1e-4, ("1.2e-5 on both Seurats, at RPS27, whose p is 1e-306: two logistic fits "
+         "that stop by their own rules. The median is 6e-12.")),
+        ("negbinom", 1e-7,
+         ("Stopped where glm.nb stops (#235): 5.4e-10 in log10 (1.2e-9 "
+         "relative) at most, against both 5.5.1 and 6.0.1. The rest is "
+         "rounding, largest on genes whose theta is large, where its score "
+         "nearly cancels. It was 5.4e-3 (1.3 %, SCGB3A1) while "
+         "truecell maximised the likelihood fully.")),
+        ("poisson", 1e-8,
+         ("Started and stopped as R's glm is (#235): 1.4e-11 "
+         "in log10. statsmodels' GLM, started and stopped by other rules, was 0.062 decades "
+         "away (15 %, NPC2).")),
+        ("mast", 1e-4,
+         ("2.2e-5 on both Seurats (5.2e-5 relative), and a median of 2.7e-7: MAST's optimiser "
+         "stops a little short of the best variance prior (#374). Without the priors it was 45 "
+         "decades for CTD-2201I18.1, a gene in three cells.")),
+    )},
+    # deseq2's p-values are close to Seurat's and not equal. A largest difference is one
+    # gene's, so the scale is judged by the slope and the level by the median.
+    **{f"{t} slope of log10 p": Band(low, high, why, fmt=".5f") for t, low, high, why in (
+        ("deseq2", 0.997, 1.002, ("0.99935 on both Seurats, over the genes in more than 5 % of "
+         "a group. p to the power 0.99 gives 0.989.")),
+    )},
+    **{f"{t} median |log10 p ratio|": Band(0, high, why, fmt=".2e") for t, high, why in (
+        ("deseq2", 3e-3, ("0.0012, 0.3 % of p, on both Seurats, over the same genes: pydeseq2's "
+         "dispersions are not DESeq2's to the last digit.")),
     )},
     "max |dlog2FC| (parity tests)": Band(
         0, LOG2FC_TOLERANCE,
@@ -220,6 +281,15 @@ BANDS: dict[str, Band] = {
         "Seurat rounds myAUC to three decimals inside DifferentialAUC, so this "
         "cannot be tighter than half a unit in the last place however correct "
         "both sides are.", fmt=".2e"),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "p spearman over every gene": "the tail is genes in almost no cell, where the generalised "
+    "linear models are ill-conditioned; the genes in over 5 % of a group have a band.",
+    "logFC rho, tau and top 50": "ranks of fold changes that are equal to 1e-12, which has a "
+    "band.",
+    "padj 6sf": "how many digits the two agree to; which genes pass the threshold has a band.",
 }
 
 
@@ -367,7 +437,8 @@ def compare(py: pd.DataFrame, r: pd.DataFrame, test: str,
 
     if "avg_log2FC" in py and "avg_log2FC" in r:
         d = np.abs(py.loc[shared, "avg_log2FC"] - r_values("avg_log2FC"))
-        res["log2fc_max_abs_diff"] = float(d.max())
+        # numpy's max: a NaN fold change is then a NaN bound, where pandas skips it
+        res["log2fc_max_abs_diff"] = float(np.max(d.to_numpy()))
         res["log2fc_exact"] = bool(d.max() <= LOG2FC_TOLERANCE)
 
         # Rank agreement, alongside the bound above rather than instead of it:
@@ -393,16 +464,20 @@ def compare(py: pd.DataFrame, r: pd.DataFrame, test: str,
         # an AUC, but the subtraction lands a few ULPs either side of it:
         # 0.488 - 0.4875 is 0.0005000000000000004. Rounding at 1e-12 keeps the
         # bound exactly Seurat's rather than widening it.
-        worst = round(float(d.max()), 12)
+        worst = round(float(np.max(d.to_numpy())), 12)
         res["auc_max_abs_diff"] = worst
         res["auc_within_seurat_rounding"] = bool(worst <= AUC_TOLERANCE)
+        res["n_compared"] = in_both(py.loc[shared, "myAUC"], r_values("myAUC"))
         return res
 
     pp, pr = py.loc[shared, "p_val"], r_values("p_val")
     # R writes NaN where a test could not be run and 0 where it underflowed;
     # neither carries a rank, so both are excluded rather than imputed.
     ok = pp.notna() & pr.notna() & (pp > 0) & (pr > 0)
-    res["n_compared"] = int(ok.sum())
+    # p = 0 in both tools is an agreement, though it has no rank; p = 0 in one is not
+    same_zero = ok | ((pp == 0) & (pr == 0))
+    adjusted = py.loc[shared, "p_val_adj"].notna() & r_values("p_val_adj").notna()
+    res["n_compared"] = int((same_zero & adjusted).sum())
     res["r_nan"] = int(pr.isna().sum())
     res["r_underflow_zero"] = int((pr == 0).sum())
     if ok.sum() > 2:
@@ -421,6 +496,9 @@ def compare(py: pd.DataFrame, r: pd.DataFrame, test: str,
     e = expressed[ok.reindex(expressed, fill_value=False)]
     if len(e) > 2:
         res["p_spearman_expressed"] = float(spearmanr(pp[e], pr[e])[0])
+        x, y = np.log10(pp[e]), np.log10(pr[e])
+        res["p_log10_slope"] = float((x * y).sum() / (y * y).sum())
+        res["p_median_log10_ratio"] = float((x - y).abs().median())
         res["n_expressed"] = len(e)
     return res
 
@@ -458,6 +536,8 @@ def report_concordance():
             f"Missing R output for: {', '.join(missing)}\n"
             "Run: Rscript tutorials/pbmc3k_de_verify.R"
         )
+    read = [f"r_{t.lower()}{end}.csv" for t in TEST_MAP for end in ("", "_exact")]
+    check_r_versions(FIGURES, [f for f in read if (FIGURES / f).exists()])
     rows = []
     for test in TEST_MAP:
         # `float_precision="round_trip"` because pandas' default CSV *reader* is
@@ -478,10 +558,6 @@ def report_concordance():
         rows.append({"test": test, **compare(py, r, test, exact)})
     table = pd.DataFrame(rows).set_index("test")
     _print_report(table)
-    verdicts = check_bands(BANDS, measure_bands(table))
-    table.attrs["band_verdicts"] = verdicts
-    table.attrs["bands_hold"] = render_verdicts(
-        verdicts, "Declared bands — every row of the parity table.")
     return table
 
 
@@ -500,10 +576,21 @@ def measure_bands(table: pd.DataFrame) -> dict[str, float]:
         if f"{test} rho>5%" in BANDS:
             measured[f"{test} rho>5%"] = table.loc[test].get(
                 "p_spearman_expressed", float("nan"))
+        if f"{test} differ at padj .05" in BANDS:
+            measured[f"{test} differ at padj .05"] = table.loc[test].get(
+                "padj_disagreements_at_0.05", float("nan"))
+        for name, column in (("max |log10 p ratio|", "p_max_log10_ratio"),
+                             ("slope of log10 p", "p_log10_slope"),
+                             ("median |log10 p ratio|", "p_median_log10_ratio"),
+                             ("genes compared", "n_compared")):
+            if f"{test} {name}" in BANDS:
+                measured[f"{test} {name}"] = table.loc[test].get(column, float("nan"))
+    if "n_python" in table.columns:
+        measured["genes truecell tested, fewest of the nine tests"] = table["n_python"].min()
     # One band over every test: all of them report Seurat's fold change, deseq2
     # included. It was excluded by name while it reported a pseudobulk one.
     measured["max |dlog2FC| (parity tests)"] = float(
-        table["log2fc_max_abs_diff"].max())
+        np.max(table["log2fc_max_abs_diff"].to_numpy()))
     if "auc_max_abs_diff" in table.columns:
         measured["roc max |dAUC|"] = float(table.loc["roc", "auc_max_abs_diff"])
     return measured
@@ -564,18 +651,16 @@ def _print_reader_facing(table: pd.DataFrame) -> None:
           "annotate clusters by hand.")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--report", action="store_true",
-                        help="compare against figures_de/r_<test>.csv")
-    args = parser.parse_args()
+                        help="compare against figures_de/r_<test>.csv and exit, with an error "
+                             "when a number is outside its band")
+    args = parser.parse_args(argv)
     if args.report:
-        table = report_concordance()
-        # Exit non-zero so `--report` can be used as a check rather than read as
-        # a table. A band that only prints is the situation this replaced.
-        if not table.attrs.get("bands_hold", True):
-            raise SystemExit(1)
+        enforce_bands(BANDS, measure_bands(report_concordance()),
+                      "The tests against their declared bands", not_banded=NOT_BANDED)
         return
     run_full(data_dir=args.data_dir)
     print(f"\n  Wrote {FIGURES}")

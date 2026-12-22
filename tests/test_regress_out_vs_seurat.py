@@ -55,7 +55,7 @@ def _object():
 
 
 def _scaled(obj):
-    m = obj.get_assay().layer_data("scale.data")
+    m = obj.get_assay().layer_data("scale.data", features=R["features"])
     return np.asarray(m.todense() if sp.issparse(m) else m)
 
 
@@ -65,7 +65,7 @@ def obj():
 
 
 def test_the_reference_was_recorded_on_seurat_6_0_1():
-    assert R["seurat_version"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
     assert R["features"] and len(R["cells"]) == 510
 
 

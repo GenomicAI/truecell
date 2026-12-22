@@ -31,6 +31,8 @@ HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_multimodal")
 DATA <- Sys.getenv("CBMC_DATA", path.expand("~/.truecell_data/cbmc"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 RNA_CSV <- file.path(DATA, "GSE100866_CBMC_8K_13AB_10X-RNA_umi.csv.gz")
 ADT_CSV <- file.path(DATA, "GSE100866_CBMC_8K_13AB_10X-ADT_umi.csv.gz")
 if (!file.exists(RNA_CSV))
@@ -291,4 +293,5 @@ ggsave(file.path(FIG, "r_10_adt_weight_by_celltype_manuscript.png"),
                  axis.text.x = element_text(size = 9), axis.text.y = element_text(size = 10)),
        width = 3.30, height = 3.30 * 5 / 9, dpi = 150 * 9 / 3.30, bg = "white")
 
+write_r_versions(FIG, c("irlba", "RcppAnnoy", "uwot", "presto"))
 cat("\nAll R-side multimodal figures written to", FIG, "\n")

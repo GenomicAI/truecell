@@ -929,10 +929,10 @@ list.
 
 ### One more thing worth knowing about `rename_idents`
 
-It maps **by name**, and it never complains. A cluster the dictionary doesn't mention keeps its
-number; a key the clustering didn't produce is ignored. So a map written for one clustering and
-applied to another doesn't fail — it names whatever now carries each number, and your figure is
-confidently, invisibly wrong.
+It maps **by name**, and it says little. A cluster the dictionary doesn't mention keeps its
+number; a key the clustering didn't produce is skipped with only a warning. So a map written for
+one clustering and applied to another doesn't fail — it names whatever now carries each number,
+and your figure is confidently, invisibly wrong.
 
 This is not hypothetical. Exactly that shipped in this project: a nine-entry map applied to
 eight clusters captioned the platelets as "DC" in a published figure. Cluster numbers are not
@@ -941,6 +941,9 @@ population. That's why truecell's own tutorial has a test asserting the map's ke
 clusters the pipeline produced, and why the annotation cell above asserts the same before it
 draws anything. **If you take one operational habit from this notebook: after renaming, look
 at the plot and check a marker.**
+
+The order you write the names in matters too. They come first among the identities, in the
+dictionary's order, and every plot and table after this one follows it, as in Seurat.
 """)
 
 code(r"""
@@ -1196,7 +1199,7 @@ integrate_layers(obj, method="rpca", group_by="batch")     # faster, more conser
 
 → [Integration tutorial](https://genomicai.github.io/truecell/tutorials/integration_vignette/) —
 on the ifnb IFN-β benchmark, batch mixing lands within 0.003 of Seurat's for all three
-(Harmony 0.991, CCA 0.992, RPCA 0.914).
+(Harmony 0.991, CCA 0.992, RPCA 0.915).
 
 ### Reference mapping — annotate by borrowing labels
 
@@ -1274,7 +1277,7 @@ obj = load_xenium("path/to/xenium/")
 normalize_data(obj)
 # ... cluster the cells and name them, in obj.meta_data["celltype"] ...
 build_niche_assay(obj, group_by="celltype", image="fov")
-find_spatially_variable_features(obj, layer="data", method="moransi")
+find_spatially_variable_features(obj, assay="Xenium", layer="data", method="moransi")
 ```
 
 → [Xenium](https://genomicai.github.io/truecell/tutorials/xenium_spatial_tutorial/) ·

@@ -23,11 +23,14 @@ pbmc <- NormalizeData(pbmc)          # R
 truecell.normalize_data(pbmc)          # Python — do NOT reassign
 ```
 
-Rebind only for `subset`, `merge`, `sketch_data`, `integrate_data`, and the
-`rename_idents` / `stash_ident` family.
+Rebind only for what builds a new object: `subset`, `merge`, `rename_cells`,
+`diet_truecell`, `split_object`, `sketch_data`, `integrate_data`, and on an assay
+`split_layers` and `join_layers`. `rename_idents` and `stash_ident` change the
+object in place and return it too, so rebinding them is harmless.
 
-**3. `dims = 1:10` → `dims=range(10)`.** 0-based, and this is the only indexing
-difference in the API.
+**3. `dims = 1:10` → `dims=range(10)`.** 0-based. A `Neighbor`'s indices are too. PC
+*numbers* stay as in R: `dims=[1, 2]` in `dim_heatmap` and `viz_dim_loadings`, `dim=1`
+in `top_features` and `top_cells`.
 
 **4. `rownames(obj)` → `truecell.generics.features(obj)`; `colnames(obj)` →
 `obj.cell_names()`.** Matrices are features × cells in both tools.
@@ -58,21 +61,23 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `Idents(pbmc) <- "col"` | `pbmc.set_ident(cells, ident)` / set from a metadata column |
 | `Cells(pbmc)` | `pbmc.cell_names()` |
 | `Features(pbmc)` / `rownames(pbmc)` | `truecell.generics.features(pbmc)` |
-| `LayerData(obj, "data")` | `obj.get_assay().layer_data("data")` |
+| `LayerData(obj, "data")` | `truecell.generics.layer_data(obj, "data")` |
 | `Layers(obj)` | `obj.get_assay().layers_list()` |
 | `JoinLayers(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].join_layers()` (returns a new assay) |
-| `split(obj, f = obj$batch)` | `obj.get_assay().split_layers(f)` |
+| `split(obj[["RNA"]], f = obj$batch)` | `obj.assays["RNA"] = obj.assays["RNA"].split_layers(f)` (returns a new assay; `counts` and `data`, as Seurat, or one with `layer=`) |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
 | `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
+| `Loadings(dr) <- x` | `truecell.generics.set_loadings(dr, x)`; both set the *projected* loadings unless `projected=False` |
 | `Stdev(obj, "pca")` | `truecell.generics.stdev(obj, "pca")` |
 | `VariableFeatures(obj)` | `truecell.generics.variable_features(obj)` |
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
-| `WhichCells(obj, idents=)` | `obj.which_cells(ident=)` |
-| `RenameIdents(obj, ...)` | `obj.rename_idents({...})` — rebind |
-| `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`) |
+| `WhichCells(obj, idents=)` | `obj.which_cells(ident=)`; numbers work, as in Seurat |
+| `RenameIdents(obj, ...)` | `obj.rename_idents({0: "T cell", ...})`, in place; levels in Seurat's order, new names first |
+| `RenameCells(obj, add.cell.id = "s1")` | `obj.rename_cells(add_cell_id="s1")` — rebind |
+| `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`). For variable features per sample, as Seurat picks them after `merge`, `split_layers(sample, layer="counts")` first |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
-| `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
+| `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)`, in place. R's `reverse` is a no-op; truecell's actually reverses |
 | `DefaultAssay(obj) <- "ADT"` | `obj.default_assay = "ADT"`, or pass `assay="ADT"` to the call |
 | `Read10X(dir)` | `truecell.io.read_10x(dir)` |
 | `Read10X_h5(file)` | `truecell.io.read_10x_h5(file)` |
@@ -108,7 +113,8 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | Harmony | `RunHarmony(obj, "batch")` | `run_harmony(obj, "batch")` or `integrate_layers(obj, method="harmony", group_by="batch")` |
 | v5 integration | `IntegrateLayers(obj, method=CCAIntegration)` | `integrate_layers(obj, method="cca", group_by="batch")` |
 | v4 anchors | `FindIntegrationAnchors(list)` → `IntegrateData(anchors)` | `find_integration_anchors(objs)` → `integrate_data(anchors)` |
-| Transfer anchors | `FindTransferAnchors(reference, query)` | `find_transfer_anchors(reference, query)` |
+| Transfer anchors | `FindTransferAnchors(reference, query, reference.reduction="pca")` | `find_transfer_anchors(reference, query, reference_reduction="pca")` |
+| Transfer anchors, SCT | `FindTransferAnchors(..., normalization.method="SCT")` | `find_transfer_anchors(..., normalization_method="SCT")`, SCT assay active on the reference |
 | Transfer labels | `TransferData(anchors, refdata=ref$celltype)` | `transfer_data(anchors, refdata="celltype")` |
 | Map query | `MapQuery(anchors, query, reference, refdata=list(...))` | `map_query(anchors, refdata="celltype")` |
 | Project UMAP | `ProjectUMAP(query, reference, reduction.model="umap")` | `project_umap(query, reference)` |
@@ -137,8 +143,9 @@ default assay is.
 
 **`obj$col <- value`** — `obj.meta_data["col"] = value`, or
 `obj.add_meta_data(series, col_name="col")`. A Series is matched to the cells
-by name, as a named vector in R; one that names no cell raises, as
-`AddMetaData` stops. Pass a list to add by position.
+by name, as a named vector in R: cells it does not name keep the value an existing
+column has. One that names no cell raises, as `AddMetaData` stops. Pass a list to
+add by position.
 
 **Adding an assay:**
 ```r
@@ -150,8 +157,15 @@ obj.assays["ADT"] = create_assay5_object(counts=adt, feature_names=proteins,
                                          cell_names=obj.cell_names(), key="adt_")
 ```
 
-**`SplitObject(obj, split.by = "batch")`** — v5 splits *layers*, not objects:
-`obj.get_assay().split_layers(f)`, and `join_layers()` to put them back.
+**Splitting by batch** — `split_object(obj, split_by="batch")` gives a dict of objects,
+as `SplitObject` gives a list. To split the *layers* of one object, as v5 workflows
+do, assign the assay that comes back:
+
+```python
+f = list(obj.meta_data["batch"])
+obj.assays["RNA"] = obj.assays["RNA"].split_layers(f)       # counts.<batch>, data.<batch>
+obj.assays["RNA"] = obj.assays["RNA"].join_layers()         # and back
+```
 
 ## Comparing the two tools honestly
 
@@ -173,6 +187,7 @@ gets blamed on the wrong function.
 |---|---|---|
 | Seurat's `FindClusters` partition | arm64 vs x86_64, where edge weights tie exactly | On one graph truecell gives Seurat's labels, but Seurat's arm64 build fuses a multiply-add that flips near-tied moves. truecell follows x86_64, as with `clara`. |
 | Variable features | 1 of 2,000 | An exact tie at rank 2,000; standardized variances agree to ~1e-13. |
+| SCTransform's model | None on PBMC 3k, PBMC 8k and ifnb. On 2,500 cells of PBMC 8k theta is up to 5.9 % off and 2,999 of 3,000 variable features are shared | The 2,000 genes it is fitted on are drawn as R draws them, but their weights come from an FFT, which rounds differently in R. |
 | `add_module_score`, `jack_straw` | RNG-sized | Random control genes / permutations. 96.0 % phase concordance (two NumPy seeds agree 95.8–96.1 %), Pearson ≥ 0.997. Prove differences distribution-against-distribution over matched seeds, never from a single pair. |
 | JackStraw PC cutoff | \|Δ\| ≤ 5 | R seeds each replicate from its loop index, so its answer is one fixed draw (14 on PBMC 3k). With R's seeds offset, R spans 10–16 with mode 15, and so does truecell over 60 seeds. |
 | Visium spot radius | truecell = half of Seurat's | `spot_diameter_fullres` is a diameter; Seurat stores it in a `radius` slot. Here Seurat is the one that is wrong. |

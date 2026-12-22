@@ -52,6 +52,8 @@ from truecell import (  # noqa: E402
     scale_data,
 )
 from truecell.datasets import visium_mouse_brain  # noqa: E402
+from tutorials.bands import Band, anchor_bands, enforce_bands, require_files
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_visium"
 ASSAY = "Spatial"
@@ -116,6 +118,22 @@ REPORTED_ONLY = (
     "obj.assay",
     "coords.cells_head",
 )
+
+
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = {
+    **anchor_bands(26, "Each is exact, or within the tolerance in FLOAT_TOLERANCES."),
+    "variable features shared with Seurat": Band(
+        2000, 2000, "The same 2,000, on Seurat 5.5.1 and 6.0.1.", ".0f"),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "the anchors in REPORTED_ONLY": "names, defaults and the radius, where the two designs "
+    "differ on purpose; each line above says how.",
+    "the radius measured from the slide": "it judges Seurat's number against the slide, not "
+    "truecell's against Seurat.",
+}
 
 
 # ----------------------------------------------------------------------
@@ -287,11 +305,12 @@ def compare(py_anchors, r_anchors):
 
 
 def report_concordance(py_anchors=None, r_anchors=None):
-    py_anchors = py_anchors or json.loads((FIGURES / "py_anchors.json").read_text())
     r_path = FIGURES / "r_anchors.json"
-    if not r_path.exists():
-        raise SystemExit("figures_visium/r_anchors.json missing — run "
-                         "`Rscript tutorials/visium_verify.R` first.")
+    read = [r_path.name, "r_variable_features.txt"]
+    require_files(FIGURES, ["py_anchors.json", "py_variable_features.txt", *read],
+                  "Run the tutorial and then `Rscript tutorials/visium_verify.R`.")
+    check_r_versions(FIGURES, read)
+    py_anchors = py_anchors or json.loads((FIGURES / "py_anchors.json").read_text())
     r_anchors = r_anchors or json.loads(r_path.read_text())
     # jsonlite's I() boxes every scalar in a 1-element array; unwrap so a string
     # or bool prints as itself rather than ['Spatial'].
@@ -308,21 +327,19 @@ def report_concordance(py_anchors=None, r_anchors=None):
         print(f"           truecell {np.asarray(py).ravel()[:4]}")
         print(f"           Seurat {np.asarray(r).ravel()[:4]}")
 
-    overlap = None
     r_hvg_path, py_hvg_path = FIGURES / "r_variable_features.txt", \
         FIGURES / "py_variable_features.txt"
-    if r_hvg_path.exists() and py_hvg_path.exists():
-        r_hvg = {ln.strip() for ln in r_hvg_path.read_text().splitlines() if ln.strip()}
-        py_hvg = {ln.strip().replace("_", "-")
-                  for ln in py_hvg_path.read_text().splitlines() if ln.strip()}
-        overlap = len(py_hvg & r_hvg)
-        print(f"\n  variable features: {overlap}/{len(r_hvg)} shared with Seurat")
+    r_hvg = {ln.strip() for ln in r_hvg_path.read_text().splitlines() if ln.strip()}
+    py_hvg = {ln.strip().replace("_", "-")
+              for ln in py_hvg_path.read_text().splitlines() if ln.strip()}
+    overlap = len(py_hvg & r_hvg)
+    print(f"\n  variable features: {overlap}/{len(r_hvg)} shared with Seurat")
 
     print(f"\n{'-' * 74}\nReported, not matched\n{'-' * 74}")
     for name, py, r in reported:
         print(f"  {name:<32} truecell {str(py)[:24]:<26} Seurat {str(r)[:24]}")
 
-    if overlap is not None and overlap < len(r_hvg):
+    if overlap < len(r_hvg):
         print(f"\n{'-' * 74}\nIs the PCA gap the PCA, or the {len(r_hvg) - overlap} "
               f"features upstream of it?\n{'-' * 74}")
         obj = run_pipeline(build())
@@ -355,6 +372,16 @@ def report_concordance(py_anchors=None, r_anchors=None):
     return matched, differed, reported, overlap
 
 
+def measure_bands(result) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
+    matched, differed, _, overlap = result
+    return {
+        "anchors compared": len(matched) + len(differed),
+        "anchors that differ": len(differed),
+        "variable features shared with Seurat": overlap,
+    }
+
+
 # ----------------------------------------------------------------------
 # entry points
 # ----------------------------------------------------------------------
@@ -382,13 +409,19 @@ def run_full(data_dir=None, verbose=True):
     return obj, anchors
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Visium side-by-side")
     parser.add_argument("--report", action="store_true",
-                        help="compare against the R anchors")
+                        help="compare against the R anchors and exit, with an error when a "
+                             "number is outside its band")
     parser.add_argument("--data-dir", default=None)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.report:
-        report_concordance()
-    else:
-        run_full(data_dir=args.data_dir)
+        enforce_bands(BANDS, measure_bands(report_concordance()),
+                      "Visium against its declared bands", not_banded=NOT_BANDED)
+        return
+    run_full(data_dir=args.data_dir)
+
+
+if __name__ == "__main__":
+    main()

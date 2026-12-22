@@ -36,19 +36,28 @@ are shown side by side.
 |---|---|---|---|
 | **PCs kept** (run before the drop-off) | **truecell 13 · R 14** | **truecell 13 · R 14** | \|Δ\| ≤ **5** |
 | PCs significant at α = 0.05 | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | ≥ **0.70** |
-| PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | through PC **20** of 20, min \|r\| **1.0000** | ≥ PC 14 |
-| ICA, matched \|Pearson r\| over 20 components | **0.9997** (worst pair 0.9984) | **0.9997** (worst pair 0.9984) | — |
-| t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.482** | truecell **0.477** · R **0.481** | — |
-| t-SNE, 30-NN shared between the two tools | 0.890 | 0.886 | — |
+| PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | through PC **20** of 20, min \|r\| **1.0000** | through ≥ PC **14**; median \|r\| ≥ **0.999999** |
+| ICA, matched \|Pearson r\| over 20 components | **1.0000**, every pair, in R's order¹ | **1.0000**, every pair, in R's order¹ | mean and lowest \|r\| ≥ **0.999999**; largest difference ≤ **1e-6** |
+| t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.482** | truecell **0.477** · R **0.481** | \|Δ\| ≤ **0.02** |
+| t-SNE, 30-NN shared between the two tools | 0.890 | 0.886 | ≥ **0.87** |
 
 R's JackStraw output is byte-identical under the two versions, and its PCA and
 ICA agree up to sign; only R's t-SNE layout changed between them.
 
-The **Band** column is the point of this revision: those three numbers are
-allowed to move, so the tutorial's run after the R script now checks each
-against a declared range and exits non-zero outside it. Every band is derived from measurement — a 60-seed
-sweep of each tool for the cutoff — and carries its reason in
-`BANDS` in `pbmc3k_dimreduc_tutorial.py`.
+¹ Re-run on 22 Dec 2026 after #270, against both versions; only the ICA row
+moved. `run_ica` now runs scikit-learn's `FastICA` as Seurat's default ICA
+(`icafast`) runs, so every component agrees with R's to 3e-10 (of values up to
+29), up to its sign. Neither tool converges here in its 100 iterations; they
+agree because both take the same steps. With `FastICA`'s own defaults, before
+#270, the mean was 0.9997 and the worst pair 0.9984.
+
+The **Band** column is the range each number has to fall in: the tutorial's run
+after the R script checks every row and exits non-zero outside it. The numbers a seed
+moves (the PCs kept, the PCs significant and both t-SNE rows) have ranges from a sweep
+of seeds, 60 of each tool for the cutoff; PCA and ICA have no seed in them and get no
+room beyond rounding. Two more bands hold the p-values of the 2,000 features (Spearman
+≥ 0.98 on every PC) and how much was compared: 2,700 cells, 20 PCs, 2,000 features and
+20 components. The reason for each is in `BANDS` in `pbmc3k_dimreduc_tutorial.py`.
 
 ---
 
@@ -326,11 +335,11 @@ the same 1e-5 to 1e-3.
 
 ---
 
-## ICA — the same components, differently named
+## ICA — the same components
 
 Independent components are defined only up to sign and order, so a column-wise
-comparison is meaningless: component 3 in R may be component 11, negated, in
-Python. The components are matched one-to-one by \|Pearson r\| with the Hungarian
+comparison proves nothing by itself: component 3 of one run may be component 11,
+negated, of another. The components are matched one-to-one by \|Pearson r\| with the Hungarian
 algorithm, which asks the question that *is* well posed.
 
 <table>
@@ -357,8 +366,17 @@ ica = obj.reductions["ica"].cell_embeddings
 </tr>
 </table>
 
-**Mean matched \|r\| = 0.9997**, worst matched pair 0.9984 — the two runs find the
-same subspace.
+`run_ica` runs scikit-learn's `FastICA` the way `icafast`, the function Seurat's
+`RunICA` calls, runs by default: from the identity rotation, with parallel
+updates, to the same tolerance and iteration limit. Given the same scaled data,
+the two return the same components in the same order, each up to its sign
+(**matched \|r\| = 1.0000**, every pair, against Seurat 5.5.1 and 6.0.1; the
+components differ by 3e-10 at most). Neither converges in 100 iterations on
+these 20 components, and `run_ica` warns about that: an unconverged run can part
+from R's. With `FastICA`'s own defaults, before #270, the mean was 0.9997 and
+the worst pair 0.9984. The
+sign is LAPACK's choice in each tool, which is why both components run the
+other way in the two panels below.
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -424,7 +442,7 @@ value on this cell is the same number on both sides.
 ```bash
 python tutorials/pbmc3k_dimreduc_tutorial.py   # downloads ~8 MB, writes the shared lists
 Rscript tutorials/pbmc3k_dimreduc_verify.R     # slow: 100 PCA refits, ~2 min
-python tutorials/pbmc3k_dimreduc_tutorial.py   # re-run → the R-vs-Python comparison and bands
+python tutorials/pbmc3k_dimreduc_tutorial.py --report  # re-run → the R-vs-Python comparison and bands
 python tutorials/generate_dimreduc_plots.py    # figures + the side-by-side numbers
 ```
 
