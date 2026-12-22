@@ -358,6 +358,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`fetch_data` no longer takes time proportional to the square of the cell count
+  (#213).** `Assay5.layer_data` found each requested row and column with a
+  `list.index` over the layer's names, and `FetchData` passes every cell of the
+  object on every call: one gene took 13 to 21 s at 80,000 cells, and plots reading
+  through `fetch_data` inherited it. The positions now come from one pass over each
+  span, and the whole span in its own order selects nothing at all, so the matrix
+  is not copied through `np.ix_` for it. A name the layer lacks still raises
+  `ValueError`.
 - **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
   combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's
   `FindConservedMarkers`.

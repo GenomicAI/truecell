@@ -45,6 +45,32 @@ def missing_layer_message(layer: str, present, needed_by: str) -> str:
     return msg
 
 
+def _layer_positions(names, within: list[str]) -> Union[list[int], slice]:
+    """Positions of ``names`` in ``within``, in the order asked, repeats kept.
+
+    One pass over each list. A ``list.index`` per name made this quadratic in
+    the number of cells, and ``FetchData`` passes every cell of the object on
+    every call: 13 to 21 s per gene at 80,000 cells (#213).
+
+    The whole span in its own order is the common case and selects nothing:
+    it comes back as ``slice(None)`` so that :meth:`StdAssay.layer_data` does
+    not copy the matrix through ``np.ix_`` for it.
+
+    A name that is not there raises ``ValueError``, as ``list.index`` did.
+    """
+    names = list(names)  # walked twice: a generator would be empty the second time
+    where = {n: i for i, n in enumerate(within)}
+    missing = [n for n in names if n not in where]
+    if missing:
+        raise ValueError(f"{missing[0]!r} is not in list")
+    positions = [where[n] for n in names]
+    # Compared against the identity rather than tested as `names == within`:
+    # a repeated name maps to its last position, which is not the identity.
+    if positions == list(range(len(within))):
+        return slice(None)
+    return positions
+
+
 class StdAssay(KeyMixin, ABC):
     """Abstract base for layered assays (v5 architecture).
 
@@ -240,10 +266,10 @@ class StdAssay(KeyMixin, ABC):
         layer_cell = self._layer_cells.get(layer, self._all_cell_names)
 
         row_idx = (
-            [layer_feat.index(f) for f in features] if features is not None else slice(None)
+            _layer_positions(features, layer_feat) if features is not None else slice(None)
         )
         col_idx = (
-            [layer_cell.index(c) for c in cells] if cells is not None else slice(None)
+            _layer_positions(cells, layer_cell) if cells is not None else slice(None)
         )
 
         if isinstance(row_idx, list) or isinstance(col_idx, list):
