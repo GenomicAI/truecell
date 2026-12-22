@@ -64,7 +64,7 @@ def as_anndata(
     computed on some of them has zeros for the others, as Scanpy writes it. Another
     reduction's loadings go to ``varm["<NAME>s"]``. Loadings on features the assay
     does not have (a protein PCA next to RNA) stay behind, with a warning. A cell
-    a reduction lacks is NaN.
+    a reduction lacks is NaN, and one a graph lacks has an empty row and column.
 
     ``uns["truecell"]`` holds what AnnData has no field for and ``from_anndata``
     needs: each reduction's name, key, assay, SDs and loading features, the graphs'
@@ -259,9 +259,7 @@ def as_anndata(
     obsp = {}
     graph_entries: dict = {}
     for g_name, g in seurat.graphs.items():
-        obsp[g_name] = (in_order(g._matrix, (g.cells(), g.cells()), features=cells, cells=cells,
-                                 what=f"Graph {g_name!r}")
-                        if len(g.cells()) == len(cells) else g._matrix)
+        obsp[g_name] = _graph_by_cell(g, g_name, cells)
         entry = {} if g.assay_used is None else {"assay_used": g.assay_used}
         if len(g.cells()) != len(cells):
             entry["cells"] = _text(g.cells())
@@ -359,7 +357,7 @@ def from_anndata(
     Loadings come back for the features the reduction was computed on: those
     ``as_anndata`` recorded, or, in a Scanpy file, those in the PCA's gene mask or
     with a loading other than zero. A cell whose embedding is all NaN is left out
-    of that reduction. A reduction's key is the recorded one, or else the one
+    of that reduction, and a graph comes back over the cells it had. A reduction's key is the recorded one, or else the one
     truecell's own function would give it: ``PC_``, ``umap_``, ``tSNE_``.
 
     What Scanpy has changed since wins over what ``as_anndata`` recorded: a new
@@ -779,6 +777,28 @@ def _command_from(text: str):
 # ---------------------------------------------------------------------------
 # Space, both ways
 # ---------------------------------------------------------------------------
+
+def _graph_by_cell(graph, name: str, cells: list[str]):
+    """The graph as an ``obsp`` matrix: row and column for row with ``cells``.
+
+    A graph may hold only some of the cells (neighbours on a reduction over an
+    assay only some cells have), or hold them in another order. Its entries are
+    placed by cell name, and a cell it lacks gets an empty row and column.
+    """
+    held = list(graph.cells())
+    if held == cells:
+        return graph._matrix
+    pos = {c: i for i, c in enumerate(cells)}
+    foreign = [c for c in held if c not in pos]
+    if foreign:
+        raise ValueError(
+            f"as_anndata: graph {name!r} holds {len(foreign)} cells the object "
+            f"does not have, e.g. {foreign[:3]}")
+    at = np.fromiter((pos[c] for c in held), dtype=np.int64, count=len(held))
+    m = sp.coo_matrix(graph._matrix)
+    return sp.csr_matrix((m.data, (at[m.row], at[m.col])),
+                         shape=(len(cells), len(cells)))
+
 
 def _centroids_of(image):
     """The Centroids that place an image's cells, or None when nothing does.

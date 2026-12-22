@@ -219,18 +219,27 @@ def test_graphs_keep_their_assay(trip):
 
 
 def test_a_graph_over_some_cells_comes_back_over_those(trip):
-    """From ``obsp`` over every cell, given the cells the graph had."""
+    """``obsp`` covers every cell, so a cell the graph lacks has an empty row there."""
     obj = _standard()
     some = CELLS[30:10:-1]
+    was = obj.graphs["some"] = obj.graphs["RNA_snn"].subset(some)
+    assert was.nnz > len(some)
+    with pytest.warns(UserWarning, match="left out 'scale.data'"):
+        obsp = pd.DataFrame(as_anndata(obj).obsp["some"].toarray(), CELLS, CELLS)
+    np.testing.assert_array_equal(obsp.loc[some, some], was.toarray())
+    assert not obsp.drop(index=some).to_numpy().any()
+    assert not obsp.drop(columns=some).to_numpy().any()
 
-    def record_cells(adata):
-        adata.uns["truecell"]["graphs"]["RNA_snn"]["cells"] = np.array(some, dtype=object)
-        return adata
+    back = trip(obj)
+    assert back.graphs["some"].cells() == some and back.graphs["some"].assay_used == "RNA"
+    np.testing.assert_array_equal(back.graphs["some"].toarray(), was.toarray())
+    assert back.graphs["RNA_snn"].cells() == CELLS
 
-    held = trip(obj, record_cells).graphs["RNA_snn"]
-    assert held.cells() == some and held.assay_used == "RNA"
-    np.testing.assert_array_equal(held.toarray(),
-                                  obj.graphs["RNA_snn"].subset(some).toarray())
+    # Cells taken out of the AnnData leave the graph too.
+    kept = CELLS[20:]
+    part = trip(obj, lambda adata: adata[kept].copy()).graphs["some"]
+    assert part.cells() == [c for c in some if c in kept]
+    np.testing.assert_array_equal(part.toarray(), was.subset(part.cells()).toarray())
 
 
 def test_a_reduction_over_some_cells(trip):

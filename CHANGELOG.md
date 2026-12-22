@@ -148,6 +148,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: `find_neighbors` names its graphs after the reduction's assay
+  (#299).** It named them after the active assay, or `assay=`. Seurat's
+  `FindNeighbors` with `dims` takes the assay the reduction was made from and does
+  not use `assay`: neighbours on a protein PCA (`apca`, run on `ADT`) with RNA
+  active give `ADT_nn` and `ADT_snn`, and a `Neighbor` named `ADT.nn`, each with
+  `ADT` as its assay, where truecell wrote `RNA_nn` and `RNA_snn`. So code ported
+  from R that names the protein graph (`FindClusters(graph.name = "ADT_snn")`)
+  failed; neighbours on `apca` and then `pca` kept only the RNA graphs; and
+  `find_clusters()` clustered the protein graph under the RNA name, where Seurat's
+  `FindClusters()` stops because `RNA_snn` is not there (truecell now stops the
+  same way: pass `graph_name="ADT_snn"`). All checked in Seurat 6.0.1. An `assay=`
+  that differs from the reduction's warns that it is not used; it still names the
+  graphs of a reduction with no assay recorded. `run_harmony`, `run_umap(dims=)`
+  and `run_tsne` now record the assay of the reduction they ran on, as Seurat's
+  do, where they recorded the active assay: so neighbours on a Harmony run on
+  `apca` are `ADT_nn` and `ADT_snn` and leave `RNA_snn` alone, where they replaced
+  it and `find_clusters()` clustered the protein graph. `find_multi_modal_neighbors`
+  gives `wknn` and `wsnn` the first reduction's assay, as Seurat does. When its
+  graph is missing, `find_clusters` names the graphs the object has. Graphs built
+  on a reduction of the active assay, as in the usual RNA, SCT, sketch and
+  integration workflows, keep their names.
+
 - **BREAKING: the `dims` defaults are Seurat's (#198).** `find_neighbors` used
   every computed dimension where Seurat's `FindNeighbors` uses `dims = 1:10`, and
   `run_tsne` every one where `RunTSNE` uses `1:5`: with the usual 50 PCs, a
@@ -614,6 +636,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tested. On PBMC 3k the old value was up to 0.98 away and had the opposite sign for
   675 of 13,714 genes. It now agrees with Seurat to 1e-9 on log-normalised, CLR and
   `scale.data` layers. `myAUC`, `power`, `avg_log2FC` and the row order do not change.
+- **What reads a reduction or a graph takes each cell's own row, by name
+  (#291).** Seurat puts a reduction in the object's order when it is assigned,
+  so every cell keeps its own coordinates whatever order the reduction was built
+  in, as `integrate_embeddings` returns its cells (reference first) or a
+  `DimReduc` brought in from elsewhere holds them. `find_neighbors`, `run_umap`,
+  `run_tsne`, `run_harmony`, `find_multi_modal_neighbors`, `dim_plot` and
+  `feature_plot` stopped on such a reduction since #295 (before it they gave
+  each cell another cell's neighbours, coordinates or colour); they now read its
+  rows by cell name and give what the reduction in the object's order gives.
+  `find_clusters` reads its graph by name too: a graph in another order gave
+  each cell another cell's cluster. `run_umap(graph=)` names the coordinates
+  with the graph's cells. On a reduction over some of the cells, as `run_pca`
+  makes on an assay only some cells have, `find_neighbors`, `run_umap` and
+  `run_harmony` now run on those cells alone, as Seurat 6.0.1's `FindNeighbors`
+  and `RunUMAP` and Harmony's `RunHarmony` do, where they stopped; `find_clusters`
+  on that graph leaves the other cells without a cluster, as Seurat leaves them
+  NA. `run_tsne`, WNN and the plots still stop there, as `RunTSNE` does.
+  `integrate_data`'s weight PCA of each merged pair is read by its own cells,
+  not the merge's order, which it matched only while the layer's order did.
+  `as_anndata` places each graph in `obsp` by cell name, with empty rows for
+  cells it lacks, as it places reductions in `obsm`: a graph over some of the
+  cells raised, and one in another order was written misaligned. Reductions and
+  graphs over every cell, in the object's order, give the same results as before.
+
 - **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
   combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's
   `FindConservedMarkers`.

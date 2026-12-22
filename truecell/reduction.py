@@ -84,11 +84,12 @@ def run_pca(
 
     The reduction covers the cells of the layer it runs on, as Seurat's does.
     After a merge, an assay that only some cells have gives a reduction over
-    those cells. ``find_neighbors``, ``run_umap``, ``run_tsne``, ``run_harmony``,
-    WNN, ``dim_plot`` and ``feature_plot`` need one over the object's cells, in
-    the object's order, so run them on
-    ``seurat.subset(cells=seurat.reductions[reduction_name].cells())``.
-    ``run_ica``, ``run_spca`` and ``glm_pca`` do the same.
+    those cells. ``find_neighbors``, ``run_umap`` and ``run_harmony`` run on
+    those cells alone, as Seurat's do; ``run_tsne``, WNN, ``dim_plot`` and
+    ``feature_plot`` need one over every cell, so run them on
+    ``seurat.subset(cells=seurat.reductions[reduction_name].cells())``. All of
+    them read the rows by cell name. ``run_ica``, ``run_spca`` and ``glm_pca``
+    cover the layer's cells the same way.
 
     Parameters
     ----------
@@ -321,11 +322,15 @@ def run_tsne(
 
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
-    from .neighbors import _dims_columns, _require_object_order
+    from .neighbors import _dims_columns, _rows_by_cell
 
-    _require_object_order(seurat, reduction, "run_tsne")
-    emb = seurat.reductions[reduction].cell_embeddings
-    emb = emb[:, _dims_columns(dims, emb.shape[1], "run_tsne")]
+    # Each cell's own row, by name (#291). Seurat's RunTSNE stops on a reduction
+    # over some of the cells ("subscript out of bounds"), so this stops too.
+    rows, cells = _rows_by_cell(seurat, reduction, "run_tsne", some_cells=False)
+    # RunTSNE.DimReduc records DefaultAssay(object = <the reduction>).
+    assay_name = seurat.reductions[reduction].assay_used or assay_name
+    emb = np.asarray(seurat.reductions[reduction].cell_embeddings)
+    emb = emb[rows][:, _dims_columns(dims, emb.shape[1], "run_tsne")]
 
     tsne = TSNE(
         n_components=n_components,
@@ -335,7 +340,6 @@ def run_tsne(
     )
     coords = tsne.fit_transform(emb)
 
-    cells = seurat.cell_names()
     dim_names = [f"{reduction_key}{i + 1}" for i in range(n_components)]
     seurat.reductions[reduction_name] = DimReduc(
         cell_embeddings=coords,

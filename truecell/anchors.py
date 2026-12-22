@@ -1082,6 +1082,7 @@ def _pair_weight_embedding(
     run_pca(merged, n_pcs=dims, features=features, reduction_name="_weights", seed=seed)
     weights = merged.reductions["_weights"]
     emb = weights.cell_embeddings
+    # By the reduction's own cells, which follow its layer, not the object (#291).
     order = {c: i for i, c in enumerate(weights.cells())}
     return emb[[order[f"query_{c}"] for c in query_obj.cell_names()], :]
 
