@@ -50,6 +50,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
   batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.917, and all three are within
   0.001 of Seurat's, as the README says.
+- **`seed` is documented as having no effect where it has none.**
+  `find_neighbors`, `find_integration_anchors` and `find_multi_modal_neighbors`
+  described `seed` as seeding their PCA or neighbour steps, but only handed it to
+  helpers that ignore it: the PCA is an exact SVD and the neighbour searches are
+  exact, so every seed gives the same result. Seurat 6.0.1's `FindNeighbors`,
+  `FindIntegrationAnchors`, `FindTransferAnchors` and `FindMultiModalNeighbors` take
+  no seed. The docstrings of these three and of `find_transfer_anchors` now say so,
+  and that the argument is kept so calls passing it still run. Results do not change.
+  `tools/find_dead_args.py` now follows a parameter into the helpers it is handed to,
+  and reports one that only reaches helpers that never read it, naming them. (#214)
 
 ### Added
 
