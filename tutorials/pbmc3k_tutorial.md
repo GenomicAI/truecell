@@ -373,15 +373,16 @@ print(top10)
 </tr>
 </table>
 
-> Both plots use **Standardized Variance** on the y-axis, matching R's `VariableFeaturePlot`.
+> Both plots use **Standardized Variance** on the y-axis and a log10 x-axis, matching R's
+> `VariableFeaturePlot`, and draw every gene at its own value.
 > Truecell reproduces Seurat's `vst` algorithm faithfully: it fits the mean–variance LOESS on
 > the **raw counts**, then ranks genes by the variance of the standardized values after
 > clipping each to `sqrt(n_cells)` (the clip step that stops single-cell outliers from
 > dominating).
 > Both move the ten names apart: R's `LabelPoints(repel = TRUE)` with ggrepel, which
 > starts from random jitter, and Truecell's `repel=True` with a deterministic placement
-> worked out whenever the figure is drawn. Without `repel`, names in the crowded
-> top-right corner print over one another.
+> worked out whenever the figure is drawn. Without `repel`, names that sit close
+> together print over one another.
 > **Top-10 gene overlap: 10/10 (100%)** — the same `PPBP, LYZ, S100A9, IGLL5, GNLY, FTL, PF4,
 > FTH1, GNG11, S100A8` HVGs as the R tutorial.
 > The LOESS is R's own interpolating surface, ported (kd-tree, vertex fits, cubic

@@ -124,7 +124,9 @@ Cutoffs are stashed in `obj.misc["hto_demux"]`. It stops, as `HTODemux` does,
 when a cluster averages 0 for some tag ("Cells with zero counts exist as a
 cluster"): drop the barcodes with no hashtag counts, and any hashtag no cell
 carries, first. When a tag has no reads across a whole cluster of real cells,
-use `multiseq_demux`.
+use `multiseq_demux`. `init` (the cluster count) is used as given, never capped:
+like `HTODemux` it stops when the cells cannot supply that many clusters, or when
+a tag's background cluster is a single cell, too few to fit.
 
 **`multiseq_demux`** (Seurat's `MULTIseqDemux`): a Gaussian-KDE threshold placed
 `quantile` of the way between each barcode's background and positive modes.
