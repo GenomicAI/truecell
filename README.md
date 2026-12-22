@@ -359,10 +359,12 @@ conserved = find_conserved_markers(pbmc, ident_1="1", grouping_var="condition")
 pseudobulk = aggregate_expression(pbmc, group_by=["cell_type", "donor"])
 
 # Pseudobulk DESeq2 between two conditions, one summed profile per donor (needs
-# `pip install truecell[deseq2]`). The identities must be the two conditions.
-# Without sample_col every cell is a replicate, as in Seurat's FindMarkers.
-pbmc.idents = pbmc.meta_data["condition"]
-de = find_markers(pbmc, ident_1="stim", ident_2="ctrl",
+# `pip install truecell[deseq2]`). One cell type at a time: over all cells, a change in
+# cell proportions looks like a change in expression. The identities must be the two
+# conditions. Without sample_col every cell is a replicate, as in Seurat's FindMarkers.
+t_cells = pbmc.subset(cells=list(pbmc.meta_data.index[pbmc.meta_data["cell_type"] == "T"]))
+t_cells.idents = t_cells.meta_data["condition"]
+de = find_markers(t_cells, ident_1="stim", ident_2="ctrl",
                   test_use="deseq2", sample_col="donor")
 de = de[de["p_val_adj_bh"] < 0.05]      # Benjamini-Hochberg; p_val_adj is Bonferroni
 ```

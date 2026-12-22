@@ -102,9 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `find_markers` and `find_all_markers` with `test_use="deseq2"` and `sample_col=` have a
   new last column of statistics, `p_val_adj_bh`: DESeq2's own `padj` with
   `independentFiltering = FALSE`, over the genes tested (per cluster in
-  `find_all_markers`). `p_val_adj` is still Seurat's Bonferroni correction over the whole
+  `find_all_markers`), on truecell's p-values. `p_val_adj` is still Seurat's Bonferroni correction over the whole
   assay, which misses many real changes when a few donors are compared. In a simulation
-  with four donors per group, a cut at 0.05 finds 37 % of the changed genes on `p_val_adj`
+  with four donors per group, a cut at 0.05 finds 36 % of the changed genes on `p_val_adj`
   and 65 % on `p_val_adj_bh`, with 7 % of those calls false
   (`tests/test_deseq2_pseudobulk.py`). No other table changes.
 - **`run_pca` keeps the total variance** of its features in the reduction's

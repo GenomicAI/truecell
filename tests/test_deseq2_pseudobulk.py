@@ -126,7 +126,8 @@ def test_a_test_that_ignores_latent_vars_says_so(pseudobulk_obj, test_use):
 def test_a_test_that_uses_latent_vars_does_not_warn_about_them(pseudobulk_obj):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        find_markers(pseudobulk_obj, "A", "B", test_use="LR", latent_vars="nCount_RNA")
+        for test_use in ("LR", "negbinom", "poisson", "mast"):
+            find_markers(pseudobulk_obj, "A", "B", test_use=test_use, latent_vars="nCount_RNA")
         find_markers(pseudobulk_obj, "A", "B", test_use="wilcox")
     assert not [w for w in caught if "latent_vars" in str(w.message)]
 
@@ -137,6 +138,7 @@ def test_benjamini_hochberg_finds_more_of_the_real_changes():
     donors, genes, changed = 4, 1500, 150
     found = {"p_val_adj": [], "p_val_adj_bh": []}
     false = {"p_val_adj": [], "p_val_adj_bh": []}
+    rising = {"all genes": [], "only_pos": []}
     for seed in range(4):
         rng = np.random.default_rng(seed)
         mean = np.exp(rng.normal(3.5, 1.2, genes))
@@ -160,6 +162,13 @@ def test_benjamini_hochberg_finds_more_of_the_real_changes():
             called = (res[column] < 0.05).to_numpy()
             shares.append((called & real).sum() / changed)
             false[column].append((called & ~real).sum() / max(called.sum(), 1))
-    assert np.mean(found["p_val_adj"]) == pytest.approx(0.37, abs=0.03)
-    assert np.mean(found["p_val_adj_bh"]) == pytest.approx(0.65, abs=0.03)
-    assert np.mean(false["p_val_adj_bh"]) == pytest.approx(0.07, abs=0.03)
+        up = [f"g{i}" for i in np.flatnonzero(lfc > 0)]
+        res_up = find_markers(obj, "A", "B", test_use="deseq2", sample_col="donor", only_pos=True)
+        for name, table in (("all genes", res), ("only_pos", res_up)):
+            rising[name].append((table["p_val_adj_bh"].reindex(up) < 0.05).mean())
+    assert np.mean(found["p_val_adj"]) == pytest.approx(0.36, abs=0.02)
+    assert np.mean(found["p_val_adj_bh"]) == pytest.approx(0.65, abs=0.02)
+    assert np.mean(false["p_val_adj_bh"]) == pytest.approx(0.07, abs=0.02)
+    # `only_pos` takes the size factors from the rising genes, as Seurat's filter does.
+    assert np.mean(rising["all genes"]) == pytest.approx(0.70, abs=0.05)
+    assert np.mean(rising["only_pos"]) == pytest.approx(0.40, abs=0.05)

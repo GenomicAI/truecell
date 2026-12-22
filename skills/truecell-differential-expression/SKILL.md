@@ -253,11 +253,12 @@ expression summary you intend to read or plot:
 avg = truecell.average_expression(obj, group_by="cell_type")     # genes x groups
 ```
 
-**Test at the sample level** with DESeq2:
+**Test at the sample level** with DESeq2, one cell type at a time:
 
 ```python
-obj.idents = obj.meta_data["condition"]        # the two conditions being compared
-de = truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
+one = obj.subset(cells=list(obj.meta_data.index[obj.meta_data["cell_type"] == "T"]))
+one.idents = one.meta_data["condition"]        # the two conditions being compared
+de = truecell.find_markers(one, ident_1="stim", ident_2="ctrl",
                          test_use="deseq2", sample_col="donor")
 ```
 
@@ -265,14 +266,18 @@ de = truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
 Counts are summed per (group, sample), and those profiles go through the same
 DESeq2 test. Every other test ignores it.
 
+- **Subset to one cell type first.** Over all cells together, a change in cell
+  proportions looks like a change in expression. With monocytes at 70 % in one group and
+  40 % in the other, and no gene changed in either cell type, all cells together gave 325
+  genes and each type alone none.
 - **Call genes on `p_val_adj_bh`.** `p_val_adj` is Seurat's Bonferroni correction, and
   with a few donors it misses many real changes: in our simulation with four donors per
-  group, a cut at 0.05 finds 37 % of them, against 65 % on `p_val_adj_bh`. The price is
+  group, a cut at 0.05 finds 36 % of them, against 65 % on `p_val_adj_bh`. The price is
   some false calls, 7 % there, a little over the nominal 5 %. Say in the write-up which
   one you used.
-- **Leave `only_pos=False` and drop the negative genes afterwards.** With it, DESeq2
-  scales the samples on the rising genes alone, as in Seurat, and missed about half of
-  the real changes in the same simulation.
+- **Leave `only_pos=False` and drop the negative genes afterwards.** With
+  `only_pos=True`, DESeq2 scales the samples on the rising genes alone, as in Seurat. In
+  the same simulation it found about 40 % of them, against 70 % without it.
 - **`latent_vars` is not used here, and `find_markers` warns.** The model is
   `~ condition` alone. For paired donors (each donor in both conditions), export the
   counts with `aggregate_expression` and fit `~ donor + condition` in DESeq2.
@@ -329,6 +334,8 @@ name (`"<level>_p_val"`), not by position.
   number tested, as Seurat's `FindMarkers` does. Raising `logfc_threshold` or
   passing `features=` leaves the correction alone. Changing the assay or its
   feature set changes it: an SCT assay and an RNA assay correct by different counts.
+  `p_val_adj_bh` is the other way round: it corrects over the genes tested, so `min_pct`
+  and `features=` change it.
 - Per-cell tests treat cells as independent replicates. They are not. Where the
   question is "does this differ between conditions", `deseq2` with `sample_col`
   is the defensible answer and `wilcox` is the exploratory one.

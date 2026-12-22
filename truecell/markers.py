@@ -701,7 +701,9 @@ def find_markers(
                       replicate before the test. ``None`` (default) tests every
                       cell as a replicate, as Seurat's ``DESeq2DETest`` does.
                       Ignored by the other tests. The table then also has
-                      ``p_val_adj_bh`` (see Returns). Leave ``only_pos`` off and
+                      ``p_val_adj_bh`` (see Returns). To compare conditions, subset
+                      to one cell type first: over all cells, a change in cell
+                      proportions looks like one in expression. Leave ``only_pos`` off and
                       drop the negative genes afterwards: with it, DESeq2 scales
                       the samples on the rising genes alone, as in Seurat, and
                       misses real changes.
@@ -726,8 +728,9 @@ def find_markers(
     ``p_val_adj`` is Seurat's Bonferroni correction over every gene in the layer.
     With ``sample_col``, 'deseq2' adds ``p_val_adj_bh``, the Benjamini-Hochberg
     correction over the genes tested, which limits the share of false genes among
-    those called and finds more of the real changes. It is DESeq2's own ``padj``
-    with ``independentFiltering = FALSE``; a gene DESeq2 gives no p-value has 1.
+    those called and finds more of the real changes. It is computed as DESeq2's
+    ``padj`` with ``independentFiltering = FALSE``; a gene DESeq2 gives no p-value
+    has 1. ``min_pct`` and ``features`` change it, since they change what is tested.
     For 'roc': columns myAUC, avg_diff, power, avg_log2FC, pct.1, pct.2, by
     power and then myAUC, both descending, with no p-value — matching Seurat.
     ``avg_diff`` is Seurat's: the difference between the groups' natural
@@ -1098,7 +1101,8 @@ def find_all_markers(
     When the layer or the SCT models stop :func:`find_markers` (a missing ``data``
     layer, a merge without ``prep_sct_find_markers``), no cluster is tested: the
     table is empty and the warnings give the reason, as in Seurat.
-    ``recorrect_umi`` is as in :func:`find_markers`.
+    ``recorrect_umi`` is as in :func:`find_markers`. So is ``sample_col``: with
+    'deseq2' the table also has ``p_val_adj_bh``, corrected within each cluster.
 
     A ``test_use`` truecell does not have stops before any cluster is tested.
     A cluster with fewer than ``min_cells_group`` cells, or with fewer than that

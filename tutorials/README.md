@@ -1988,14 +1988,16 @@ cons.head()   # per-condition stats + max_pval + minimump_p_val, sorted by minim
 
 `find_markers(test_use="deseq2")` is Seurat's `DESeq2DETest`: every cell is a
 replicate, as `FindMarkers(test.use = "DESeq2")` treats them. To test **between
-conditions** at the sample level instead, set `obj.idents` to the two conditions
-and name the replicate column with `sample_col`. The counts are summed per
-(condition, sample), and those profiles go through the same test. Needs
+conditions** at the sample level instead, take one cell type, set its `idents` to the
+two conditions and name the replicate column with `sample_col`. The counts are summed
+per (condition, sample), and those profiles go through the same test. Over all cells
+together, a change in cell proportions looks like a change in expression. Needs
 `pip install truecell[deseq2]`:
 
 ```python
-obj.idents = obj.meta_data["condition"]              # e.g. "stim" vs "ctrl"
-de = find_markers(obj, ident_1="stim", ident_2="ctrl",
+b_cells = obj.subset(cells=list(obj.meta_data.index[obj.meta_data["cell_type"] == "B"]))
+b_cells.idents = b_cells.meta_data["condition"]      # e.g. "stim" vs "ctrl"
+de = find_markers(b_cells, ident_1="stim", ident_2="ctrl",
                   test_use="deseq2", sample_col="donor")
 de.head()   # p_val (DESeq2's Wald test) / avg_log2FC / pct.1 / pct.2 / p_val_adj, as FindMarkers reports them
 de[de["p_val_adj_bh"] < 0.05]   # Benjamini-Hochberg, as DESeq2 adjusts; only with sample_col
