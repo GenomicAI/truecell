@@ -64,6 +64,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `split(obj, f = obj$batch)` | `obj.get_assay().split_layers(f)` |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
 | `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
+| `Loadings(dr) <- x` | `truecell.generics.set_loadings(dr, x)`; both set the *projected* loadings unless `projected=False` |
 | `Stdev(obj, "pca")` | `truecell.generics.stdev(obj, "pca")` |
 | `VariableFeatures(obj)` | `truecell.generics.variable_features(obj)` |
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
