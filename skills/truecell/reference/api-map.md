@@ -137,7 +137,8 @@ sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000
 run_pca(seurat, n_pcs=50, features=None, assay=None, reduction_name="pca",
         reduction_key="PC_", seed=42, layer="scale.data") -> None
 run_ica(seurat, nics=50, features=None, assay=None, reduction_name="ica",
-        reduction_key="IC_", seed=42, layer="scale.data", max_iter=200) -> None
+        reduction_key="IC_", seed=42, layer="scale.data", max_iter=100,
+        tol=1e-6, rev_ica=False) -> None   # FastICA run as RunICA's; nics > features raises
 run_spca(seurat, graph, npcs=50, features=None, assay=None, reduction_name="spca",
          reduction_key="SPC_", seed=42, layer="scale.data") -> None     # graph is required
 run_tsne(seurat, dims=range(5), reduction="pca", n_components=2, perplexity=30.0,

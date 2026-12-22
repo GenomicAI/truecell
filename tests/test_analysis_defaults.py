@@ -94,7 +94,8 @@ def test_dim_heatmap_draws_every_cell_by_default_highest_score_first():
     obj = _object(40, n_genes=30, seed=1)
     normalize_data(obj)
     scale_data(obj)
-    run_pca(obj, n_pcs=5)
+    # Every gene, as Seurat's RunPCA needs them named without variable features.
+    run_pca(obj, n_pcs=5, features=obj.feature_names())
     fig = dim_heatmap(obj, dims=1)
     try:
         ax = fig.axes[0]

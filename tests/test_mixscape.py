@@ -93,7 +93,8 @@ def _screen_object(seed=0, split=False):
     )
     normalize_data(obj)
     scale_data(obj)
-    run_pca(obj, n_pcs=15)
+    # No variable features here, so name every gene, as Seurat's RunPCA needs.
+    run_pca(obj, n_pcs=15, features=genes)
     return obj, guide, truth
 
 

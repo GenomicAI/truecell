@@ -148,6 +148,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: `run_ica` runs its ICA as Seurat's `RunICA` does (#270).** It
+  ran scikit-learn's `FastICA` from a random start, with 200 iterations and a
+  tolerance of 1e-4, so its embeddings agreed with Seurat's at |r| 0.998 to
+  1.000. It still runs `FastICA`, now set up as Seurat's default `icafast` runs:
+  parallel updates from the identity, unit-variance sources, `max_iter=100` and
+  `tol=1e-6`, the components ordered by the variance they account for. Against
+  Seurat 6.0.1, where both converge, the embeddings agree to 9e-14 (5 components)
+  and, with `rev_ica`, 6e-15 (4 components), each up to its sign. On PBMC 3k (20
+  components) neither tool converges in 100 iterations, and they agree to 3e-10
+  against both 5.5.1 and 6.0.1 because they take the same steps; an unconverged
+  run can part from R's, so `run_ica` now warns when it uses every iteration.
+  `seed` changes nothing, as `set.seed` changes nothing in R. `icaimax` and `icajade` are not offered. **`run_pca` and `run_spca`
+  now stop without variable features, as `run_ica` does** ("No variable
+  features"), where they ran on every feature, as Seurat's `PrepDR5` stops: run
+  `find_variable_features` first, or pass `features=` (for a protein PCA, every
+  protein). All three also follow `PrepDR5` in dropping a requested feature with
+  no variance, with a warning, where it stayed in the reduction with a loadings
+  row of zeros, so the feature list can be shorter. Also as in Seurat 6.0.1:
+  - no feature with any variance stops;
+  - in `run_ica`, more components than features stops, as in R,
+    where truecell gave fewer components silently; `nics` is capped at the
+    cells only;
+  - `rev_ica`, Seurat's `rev.ica`, is new, and the call is logged as
+    `RunICA.<assay>`, as `run_spca` now logs `RunSPCA.<assay>` (#270).
+
 - **BREAKING: `find_neighbors` names its graphs after the reduction's assay
   (#299).** It named them after the active assay, or `assay=`. Seurat's
   `FindNeighbors` with `dims` takes the assay the reduction was made from and does
@@ -223,9 +248,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 390
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 387
   Seurat arguments truecell has no parameter for, under any name, are listed by
-  function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
+  function in `tests/data/seurat_arguments_not_ported.json`, 30 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
   release that adds an argument shows up. It fails as well on a listed
   argument truecell has since ported, until `--write-not-ported` removes its

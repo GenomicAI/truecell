@@ -104,12 +104,14 @@ def run_pca(
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
 
-    features = _default_features(assay_obj, features)
+    features = _default_features(assay_obj, features, required=True)
 
     # Get scale.data for the selected features. `used` is what the layer
-    # actually carried; it is what labels the loadings below, because a feature
-    # the layer does not have has no row to be labelled.
-    scaled, used = _prep_dr(assay_obj, features, layer, "run_pca")
+    # actually carried, less any feature without variance (PrepDR5); it is
+    # what labels the loadings below, because a feature the layer does not
+    # have has no row to be labelled.
+    scaled, used = _prep_dr(assay_obj, features, layer, "run_pca",
+                            drop_zero_variance=True)
     # scaled shape: (n_features_selected × n_cells)
     # irlba is handed t(scale.data), so transpose to (n_cells × n_features)
     data_t = scaled.T  # (cells × features)
@@ -206,12 +208,13 @@ def run_spca(
             f"Available graphs: {list(seurat.graphs)}"
         )
 
-    features = _default_features(assay_obj, features)
+    features = _default_features(assay_obj, features, required=True)
 
     # `_prep_dr` densifies on the way out, so there is nothing left to convert
     # here — the `sp.issparse` branch that used to stand between these two lines
-    # could not run.
-    scaled, used = _prep_dr(assay_obj, features, layer, "run_spca")
+    # could not run. It drops features without variance, as PrepDR5 does.
+    scaled, used = _prep_dr(assay_obj, features, layer, "run_spca",
+                            drop_zero_variance=True)
     X = np.asarray(scaled.T, dtype=float)
     n_features = X.shape[1]
     cells = _layer_cell_names(assay_obj, layer)
@@ -243,6 +246,9 @@ def run_spca(
         feature_names=used,
         misc={"spca_graph": graph, "singular_values": singular},
     )
+    log_truecell_command(seurat, "RunSPCA", assay=assay_name,
+                         params={"graph": graph, "npcs": npcs,
+                                 "reduction_name": reduction_name})
 
 
 def run_ica(
@@ -254,32 +260,66 @@ def run_ica(
     reduction_key: str = "IC_",
     seed: int = 42,
     layer: str = "scale.data",
-    max_iter: int = 200,
+    max_iter: int = 100,
+    tol: float = 1e-6,
+    rev_ica: bool = False,
 ) -> None:
     """Independent Component Analysis on scaled data.
 
-    Mirrors R's ``RunICA(obj, nics = 50)``. Stores a DimReduc (embeddings +
-    loadings) under ``reduction_name``; ``find_neighbors`` / ``run_umap``
-    already accept ``reduction="ica"``.
-    """
-    from sklearn.decomposition import FastICA
+    Mirrors R's ``RunICA(obj, nics = 50)`` with its default
+    ``ica.function = "icafast"``. The ICA is scikit-learn's ``FastICA``, set
+    up as ``icafast`` runs by default: parallel (symmetric) updates with the
+    log-cosh contrast, starting from the identity rather than a random
+    matrix, unit-variance sources, at most 100 iterations and a tolerance of
+    1e-6, and the components ordered by the variance they account for, largest
+    first. When it converges, the components are Seurat's up to each one's
+    sign. Stores a DimReduc (embeddings + loadings) under ``reduction_name``;
+    ``find_neighbors`` / ``run_umap`` accept ``reduction="ica"``.
 
+    Parameters
+    ----------
+    nics           : number of components. As in Seurat it is capped at the
+                     number of cells only; more components than features
+                     raises, where Seurat stops too.
+    features       : genes to use (defaults to variable features; with none,
+                     it raises, as Seurat does). Requested genes with zero
+                     variance are dropped with a warning, as ``PrepDR5`` does.
+    assay          : assay name (defaults to active assay)
+    reduction_name : key for storage in seurat.reductions
+    reduction_key  : prefix for dimension names (e.g. 'IC_')
+    seed           : kept for ``seed.use``; it changes nothing, because the
+                     ICA starts from the identity, not a random matrix, as in
+                     Seurat, where ``set.seed`` changes nothing either.
+    layer          : which layer to take data from
+    max_iter, tol  : ``icafast``'s defaults, ``maxit = 100`` and ``tol = 1e-6``
+    rev_ica        : Seurat's ``rev.ica``: run ICA on the cells rather than the
+                     features and take the mixing matrix as the embeddings.
+
+    Notes
+    -----
+    When the ICA uses all ``max_iter`` iterations without converging, it warns:
+    the components can then differ from Seurat's, which in that case changes
+    with a change of its input in the last digits. Data of lower rank than
+    ``nics`` gives fewer components, with a warning, as Seurat does. Seurat's
+    other ``ica.function`` choices (``icaimax``, ``icajade``) are not offered.
+    """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
 
-    features = _default_features(assay_obj, features)
+    features = _default_features(assay_obj, features, required=True)
 
-    scaled, used = _prep_dr(assay_obj, features, layer, "run_ica")  # (features × cells)
-    data_t = scaled.T  # (cells × features) — already dense, see run_pca
+    scaled, used = _prep_dr(assay_obj, features, layer, "run_ica",
+                            drop_zero_variance=True)  # (features × cells)
 
-    nics = min(nics, min(data_t.shape))
-
-    ica = FastICA(n_components=nics, random_state=seed, max_iter=max_iter)
-    embeddings = ica.fit_transform(data_t)  # (cells × nics)
+    # RunICA.default: nics <- min(nics, ncol(object)), the cells only; more
+    # than the features is refused below, as R refuses it.
+    nics = min(nics, scaled.shape[1])
+    if rev_ica:
+        embeddings = _fast_ica(scaled, nics, max_iter, tol, "mixing")
+    else:
+        embeddings = _fast_ica(scaled.T, nics, max_iter, tol, "sources")
     # Seurat's RunICA.default: feature.loadings <- object %*% cell.embeddings,
-    # the scaled data projected on each component's cell scores. scikit-learn's
-    # `components_` is the unmixing matrix, a different quantity: on PBMC 3k it
-    # correlated with Seurat's loadings at 0.53 to 0.996 by component.
+    # the scaled data projected on each component's cell scores.
     loadings = scaled @ embeddings  # (features × nics)
 
     cells = _layer_cell_names(assay_obj, layer)
@@ -291,6 +331,52 @@ def run_ica(
         cell_names=cells,
         feature_names=used,
     )
+    log_truecell_command(
+        seurat, "RunICA", assay=assay_name,
+        params={"nics": nics, "reduction_name": reduction_name,
+                "reduction_key": reduction_key, "rev_ica": rev_ica},
+    )
+
+
+def _fast_ica(X, n: int, max_iter: int, tol: float, want: str) -> np.ndarray:
+    """scikit-learn's FastICA on ``X`` (observations × variables), set up as
+    RunICA's default ICA: the sources (observations × n) or the mixing matrix
+    (variables × n), components ordered by the variance they account for."""
+    from sklearn.decomposition import FastICA
+    from sklearn.exceptions import ConvergenceWarning
+
+    X = np.asarray(X, dtype=float)
+    if n > min(X.shape):
+        raise ValueError(
+            f"run_ica: {n} independent components cannot be found in "
+            f"{X.shape[0]} observations of {X.shape[1]} variables; at most "
+            f"{min(X.shape)}, and Seurat's RunICA stops here too. Lower nics, "
+            "or use more features.")
+    # Seurat also gives fewer components, with a warning, when the centred data
+    # have fewer than n dimensions to separate.
+    spread = np.linalg.svd(X - X.mean(axis=0), compute_uv=False) ** 2
+    rank = int(np.count_nonzero(spread > spread[0] * np.finfo(float).eps))
+    if rank < n:
+        warnings.warn(
+            f"run_ica: the data span only {rank} dimensions, so {rank} "
+            f"independent components are returned, not {n}, as Seurat does.",
+            RuntimeWarning, stacklevel=3)
+        n = rank
+    ica = FastICA(n_components=n, algorithm="parallel", whiten="unit-variance",
+                  fun="logcosh", w_init=np.eye(n), whiten_solver="svd",
+                  max_iter=max_iter, tol=tol)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        sources = ica.fit_transform(X)
+    if ica.n_iter_ >= max_iter:
+        warnings.warn(
+            f"run_ica: the ICA did not converge in {max_iter} iterations "
+            f"(tol={tol}); its components can differ from Seurat's, which then "
+            "move with the last digits of the input. Raise max_iter.",
+            RuntimeWarning, stacklevel=3)
+    order = np.argsort(-(ica.mixing_ ** 2).sum(axis=0), kind="stable")
+    out = sources if want == "sources" else ica.mixing_
+    return np.asarray(out[:, order], dtype=float)
 
 
 # Seurat's RunTSNE(dims = 1:5), 0-based. A range is immutable.
@@ -350,15 +436,31 @@ def run_tsne(
     )
 
 
-def _default_features(assay_obj, features: Optional[list[str]]) -> list[str]:
-    """The genes a reduction runs on: whatever was asked for, else the variable ones."""
+def _default_features(assay_obj, features: Optional[list[str]],
+                      required: bool = False) -> list[str]:
+    """The genes a reduction runs on: whatever was asked for, else the variable ones.
+
+    With ``required``, no genes is an error, as in Seurat's ``PrepDR5``: neither
+    an empty request nor an assay without variable features falls back to
+    every gene. Without it, an assay without variable features gives them all.
+    """
     from .assay5 import Assay5
 
-    if features is not None:
-        return features
-    if isinstance(assay_obj, Assay5):
-        return assay_obj.variable_features or assay_obj._all_feature_names
-    return assay_obj.var_features or assay_obj._feature_names
+    if features is None:
+        if isinstance(assay_obj, Assay5):
+            features = list(assay_obj.variable_features or [])
+            everything = assay_obj._all_feature_names
+        else:
+            features = list(assay_obj.var_features or [])
+            everything = assay_obj._feature_names
+        if not features and not required:
+            return everything
+    if required and not len(features):
+        raise ValueError(
+            "No variable features, run FindVariableFeatures() or provide a "
+            "vector of features: run find_variable_features() first, or pass "
+            "features=.")
+    return features
 
 
 def _top_left_singular_vectors(Z: np.ndarray, k: int, seed: int = 42):
@@ -522,7 +624,8 @@ def _select_features(
 
 
 def _prep_dr(
-    assay_obj, features: list[str], layer: str, needed_by: str = "This reduction"
+    assay_obj, features: list[str], layer: str, needed_by: str = "This reduction",
+    drop_zero_variance: bool = False,
 ) -> tuple[np.ndarray, list[str]]:
     """``(features × cells matrix, the features it actually holds)``.
 
@@ -530,12 +633,34 @@ def _prep_dr(
     only the matrix — which is what :func:`_get_scaled_data` did — leaves every
     caller to assume its own *request* labels the result, so a dropped feature
     shifts every row below it onto the wrong gene name in the stored loadings.
+
+    ``drop_zero_variance`` is Seurat's ``PrepDR5`` for ``RunPCA``, ``RunSPCA``
+    and ``RunICA``: a requested feature with no variance across the cells is
+    dropped with a warning, and none left with any variance is an error.
     """
     from ._sparse import as_dense
 
     mat, names = _layer_matrix_and_features(assay_obj, layer, needed_by)
     idx, kept = _select_features(names, features, layer, stacklevel=4)
-    return as_dense(mat[idx, :]).astype(float), kept
+    data = as_dense(mat[idx, :]).astype(float)
+    if drop_zero_variance:
+        var = data.var(axis=1, ddof=1) if data.shape[1] > 1 else np.zeros(len(kept))
+        has_var = var > 0
+        if not has_var.any():
+            raise ValueError(
+                f"{needed_by}: None of the requested features have any variance")
+        if not has_var.all():
+            dropped = [f for f, v in zip(kept, has_var) if not v]
+            shown = ", ".join(dropped[:_MAX_NAMED_FEATURES])
+            if len(dropped) > _MAX_NAMED_FEATURES:
+                shown += f", ... ({len(dropped) - _MAX_NAMED_FEATURES} more)"
+            warnings.warn(
+                f"The following {len(dropped)} features requested have zero "
+                f"variance; running reduction without them: {shown}",
+                RuntimeWarning, stacklevel=3)
+            data = data[has_var]
+            kept = [f for f, v in zip(kept, has_var) if v]
+    return data, kept
 
 
 def _get_scaled_data(assay_obj, features: list[str], layer: str,
