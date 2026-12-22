@@ -512,8 +512,10 @@ def find_markers(
                       'negbinom'), 'mast' (MAST two-part hurdle LRT on
                       log-normalized data, with MAST's default priors; the one
                       on the variances is estimated from all genes that pass
-                      the filters, so those move every p-value), 'deseq2' (DESeq2 as Seurat runs it:
-                      size factors, local dispersion trend and Wald test on
+                      the filters, so those move every p-value. On an SCT
+                      assay it is not comparable gene by gene with Seurat's,
+                      see Notes), 'deseq2' (DESeq2 as Seurat runs it: size
+                      factors, local dispersion trend and Wald test on
                       counts, every cell a replicate unless ``sample_col``
                       aggregates them; needs ``pip install truecell[deseq2]``),
                       or 'roc' (AUC classifier power).
@@ -575,6 +577,13 @@ def find_markers(
     which keeps the frame's gene set identical across every ``test_use`` and
     keeps ``p_val`` a p-value. The ``min_pct`` pre-filter already removes most
     such genes before either rule could fire.
+
+    **Divergence, 'mast' on an SCT assay.** A quarter of the genes tested there have one
+    repeated value, log(2), in every cell that has them. MAST lets rounding decide whether
+    such a gene shapes the variance prior that all genes share; here it never does. A gene
+    with hardly any spread can then have a far smaller p-value in Seurat (up to 58
+    decades on PBMC 3k), and a few genes change significance. Log-normalised data is not
+    affected.
 
     **Divergence, a tested layer without every gene.** ``scale.data`` usually
     holds only the variable features. Genes that pass the filters (computed
@@ -800,8 +809,7 @@ def find_markers(
         # Every gene that passed the filters at once: they share a variance prior.
         from ._mast import hurdle_pvalues
 
-        group = np.concatenate([np.ones(n1), np.zeros(n2)])
-        p_vals = hurdle_pvalues(np.hstack([mat1, mat2]), group, latent)
+        p_vals = hurdle_pvalues(mat1, mat2, latent)
     elif test_use in ("negbinom", "poisson"):
         # Seurat's two GLMDETest families. Both run on counts, which is the
         # tested layer for them (`_COUNT_TESTS`), so `mat1`/`mat2` are counts.
