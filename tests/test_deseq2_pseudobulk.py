@@ -95,7 +95,7 @@ def test_deseq2_warns_on_too_few_replicates(pseudobulk_obj):
 
 def test_find_all_markers_keeps_the_sample_level_column(pseudobulk_obj):
     """#426: per cluster, before `return_thresh`, and in a table with no rows too."""
-    ask = dict(test_use="deseq2", sample_col="donor", min_pct=0.0)
+    ask = {"test_use": "deseq2", "sample_col": "donor", "min_pct": 0.0}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         table = find_all_markers(pseudobulk_obj, **ask)
@@ -112,7 +112,7 @@ def test_find_all_markers_keeps_the_sample_level_column(pseudobulk_obj):
 @pytest.mark.parametrize("test_use", ["wilcox", "t", "bimod", "roc", "deseq2"])
 def test_a_test_that_ignores_latent_vars_says_so(pseudobulk_obj, test_use):
     """#426: Seurat warns that 'latent.vars' is only used for four tests."""
-    ask = dict(test_use=test_use, min_pct=0.0)
+    ask = {"test_use": test_use, "min_pct": 0.0}
     if test_use == "deseq2":
         ask["sample_col"] = "donor"
     with warnings.catch_warnings():
@@ -156,9 +156,9 @@ def test_benjamini_hochberg_finds_more_of_the_real_changes():
         normalize_data(obj)
         res = find_markers(obj, "A", "B", test_use="deseq2", sample_col="donor")
         real = np.array([int(g[1:]) < changed for g in res.index])
-        for column in found:
+        for column, shares in found.items():
             called = (res[column] < 0.05).to_numpy()
-            found[column].append((called & real).sum() / changed)
+            shares.append((called & real).sum() / changed)
             false[column].append((called & ~real).sum() / max(called.sum(), 1))
     assert np.mean(found["p_val_adj"]) == pytest.approx(0.37, abs=0.03)
     assert np.mean(found["p_val_adj_bh"]) == pytest.approx(0.65, abs=0.03)
