@@ -9,8 +9,10 @@
 #                      sp.csc_matrix(_counts()))"
 #   Rscript tests/data/make_sct_corrected_reference.R "$TMPDIR/ref_counts.mtx" \
 #     tests/data/sct_corrected_r_reference.json
-# Seurat 6.0.1, SeuratObject 5.4.0, sctransform 0.4.3, R 4.6.1; glmGamPoi not installed.
+# glmGamPoi was not installed.
 suppressPackageStartupMessages({library(Seurat); library(Matrix); library(jsonlite)})
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 m <- as(readMM(args[1]), "CsparseMatrix")
 dimnames(m) <- list(paste0("g", seq_len(nrow(m)) - 1L), paste0("c", seq_len(ncol(m)) - 1L))
@@ -21,6 +23,6 @@ half <- ncol(m) / 2
 merged <- merge(fit(m[, 1:half]), fit(m[, (half + 1):ncol(m)]))
 merged <- suppressWarnings(PrepSCTFindMarkers(merged, verbose = FALSE))
 stopifnot(identical(colnames(merged), colnames(m)), identical(rownames(merged[["SCT"]]), rownames(m)))
-write_json(list(seurat = as.character(packageVersion("Seurat")),
+write_json(list(versions = r_versions(),
                 corrected = corrected(fit(m)), prep = corrected(merged)),
            args[2], auto_unbox = TRUE, digits = NA)

@@ -34,6 +34,8 @@ HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_mixscape")
 DATA <- Sys.getenv("MIXSCAPE_DATA", path.expand("~/.truecell_data/thp1_eccite"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 
 RNA_TSV  <- file.path(DATA, "GSM4633614_ECCITE_cDNA_counts.tsv.gz")
 META_TSV <- file.path(DATA, "GSE153056_ECCITE_metadata.tsv.gz")
@@ -146,4 +148,5 @@ try({
          width = 7, height = 5, dpi = 150)
 }, silent = FALSE)
 
+write_r_versions(FIG, c("irlba", "RANN", "mixtools"))
 cat("\nDONE — wrote r_calls.csv + figures to", FIG, "\n")

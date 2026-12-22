@@ -1,0 +1,176 @@
+{
+  "versions": {
+    "R": "4.6.1",
+    "Seurat": "6.0.1",
+    "SeuratObject": "5.4.0",
+    "sctransform": "0.4.3"
+  },
+  "data_frames": {
+    "named": {
+      "cells": ["S1_a", "S1_b", "S2_a", "S2_b"],
+      "genes": ["g1", "g2", "g3"],
+      "orig": ["S1", "S1", "S2", "S2"],
+      "idents": ["S1", "S1", "S2", "S2"],
+      "levels": ["S1", "S2"],
+      "project": "SeuratProject"
+    },
+    "barcodes": {
+      "cells": ["AAAC", "AAAG", "AAAT", "AACC"],
+      "genes": ["g1", "g2", "g3"],
+      "orig": ["p", "p", "p", "p"],
+      "idents": ["p", "p", "p", "p"],
+      "levels": ["p"],
+      "project": "p"
+    },
+    "filtered": {
+      "cells": ["S1_a", "S1_b", "S2_a", "S2_b"],
+      "genes": ["g1", "g3"],
+      "orig": ["S1", "S1", "S2", "S2"],
+      "idents": ["S1", "S1", "S2", "S2"],
+      "levels": ["S1", "S2"],
+      "project": "SeuratProject"
+    }
+  },
+  "loaders": {
+    "cosmx": {
+      "cells": ["1_1", "2_1", "1_2", "2_2", "12_2", "1_3", "2_3", "3_3"],
+      "genes": ["CD3D", "MS4A1", "LYZ", "HLA-DRA", "NegPrb1", "NegPrb2"],
+      "orig": ["1", "2", "1", "2", "12", "1", "2", "3"],
+      "idents": ["1", "2", "1", "2", "12", "1", "2", "3"],
+      "levels": ["1", "12", "2", "3"],
+      "project": "SeuratProject"
+    },
+    "merscope": {
+      "cells": ["3141592653589", "2718281828459", "1618033988749", "1414213562373", "1732050807568", "2236067977499", "2645751311064"],
+      "genes": ["Gad1", "Sst", "Slc17a7", "Pvalb-2", "blank-3", "BlankLike"],
+      "orig": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+      "idents": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+      "levels": ["SeuratProject"],
+      "project": "SeuratProject"
+    },
+    "xenium_csv": {
+      "cells": ["1", "2", "3", "4", "5", "6"],
+      "genes": ["Acta2", "Slc17a7", "Gad1", "Sell-v2"],
+      "orig": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+      "idents": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+      "levels": ["SeuratProject"],
+      "project": "SeuratProject"
+    },
+    "xenium_parquet": {
+      "cells": ["aaabinlp-1", "aaacaemi-1", "aaadbhjo-1", "aaagnpkm-1", "aaahmhhj-1", "aaaiccfk-1"],
+      "genes": ["Acta2", "Slc17a7", "Gad1", "Sell-v2"],
+      "orig": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+      "idents": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+      "levels": ["SeuratProject"],
+      "project": "SeuratProject"
+    },
+    "visium": {
+      "cells": ["AAAC0001-1", "AAAC0002-1", "AAAC0003-1", "AAAC0004-1", "AAAC0006-1", "AAAC0007-1", "AAAC0008-1", "AAAC0009-1", "AAAC0010-1", "AAAC0012-1", "AAAC0013-1", "AAAC0014-1", "AAAC0015-1", "AAAC0016-1", "AAAC0018-1", "AAAC0019-1", "AAAC0020-1", "AAAC0021-1", "AAAC0022-1", "AAAC0024-1", "AAAC0025-1", "AAAC0026-1", "AAAC0027-1", "AAAC0028-1"],
+      "genes": ["Gene0", "Gene1", "Gene2", "Gene3", "Gene4", "Gene5", "Gene6", "Gene7", "Gene8", "Gene9", "Gene10", "Gene3.1"],
+      "orig": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+      "idents": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+      "levels": ["SeuratProject"],
+      "project": "SeuratProject"
+    }
+  },
+  "pseudobulk": [
+    {
+      "fn": "AverageExpression",
+      "group_by": ["celltype", "donor"],
+      "cells": ["B_d1", "B_d2", "T_d1", "T_d2"],
+      "genes": ["g1", "g2", "g3", "g4", "g5"],
+      "orig": ["B_d1", "B_d2", "T_d1", "T_d2"],
+      "idents": ["B_d1", "B_d2", "T_d1", "T_d2"],
+      "levels": ["B_d1", "B_d2", "T_d1", "T_d2"],
+      "project": "Average",
+      "celltype": ["B", "B", "T", "T"],
+      "donor": ["d1", "d2", "d1", "d2"]
+    },
+    {
+      "fn": "AggregateExpression",
+      "group_by": ["celltype", "donor"],
+      "cells": ["B_d1", "B_d2", "T_d1", "T_d2"],
+      "genes": ["g1", "g2", "g3", "g4", "g5"],
+      "orig": ["B_d1", "B_d2", "T_d1", "T_d2"],
+      "idents": ["B_d1", "B_d2", "T_d1", "T_d2"],
+      "levels": ["B_d1", "B_d2", "T_d1", "T_d2"],
+      "project": "Aggregate",
+      "celltype": ["B", "B", "T", "T"],
+      "donor": ["d1", "d2", "d1", "d2"]
+    },
+    {
+      "fn": "AverageExpression",
+      "group_by": ["donor", "ident"],
+      "cells": ["d1_x", "d1_y", "d2_x", "d2_y"],
+      "genes": ["g1", "g2", "g3", "g4", "g5"],
+      "orig": ["x", "y", "x", "y"],
+      "idents": ["d1_x", "d1_y", "d2_x", "d2_y"],
+      "levels": ["d1_x", "d1_y", "d2_x", "d2_y"],
+      "project": "Average",
+      "donor": ["d1", "d1", "d2", "d2"]
+    },
+    {
+      "fn": "AggregateExpression",
+      "group_by": ["donor", "ident"],
+      "cells": ["d1_x", "d1_y", "d2_x", "d2_y"],
+      "genes": ["g1", "g2", "g3", "g4", "g5"],
+      "orig": ["x", "y", "x", "y"],
+      "idents": ["d1_x", "d1_y", "d2_x", "d2_y"],
+      "levels": ["d1_x", "d1_y", "d2_x", "d2_y"],
+      "project": "Aggregate",
+      "donor": ["d1", "d1", "d2", "d2"]
+    },
+    {
+      "fn": "AverageExpression",
+      "group_by": ["celltype"],
+      "cells": ["B", "T"],
+      "genes": ["g1", "g2", "g3", "g4", "g5"],
+      "orig": ["B", "T"],
+      "idents": ["B", "T"],
+      "levels": ["B", "T"],
+      "project": "Average",
+      "celltype": ["B", "T"]
+    },
+    {
+      "fn": "AggregateExpression",
+      "group_by": ["celltype"],
+      "cells": ["B", "T"],
+      "genes": ["g1", "g2", "g3", "g4", "g5"],
+      "orig": ["B", "T"],
+      "idents": ["B", "T"],
+      "levels": ["B", "T"],
+      "project": "Aggregate",
+      "celltype": ["B", "T"]
+    },
+    {
+      "fn": "AverageExpression",
+      "group_by": ["ident"],
+      "cells": ["x", "y"],
+      "genes": ["g1", "g2", "g3", "g4", "g5"],
+      "orig": ["x", "y"],
+      "idents": ["x", "y"],
+      "levels": ["x", "y"],
+      "project": "Average"
+    },
+    {
+      "fn": "AggregateExpression",
+      "group_by": ["ident"],
+      "cells": ["x", "y"],
+      "genes": ["g1", "g2", "g3", "g4", "g5"],
+      "orig": ["x", "y"],
+      "idents": ["x", "y"],
+      "levels": ["x", "y"],
+      "project": "Aggregate"
+    }
+  ],
+  "average_without_data": {
+    "cells": ["Cell_1", "Cell_2", "Cell_3", "Cell_4"],
+    "genes": ["Feature1", "Feature2", "Feature3", "Feature4", "Feature5"],
+    "orig": ["Cell_1", "Cell_2", "Cell_3", "Cell_4"],
+    "idents": ["Cell_1", "Cell_2", "Cell_3", "Cell_4"],
+    "levels": ["Cell_1", "Cell_2", "Cell_3", "Cell_4"],
+    "project": "Average",
+    "celltype": ["Cell", "Cell", "Cell", "Cell"],
+    "donor": ["1", "2", "3", "4"]
+  }
+}

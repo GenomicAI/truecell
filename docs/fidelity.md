@@ -23,8 +23,11 @@ python tutorials/pbmc3k_de_tutorial.py --report   # compares; exits non-zero if 
 **Order matters, and the tools now enforce it.** Python runs first because it
 writes the handoff the R script reads. The references were taken on
 **Seurat 5.5.1** and every tutorial was re-run on **Seurat 6.0.1** in December 2026;
-[what moved](#what-moved-between-seurat-551-and-601) is below. The comparisons run
-against whatever Seurat is installed, and `tests/test_default_parity.py` pins 6.0.1.
+[what moved](#what-moved-between-seurat-551-and-601) is below. Each R script records the
+versions of R, Seurat, SeuratObject and sctransform it ran on in `r_versions.json`. The
+comparison prints the Seurat it read, and stops when that is neither 5.5.1 nor 6.0.1, or
+when there is no record. The references under `tests/data` carry the same versions, all
+6.0.1, and `renv.lock` lists the R packages behind them.
 
 ### Seurat's own fixes, checked one at a time
 
@@ -70,7 +73,7 @@ p-values differed by up to 6.4e-5 relative in 560 genes, none crossing 0.05.)
 | Row order of the `t` and `bimod` tables | Order only (147 and 1,026 rows); values as above | Probably near-ties: the rows that moved have p-values that agree across versions only to about 1e-12 (not isolated). |
 | CCA anchors (ifnb) | 2,860 → 2,859 (2,856 shared); mean score 0.52562 → 0.52521 | 5.6.0 rewrote the anchor-scoring code (the runs used one thread, so it is not threading) |
 | RPCA anchor scores | Same 654 anchors; mean score 0.57151 → 0.57155 | Same |
-| R's clusters on ifnb | ARI between the two Seurat versions 0.97–0.99 | Probably the new nearest-neighbour backend (not isolated). The truecell-against-R table moves in the third or fourth digit (CCA partition ARI 0.9128 on 5.5.1, 0.9065 on 6.0.1). |
+| R's clusters on ifnb | ARI between the two Seurat versions 0.97–0.99 | Probably the new nearest-neighbour backend (not isolated). The truecell-against-R table moves in the third or fourth digit (CCA partition ARI 0.9145 on 5.5.1, 0.9088 on 6.0.1). |
 | R's t-SNE layout | Different layout; the two versions share 0.911 of each cell's 30 nearest neighbours | Probably the flipped PCA signs it starts from (not isolated). Comparison is by shared neighbours, so nothing fails. |
 | `MixscapeLDA` guide assignment (THP-1) | 2 of 20,729 cells assigned differently | Not isolated. truecell matches 6.0.1 on every cell. |
 | Reference-mapping scores (panc8) | 2,654 anchors on both versions (counts compared, not the pairs), no label changed, largest score move 0.004; `MapQuery`'s `ref.pca` moved by up to 0.08 (2 of 2,394 cells get a different 30-neighbour set) | Anchor scoring |
@@ -118,7 +121,7 @@ found in the same area:
 |---|---|
 | [Anchor internals](tutorials/anchors_vignette.md) | **18** — CCA standardizing instead of L2-normalizing, randomized SVD drifting reciprocal-PCA's trailing PCs, `integrate_layers` silently running v4's algorithm behind the v5 name, a symmetrized KNN graph, a missing SNN diagonal; and **1 found by a review** (#174): `find_integration_anchors` used only the anchor features every object had already scaled, where Seurat scales them all |
 | [The object model](tutorials/objects_vignette.md) | **11** — a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log |
-| [Batch integration](tutorials/integration_vignette.md) | **8** — a crash on unequal batch sizes, and a 4× under-integration: RPCA's batch mixing 0.222 → 0.867 → 0.991, on truecell's clusters before `find_clusters` ran Seurat's optimiser (0.914 now; Seurat 0.916–0.917) |
+| [Batch integration](tutorials/integration_vignette.md) | **8** — a crash on unequal batch sizes, and a 4× under-integration: RPCA's batch mixing 0.222 → 0.867 → 0.991, on truecell's clusters before `find_clusters` ran Seurat's optimiser (0.915 now; Seurat 0.916–0.917) |
 | [Out of core](tutorials/lazy_vignette.md) | **7** — five functions that densified the whole store, so going on disk *raised* peak memory 4.6× |
 | [Spatial statistics](tutorials/svf_vignette.md) | **3** — Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons |
 | [Dim-reduction extras](tutorials/dimreduc_vignette.md) | **3** — a too-tight JackStraw null, the wrong aggregation test, and a null refit with a different PCA estimator |
@@ -150,6 +153,26 @@ partitions agree at ARI 0.957, nine clusters on both sides. Where edge weights t
 exactly, Seurat's own partition depends on the processor: built for arm64, its C++
 fuses a multiply-add that flips near-tied moves. truecell follows the x86_64 build,
 as it does for `clara`.
+
+**CCA on small batches can differ when a batch lacks a gene.** A gene that a batch
+does not express has one constant value there in the joint `scale.data`. Seurat leaves
+the gene out if its computed variance is exactly 0, which hangs on the value's last
+digits, and those depend on the processor Seurat was built for. truecell keeps every
+such gene, so its result is the same on every machine. With
+`integrate_layers(method="cca")` on a planted case, one gene absent from a batch of 75
+cells moved that batch, and most of a batch combined with it, by up to 0.4. ifnb is not
+affected ([#361](https://github.com/GenomicAI/truecell/issues/361)).
+
+**`run_umap(graph=)` optimises the layout; Seurat's `RunUMAP.Graph` does
+not.** It passes `n.epochs %||% 0` to umap-learn. In the installed umap-learn
+0.5.12, 0 epochs means no optimisation, so Seurat's layout is the spectral
+start, rescaled to a 10 × 10 box. truecell optimises for 200 epochs unless given
+`n_epochs`; `run_umap(graph=..., n_epochs=0)` gives Seurat's layout, the same
+call to umap-learn's `simplicial_set_embedding` as Seurat's, then centred as
+Seurat centres it (#274). Seurat 6.0.1's own call does not run on umap-learn
+0.5.12, which does not accept its `approx_pow`, so that comparison is with
+Seurat's arguments made from Python; R's `RunUMAP(nn.name = "weighted.nn")`, the
+WNN vignette's path, goes through `uwot` instead.
 
 **Variable-feature selection breaks exact ties the way the BLAS does.** vst's
 loess is R's own interpolating fit, so standardized variances agree with
@@ -186,14 +209,14 @@ the transfer bundle, 1.4e-8. With `nCount_RNA` and `percent.mt` as covariates,
 What is left is rounding. At large theta its score is a small difference of large
 terms, which magnifies last-bit differences in the digamma values, in the fitted
 means (about 4e-14 apart, from another QR solver) and in the order of the
-arithmetic; with covariates, rounding can also decide whether the fit alternates
-once more. Genes Seurat skips (fewer than 3 expressing cells in both groups, no
+arithmetic; with covariates, rounding can also make the fit stop a few rounds
+earlier or later than R's. Genes Seurat skips (fewer than 3 expressing cells in both groups, no
 variance, or a fit that stops with an error) get `p_val = 1` rather than no row.
 
 A covariate that depends on earlier columns, such as a constant one or a batch equal
 to the group, is left out in both tools. On genes with no counts in one group R's
-check can miss a repeated column, and Seurat's p-value is then exactly 1 or 0, or the
-gene is dropped; truecell gives the p-value of the model without that column.
+check can miss a repeated column, and Seurat's p-value is then 0, or 1 to 12 digits, or
+the gene is dropped; truecell gives the p-value of the model without that column.
 
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,
@@ -244,7 +267,9 @@ PBMC 3k, PBMC 8k and object-model verify scripts build their graphs with
 `nn.method = "rann"`, and the anchor and reference-mapping ones find their anchors
 with it. The CITE-seq, integration, SCTransform, Xenium and sketch ones do not, so
 their R neighbour graphs are approximate (the sketch script switches only
-`ProjectData`'s neighbour search to `rann`). Skipping it once cost one script a
+`ProjectData`'s neighbour search to `rann`; the integration script makes all of them
+exact with `IFNB_EXACT_NN=1`, and its CCA and RPCA clusters are then truecell's on
+Seurat 6.0.1). Skipping it once cost one script a
 false negative of 182 SNN edges. One step cannot be switched: `TransferData` calls
 `FindWeights` without passing `nn.method`, so Seurat 6.0.1 always finds each
 query cell's nearest anchors with annoy. That is the most likely reason 1 of the
@@ -358,5 +383,6 @@ python tutorials/pbmc3k_de_tutorial.py --report
 ```
 
 Every vignette's header names the datasets it needs and the R packages beyond
-Seurat. Data downloads on first run to `~/.truecell_data/`; the full set is about
+Seurat, and `renv.lock` has the versions the references were made with. That file is
+written from an installed library, and `renv::restore()` has not been tried on it. Data downloads on first run to `~/.truecell_data/`; the full set is about
 770 MB.

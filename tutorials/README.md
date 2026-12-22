@@ -58,9 +58,9 @@ truecell's side was run again at d68daee, after the fixes for #302–#311, again
 | 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | Advanced |
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` | Mixscape calls **100 %** per cell; LDA 99.99 % (2 cells, where Seurat 5.5.1 and 6.0.1 themselves differ); KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Mixscape calls **100 %** per cell; LDA **100 %**; KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Advanced |
 | 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch, and now that `find_clusters` runs Seurat's own optimiser RPCA's clusters include that split | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.990, CCA **0.992** / 0.991, RPCA **0.914** / 0.917; cluster ARI with Seurat 0.9755 · 0.9128 · 0.9457 (Harmony · CCA · RPCA) | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.991, CCA **0.992** / 0.991, RPCA **0.914** / 0.916; cluster ARI with Seurat 0.9744 · 0.9065 · 0.9486 (Harmony · CCA · RPCA) | Advanced |
-| 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap`, with exact neighbours | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within 8e-2, 2,392 of 2,394 cells placed from the same 30 reference cells (the gap is Seurat 5.5.1 against 6.0.1) | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within **7e-8**, **2,394 of 2,394** cells placed from the same 30 reference cells | Advanced |
+| 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap`, with exact neighbours | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within 8e-2, 2,392 of 2,394 cells placed from the same 30 reference cells (the gap is Seurat 5.5.1 against 6.0.1) | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within **1.1e-7**, **2,394 of 2,394** cells placed from the same 30 reference cells | Advanced |
 | 10 | [Cell-cycle & Module Scoring](cellcycle_vignette.md) | 20,729 cells · THP-1 · GSE153056 (Papalexi 2021) | Gene-program scoring (`AddModuleScore` ↔ `add_module_score`) · cell-cycle phase (`CellCycleScoring` ↔ `cell_cycle_scoring`) · S/G2M scores + discrete phase | `Phase` **95.98 %** per-cell concordant; S / G2M / IFN scores Pearson 0.9973 / 0.9990 / 0.9995 | `Phase` **95.98 %** per-cell concordant; S / G2M / IFN scores Pearson 0.9973 / 0.9990 / 0.9995 | Advanced |
-| 11 | [Dimensional-Reduction Extras](dimreduc_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | PC significance (`JackStraw`/`ScoreJackStraw` ↔ `jack_straw`/`score_jackstraw`) · `RunICA` ↔ `run_ica` · `RunTSNE` ↔ `run_tsne` — **caught three JackStraw bugs, all fixed** (a too-tight null, the wrong aggregation test, and a null refit with a different PCA estimator) | JackStraw keeps truecell **13** · Seurat **14** PCs, inside the seed band \|Δ\| ≤ 5; ICA matched \|r\| **0.9997**; t-SNE 30-NN shared 0.890 | JackStraw keeps truecell **13** · Seurat **14** PCs, inside the seed band \|Δ\| ≤ 5; ICA matched \|r\| **0.9997**; t-SNE 30-NN shared 0.886 | Advanced |
+| 11 | [Dimensional-Reduction Extras](dimreduc_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | PC significance (`JackStraw`/`ScoreJackStraw` ↔ `jack_straw`/`score_jackstraw`) · `RunICA` ↔ `run_ica` · `RunTSNE` ↔ `run_tsne` — **caught three JackStraw bugs, all fixed** (a too-tight null, the wrong aggregation test, and a null refit with a different PCA estimator) | JackStraw keeps truecell **13** · Seurat **14** PCs, inside the seed band \|Δ\| ≤ 5; ICA matched \|r\| **1.0000**; t-SNE 30-NN shared 0.890 | JackStraw keeps truecell **13** · Seurat **14** PCs, inside the seed band \|Δ\| ≤ 5; ICA matched \|r\| **1.0000**; t-SNE 30-NN shared 0.886 | Advanced |
 | 12 | [Leverage-Score Sketching](sketch_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Scaling to atlas size (`LeverageScore` ↔ `leverage_score` · `SketchData` ↔ `sketch_data` · `ProjectData` ↔ `project_data`) · both of Seurat's regimes · uniform-sampling control · on-disk `LazyMatrix` — **caught two bugs, both fixed** (full-rank leverage + anchor-based label transfer); a review later found a third, `project_data` scaling with the full data's own means and SDs, also fixed (#205) | exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; `project_data` **100 %** on R's sketch (93.7 % with each tool's own) | exact-regime Spearman **1.000000**; leverage tracks rarity at **−0.918** in both tools; `project_data` **100 %** on R's sketch (94.4 % with each tool's own) | Advanced |
 | 13 | [The Object Model Itself](objects_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | The **container**, not an algorithm: `Cells`/`Features` · the v5 layered assay (`Layers`/`LayerData`/`split`/`JoinLayers`) · `Key` · `Embeddings`/`Loadings`/`Stdev` · `Graphs` · `FetchData` · `Idents`/`WhichCells`/`RenameIdents`/`subset` · `Command` — **caught eleven bugs, all fixed** (a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log) | **91 of 91 anchors match** (the two neighbour-graph anchors closed by PR #55); `RNA_snn` 198,616 edges on both | **91 of 91 anchors match**; `RNA_snn` 198,616 edges on both | Advanced |
 | 14 | [Spatial Statistics & the Spatial Container](svf_vignette.md) | 36,602 cells · 248 genes · 10x Xenium mouse brain | The spatial **container** and the one spatial **statistic** never checked against R: `LoadXenium` ↔ `load_xenium` · `CreateFOV`/`CreateCentroids`/`CreateSegmentation` ↔ `create_fov`/`create_centroids`/`create_segmentation` · `GetTissueCoordinates` · `Radius` · `FindSpatiallyVariableFeatures` ↔ `find_spatially_variable_features`, on a slide R cannot hold in memory — **caught three bugs, all fixed** (Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons) | **39 of 39 anchors match exactly**; Moran's I to **1.6e-14**; 10 / 10 of Seurat's top genes | **39 of 39 anchors match exactly**; Moran's I to **1.6e-14**; 10 / 10 of Seurat's top genes | Advanced |
@@ -173,7 +173,8 @@ Seurat output, shows #165 is what moved its side of row 3 and of row 8's CCA and
 RPCA. On the Mac today (21 Dec 2026) PBMC 3k and CITE-seq read the same on
 Seurat 5.5.1 and 6.0.1: PBMC 3k reads ARI 0.957, labels 98.33 %, and truecell 3,440 marker rows against Seurat's
 3,470; CITE-seq reads 16 v 16 RNA clusters and labels 99.58 %. Integration reads
-0.9775 · 0.9755 · 0.9128 · 0.9457 on Seurat 5.5.1 and 0.9794 · 0.9744 · 0.9065 · 0.9486 on 6.0.1.
+0.9775 · 0.9755 · 0.9145 · 0.9419 on Seurat 5.5.1 and 0.9794 · 0.9744 · 0.9088 · 0.9484 on 6.0.1
+(CCA and RPCA with the anchor order of #230, 22 Dec 2026).
 
 truecell moved as well in four places, each a step that turns rounding into a
 different choice:
@@ -468,6 +469,11 @@ Rscript tutorials/xenium_spatial_verify.R      # R reference figures + r_referen
 python tutorials/compare_xenium_anchors.py     # prints the R-vs-Python parity table
 ```
 
+`figures_spatial/` is the one folder whose R numbers are in the repository. Its version
+record, `r_versions.json`, was added after `r_reference.json`, and a run on Seurat 6.0.1
+on 22 December 2026 reproduced both files byte for byte. Seurat 5.5.1 writes the same
+`r_reference.json`, so the record's checksum cannot tell which of the two wrote it.
+
 **What you'll learn:**
 - `load_xenium` — build an object with expression **and** centroids, keeping only
   `Gene Expression` features (like `LoadXenium`)
@@ -506,6 +512,7 @@ the other tutorials. The niches agree with an adjusted Rand index of 0.9991.
 | Cells with identical niche counts · adjusted Rand index of the 6 niches (22 Dec 2026, #207) | 36,406 of 36,419 · 0.9991 | 36,406 of 36,419 · 0.9991 |
 
 Seurat 5.5.1 and 6.0.1 write a byte-identical `r_reference.json`, so these figures hold for both.
+The committed file's record, `r_versions.json`, names 6.0.1.
 
 ---
 
@@ -670,16 +677,16 @@ python  tutorials/generate_integration_plots.py   # Truecell figures → figures
 **Accuracy vs R** (partition-based, 13,999 cells; `mix` = batch-mixing entropy;
 cells are truecell / Seurat):
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #230, 22 Dec 2026).**
 
 | method · metric | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
 | Harmony: mix | **0.9908 / 0.9904** | **0.9908 / 0.9910** |
 | Harmony: ARI→celltype | 0.9361 / 0.9325 | 0.9361 / 0.9309 |
 | CCA: mix | **0.9916 / 0.9907** | **0.9916 / 0.9912** |
-| CCA: ARI→celltype | 0.9218 / 0.8662 | 0.9218 / 0.8630 |
-| RPCA: mix | 0.9144 / 0.9173 | 0.9144 / 0.9162 |
-| RPCA: ARI→celltype | 0.7283 / 0.7288 | 0.7283 / 0.7302 |
+| CCA: ARI→celltype | 0.9220 / 0.8662 | 0.9220 / 0.8630 |
+| RPCA: mix | 0.9152 / 0.9173 | 0.9152 / 0.9162 |
+| RPCA: ARI→celltype | 0.7369 / 0.7288 | 0.7369 / 0.7302 |
 
 All three reproduce Seurat's batch mixing closely (within 0.003), and Harmony
 and RPCA its cell-type recovery too — the real-data confirmation of
@@ -752,7 +759,7 @@ python  tutorials/generate_refmap_plots.py             # Truecell figures → fi
 | Same `predicted.id` per cell (truecell vs Seurat) | **99.96 %** (1 cell differs) | **99.96 %** (1 cell differs) |
 | truecell accuracy vs ground-truth `celltype` | **98.71 %** | **98.71 %** |
 | Seurat accuracy vs ground-truth `celltype` | **98.75 %** | **98.75 %** |
-| `ref.pca` (`MapQuery`'s corrected projection), largest difference | 8e-2 | **7e-8** |
+| `ref.pca` (`MapQuery`'s corrected projection), largest difference | 8e-2 | **1.1e-7** |
 | Same 30 reference cells each query cell is placed from (`ProjectUMAP`) | 2,392 of 2,394 | **2,394 of 2,394** |
 
 Seurat 5.5.1's own `ref.pca` differs from 6.0.1's by 8e-2, and the two versions
@@ -777,7 +784,7 @@ fixed and tested against stored Seurat results. So is the UMAP placement
 ([#173](https://github.com/GenomicAI/truecell/issues/173)), which projected the
 query's own scaled data and skipped `MapQuery`'s correction across the anchors.
 With exact neighbours on the R side, truecell's `ref.pca` matches Seurat 6.0.1's
-`MapQuery` to 7e-8 on panc8 (values reach 84), every query cell is placed from
+`MapQuery` to 1.1e-7 on panc8 (values reach 84), every query cell is placed from
 the same 30 reference cells as in Seurat 6.0.1's `ProjectUMAP`, and the same
 reference cell type surrounds 99.7 % of the query cells in the two tools'
 reference UMAPs (99.6 % against 5.5.1). `panc8_reference_mapping_verify.R` writes Seurat's side, and the
@@ -1497,7 +1504,8 @@ run_harmony(pbmc, group_by="batch")             # stores reductions["harmony"]
 run_umap(pbmc, reduction="harmony", dims=range(30))
 
 # --- CCA/RPCA anchors: a list of per-batch objects → a corrected assay -------
-anchors = find_integration_anchors([ref, query], reduction="cca")   # or "rpca"
+# reduction="rpca" also works; it reads each object's own run_pca() result
+anchors = find_integration_anchors([ref, query], reduction="cca")
 merged = integrate_data(anchors)                # active assay is now "integrated"
 scale_data(merged)
 run_pca(merged)                                 # clusters by cell type, not batch
@@ -1508,8 +1516,10 @@ integrate_layers(pbmc, method="cca", group_by="batch", new_reduction="integrated
 run_umap(pbmc, reduction="integrated", dims=range(30))
 ```
 
-**`find_integration_anchors`** is *reference-based*: `objects[reference]` (index
-0 by default) is the anchor every other dataset is corrected onto. **CCA** shines
+**`find_integration_anchors`** links every pair of datasets, and `integrate_data`
+combines them in Seurat's order: the closest pair first, the smaller corrected onto
+the larger. With `reference=` every other dataset is anchored to that one and
+corrected onto it, which is faster with many datasets. **CCA** shines
 when the datasets share structure but differ globally (cross-species, cross-
 technology); **RPCA** is stricter and faster, a better fit when the batches are
 already similar or very large. Both return the same `IntegrationAnchors`, which
@@ -1519,7 +1529,8 @@ objects that each scaled their own variable features go in as they are.
 
 > The correction is applied to the log-normalised `data` of the shared anchor
 > features and stored as an `"integrated"` assay — so `scale_data` + `run_pca`
-> on it is the natural next step. The reference dataset is left untouched.
+> on it is the natural next step. The dataset the others are corrected onto is left
+> untouched.
 
 ### Reference mapping — annotating a query from an atlas
 

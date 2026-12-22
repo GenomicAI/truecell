@@ -9,8 +9,9 @@ to 1e8-fold away on the transfer bundle's rare genes (G082: 0.186 against R's
 other rules and was up to 1.5 % away (G007).
 
 What remains is rounding. At large theta the score that theta's Newton steps divide
-is a small difference of large terms, so last-bit differences show: theta above 1000
-agrees with R's to 2e-6, and the p-values, which hardly depend on it, far better.
+is a small difference of large terms, so last-bit differences show: on PBMC 3k
+theta above 1000 agrees with R's to 2e-6, and the p-values, which hardly depend on
+it, far better.
 
 R values, as hex floats where they are exact, were produced with R 4.6.1, Seurat
 6.0.1 and MASS 7.3-65:

@@ -42,7 +42,7 @@ obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
 obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object
 obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; union of genes, assays, images (Seurat's merge)
-obj.rename_cells(new_names)          -> Truecell   # RenameCells(); NEW object, unique names
+obj.rename_cells(new_names=None, add_cell_id=None) -> Truecell   # RenameCells(); NEW object, unique names; a list, {old: new}, or a prefix
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
 obj.set_ident(cells, ident)          -> None
 obj.rename_idents(mapping)           -> Truecell           # RenameIdents()
@@ -78,25 +78,40 @@ this assay"), as Seurat 6.0.1's `FetchData` stops.
 ```python
 a = obj.get_assay()                  # active assay
 a.layers_list(pattern=None)          -> list[str]        # Layers()
-a.layer_data(layer=None, cells=None, features=None)      # LayerData()
+a.layer_data(layer=None, cells=None, features=None)      # LayerData(); None reads `data`
 a.set_layer_data(layer, value, cell_names=None, feature_names=None) -> None
 a.cells(layer=None) / a.features(layer=None)
 a.variable_features                  # property
 a.default_layer                      # property
 a.key                                # property, e.g. "rna_"
 a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
-a.split_layers(f, layer=None)        -> Assay5           # split counts by a factor
+a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
 a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
 a.cast_assay(to_sparse=True)         -> Assay5
-a.rename_cells(new_names)            -> Assay5
+a.rename_cells(new_names)            -> Assay5           # a list, or {old: new} for some cells
 ```
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
-`counts.<level>` per level of `f`; `join_layers()` puts them back. The
-integration functions expect a split object. A split/join round trip preserves
-column order — that was a real defect once, and is now a pinned anchor.
+`counts.<level>` per level of `f`, and `data` likewise, as `split()` does (`layer=` for one
+of them); `join_layers()` puts them back. Group names are used as they are, where Seurat
+rewrites some (`"day 1 (x)"` becomes `day_1_x`).
+As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
+part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
+`find_markers`, `do_heatmap` and `hto_demux` ask for a join. So does `sctransform`, where
+Seurat fits a model per part. The integration functions expect a split object. A
+split/join round trip preserves column order — that was a real defect once, and is now a
+pinned anchor.
+
+`set_layer_data` without names keeps the cells and features of the layer it replaces
+when the value fits them, and otherwise takes one spanning every cell or feature.
+Any other size raises `ValueError` and changes nothing.
+Pass `cell_names=` when the value's columns come from another layer, whose order may
+differ: `normalize_data`, `scale_data` and `sctransform` do.
+Read `a.layers[name]` with `a.features(name)` and `a.cells(name)`, never with the
+assay's own lists: `scale.data` holds the scaled genes only, in the assay's gene
+order. A PCA's loadings follow `variable_features` instead (both as in Seurat).
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
@@ -109,12 +124,16 @@ dr = obj.reductions["pca"]
 truecell.generics.embeddings(dr)              # cells × components
 truecell.generics.loadings(dr, projected=False)   # features × components
 truecell.generics.stdev(dr)                   # per-component standard deviation
-truecell.generics.features(dr, projected=False)   # the features it was computed on
+truecell.generics.features(dr, projected=False)   # the features those loadings are for
 truecell.generics.key(dr)                     # "PC_", "umap_", …
 ```
 
 A reduction records the features it **actually used**, not the ones requested —
 those two diverged once and it was a defect.
+
+`projected=None` takes the projected loadings when the reduction has them, and is
+the default of `features` but not of `loadings`, as in Seurat. Without loadings
+(UMAP, t-SNE) `loadings` is 0×0.
 
 ## Graph
 
@@ -139,7 +158,8 @@ containers. The registered pairs that matter:
 |---|---|
 | `cells` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Neighbor`, `SpatialImage`, `Truecell` |
 | `features` | `Assay`(`layer=`), `StdAssay`(`layer=`), `DimReduc`(`projected=`), `Truecell`(`assay=`) |
-| `layer_data` | `Assay`(`layer="data"`), `StdAssay`(`layer=None`, `cells=`, `features=`) |
+| `layer_data` | `Assay`, `StdAssay`(`layer=None`, `cells=`, `features=`), `Truecell`(also `assay=`) |
+| `get_assay_data` | `Assay`, `StdAssay`(`layer=None`), `Truecell`(also `assay=`) |
 | `layers` | `StdAssay`(`pattern=`), `Truecell`(`assay=`, `pattern=`) |
 | `split_layers` / `join_layers` | `StdAssay` |
 | `variable_features` | `Assay`, `StdAssay`, `Truecell`(`assay=`) |
@@ -157,7 +177,7 @@ containers. The registered pairs that matter:
 from truecell.compat.anndata import as_anndata, from_anndata
 
 adata = as_anndata(obj, assay=None)          # needs pip install truecell[anndata]
-obj   = from_anndata(adata, assay="RNA", spatial_key="spatial", fov_key="fov")
+obj   = from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov")
 ```
 
 **Orientation flips.** truecell/Seurat store features × cells; AnnData stores
@@ -169,7 +189,21 @@ from the first image that places it (NaN if none does); `obs["fov"]` names that 
 what Squidpy reads, and `from_anndata` rebuilds the same images from it, including a
 file `scanpy.read_visium` wrote. Cell polygons and molecules have nowhere to go in
 AnnData and stay behind; a segmentation-only image is written at its centroids.
-Pass `assay=` on the way back — `from_anndata` does not read it from `uns`.
+The assay gets its old name back, or `RNA` in a file from elsewhere; `assay=` sets it.
+
+**Identities travel in `obs["ident"]`**, and `from_anndata` takes that column out of
+`meta_data`. Without it, identities (and a missing `orig.ident`) come from the cell
+names, as in `create_truecell_object`.
+
+**The PCA and variable features travel under Scanpy's names**: `obsm["X_pca"]`,
+`varm["PCs"]` (zeros for genes the PCA did not use), `uns["pca"]["variance"]` (SDs
+squared), `var["highly_variable"]` and `var["highly_variable_rank"]`. Keys, assay names,
+exact SDs, layer names, the command log and SCT models are in `uns["truecell"]`. `X` comes
+back as the layer it was. Changed since, it is the layer it now equals, or one named `X`,
+with a warning (keep the counts with `adata.layers["counts"] = adata.X.copy()` first). In a
+Scanpy file it is `counts`, or `data` when `layers["counts"]` holds something else. The object's other assays, a `scale.data` narrower than the assay,
+`neighbors`, and a reduction's `misc` stay behind. `pickle` keeps the whole object: see
+[Saving and loading](https://genomicai.github.io/truecell/saving/).
 
 ## Subsetting
 
@@ -203,8 +237,10 @@ slim = truecell.diet_truecell(obj, layers="counts", dimreducs="pca")
 ```
 
 Keeps chosen assays / layers / features / reductions / graphs and drops the
-rest. Returns a **new** object and leaves the input alone; the surviving layers
-are *shared*, not copied, so it frees memory rather than doubling it.
+rest. Returns a **new** object and leaves the input alone; the surviving matrices
+are *shared*, not copied, so it frees memory rather than doubling it. Running any
+truecell function on the copy is safe. Writing into a matrix yourself
+(`slim.reductions["pca"].cell_embeddings[0, 0] = 1`) changes both.
 
 **`dimreducs` and `graphs` are keep-LISTS.** `diet_truecell(obj)` with no
 arguments deletes **every** reduction and graph — that is Seurat's behaviour,

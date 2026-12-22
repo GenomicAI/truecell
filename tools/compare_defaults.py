@@ -258,9 +258,6 @@ EQUIVALENT: dict[tuple[str, str], str] = {
 #: (function, argument) -> why truecell's default differs from Seurat's.
 KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     # -- Kept on purpose.
-    ("truecell.find_integration_anchors", "reference"):
-        "Seurat's NULL integrates every pair along a guide tree (BuildSampleTree), "
-        "which truecell does not port; for two datasets both defaults take the one pair.",
     ("truecell.run_tsne", "seed"):
         "R's random-number stream cannot be reproduced in Python, so no seed makes the "
         "embedding match Seurat's; 42 is truecell's convention.",
@@ -283,9 +280,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "consider'; truecell supplies the vignette's 20.",
     ("truecell.mixscape_lda", "de_assay"):
         "Seurat's assay = NULL means DefaultAssay(object); truecell names 'RNA'.",
-    ("truecell.map_query", "reference_reduction"):
-        "Seurat reads it from the anchor set's command log, which truecell's "
-        "TransferAnchors does not keep; 'pca' is the default reduction.",
     ("truecell.map_query", "reduction_model"):
         "Seurat's NULL skips the UMAP projection; truecell projects onto 'umap' "
         "unless told otherwise.",
@@ -729,7 +723,8 @@ def main(argv: list[str] | None = None) -> int:
         write_not_ported(stats)
     recorded = load_not_ported()
     changes = not_ported_changes(reference, stats, recorded)
-    print(f"Seurat {reference['seurat']} / SeuratObject {reference['seurat_object']}: "
+    print(f"Seurat {reference['versions']['Seurat']} / "
+          f"SeuratObject {reference['versions']['SeuratObject']}: "
           f"{stats['functions']} functions, {stats['compared']} defaults compared, "
           f"{stats['unparsed']} not evaluated, {len(stats['not_ported'])} Seurat "
           f"arguments with no truecell parameter")

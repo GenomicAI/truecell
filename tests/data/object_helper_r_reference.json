@@ -1,5 +1,10 @@
 {
-  "seurat": "6.0.1",
+  "versions": {
+    "R": "4.6.1",
+    "Seurat": "6.0.1",
+    "SeuratObject": "5.4.0",
+    "sctransform": "0.4.3"
+  },
   "split_object": {
     "ident": {
       "Bc": {

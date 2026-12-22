@@ -4,6 +4,8 @@ Every function here returns a matplotlib `Figure`, so you save it, compose it, o
 let a notebook display it:
 
 ```python
+import truecell
+
 fig = truecell.dim_plot(pbmc, reduction="umap", label=True)
 fig.savefig("umap.png", dpi=150, bbox_inches="tight")
 ```
@@ -45,6 +47,14 @@ reproduces the sizes the module used before the theme existed.
 ::: truecell.plotting.hue_pal
 
 ## Plots
+
+A plot reads the `data` layer unless `layer=` names another, and stops with a
+`ValueError` when the assay lacks the layer. Three warn and draw another when no
+`layer=` is given and there is no `data`, as Seurat's do: `vln_plot`, `dot_plot` and
+`image_feature_plot` read `scale.data` if there is one, else `counts`. Seurat's other
+plots draw `scale.data` without a word when there is no `data`; truecell's stop. The
+parts of a split layer (`data.x`, `data.y`) are drawn together, except by `do_heatmap`,
+which stops and asks for `join_layers()`, as Seurat's does.
 
 After a `merge`, an assay may hold only some of the cells. `vln_plot`,
 `ridge_plot` and `dot_plot` on it draw the cells it has, and leave out a group

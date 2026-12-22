@@ -18,6 +18,7 @@ import scipy.sparse as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests._r_outputs import record_r_versions
 import tutorials.ifnb_integration_tutorial as tut  # noqa: E402
 from tutorials.ifnb_integration_tutorial import (  # noqa: E402
     mixing_metrics,
@@ -219,6 +220,7 @@ def test_report_concordance_reads_fabricated_r_calls(integrated):
         "R_rpca": np.asarray(meta["clusters_rpca"]),
     })
     df.to_csv(tmp / "r_calls.csv", index=False)
+    record_r_versions(tmp)
     out = tut.report_concordance(obj, verbose=False)
     assert out is not None
     assert out["harmony"]["ari_partitions"] == pytest.approx(1.0)

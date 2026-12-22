@@ -129,6 +129,7 @@ from truecell.preprocessing import (  # noqa: E402
 )
 from truecell.reduction import run_pca  # noqa: E402
 from truecell.truecell import create_truecell_object  # noqa: E402
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_objects"
 
@@ -652,6 +653,7 @@ def report_concordance(anchors, figures=FIGURES):
               "`Rscript tutorials/pbmc3k_objects_verify.R`")
         print("  for the side-by-side table. Python-side results above stand alone.")
         return None
+    check_r_versions(figures, [path.name])
     r = json.loads(path.read_text())
     return compare_anchors(anchors, r)
 

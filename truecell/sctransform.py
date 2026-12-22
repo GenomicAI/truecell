@@ -37,6 +37,7 @@ R's side read from a table of 15 digits:
 ``theta``              4.5e-11 relative; the same 3,848 genes
                        are infinite
 ``residual_variance``  9.8e-12 relative
+``residual_mean``      7.8e-13 absolute
 variable features      all 3,000, in the same order
 ``counts``, ``data``   every entry equal
 =====================  ==========================================
@@ -57,6 +58,7 @@ this model wrong once are pinned separately in
 """
 from __future__ import annotations
 
+import os
 import warnings
 from typing import Any, Optional
 
@@ -66,8 +68,16 @@ import scipy.sparse as sp
 from scipy.special import digamma, gammaln, polygamma
 
 from ._glm_nb import MAX_ROUNDS, SMALLEST_MEAN, THETA_TOLERANCE, TOLERANCE
+from ._layers import in_order
 from ._r_random import RRandom, density_at
-from .assay5 import Assay5
+from .assay5 import (
+    DROPPED_SCT_MODELS,
+    Assay5,
+    _is_sct_assay,
+    missing_layer_message,
+    read_joined,
+    split_parts,
+)
 from .preprocessing import _latent_design, _regress_out
 
 # R scales ksmooth's normal kernel so its quartiles sit at +/-0.25*bandwidth.
@@ -635,12 +645,17 @@ def _theta_from_dispersion_par(log10_gmean: np.ndarray, disp: np.ndarray) -> np.
 
 def _reg_model_pars(model_pars: np.ndarray, log10_gmean_step1: np.ndarray,
                     log10_gmean: np.ndarray, bw_adjust: float, verbose: bool,
-                    ignore: np.ndarray, leave_out: np.ndarray):
+                    ignore: np.ndarray, leave_out: np.ndarray, needed: np.ndarray):
     """Smooth per-gene parameters against log10 geometric mean.
 
     ``model_pars`` is (step1 genes x params) with the dispersion parameter in
     column 0. Genes flagged in ``ignore`` count as outliers, and those in ``leave_out``
     are dropped after the outliers. Returns the smoothed parameters for every gene.
+
+    A gene can be too far from all the genes left for the smoother to reach it. Seurat
+    gives it no model, and its SCT assay then has no counts or variable features at all.
+    Here its parameters are interpolated between its neighbours', with a warning if it
+    is flagged in ``needed`` (v2 replaces those of the genes it models as Poisson).
     """
     outliers = ignore.copy()
     for j in range(model_pars.shape[1]):
@@ -649,13 +664,32 @@ def _reg_model_pars(model_pars: np.ndarray, log10_gmean_step1: np.ndarray,
         print(f"  {outliers.sum()} outliers ignored during regularization")
     used = ~outliers & ~leave_out
     model_pars, x = model_pars[used], log10_gmean_step1[used]
-    return _ksmooth_normal(x, model_pars, np.clip(log10_gmean, x.min(), x.max()),
-                           _bw_sj(x) * bw_adjust)
+    at = np.clip(log10_gmean, x.min(), x.max())
+    fit = _ksmooth_normal(x, model_pars, at, _bw_sj(x) * bw_adjust)
+    lost = np.isnan(fit).any(axis=1)
+    if (lost & needed).any():
+        warnings.warn(
+            f"{(lost & needed).sum()} gene(s) are expressed at levels far from every gene "
+            "the SCTransform model could be estimated on, so their model is interpolated. "
+            "Seurat gives no result for such counts.", UserWarning, stacklevel=3)
+    if lost.any():
+        order = np.argsort(at[~lost], kind="stable")
+        for j in range(fit.shape[1]):
+            fit[lost, j] = np.interp(at[lost], at[~lost][order], fit[~lost, j][order])
+    return fit
 
 
 # ---------------------------------------------------------------------------
 # SCTransform
 # ---------------------------------------------------------------------------
+
+def _pearson_residuals(y: np.ndarray, b0: np.ndarray, b1: np.ndarray, theta: np.ndarray,
+                       log10_umi: np.ndarray, min_var: float) -> np.ndarray:
+    """Pearson residuals of ``y`` (genes × cells) under the fitted model, unclipped."""
+    mu = np.exp(np.clip(b0[:, None] + b1[:, None] * log10_umi[None, :], -30, 30))
+    var = np.maximum(mu + mu * mu / theta[:, None], min_var)
+    return (y - mu) / np.sqrt(var)
+
 
 def _counts_at_depth(counts: sp.csr_matrix, model: dict[str, np.ndarray],
                      cell_log10_umi: np.ndarray, log10_umi: float,
@@ -718,7 +752,7 @@ def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
     if named:
         return named.pop()
     orig = getattr(assay_obj, "assay_orig", None)
-    if models and orig and str(orig) != name:
+    if _is_sct_assay(assay_obj) and orig and str(orig) != name:
         return str(orig)
     if name == "SCT" and "RNA" in assays:
         return "RNA"
@@ -841,15 +875,22 @@ def sctransform(
     counts: Any
     if isinstance(src, Assay5):
         counts = src.layers.get("counts")
-        all_genes = src._all_feature_names
+        all_genes, layer_cells = src.features("counts"), src.cells("counts")
     else:
-        counts = src.counts
-        all_genes = src._feature_names
+        counts = src.counts if src.has_layer("counts") else None
+        all_genes, layer_cells = src._feature_names, src._cell_names
     if counts is None:
+        if split_parts(src, "counts"):
+            raise ValueError(missing_layer_message("counts", src.layers, "sctransform",
+                                                   umi_assay_name))
         raise ValueError("SCTransform requires a counts layer.")
 
     counts = counts.tocsc() if sp.issparse(counts) else sp.csc_matrix(counts)
-    cell_names = seurat.cell_names()
+    # The layer's own cells, put in the object's order: its columns may be in
+    # another order, or be some of the object's cells.
+    held = set(layer_cells)
+    cell_names = [c for c in seurat.cell_names() if c in held]
+    counts = in_order(counts, (all_genes, layer_cells), cells=cell_names)
     G_all, N = counts.shape
     # The covariates are checked before the model is fitted, as SCTransform
     # checks them: a name not in the meta data stops it.
@@ -934,7 +975,8 @@ def sctransform(
     # Genes v2 models as Poisson, or whose own theta is infinite, inform neither the
     # bandwidth nor the smoothing, though they are there when outliers are judged.
     fit = _reg_model_pars(model_pars, log10_gmean_step1, log10_gmean, bw_adjust, verbose,
-                          ignore=np.isinf(theta_s1), leave_out=poisson_genes[genes_step1])
+                          ignore=np.isinf(theta_s1), leave_out=poisson_genes[genes_step1],
+                          needed=~poisson_genes)
 
     theta_r = _theta_from_dispersion_par(log10_gmean, fit[:, 0])
     b0r, b1r = fit[:, 1], fit[:, 2]
@@ -978,11 +1020,8 @@ def sctransform(
     for start in range(0, G, gene_chunk):
         end = min(start + gene_chunk, G)
         y = counts_csr[start:end].toarray().astype(float)
-        mu = np.exp(np.clip(b0r[start:end, None] + b1r[start:end, None] * log10_umi[None, :],
-                            -30, 30))
-        var = mu + mu * mu / theta_r[start:end, None]
-        var = np.maximum(var, min_var)
-        z = (y - mu) / np.sqrt(var)
+        z = _pearson_residuals(y, b0r[start:end], b1r[start:end], theta_r[start:end],
+                               log10_umi, min_var)
         z_clipped = np.clip(z, -res_clip, res_clip)
         res_var[start:end] = z_clipped.var(axis=1, ddof=1)
         res_mean[start:end] = z_clipped.mean(axis=1)
@@ -1002,10 +1041,8 @@ def sctransform(
     # ---- scale.data: residuals for the variable features only ----
     top_sorted = np.sort(top)
     y = counts_csr[top_sorted].toarray().astype(float)
-    mu = np.exp(np.clip(b0r[top_sorted, None] + b1r[top_sorted, None] * log10_umi[None, :],
-                        -30, 30))
-    var = np.maximum(mu + mu * mu / theta_r[top_sorted, None], min_var)
-    resid = np.clip((y - mu) / np.sqrt(var), clip_lo, clip_hi)
+    resid = np.clip(_pearson_residuals(y, b0r[top_sorted], b1r[top_sorted], theta_r[top_sorted],
+                                       log10_umi, min_var), clip_lo, clip_hi)
     # Centred after the clip, as Seurat's SCTransform (do.center = TRUE): its
     # residual matrix clips and then subtracts each gene's mean, so stored values
     # can pass the clip by that mean. run_pca does not centre, so uncentred
@@ -1057,7 +1094,8 @@ def sctransform(
     sct.misc["SCTModel.list"] = {
         "model1": {
             "feature_attributes": pd.DataFrame(
-                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r},
+                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r,
+                 "residual_mean": res_mean},
                 index=list(genes),
             ),
             "cell_attributes": pd.DataFrame(
@@ -1068,6 +1106,14 @@ def sctransform(
             # same as `median_log10_umi` above for an even number of cells.
             "median_umi": float(np.median(total_umi)),
             "umi_assay": umi_assay_name,
+            # Seurat's `clips$sct` and `arguments$min_variance`, as fitted: what
+            # a gene outside scale.data needs to get its residuals later, and,
+            # with the rule the floor came from (`min_variance_original`), which
+            # Seurat applies afresh to a query, what
+            # find_transfer_anchors(normalization_method="SCT") gives a query.
+            "clip_range": (float(clip_lo), float(clip_hi)),
+            "min_variance": float(min_var),
+            "min_variance_original": "umi_median" if vst_flavor == "v2" else float(min_var),
         }
     }
 
@@ -1078,6 +1124,137 @@ def sctransform(
         print(f"  SCT assay '{new_assay_name}' added: {G} genes, "
               f"{n_feat} variable features")
     return seurat
+
+
+def _raw_for_residuals(obj, assay) -> tuple[Any, str, set[str]] | None:
+    """The assay with the raw counts ``assay``'s SCT models were fitted on, its name
+    and the genes it has counts of; None when the residuals of another gene cannot be
+    computed from it.
+    """
+    models = list((assay.misc.get("SCTModel.list") or {}).values())
+    names = {m.get("umi_assay") for m in models}
+    name = names.pop() if len(names) == 1 else None
+    raw = obj.assays.get(name)
+    needed = {"feature_attributes", "cell_attributes", "clip_range", "min_variance"}
+    if raw is None or any(not needed <= m.keys() for m in models):
+        return None
+    if isinstance(raw, Assay5):
+        parts = split_parts(raw, "counts") or [n for n in raw.layers if n == "counts"]
+        held = {c for p in parts for c in raw.cells(p)}
+        genes = {f for p in parts for f in raw.features(p)}
+    else:
+        held = set(raw.cells()) if raw.has_layer("counts") else set()
+        genes = set(raw.features())
+    fitted = {c for m in models for c in m["cell_attributes"].index}
+    if any(c not in fitted or c not in held for c in assay.cells()):
+        return None
+    return raw, str(name), genes
+
+
+def _new_residuals(assay, raw, raw_name: str, genes: list[str], gene_chunk: int = 500):
+    """Residuals of ``genes`` in ``assay``'s cells (sparse, genes × cells) from its
+    SCT models, as Seurat's ``FetchResidualSCTModel``.
+
+    Each model takes its own cells: their depth when it was fitted, its variance
+    floor and its clip, then each gene's mean over those cells is subtracted.
+    """
+    cells = assay.cells()
+    parts: list[Any] = []
+    order: list[str] = []
+    counts, held, raw_cells = read_joined(raw, "counts", "merge", raw_name, features=genes)
+    counts = sp.csr_matrix(counts)
+    column = {c: j for j, c in enumerate(raw_cells)}
+    kept = set(cells)
+    for model in assay.misc["SCTModel.list"].values():
+        table = model["cell_attributes"]
+        own = [c for c in table.index if c in kept]
+        if not own:
+            continue
+        fit = model["feature_attributes"].loc[held]
+        b0, b1, theta = (fit[k].to_numpy(dtype=float) for k in ("(Intercept)", "log_umi", "theta"))
+        depth = table.loc[own, "log_umi"].to_numpy(dtype=float)
+        mine = counts[:, [column[c] for c in own]]
+        blocks = []
+        for start in range(0, len(held), gene_chunk):
+            at = slice(start, start + gene_chunk)
+            z = _pearson_residuals(mine[at].toarray().astype(float), b0[at], b1[at],
+                                   theta[at], depth, model["min_variance"])
+            z = np.clip(z, *model["clip_range"])
+            blocks.append(sp.csr_matrix(z - z.mean(axis=1, keepdims=True)))
+        parts.append(sp.vstack(blocks, format="csc"))
+        order += own
+    return in_order(sp.hstack(parts, format="csc"), (held, order), cells=cells)
+
+
+def _sct_assays_to_merge(objects: list, name: str) -> list:
+    """Each object's SCT assay ``name``, its ``scale.data`` over the genes a merge keeps.
+
+    Seurat's ``merge`` first gives every object the residuals of every gene any of
+    them scaled (``FetchResiduals``), and then keeps the genes all of them have. A
+    gene an object already scaled keeps its stored residuals; another one's come
+    from the object's own models and raw counts, if every model of it fitted the
+    gene. Only residuals the merge keeps are computed. An object without its raw
+    counts has only the genes it scaled.
+
+    The new residuals are centred and not regressed on ``vars_to_regress``, whatever
+    ``sctransform`` was called with, as Seurat's are. Seurat looks for the raw counts
+    in an assay named "RNA" only; this uses the assay the model names.
+    """
+    from .diet import _slim_assay
+
+    assays = [obj.assays[name] for obj in objects]
+    union = dict.fromkeys(f for a in assays if "scale.data" in a.layers
+                          for f in a.features("scale.data"))
+    if not union:
+        return assays
+
+    raws, scaled, able = [], [], []
+    for obj, assay in zip(objects, assays):
+        whole = "scale.data" in assay.layers and set(assay.cells("scale.data")) == set(assay.cells())
+        own = set(assay.features("scale.data")) if whole else set()
+        found = _raw_for_residuals(obj, assay)
+        have = own
+        if found is not None:
+            fits = [m["feature_attributes"][["theta", "(Intercept)", "log_umi"]]
+                    for m in assay.misc["SCTModel.list"].values()]
+            fitted = set.intersection(*(set(f.index[f.notna().all(axis=1)]) for f in fits))
+            have = {f for f in union if f in fitted and (f in own or f in found[2])} or own
+        raws.append(found)
+        scaled.append(own)
+        able.append(have)
+    shared = set(union).intersection(*able)
+    without = [i for i, r in enumerate(raws, start=1) if r is None]
+    lost = set(union).intersection(*(h for h, r in zip(able, raws) if r is not None)) - shared
+    if without and lost:
+        warnings.warn(
+            f"Assay {name!r}: object(s) {without} of the merge do not hold the raw counts "
+            f"and fitted model that residuals are computed from, so {len(lost)} gene(s) "
+            "they did not scale are left out of scale.data. Merge before removing the "
+            "raw counts, or run sctransform again, to keep them.",
+            skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+    if not shared:
+        return assays
+
+    # In the merged assay's gene order, as Seurat's.
+    keep = [f for f in dict.fromkeys(f for a in assays for f in a.features()) if f in shared]
+    out = []
+    for assay, own, found in zip(assays, scaled, raws):
+        old = [f for f in keep if f in own]
+        new = [f for f in keep if f not in own]
+        blocks: list[Any] = []
+        rows: list[str] = []
+        if old:
+            block, rows, columns = read_joined(assay, "scale.data", "merge", name, features=old)
+            blocks.append(sp.csc_matrix(in_order(block, (rows, columns), cells=assay.cells())))
+        if new and found is not None:
+            blocks.append(_new_residuals(assay, found[0], found[1], new))
+        row = {f: i for i, f in enumerate(rows + new)}
+        values = sp.vstack(blocks, format="csr")[[row[f] for f in keep]].tocsc()
+        slim = _slim_assay(assay, list(assay.layers))
+        slim.set_layer_data("scale.data", values, feature_names=keep, cell_names=assay.cells())
+        slim._scaled_features = keep
+        out.append(slim)
+    return out
 
 
 def _log1p_sparse(mat: sp.spmatrix) -> sp.csc_matrix:
@@ -1134,6 +1311,11 @@ def prep_sct_find_markers(
     -------
     ``seurat``, with the SCT assay's ``counts`` and ``data`` layers replaced.
 
+    Raises
+    ------
+    KeyError : the object lacks the assay with the raw counts, or `from_anndata` had to
+        drop one of the models.
+
     Notes
     -----
     **Scale factor.** The target depth is ``log10(median(umi))`` — the median on
@@ -1151,6 +1333,15 @@ def prep_sct_find_markers(
     # from this one (diet_truecell, subset) may hold the same model dicts.
     models = {name: dict(model) for name, model in
               (getattr(sct, "misc", {}).get("SCTModel.list") or {}).items()}
+
+    dropped = (getattr(sct, "misc", None) or {}).get(DROPPED_SCT_MODELS)
+    if dropped:
+        raise KeyError(
+            f"assay {assay!r} lost SCT model(s) when it was read from a file: "
+            + "; ".join(f"{name!r}: {why}" for name, why in dropped.items())
+            + ". Its counts cannot be put on one scale without them. Run sctransform() "
+              "again from the raw counts."
+        )
 
     if len(models) <= 1:
         if verbose:
@@ -1199,15 +1390,19 @@ def prep_sct_find_markers(
     src = seurat.assays[umi_assay]
     # `: Any` for the same reason the fit path above declares it — the layer may
     # be dense, sparse or an on-disk LazyMatrix, and `issparse` is what picks.
-    raw: Any = src.layers.get("counts") if isinstance(src, Assay5) else src.counts
+    raw: Any = (src.layers.get("counts") if isinstance(src, Assay5)
+                else src.counts if src.has_layer("counts") else None)
     if raw is None:
+        if split_parts(src, "counts"):
+            raise ValueError(missing_layer_message("counts", src.layers, "prep_sct_find_markers",
+                                                   umi_assay))
         raise ValueError(f"assay {umi_assay!r} has no counts layer.")
     raw = raw.tocsc() if sp.issparse(raw) else sp.csc_matrix(raw)
-    raw_genes = (src._all_feature_names if isinstance(src, Assay5)
+    raw_genes = (src.features("counts") if isinstance(src, Assay5)
                  else src._feature_names)
     raw_gene_pos = {g: i for i, g in enumerate(raw_genes)}
     raw_cell_pos = {c: i for i, c in enumerate(
-        src.cells() if isinstance(src, Assay5) else src._cell_names)}
+        src.cells("counts") if isinstance(src, Assay5) else src._cell_names)}
 
     all_genes = sct.features()
     all_cells = sct.cells()
@@ -1251,7 +1446,11 @@ def prep_sct_find_markers(
         (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
         shape=(len(all_genes), len(all_cells)),
     )
-    sct.set_layer_data("counts", corrected_full)
-    sct.set_layer_data("data", _log1p_sparse(corrected_full))
+    # Named, since the layers replaced may hold the cells or genes in another
+    # order.
+    sct.set_layer_data("counts", corrected_full,
+                       cell_names=all_cells, feature_names=all_genes)
+    sct.set_layer_data("data", _log1p_sparse(corrected_full),
+                       cell_names=all_cells, feature_names=all_genes)
     sct.misc["SCTModel.list"] = models
     return seurat

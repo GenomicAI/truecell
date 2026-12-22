@@ -155,6 +155,14 @@ def _named_reduction(obj, reduction: str):
     return dr
 
 
+def _named_assay(obj, assay: str | None):
+    """The object's assay called ``assay``, or its default; a name it lacks is an error."""
+    name = obj.default_assay if assay is None else assay
+    if name not in obj.assays:
+        raise KeyError(f"Assay '{name}' not found. The object has {list(obj.assays)}.")
+    return obj.assays[name]
+
+
 def _register_all() -> None:
     from .assay import Assay
     from .assay5 import StdAssay
@@ -200,7 +208,7 @@ def _register_all() -> None:
     def _feat_std(x, layer=None): return x.features(layer)
 
     @features.register(DimReduc)
-    def _feat_dr(x, projected=False): return x.features(projected)
+    def _feat_dr(x, projected=None): return x.features(projected)
 
     @features.register(Truecell)
     def _feat_s(x, assay=None): return x.feature_names(assay)
@@ -240,19 +248,35 @@ def _register_all() -> None:
 
     # --- layer_data ---
     @layer_data.register(Assay)
-    def _ld_assay(x, layer="data", cells=None, features=None):
-        return x.layer_data(layer, cells, features)
+    def _ld_assay(x, layer=None, cells=None, features=None):
+        return x.layer_data("data" if layer is None else layer, cells, features)
 
     @layer_data.register(StdAssay)
     def _ld_std(x, layer=None, cells=None, features=None):
         return x.layer_data(layer, cells, features)
 
+    # On the object, as Seurat's LayerData and GetAssayData, which read the default
+    # assay unless `assay` names one, and its `data` layer unless `layer` does.
+    @layer_data.register(Truecell)
+    def _ld_s(x, layer=None, assay=None, cells=None, features=None):
+        return layer_data(_named_assay(x, assay), layer, cells, features)
+
     # --- get_assay_data ---
     @get_assay_data.register(Assay)
-    def _gad_assay(x, layer="data"): return x.get_assay_data(layer)
+    def _gad_assay(x, layer=None): return x.get_assay_data("data" if layer is None else layer)
 
     @get_assay_data.register(StdAssay)
-    def _gad_std(x, layer=None): return x.layer_data(layer)
+    def _gad_std(x, layer=None):
+        if layer is None:
+            found = x._unnamed_layers()
+            if len(found) > 1:
+                raise ValueError(f"The layer is split into {found}; name one, or run "
+                                 f"join_layers() first.")
+            layer = found[0]
+        return x.layer_data(layer)
+
+    @get_assay_data.register(Truecell)
+    def _gad_s(x, layer=None, assay=None): return get_assay_data(_named_assay(x, assay), layer)
 
     # --- fetch_data ---
     @fetch_data.register(Truecell)
@@ -322,6 +346,12 @@ def _register_all() -> None:
     @rename_cells.register(Assay)
     def _rc_assay(x, new_names): return x.rename_cells(new_names)
 
+    @rename_cells.register(StdAssay)
+    def _rc_std(x, new_names): return x.rename_cells(new_names)
+
+    @rename_cells.register(SpatialImage)
+    def _rc_si(x, new_names): return x.rename_cells(new_names)
+
     @rename_cells.register(DimReduc)
     def _rc_dr(x, new_names): return x.rename_cells(new_names)
 
@@ -329,7 +359,8 @@ def _register_all() -> None:
     def _rc_n(x, new_names): return x.rename_cells(new_names)
 
     @rename_cells.register(Truecell)
-    def _rc_s(x, new_names): return x.rename_cells(new_names)
+    def _rc_s(x, new_names=None, add_cell_id=None):
+        return x.rename_cells(new_names, add_cell_id=add_cell_id)
 
     # --- add_meta_data ---
     @add_meta_data.register(Truecell)

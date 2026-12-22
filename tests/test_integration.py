@@ -145,6 +145,7 @@ def _one_batch_object(batch, seed=0, n_per=50, G=200):
     normalize_data(obj)
     find_variable_features(obj, selection_method="vst", nfeatures=150)
     scale_data(obj)
+    run_pca(obj, n_pcs=30)
     return obj, np.array(celltype)
 
 
@@ -271,7 +272,7 @@ def test_integrate_data_rpca_unequal_sizes_clusters_by_celltype():
     objs, celltype = _unequal_pair()
     batch = np.array(["1"] * len(objs[0]) + ["2"] * len(objs[1]))
     anchors = find_integration_anchors(objs, reduction="rpca")
-    merged = integrate_data(anchors)
+    merged = integrate_data(anchors, k_weight=30)
     emb = _integrated_pca(merged)
     assert silhouette_score(emb, celltype) > silhouette_score(emb, batch)
 
@@ -313,7 +314,7 @@ def test_find_integration_anchors_rpca_embedding_is_l2_normalized():
     pinned by the gated ifnb regression in ``test_tutorial_smoke``.)
     """
     objs, _ = _unequal_pair(n_ref=40, n_query=70)
-    anchors = find_integration_anchors(objs, reduction="rpca", k_filter=0)
+    anchors = find_integration_anchors(objs, reduction="rpca", k_filter=0, reference=0)
     we = anchors.weight_embeddings[1]            # query cells in the reference space
     assert we.shape[0] == len(objs[1])
     assert np.allclose(np.linalg.norm(we, axis=1), 1.0)

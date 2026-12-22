@@ -86,6 +86,7 @@ from truecell.datasets import thp1_eccite
 from truecell.truecell import create_truecell_object
 from truecell.preprocessing import normalize_data
 from truecell.module_score import add_module_score, cell_cycle_scoring, CC_GENES
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_cellcycle"
 
@@ -307,6 +308,7 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
                   "`Rscript tutorials/thp1_cellcycle_verify.R` first.")
         return None
 
+    check_r_versions(path.parent, [path.name], verbose=verbose)
     r = pd.read_csv(path, float_precision="round_trip").set_index("cell")
     cells = obj.cell_names()
     r = r.reindex(cells)

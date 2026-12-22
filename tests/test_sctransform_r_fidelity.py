@@ -727,3 +727,33 @@ def test_step1_fits_do_not_depend_on_the_genes_beside_them():
     b0, theta = _fit_nb_offset(flat, np.full(60, 3.0), gene_chunk=500)
     assert np.isinf(theta[0])
     assert b0[0] == pytest.approx(np.log(3.0 / 1000.0), rel=1e-10)
+
+
+def _counts_with_a_gap():
+    """Two cell types and 150 genes: 80 marker genes, 30 raised in every cell and 40 low
+    ones, so expression has wide gaps between the groups."""
+    rng = np.random.default_rng(0)
+    for shift in (0.0, 4.0):                  # the second batch is the one with the gap
+        counts = np.zeros((150, 260))
+        for c in range(260):
+            base = rng.gamma(0.3, size=150) + 0.05
+            base[slice(0, 40) if c < 130 else slice(40, 80)] += 5.0
+            base[80:110] += shift
+            counts[:, c] = rng.poisson(base * 2000.0 / base.sum())
+    return counts
+
+
+def test_genes_out_of_the_smoothers_reach_get_an_interpolated_model():
+    """No marker gene is left to inform the smoother, and it does not reach them from the
+    others. Seurat 6.0.1 gives those 80 genes no model, and then no gene has corrected
+    counts, residuals or a place among the variable features; truecell interpolates."""
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(_counts_with_a_gap()), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(150)], cell_names=[f"c{i}" for i in range(260)])
+    with pytest.warns(UserWarning, match=r"^80 gene.*model is interpolated"):
+        sctransform(obj)
+    sct = obj.assays["SCT"]
+    table = sct.meta_data
+    assert np.isfinite(table[["(Intercept)", "residual_variance"]].to_numpy()).all()
+    assert (table["theta"] > 0).all()
+    assert np.isfinite(sct.layers["counts"].toarray()).all()

@@ -94,7 +94,9 @@ fig = truecell.do_heatmap(obj, list(top["gene"]), layer="scale.data")
 `do_heatmap` and `dim_heatmap` need `scale.data` and stop with a `ValueError`
 when it is missing (run `scale_data` with those features first), as Seurat's
 `DoHeatmap` does. Any plot given a `layer=` the assay lacks stops the same way;
-with no `layer=`, plots read `data`, or `counts` with a warning.
+with no `layer=`, plots read `data` and stop without it, except `vln_plot`,
+`dot_plot` and `image_feature_plot`, which warn and read `scale.data` or `counts`,
+as Seurat's do.
 
 `min_cutoff` / `max_cutoff` on `feature_plot` accept a number **or** a quantile
 string, `"q"` and one or two digits (`"q05"`, `"q95"`, `"q99"`) — the usual fix when one

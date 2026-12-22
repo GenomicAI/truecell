@@ -384,3 +384,17 @@ def test_transfer_data_no_anchors_raises():
     anchors.anchors = anchors.anchors.iloc[0:0]  # drop every anchor
     with pytest.raises(ValueError):
         transfer_data(anchors, refdata="celltype")
+
+
+def test_a_constant_row_scales_to_zero_whatever_its_value():
+    """Rounding gives a constant row an SD near 1e-16, and scaled it to ±1."""
+    from truecell.mixscape import _scale_rows as mixscape_scale
+    from truecell.transfer import _row_mean_sd, _scale_rows
+
+    rows = np.repeat(np.arange(1, 41)[:, None] / 7, 75, axis=1)
+    scaled, _, sd = _scale_rows(rows, True)
+    # ScaleData in Seurat 6.0.1 leaves at most 1e-7 of such a row.
+    assert np.abs(scaled).max() < 1e-7 and not sd.any()
+    assert not mixscape_scale(rows).any()
+    for mat in (rows, sp.csr_matrix(rows)):
+        assert (_row_mean_sd(mat, True)[1] == 1).all()
