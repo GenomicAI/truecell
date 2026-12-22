@@ -29,7 +29,7 @@ def test_loadings_empty(pca):
 
 def test_set_loadings(pca, feature_names):
     load = np.random.randn(50, 10)
-    pca.set_loadings(load)
+    pca.set_loadings(load, projected=False)
     assert pca.loadings().shape == (50, 10)
 
 

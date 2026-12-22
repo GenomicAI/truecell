@@ -364,6 +364,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `LayerData` and `GetAssayData` read `data`, whichever layer is the default. An assay
   without `data` gives its counts with a warning. Of a split layer `layer_data` gives
   the first part with a warning and `get_assay_data` raises `ValueError`, as in Seurat.
+- **BREAKING: `set_loadings()` sets the projected loadings unless told otherwise (#259)**,
+  as Seurat's `Loadings<-`, whose `projected` is `TRUE`. It set the ones `loadings()`
+  reads: pass `projected=False` for those. It also takes the feature names from a data
+  frame's index, stops when the columns are not the reduction's dimensions, as Seurat
+  does, and no longer keeps feature names that do not fit the new rows.
 - **The generics of the API page run as printed (#259).** `docs/api/generics.md` shows
   `g.layer_data(pbmc, "counts")`, which raised `NotImplementedError`.
   - `layer_data` and `get_assay_data` take the object. They read its default assay, or

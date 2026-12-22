@@ -10,6 +10,7 @@ The rules were run in Seurat 6.0.1 / SeuratObject 5.4.0 on ``pbmc_small``:
 * without loadings ``Loadings`` is 0×0, and ``DimHeatmap`` stops.
 """
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.sparse as sp
 
@@ -109,6 +110,40 @@ def test_projected_none_asks_the_reduction(obj, projected):
     names = GENES if projected else GENES[:6]
     assert g.features(dr) == dr.features() == g.features(dr, projected=None) == names
     assert g.features(dr, projected=False) == GENES[:6]
+
+
+def test_set_loadings_sets_the_projected_ones():
+    """``Loadings(d) <- m * 10`` on a CreateDimReducObject with loadings ``m`` (R 4.6.1,
+    SeuratObject 5.4.0): ``feature.loadings`` stays ``m`` and ``feature.loadings.projected``
+    is ``m * 10``. With ``projected = FALSE`` it is the other way round, 0x0 projected."""
+    m = pd.DataFrame(np.arange(1.0, 7).reshape(3, 2, order="F"), index=["g1", "g2", "g3"])
+
+    def new():
+        return tc.DimReduc(np.arange(8.0).reshape(4, 2), CELLS[:4], feature_loadings=m.to_numpy(),
+                           feature_names=list(m.index), key="PC_")
+    dr = new()
+    g.set_loadings(dr, m * 10)
+    np.testing.assert_array_equal(dr.loadings(), m)
+    np.testing.assert_array_equal(dr.loadings(projected=True), m * 10)
+    assert g.features(dr) == dr.features(projected=True) == ["g1", "g2", "g3"]
+    dr = new()
+    g.set_loadings(dr, m * 10, projected=False)
+    np.testing.assert_array_equal(dr.loadings(), m * 10)
+    assert dr.loadings(projected=True).shape == (0, 0)
+    # R: "New feature loadings must have the dimensions as currently calculated"
+    with pytest.raises(ValueError, match="one column for each"):
+        g.set_loadings(dr, m.iloc[:, :1])
+
+
+def test_set_loadings_does_not_keep_names_that_are_not_the_rows():
+    dr = tc.DimReduc(np.ones((4, 2)), CELLS[:4], feature_loadings=np.ones((3, 2)),
+                     feature_names=["g1", "g2", "g3"])
+    dr.set_loadings(np.zeros((3, 2)), projected=False)
+    assert dr.features(projected=False) == ["g1", "g2", "g3"]
+    dr.set_loadings(np.zeros((2, 2)), projected=False)
+    assert dr.features(projected=False) == []
+    with pytest.raises(ValueError, match="1 feature_names for 2"):
+        dr.set_loadings(np.zeros((2, 2)), feature_names=["g1"])
 
 
 def test_loadings_are_0_by_0_when_there_are_none(obj):

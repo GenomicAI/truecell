@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 import numpy as np
+import pandas as pd
 
 from ._sparse import empty_dense, is_matrix_empty
 from ._utils import detached
@@ -118,22 +119,36 @@ class DimReduc(KeyMixin):
             return self.feature_loadings_projected
         return self.feature_loadings
 
-    def set_loadings(self, value: np.ndarray, projected: bool = False,
+    def set_loadings(self, value: np.ndarray | pd.DataFrame, projected: bool = True,
                      feature_names: Optional[list[str]] = None) -> None:
-        """Set one loadings matrix, and optionally the features it is indexed by.
+        """Set one loadings matrix, the projected one by default, as ``Loadings<-`` does.
 
-        ``feature_names`` matters most on the projected side, which starts empty:
-        without it, setting projected loadings would leave `features(projected=True)`
-        with nothing to report them against.
+        ``loadings()`` reads the other one by default, also as in Seurat: pass
+        ``projected=False`` to replace what it returns.
+
+        A row of an R matrix carries its feature's name. Here the names are
+        ``feature_names``, or the index of a data frame. Without either, the names
+        that side already has are kept if there are as many of them as rows, and
+        ``features`` returns ``[]`` for it if there are not.
         """
+        if feature_names is None and isinstance(value, pd.DataFrame):
+            feature_names = [str(name) for name in value.index]
+        value = np.asarray(value)
+        if value.ndim != 2 or value.shape[1] != self.cell_embeddings.shape[1]:
+            raise ValueError(
+                f"loadings of shape {value.shape} for a reduction of "
+                f"{self.cell_embeddings.shape[1]} dimensions: they need one column for each.")
+        if feature_names is not None and len(feature_names) != value.shape[0]:
+            raise ValueError(f"{len(feature_names)} feature_names for {value.shape[0]} loadings rows.")
+        if feature_names is None:
+            kept = self._feature_names_projected if projected else self._feature_names
+            feature_names = kept if len(kept) == value.shape[0] else []
         if projected:
-            self.feature_loadings_projected = np.asarray(value)
-            if feature_names is not None:
-                self._feature_names_projected = list(feature_names)
+            self.feature_loadings_projected = value
+            self._feature_names_projected = list(feature_names)
         else:
-            self.feature_loadings = np.asarray(value)
-            if feature_names is not None:
-                self._feature_names = list(feature_names)
+            self.feature_loadings = value
+            self._feature_names = list(feature_names)
 
     def cells(self) -> list[str]:
         return list(self._cell_names)
