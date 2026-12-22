@@ -151,6 +151,15 @@ exactly, Seurat's own partition depends on the processor: built for arm64, its C
 fuses a multiply-add that flips near-tied moves. truecell follows the x86_64 build,
 as it does for `clara`.
 
+**CCA on small batches can differ when a batch lacks a gene.** A gene that a batch
+does not express has one constant value there in the joint `scale.data`. Seurat leaves
+the gene out if its computed variance is exactly 0, which hangs on the value's last
+digits, and those depend on the processor Seurat was built for. truecell keeps every
+such gene, so its result is the same on every machine. With
+`integrate_layers(method="cca")` on a planted case, one gene absent from a batch of 75
+cells moved that batch, and most of a batch combined with it, by up to 0.4. ifnb is not
+affected ([#361](https://github.com/GenomicAI/truecell/issues/361)).
+
 **`run_umap(graph=)` optimises the layout; Seurat's `RunUMAP.Graph` does
 not.** It passes `n.epochs %||% 0` to umap-learn. In the installed umap-learn
 0.5.12, 0 epochs means no optimisation, so Seurat's layout is the spectral
