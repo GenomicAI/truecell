@@ -161,7 +161,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   since Seurat 6.0.1's own call does not run on umap-learn 0.5.12. The default stays an optimised layout of
   200 epochs, a deliberate difference written up in the fidelity page. In
   reduction mode `n_epochs=None` leaves it to umap-learn, as before. The
-  docstring notes the memory a graph of many components takes (#274).
+  docstring notes the memory a graph of many components takes, and that with SciPy
+  1.13 the layout of an asymmetric graph mostly does not repeat, whatever `seed` is (#274).
 
 - **BREAKING: `run_ica` runs its ICA as Seurat's `RunICA` does (#270).** It
   ran scikit-learn's `FastICA` from a random start, with 200 iterations and a
