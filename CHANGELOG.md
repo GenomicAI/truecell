@@ -309,7 +309,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   New arguments:
   - `balanced=False`, Seurat's `balanced`: `True` takes `round(n_features / 2)`
     from each end, the most positive at the bottom, so `n_features=30,
-    balanced=True` is the old picture;
+    balanced=True` draws the genes the old default drew, now in Seurat's order;
   - `projected=False`, Seurat's `projected`, to draw the projected loadings
     (#281).
 

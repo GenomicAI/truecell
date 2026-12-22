@@ -1538,7 +1538,7 @@ def viz_dim_loadings(
     balanced   : take half the genes from each end of the loading, as Seurat's
                  ``balanced = TRUE``; ``n_features=30, balanced=True`` is the 15
                  most positive and 15 most negative genes, truecell's earlier
-                 default picture.
+                 default choice, in Seurat's order.
     projected  : draw the projected loadings, as Seurat's ``projected = TRUE``.
     """
     from .object_helpers import top_features

@@ -554,7 +554,7 @@ show(viz_dim_loadings(pbmc, reduction="pca", dims=[1, 2], n_features=30, balance
 
 md(r"""
 **Read PC1 as a sentence.** At one end: `CST3`, `LYZ`, `TYROBP`, `FCN1` — the myeloid
-programme. At the other: `MALAT1`, `LTB`, `IL32`, `CD3D` — lymphocytes. PC1 is not an
+programme. At the other: `MALAT1`, `LTB`, `IL32`, `IL7R` — lymphocytes. PC1 is not an
 abstract axis. It is *myeloid versus lymphoid*, the deepest split in this sample,
 discovered without being told that such a division exists.
 
