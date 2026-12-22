@@ -788,8 +788,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     embedding. The anchors tutorial runs the PCA its R side already ran; its numbers
     are the same against Seurat 5.5.1 and 6.0.1.
 - **BREAKING: integration treats a reference that is not the first object as Seurat
-  6.0.1 does** (#230). `integrate_layers` corrects the smaller batches onto the largest,
-  and `find_integration_anchors` takes a `reference`; when an object came before the
+  6.0.1 does** (#230). `integrate_layers` corrects the smaller batch onto the larger
+  (for three or more, see #350), and `find_integration_anchors` takes a `reference`; when an object came before the
   reference in the list, its anchors were listed from the reference's side. Seurat lists
   each pair from the first object's side, and a cell with more than `k_weight` anchors
   keeps the first ones listed.
@@ -816,7 +816,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every pair, combines the closest two, the smaller onto the larger, and goes on with
   the result. Close means many anchors for the cells of the smaller batch.
   - truecell now does this when no `reference` is given. On three planted batches 240 of
-    720 cells of the `integrate_layers` embedding move, by up to 2.1 (cca) and 1.7 (rpca).
+    720 cells of the `integrate_layers` embedding move, by up to about 2.
     `tests/test_guide_tree_vs_seurat.py` compares three and four batches with Seurat, for
     `integrate_layers` and `integrate_data`: at most 1e-7 apart.
   - `find_integration_anchors(reference=)` defaults to `None`, Seurat's `NULL`, in place
@@ -831,8 +831,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     in R: `[[-2, -3], [1, -1]]` combines objects 2 and 3, then the first with those.
   - Every pair takes time: 3 pairs for three batches, 45 for ten. `reference=` anchors each
     batch to one.
-  - A gene that one batch does not express can still make a small batch differ from
-    Seurat with `cca`: whether Seurat keeps it hangs on the last digits of its value.
+  - With `integrate_layers(method="cca")`, a gene that one batch does not express can
+    still make a small batch, and those combined with it, differ from Seurat, by up to 0.4
+    on a planted case: whether Seurat keeps the gene hangs on the last digits of its value
+    (#361).
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's
