@@ -203,7 +203,7 @@ Seurat (2,654)** and gives 2,393 of 2,394 query cells the same label (the one
 difference most likely comes from Seurat's approximate neighbour search inside
 `TransferData`); both are
 ~98.7 % accurate against held-out ground truth. `map_query`'s `ref.pca` matches
-Seurat 6.0.1's `MapQuery` to 7e-8. Balanced, skewed and one-type queries, the anchor filter,
+Seurat 6.0.1's `MapQuery` to 1.1e-7. Balanced, skewed and one-type queries, the anchor filter,
 `reduction="cca"`, `reference_reduction`, SCT mapping (given the same model
 parameters) and `map_query` are tested against stored Seurat results.
 
