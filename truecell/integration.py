@@ -301,7 +301,8 @@ def _integrate_anchor_reduction(
         if n_cells <= n_dims:
             raise ValueError(
                 f"Batch {groups[fewest]!r} has {n_cells} cells, too few for dims={n_dims}: "
-                "RPCA needs more cells than dimensions in every batch."
+                "RPCA needs more cells than dimensions in every batch; pass a smaller "
+                "`dims`."
             )
         wanted = kwargs.get("anchor_features", 2000)
         if wanted is None or isinstance(wanted, (int, np.integer)):
@@ -313,7 +314,7 @@ def _integrate_anchor_reduction(
             if len(present) <= n_dims:
                 raise ValueError(
                     f"{len(present)} anchor features are too few for dims={n_dims}: RPCA "
-                    "needs more features than dimensions."
+                    "needs more features than dimensions; pass a smaller `dims`."
                 )
             scale_data(obj, assay=assay, features=present)
             # Replaces the batch's part of the object's own "pca".

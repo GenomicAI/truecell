@@ -2,7 +2,8 @@
 
 `tests/data/make_rpca_r_reference.R` ran `FindIntegrationAnchors(reduction = "rpca")`
 on three batches with their own `pca`, and `IntegrateLayers(RPCAIntegration)` on two
-of them merged. The pairs must match exactly, the scores to 1e-9.
+or three of them merged, in several orders. The pairs must match exactly, the scores
+to 1e-9.
 """
 from __future__ import annotations
 
@@ -79,15 +80,31 @@ def test_the_anchors_are_seurats(name):
     assert anchors.dims == run["dims"]
 
 
-def test_integrate_layers_is_rpcaintegration(monkeypatch):
+def _in_order(batches):
+    """The batches merged in that order, with their part of the common PCA."""
+    objects = dict(zip(BATCHES, _batches()))
+    first, *rest = (objects[b] for b in batches)
+    merged = first.merge(rest)
+    merged.get_assay().variable_features = list(FEATURES)
+    tc.scale_data(merged, features=FEATURES)
+    merged.reductions["pca"] = _merged().reductions["pca"].subset(cells=merged.cell_names())
+    return merged
+
+
+@pytest.mark.parametrize("name", ["larger_first", "smaller_first", "three"])
+def test_integrate_layers_is_rpcaintegration(monkeypatch, name):
     """It gives each batch its own PCA on the anchor features, with `dims` components,
-    in place of the batch's part of the object's."""
+    in place of the batch's part of the object's.
+
+    The largest batch is the reference wherever it stands. When it comes after a
+    batch, that one is the first object of the pair, and the order of its anchors
+    was not Seurat's: a cell with more than `k_weight` of them kept other ones.
+    """
     import truecell.anchors as module
 
-    whole = _merged()
-    labels = whole.meta_data["batch"]
-    two = whole.subset(cells=[c for c in whole.cell_names() if labels[c] in ("a", "b")])
-    before = two.reductions["pca"].cell_embeddings.copy()
+    ref = R["layers"][name]
+    merged = _in_order(ref["batches"])
+    before = merged.reductions["pca"].cell_embeddings.copy()
     seen = {}
     original = module.find_integration_anchors
 
@@ -96,13 +113,23 @@ def test_integrate_layers_is_rpcaintegration(monkeypatch):
         return seen["anchors"]
 
     monkeypatch.setattr(module, "find_integration_anchors", spy)
-    ref = R["layers"]
-    tc.integrate_layers(two, method="rpca", group_by="batch", anchor_features=FEATURES,
+    tc.integrate_layers(merged, method="rpca", group_by="batch", anchor_features=FEATURES,
                         dims=ref["dims"], k_weight=ref["k_weight"])
     _assert_seurats(seen["anchors"], ref)
-    np.testing.assert_allclose(np.abs(two.reductions["rpca"].cell_embeddings),
+    np.testing.assert_allclose(np.abs(merged.reductions["rpca"].cell_embeddings),
                                ref["abs_embedding"], atol=1e-7)
-    np.testing.assert_array_equal(two.reductions["pca"].cell_embeddings, before)
+    np.testing.assert_array_equal(merged.reductions["pca"].cell_embeddings, before)
+
+
+def test_the_guide_tree_is_not_ported():
+    """Seurat's default for three batches merges along a guide tree over every pair,
+    not onto one reference. When this fails, the documented gap has closed."""
+    ref = R["layers"]["three_tree"]
+    merged = _in_order(ref["batches"])
+    tc.integrate_layers(merged, method="rpca", group_by="batch", anchor_features=FEATURES,
+                        dims=ref["dims"], k_weight=ref["k_weight"])
+    apart = np.abs(np.abs(merged.reductions["rpca"].cell_embeddings) - ref["abs_embedding"])
+    assert apart.max() > 1
 
 
 def test_a_pca_that_cannot_be_used_says_why():
@@ -138,9 +165,9 @@ def test_a_pca_in_another_cell_order_is_read_by_name():
 def test_integrate_layers_needs_more_cells_than_dims_in_every_batch():
     whole = _merged()
     small = whole.subset(cells=whole.cell_names()[:260])         # 250 of a, 10 of b
-    with pytest.raises(ValueError, match="Batch 'b' has 10 cells, too few for dims=15"):
+    with pytest.raises(ValueError, match="Batch 'b' has 10 cells, too few for dims=15.*pass a smaller"):
         tc.integrate_layers(small, method="rpca", group_by="batch", dims=15)
-    with pytest.raises(ValueError, match="12 anchor features are too few for dims=15"):
+    with pytest.raises(ValueError, match="12 anchor features are too few for dims=15.*pass a smaller"):
         tc.integrate_layers(whole, method="rpca", group_by="batch", dims=15,
                             anchor_features=FEATURES[:12])
     pair = [whole.subset(cells=whole.cell_names()[:250]),

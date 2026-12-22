@@ -15,8 +15,14 @@
 #   anchor_pca     each PCA on the 150 anchor features, 20 PCs, dims 1:20
 #   split          one PCA of the merged batches, which each batch keeps its part of
 #
-# `layers` is IntegrateLayers(RPCAIntegration) on batches a and b merged: the anchors
-# it finds and the reduction it returns.
+# `layers` are runs of IntegrateLayers(RPCAIntegration) on batches merged in the order
+# given: the anchors it finds and the reduction it returns.
+#
+#   larger_first   a (250 cells) then b (240): b is corrected onto a
+#   smaller_first  b then a: b again, now the first object of the pair
+#   three          c, b, a with reference = 3: the two smaller ones onto a
+#   three_tree     the same without a reference: Seurat's default, a guide tree over
+#                  every pair, which truecell does not have (reduction only)
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -81,17 +87,29 @@ VariableFeatures(whole) <- features
 whole <- RunPCA(ScaleData(whole, verbose = FALSE), npcs = 20, verbose = FALSE)
 parts <- lapply(batches, function(b) subset(whole, cells = colnames(objects[[b]])))
 
-# IntegrateLayers, with the anchor set it builds taken on the way. Its reference is
-# the larger batch of each pair, so two batches (a and b) keep the comparison to one.
-two <- subset(whole, cells = c(colnames(objects$a), colnames(objects$b)))
-two[["RNA"]] <- split(two[["RNA"]], f = two$batch)
+# IntegrateLayers, with the anchor set it builds taken on the way.
 seen <- new.env()
 trace(Seurat:::IntegrateEmbeddings.IntegrationAnchorSet, print = FALSE,
       where = asNamespace("Seurat"),
       tracer = quote(assign("set", anchorset, envir = get("seen", envir = globalenv()))))
-two <- suppressWarnings(IntegrateLayers(
-  two, method = RPCAIntegration, orig.reduction = "pca", new.reduction = "rpca",
-  features = features, dims = 1:15, k.weight = 30, nn.method = "rann", verbose = FALSE))
+layers_of <- function(order, reference = NULL, anchored_to = reference) {
+  cells <- unlist(lapply(objects[order], colnames), use.names = FALSE)
+  o <- JoinLayers(merge(objects[[order[1]]], unname(objects[order[-1]])))
+  VariableFeatures(o) <- features
+  o <- ScaleData(o, verbose = FALSE)               # IntegrateLayers uses scaled features only
+  o[["pca"]] <- CreateDimReducObject(Embeddings(whole, "pca")[cells, ],
+                                     loadings = Loadings(whole, "pca"), key = "PC_")
+  o[["RNA"]] <- split(o[["RNA"]], f = factor(o$batch, levels = order))
+  stopifnot(identical(colnames(o), cells),
+            identical(Layers(o, search = "data"), paste0("data.", order)))
+  o <- suppressWarnings(IntegrateLayers(
+    o, method = RPCAIntegration, orig.reduction = "pca", new.reduction = "rpca",
+    features = features, dims = 1:15, k.weight = 30, nn.method = "rann",
+    reference = reference, verbose = FALSE))
+  c(list(batches = I(order), dims = 15, k_weight = 30),
+    if (!is.null(anchored_to)) table_of(seen$set, anchored_to),
+    list(abs_embedding = unname(signif(abs(Embeddings(o, "rpca")[cells, ]), 10))))
+}
 
 out <- list(
   seurat_version = as.character(packageVersion("Seurat")),
@@ -103,8 +121,11 @@ out <- list(
     more_pcs = run_one(pca(40), 10),
     anchor_pca = run_one(on_anchors, 20),
     split = run_one(parts, 20)),
-  layers = c(list(dims = 15, k_weight = 30), table_of(seen$set),
-             list(abs_embedding = unname(signif(abs(Embeddings(two, "rpca")), 10)))))
+  layers = list(
+    larger_first = layers_of(c("a", "b"), anchored_to = 1),
+    smaller_first = layers_of(c("b", "a"), anchored_to = 2),
+    three = layers_of(c("c", "b", "a"), reference = 3),
+    three_tree = layers_of(c("c", "b", "a"))))
 write_json(out, file.path(here, "rpca_r_reference.json"), digits = NA,
            auto_unbox = TRUE, null = "null", pretty = FALSE)
-print(sapply(out$runs, function(r) length(r$score))); print(length(out$layers$score))
+print(sapply(out$runs, function(r) length(r$score))); print(sapply(out$layers, function(r) length(r$score)))

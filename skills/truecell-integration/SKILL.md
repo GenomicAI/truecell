@@ -63,10 +63,14 @@ Needs `pip install truecell[integration]` (harmonypy).
 | `rpca` | Large datasets, or batches with limited cell-type overlap. Conservative. |
 
 On the ifnb IFN-β benchmark Harmony and CCA reach batch mixing **0.991** and
-**0.992**, and RPCA **0.914**, each within 0.003 of Seurat's own. RPCA's lower
+**0.992**, and RPCA **0.915**, each within 0.003 of Seurat's own. RPCA's lower
 figure is Seurat's too: on RPCA's graph, Seurat's clustering splits CD14
 monocytes along the batch, and `find_clusters` returns that partition. Method
 choice is about the data's shape, not about accuracy here.
+
+With `cca` and `rpca` every batch is corrected onto the largest one. For two
+batches that is Seurat's rule. For three or more, Seurat's default merges along
+a guide tree instead; give Seurat the largest batch as `reference` to compare.
 
 ## Integration — the v4 anchor path
 

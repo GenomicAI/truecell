@@ -19,6 +19,12 @@
 #   nofilter            anchor.features = 150, dims = 1:10, k.filter = NA
 #   unscaled            as default, with scale = FALSE
 #   unscaled_nofilter   as nofilter, with scale = FALSE
+#
+# `reference_last` has batch c as the reference and k.filter = 60, so the query is
+# the first object of each pair: Seurat then finds the pairs from its side and
+# filters in its direction. The rows are kept in Seurat's order, which decides the
+# anchors a cell's k.weight = 30 keeps in IntegrateData(); the integrated values of
+# five features are recorded.
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -82,6 +88,19 @@ runs <- list(
   unscaled = run_one(1:20, 200, scale = FALSE),
   unscaled_nofilter = run_one(1:10, NA, scale = FALSE)
 )
+last <- suppressWarnings(FindIntegrationAnchors(
+  unname(objects), anchor.features = 150, reference = 3, dims = 1:20, k.filter = 60,
+  nn.method = "rann", verbose = FALSE))
+rows <- as.data.frame(slot(last, "anchors"))
+rows <- rows[rows$dataset1 == 3, ]
+# IntegrateData's weights are searched with annoy, which it has no argument for.
+nn_helper <- Seurat:::NNHelper
+assignInNamespace("NNHelper", function(..., method) nn_helper(..., method = "rann"), "Seurat")
+integrated <- suppressWarnings(IntegrateData(last, dims = 1:20, k.weight = 30, verbose = FALSE))
+some <- slot(last, "anchor.features")[1:5]
+values <- as.matrix(GetAssayData(integrated, assay = "integrated", layer = "data"))[
+  some, unlist(lapply(objects, colnames))]
+
 out <- list(
   seurat_version = as.character(packageVersion("Seurat")),
   call = paste("NormalizeData, FindVariableFeatures(nfeatures = 100) and ScaleData per batch;",
@@ -90,7 +109,11 @@ out <- list(
   variable_features = lapply(objects, function(o) I(VariableFeatures(o))),
   integration_features = I(SelectIntegrationFeatures(unname(objects), nfeatures = 150,
                                                      verbose = FALSE)),
-  runs = runs
+  runs = runs,
+  reference_last = list(
+    dims = 20, k_filter = 60, k_weight = 30, dataset2 = I(rows$dataset2 - 1L),
+    cell1 = I(rows$cell1 - 1L), cell2 = I(rows$cell2 - 1L), score = I(signif(rows$score, 12)),
+    features = I(some), integrated = unname(signif(values, 10)))
 )
 write_json(out, file.path(here, "integration_r_reference.json"), digits = NA,
            auto_unbox = TRUE, null = "null", pretty = FALSE)
