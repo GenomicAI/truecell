@@ -193,6 +193,21 @@ def local_neighborhood(
 # Niche assay  (Seurat v5 BuildNicheAssay)
 # ---------------------------------------------------------------------------
 
+def _centroid_coordinates(seurat, name: str) -> pd.DataFrame:
+    """One point per cell of an image: its centroids, whichever boundary is the default."""
+    from .centroids import Centroids
+
+    image = seurat.images[name]
+    boundaries = getattr(image, "boundaries", None)
+    if not boundaries:
+        return image.get_tissue_coordinates()
+    for boundary in boundaries.values():
+        if isinstance(boundary, Centroids):
+            return boundary.get_tissue_coordinates()
+    raise ValueError(f"Image {name!r} has no centroids, which the neighbourhoods are built from; "
+                     "`Segmentation.as_centroids()` makes them.")
+
+
 def _neighbourhood_counts(
     seurat, group_by: str, image: str | Sequence[str] | None, k: int
 ) -> tuple[np.ndarray, list[str], list[str]]:
@@ -203,7 +218,7 @@ def _neighbourhood_counts(
     position = {c: i for i, c in enumerate(seurat.meta_data.index)}
     rows, neighbours, imaged = [], [], 0            # rows and neighbours index the object's cells
     for nm in _image_names(seurat, image):
-        coords = seurat.images[nm].get_tissue_coordinates()
+        coords = _centroid_coordinates(seurat, nm)
         unknown = [c for c in coords.index if c not in position]
         if unknown:
             raise ValueError(f"Image {nm!r} holds cells the object lacks, such as {unknown[0]!r}.")
@@ -229,21 +244,23 @@ def _neighbourhood_counts(
 
     # R's sort(unique(labels)): the levels of a factor in their order, numbers by
     # value, text by code point. A cell without a label belongs to no group.
-    here = column.iloc[held]
-    present = here.dropna()
-    if present.empty:
-        raise ValueError(f"No cell of the image has a value in {group_by!r}.")
     if isinstance(column.dtype, pd.CategoricalDtype):
-        used = set(present)
-        ordered = pd.Series([c for c in column.cat.categories if c in used])
+        level = column.cat.codes.to_numpy()                       # -1 for a missing value
+        labels = _as_r_text(pd.Series(column.cat.categories))
     else:
-        ordered = pd.Series(present.unique(), dtype=column.dtype)
+        values = pd.Series(column.dropna().unique(), dtype=column.dtype)
         numeric = pd.api.types.is_numeric_dtype(column.dtype)
-        ordered = ordered.sort_values(key=None if numeric else lambda v: v.astype(str))
-    groups = [str(g) for g in _as_r_text(ordered)]
+        values = values.sort_values(key=None if numeric else lambda v: v.astype(str))
+        labels = _as_r_text(values)
+        level = pd.Index(labels).get_indexer(pd.Index(_as_r_text(column), dtype=object))
+    used = np.unique(level[held])
+    used = used[used >= 0]
+    if used.size == 0:
+        raise ValueError(f"No cell of the image has a value in {group_by!r}.")
+    groups = [str(labels[i]) for i in used]
     if "" in groups:
         raise ValueError(f"{group_by!r} has an empty label, which cannot name a feature.")
-    code = pd.Index(groups).get_indexer(pd.Index(_as_r_text(column), dtype=object))
+    code = np.where(np.isin(level, used), np.searchsorted(used, level), -1)
 
     grouped = code[neighbour] >= 0
     counts = np.zeros((len(groups), len(position)))

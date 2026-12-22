@@ -1059,8 +1059,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING: `build_niche_assay` builds and clusters Seurat's niche assay (#207).** It
   left the cell itself out of its neighbourhood and clustered unscaled proportions
   from 10 starts. On the Xenium tutorial's 36,419 cells its niches had an adjusted Rand
-  index of 0.45 with Seurat's; now it is 0.9991, as close as two R runs with
-  different seeds. Checked against Seurat 6.0.1
+  index of 0.45 with Seurat's; now it is 0.9991, about as close as two R runs
+  with different seeds. Checked against Seurat 6.0.1
   (`tests/data/make_niche_reference.R`), and the tutorial's R script now calls
   `BuildNicheAssay` itself. As in Seurat:
   - `k` counts the cell itself. The counts are scaled per group, and k-means runs on

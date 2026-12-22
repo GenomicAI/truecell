@@ -522,9 +522,9 @@ fig = image_dim_plot(obj, group_by="niches", size=1.5)
 > the counts, and k-means them into niches. The counts are identical in 36,406 of 36,419
 > cells; in the other 13 Seurat's approximate neighbour search (annoy) missed a cell the
 > exact search finds. k-means starts at random, so the niches are numbered differently,
-> but they are the same niches: the adjusted Rand index between the two is 0.9991, and
-> two R runs with different seeds agree no better (0.9968 to 0.9997). Both functions leave
-> the new `niche` assay as the default one.
+> but they are the same niches: the adjusted Rand index between the two is 0.9991. Two R
+> runs with different seeds differ about as much (against seed 0, seeds 1 to 4 gave 0.9968
+> to 0.9997). Both functions leave the new `niche` assay as the default one.
 
 ---
 

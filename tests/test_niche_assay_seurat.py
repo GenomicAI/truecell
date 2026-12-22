@@ -12,7 +12,7 @@ import scipy.sparse as sp
 from sklearn.metrics import adjusted_rand_score
 
 import truecell as tc
-from truecell.spatial import create_fovs
+from truecell.spatial import create_fov, create_fovs
 
 REF = json.loads((Path(__file__).parent / "data" / "r_niche_reference.json").read_text())
 CASES = [pytest.param(c, id=f"{c['group']}-{c['fov']}-{c['k']}") for c in REF["cases"]]
@@ -95,6 +95,48 @@ def test_neighbours_are_found_within_each_image():
     tc.build_niche_assay(obj, "section", k=5, niches=2)
     counts = obj.assays["niche"].layer_data("counts").toarray()
     np.testing.assert_array_equal(counts, np.repeat([[5.0, 0.0], [0.0, 5.0]], 30, axis=1))
+
+
+@pytest.mark.parametrize("ordered", [False, True])
+@pytest.mark.parametrize(("categories", "names"), [
+    ([10.0, 2.0, 0.5, 7.0], ["10", "2", "0.5"]),
+    ([10, 2, 0, 7], ["10", "2", "0"]),
+    (["z", "a", "m", "unused"], ["z", "a", "m"]),
+    ([True, False], ["TRUE", "FALSE"]),
+])
+def test_categories_of_any_type_name_the_groups_in_level_order(categories, names, ordered):
+    """Seurat names the groups by as.character() of the levels, in level order. A
+    categorical of floats matched no group, for an all-zero assay."""
+    obj = _object()
+    code = np.arange(400) % len(names)
+    code[::9] = -1                                  # missing values
+    obj.meta_data["z"] = pd.Categorical.from_codes(code, categories=categories, ordered=ordered)
+    tc.build_niche_assay(obj, "z", image="all", k=1, niches=2)
+    assay = obj.assays["niche"]
+    assert assay.features() == names
+    np.testing.assert_array_equal(assay.layer_data("counts").toarray(),
+                                  (code == np.arange(len(names))[:, None]).astype(float))
+
+
+def test_the_centroids_are_used_whatever_the_default_boundary():
+    """As BuildNicheAssay's which = "centroids"; without them Seurat stops as well."""
+    obj = _object()
+    tc.build_niche_assay(obj, "number", image="all")
+    want = obj.assays["niche"].layer_data("counts").toarray()
+
+    xy = pd.DataFrame({"x": REF["x"], "y": REF["y"], "cell": obj.cell_names()})
+    corners = pd.concat([xy.assign(x=xy.x + dx, y=xy.y + dy)
+                         for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    outline = create_fov(corners, type_="segmentation").boundaries["segmentation"]
+    fov = obj.images["all"]
+    fov.boundaries["segmentation"] = outline
+    fov.set_default_boundary("segmentation")
+    tc.build_niche_assay(obj, "number", image="all")
+    np.testing.assert_array_equal(obj.assays["niche"].layer_data("counts").toarray(), want)
+
+    del fov.boundaries["centroids"]
+    with pytest.raises(ValueError, match="'all' has no centroids"):
+        tc.build_niche_assay(obj, "number", image="all")
 
 
 @pytest.mark.parametrize(("change", "kwargs", "message"), [
