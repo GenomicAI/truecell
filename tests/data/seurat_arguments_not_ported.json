@@ -9,9 +9,6 @@
   "truecell.average_expression": {
     "add.ident": null
   },
-  "truecell.build_niche_assay": {
-    "cluster.name": null
-  },
   "truecell.create_assay5_object": {
     "csum": null,
     "fsum": null
@@ -31,8 +28,6 @@
     "disp.min": null,
     "fast": null,
     "legend.position": null,
-    "nfeatures": "Not ported: truecell always shows the 10 highest- and 10 lowest-loading genes, 20 in all; Seurat's default nfeatures = 30 shows 15 of each.",
-    "projected": null,
     "raster": null,
     "slot": null
   },

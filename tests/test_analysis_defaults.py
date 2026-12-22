@@ -212,7 +212,7 @@ def test_svf_reads_scale_data_by_default():
     res = find_spatially_variable_features(obj)
     assert set(res.index) == {"g0", "g1", "g2"}
     explicit = find_spatially_variable_features(obj, layer="scale.data")
-    pd.testing.assert_series_equal(res["moransi"], explicit["moransi"])
+    pd.testing.assert_frame_equal(res, explicit)
 
 
 def test_svf_without_scale_data_says_what_to_do():

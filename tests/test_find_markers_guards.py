@@ -96,7 +96,7 @@ def test_split_layers_must_be_joined():
     tc.normalize_data(obj)
     whole = tc.find_markers(obj, "A", "B")
     obj.assays["RNA"] = obj.assays["RNA"].split_layers(["x", "y"] * 100, layer="data")
-    with pytest.raises(ValueError, match="data layers are not joined. Please run join_layers"):
+    with pytest.raises(ValueError, match="data layers are not joined. Join them first"):
         tc.find_markers(obj, "A", "B")
     obj.assays["RNA"] = obj.assays["RNA"].join_layers()
     pd.testing.assert_frame_equal(tc.find_markers(obj, "A", "B"), whole)

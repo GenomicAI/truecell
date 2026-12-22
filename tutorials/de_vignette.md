@@ -35,13 +35,14 @@ difference would look exactly like a DE difference.
 
 ## Headline
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 056dc18, 22 Dec 2026).**
 
 | Metric | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
 | **`avg_log2FC` vs Seurat**, all 13,714 shared genes | **max abs diff 1.78e-15** | **0**, bit-identical |
 | **Tests reproducing Seurat's top 50 genes** | **8 of 8** p-value tests (`roc` scores AUC, not p) | **8 of 8** p-value tests |
 | `wilcox` · `t` · `bimod` · `LR` — p-value Spearman | **1.000000** · 0.999972 · 0.999995 · 0.999981 | **1.000000** · 0.999972 · 0.999997 · 0.999981 |
+| `wilcox` p-values vs Seurat, all 13,714 genes | **1.4e-13** relative at most, presto's statistic (#236) | **1.4e-13** relative at most |
 | `mast` — Spearman (all genes / detected >5%) | 0.9479 / **0.9993** | 0.9479 / **0.9993** |
 | `negbinom` — Spearman (all genes / detected >5%) | 0.9995 / **0.9999996** | 0.9995 / **0.9999996** |
 | `poisson` — Spearman (all genes / detected >5%) | 0.9996 / **0.9999989** | 0.9996 / **0.9999989** |
@@ -384,7 +385,7 @@ every correlation reported here, since neither carries a rank.
 
 ## Parity — verified against R Seurat
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 056dc18, 22 Dec 2026).**
 
 Each cell reads: max \|Δlog2FC\| · p-value Spearman over all genes · p-value
 Spearman over genes detected in more than 5 % of cells · top 50 shared. `roc`'s
@@ -451,7 +452,7 @@ whose call differs.
 
 | Test | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
-| `wilcox` | **1.000000** · **1.000000** · 50/50 · 0.9930 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.9930 · **1.0000** · 0 |
+| `wilcox` | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 |
 | `t` | **1.000000** · **1.000000** · 50/50 · 1.0000 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 1.0000 · **1.0000** · 0 |
 | `bimod` | **1.000000** · **1.000000** · 50/50 · 0.9996 · 0.9999 · 2 | **1.000000** · **1.000000** · 50/50 · 0.9996 · 0.9999 · 2 |
 | `LR` | **1.000000** · **1.000000** · 50/50 · 0.9911 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.9911 · **1.0000** · 0 |
@@ -469,11 +470,17 @@ is preserved exactly for all nine tests.
 
 **Do identical adjusted p-values occur?** Mostly not, and the reason is worth
 stating rather than the rate. The *correction* is identical — both tools compute
-`min(p × 13,714, 1)`, which holds bit-exactly on both sides — but the raw
-p-values feeding it differ by up to **0.63 % relative** on `wilcox`, a real
-difference between SciPy's Wilcoxon and Seurat's, so the product rarely lands on
-the same double. What survives that is what matters: the ordering is exact, and
-**every gene** falls on the same side of 0.05 for `wilcox`, `t`, `LR`, `negbinom`
+`min(p × 13,714, 1)`, which holds bit-exactly on both sides — so it comes down to
+the raw p-values. On `wilcox` they differed by up to **0.63 % relative** while
+truecell computed base R's `wilcox.test`, because Seurat uses presto, which ranks
+values as single-precision floats and leaves the group tied at the top out of its
+tie correction. truecell now computes the test as presto does (#236), and against
+both Seurat versions every `wilcox` p-value agrees to **1.4e-13** relative (3,977
+of 13,714 are the same double), so `p_val_adj` agrees to six significant figures
+on every gene, though below the clamp at 1 it is rarely the same double. The
+other tests' p-values differ by more. What survives that is what matters: the
+ordering is exact, and **every gene** falls on the same side of 0.05 for
+`wilcox`, `t`, `LR`, `negbinom`
 and `poisson`; `deseq2` differs on 2 genes sitting at 0.049–0.051.
 
 Two traps in measuring this, both of which had to be fixed before the numbers

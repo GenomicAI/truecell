@@ -242,8 +242,8 @@ finds exactly that structure.
 </tr>
 </table>
 
-The genes underneath the score — DE between `NT` and `IFNGR2 KO`, every cell
-ordered by its knockout probability — show the expression block turning on in step
+The genes underneath the score — DE between `NT` and `IFNGR2 KO`, each class one
+block of cells ordered by their knockout probability — show the expression block turning on in step
 with the posterior, the escapers at the low-probability end still looking like
 control.
 
