@@ -1196,7 +1196,7 @@ integrate_layers(obj, method="rpca", group_by="batch")     # faster, more conser
 
 → [Integration tutorial](https://genomicai.github.io/truecell/tutorials/integration_vignette/) —
 on the ifnb IFN-β benchmark, batch mixing lands within 0.003 of Seurat's for all three
-(Harmony 0.991, CCA 0.992, RPCA 0.914).
+(Harmony 0.991, CCA 0.992, RPCA 0.915).
 
 ### Reference mapping — annotate by borrowing labels
 

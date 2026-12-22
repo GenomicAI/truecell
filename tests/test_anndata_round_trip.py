@@ -482,12 +482,15 @@ def test_sct_models_come_back(trip, sct_objects):
     pd.testing.assert_frame_equal(now, want, check_index_type=False)
 
 
-def test_reloaded_sct_objects_merge_and_are_refused_as_before(trip, sct_objects):
+def test_reloaded_sct_objects_merge_and_are_known_as_sct(trip, sct_objects):
     x, y = sct_objects
     want = x.merge([y]).assays["SCT"].misc["SCTModel.list"]
     now = trip(x).merge([trip(y)])
     _same_models(now.assays["SCT"].misc["SCTModel.list"], want)
-    with pytest.raises(ValueError, match="is an SCTransform assay"):
+    # Two SCT assays switch to normalization_method="SCT", which needs the query's raw
+    # counts. The AnnData holds the SCT assay alone.
+    with (pytest.warns(UserWarning, match="both SCTransform assays"),
+          pytest.raises(ValueError, match="made from 'RNA', which the query no longer has")):
         truecell.find_transfer_anchors(trip(x), trip(y))
 
 

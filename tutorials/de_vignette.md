@@ -35,7 +35,7 @@ difference would look exactly like a DE difference.
 
 ## Headline
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 056dc18, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at d141dff, 22 Dec 2026).**
 
 | Metric | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
@@ -44,8 +44,10 @@ difference would look exactly like a DE difference.
 | `wilcox` · `t` · `bimod` · `LR` — p-value Spearman | **1.000000** · 0.999972 · 0.999995 · 0.999981 | **1.000000** · 0.999972 · 0.999997 · 0.999981 |
 | `wilcox` p-values vs Seurat, all 13,714 genes | **1.4e-13** relative at most, presto's statistic (#236) | **1.4e-13** relative at most |
 | `mast` — Spearman (all genes / detected >5%) | 0.9479 / **0.9993** | 0.9479 / **0.9993** |
-| `negbinom` — Spearman (all genes / detected >5%) | 0.9995 / **0.9999996** | 0.9995 / **0.9999996** |
-| `poisson` — Spearman (all genes / detected >5%) | 0.9996 / **0.9999989** | 0.9996 / **0.9999989** |
+| `negbinom` — Spearman (all genes / detected >5%) | 0.99999 / **0.99999999** | 0.99999 / **0.99999999** |
+| `negbinom` p-values vs Seurat, 11,357 genes | **1.2e-9** relative at most, with glm.nb's stopping rules (#235) | **1.2e-9** relative at most |
+| `poisson` — Spearman (all genes / detected >5%) | 0.99999 / **0.99999999** | 0.99999 / **0.99999999** |
+| `poisson` p-values vs Seurat, 11,357 genes | **3.3e-11** relative at most, with glm's stopping rule (#235) | **3.3e-11** relative at most |
 | `deseq2` — Spearman (all genes / detected >5%) | 0.9977 / **0.9999984**; 718 of Seurat's 720 genes at `p_val_adj < 0.05`, none extra | 0.9977 / **0.9999984**; 718 of Seurat's 720 genes, none extra |
 | `roc` — max abs AUC difference | 5.0e-04, which is Seurat's own 3-dp rounding | 5.0e-04 |
 
@@ -61,30 +63,28 @@ difference would look exactly like a DE difference.
 
 The ninth test, added after the four waves closed. `poisson` is the other branch
 of Seurat's `GLMDETest` — `glm(family = "poisson")` on the counts layer, Wald
-p-value off the group coefficient — and it ports cleanly: **50/50** on the top
-50, `avg_log2FC` to **1.8e-15** (0 against 6.0.1), Spearman **0.9999989** on
-genes detected above 5 %, and not one gene on which the two tools disagree about `p_val_adj < 0.05`.
+p-value off the group coefficient: **50/50** on the top 50, `avg_log2FC` to
+**1.8e-15** (0 against 6.0.1), and every p-value Seurat's to **3.3e-11**
+relative, against both versions (#235).
 
-**The residual is Seurat's, which has now happened three times in this port.**
-truecell's p-values agree to about six significant figures rather than bit-for-bit,
-and the gap *grows* with significance — median |Δlog10 p| 1.8e-6 below
-`-log10 p = 2`, and 1.1e-4 above 150. That is tail amplification, not a
-different statistic: at z ≈ 37 a shift of 0.005 in z moves p by 20 %.
-
-Traced on GPX1, the worst gene on the earlier partition:
+That last figure was about six significant figures until #235, and the gap
+*grew* with significance (median |Δlog10 p| 1.8e-6 below `-log10 p = 2`, 1.1e-4
+above 150): at z ≈ 37 a shift of 0.005 in z moves p by 20 %. Traced on GPX1, the
+worst gene on the earlier partition:
 
 | | iterations | z | p |
 |---|---|---|---|
 | R, default `glm.control(epsilon = 1e-8)` | 5 | 37.002168 | 1.0568e-299 |
-| R, `epsilon = 1e-14` | 6 | 36.997126 | **1.27368e-299** |
-| truecell (statsmodels IRLS, already converged) | — | 36.997125 | **1.27372e-299** |
+| R, `epsilon = 1e-14` | 6 | 36.997126 | 1.27368e-299 |
+| truecell before #235 (statsmodels' IRLS) | — | 36.997125 | 1.27372e-299 |
 
-truecell matches R's *converged* coefficient to 14 significant figures; R's
-default tolerance stops an iteration short. Re-running the top 200 genes at both
-tolerances closes 9/10 of the median gap (5.9e-5 → 6.6e-6) and 57/58 of the
-worst case (8.1e-2 → 1.4e-3). truecell is the more converged of the two, so
-nothing was "fixed" to chase it — the same call as the Visium tutorial's
-radius-in-a-diameter-slot.
+truecell matched R's *converged* coefficient to 14 significant figures, and this
+page called it the more converged of the two and left it. But Seurat's answer is
+the one R's default tolerance gives, so truecell now runs its own IRLS
+(`truecell/_glm_nb.py`) from the same starting means, `y + 0.1`, with the same
+deviance test, and stops at the same iteration. On today's
+clusters GPX1 reads 1.3987450062e-285 in both tools; statsmodels gave
+1.39911e-285, and NPC2 was 15 % off.
 
 **One divergence on the gene set, verified exactly.** R returns 11,357 genes
 where truecell returns 13,714. All **2,357** of the difference fail
@@ -93,7 +93,9 @@ cells in each group, which no gene R keeps has — and R flags them with a
 sentinel p-value of 2 and then deletes them; 446 are not expressed at all.
 truecell returns them with `p_val = 1` — no evidence rather than no row — so the
 gene set stays identical across every `test_use`. The two sets were compared
-gene-by-gene rather than assumed to line up.
+gene-by-gene rather than assumed to line up. (Until #235 that was true of the
+446 only: truecell fitted the other 1,911 anyway, and they ranked among genes
+Seurat does not report.)
 
 **Use `negbinom` instead unless you need the speed.** Holding the dispersion at
 1 asserts `Var = mean`, which UMI counts do not obey, so `poisson`'s standard
@@ -331,27 +333,33 @@ genes detected above 5 % (Spearman 0.92 there, 0.69 over every gene), and it had
 a second problem, found later: its BFGS optimiser collapsed theta, or stopped
 unconverged, on some genes, and which genes moved with the statsmodels version.
 The Frontiers revision's fresh install, on statsmodels 0.15.0, read 49 of the top
-50. truecell now fits glm.nb's estimator itself (`truecell/_glm_nb.py`), IRLS for
-the coefficients alternating with maximum likelihood for theta. Its output is
-the same bits under statsmodels 0.14.6 and 0.15.0, and against R:
+50. truecell then fitted glm.nb's estimator itself, IRLS for the coefficients
+alternating with maximum likelihood for theta, and no gene differed by more than
+0.006 decades here. But glm.nb does not always reach the maximum: on genes with
+few non-zero cells it lets theta run out to 1e4 or more, a nearly
+Poisson fit, and stops at its iteration limit with a warning, and Seurat keeps
+that fit. On the transfer bundle three such genes were 1e8-fold apart (#235). So
+`truecell/_glm_nb.py` now fits with glm.nb's starting values, iteration limits
+and convergence tests, and stops where it stops. Against R:
 
 Each cell reads: genes in the bin · median \|log10 ratio\| of the p-values ·
 Spearman.
 
 | detection (max of the two groups) | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
-| > 25 % | 919 · 2e-10 · **1.0000** | 919 · 2e-10 · **1.0000** |
-| 10 – 25 % | 1,472 · 8e-11 · **1.0000** | 1,472 · 8e-11 · **1.0000** |
-| 5 – 10 % | 1,843 · 5e-10 · **1.0000** | 1,843 · 5e-10 · **1.0000** |
-| 1 – 5 % | 4,876 · 4e-6 · 0.9998 | 4,876 · 4e-6 · 0.9998 |
-| < 1 % | 2,233 · 1e-5 · 0.9834 | 2,233 · 1e-5 · 0.9834 |
+| > 25 % | 923 · 3e-13 · **1.000000** | 923 · 3e-13 · **1.000000** |
+| 10 – 25 % | 1,472 · 2e-13 · **1.000000** | 1,472 · 2e-13 · **1.000000** |
+| 5 – 10 % | 1,843 · 1e-13 · **1.000000** | 1,843 · 1e-13 · **1.000000** |
+| 1 – 5 % | 4,876 · 1e-13 · 0.999996 | 4,876 · 1e-13 · 0.999996 |
+| < 1 % | 2,233 · 7e-14 · 0.998802 | 2,233 · 7e-14 · 0.998802 |
 
-No gene anywhere differs by more than 0.006 decades, and none lands on the other
-side of `p_val_adj` = 0.05 or 0.01. The small spread left is in near-empty genes,
-which Seurat does not report anyway: its `min.cells.feature` default drops them,
-and in this run R returned 11,357 genes against truecell's 13,714 — **every one of
-the 2,357 it dropped was below 1 % detection in both groups** (the highest reached
-0.4 %).
+No gene anywhere differs by more than 1.2e-9 relative (5.4e-10 decades), and HLA-DRA,
+which underflows to 4.25e-322, is that subnormal in both. The Spearman left in the
+sparse bins is rank order among genes with nearly equal p-values, such as those with
+the same counts in a different order, where rounding settles the order. R
+returned 11,357 genes against truecell's 13,714 — **every one of the 2,357 it
+dropped was below 1 % detection in both groups** (the highest reached 0.4 %),
+and each is `p_val = 1` in truecell.
 
 ### Differences left standing, and why
 
@@ -385,7 +393,7 @@ every correlation reported here, since neither carries a rank.
 
 ## Parity — verified against R Seurat
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 056dc18, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at d141dff, 22 Dec 2026).**
 
 Each cell reads: max \|Δlog2FC\| · p-value Spearman over all genes · p-value
 Spearman over genes detected in more than 5 % of cells · top 50 shared. `roc`'s
@@ -397,8 +405,8 @@ second figure is the largest AUC difference.
 | `t` (13,714) | 1.8e-15 · 0.999972 · 1.0000 · 50/50 | 0 · 0.999972 · 1.0000 · 50/50 |
 | `bimod` (13,714) | 1.8e-15 · 0.999995 · 1.0000 · 50/50 | 0 · 0.999997 · 1.0000 · 50/50 |
 | `LR` (13,714) | 1.8e-15 · 0.999981 · 1.0000 · 50/50 | 0 · 0.999981 · 1.0000 · 50/50 |
-| `negbinom` (11,357) | 1.8e-15 · 0.999500 · **1.0000** · 50/50 | 0 · 0.999500 · **1.0000** · 50/50 |
-| `poisson` (11,357) | 1.8e-15 · 0.999603 · **1.0000** · 50/50 | 0 · 0.999603 · **1.0000** · 50/50 |
+| `negbinom` (11,357) | 1.8e-15 · 0.999991 · **1.0000** · 50/50 | 0 · 0.999991 · **1.0000** · 50/50 |
+| `poisson` (11,357) | 1.8e-15 · 0.999989 · **1.0000** · 50/50 | 0 · 0.999989 · **1.0000** · 50/50 |
 | `roc` (13,714) | 1.8e-15 · *AUC 5.0e-04* | 0 · *AUC 5.0e-04* |
 | `mast` (13,714) | 1.8e-15 · 0.947920 · **0.9993** · 50/50 | 0 · 0.947920 · **0.9993** · 50/50 |
 | `deseq2` (13,714) | 1.8e-15 · 0.997658 · **1.0000** · 50/50 | 0 · 0.997658 · **1.0000** · 50/50 |
@@ -456,8 +464,8 @@ whose call differs.
 | `t` | **1.000000** · **1.000000** · 50/50 · 1.0000 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 1.0000 · **1.0000** · 0 |
 | `bimod` | **1.000000** · **1.000000** · 50/50 · 0.9996 · 0.9999 · 2 | **1.000000** · **1.000000** · 50/50 · 0.9996 · 0.9999 · 2 |
 | `LR` | **1.000000** · **1.000000** · 50/50 · 0.9911 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.9911 · **1.0000** · 0 |
-| `negbinom` | **1.000000** · **1.000000** · 50/50 · 0.9811 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.9811 · **1.0000** · 0 |
-| `poisson` | **1.000000** · **1.000000** · 50/50 · 0.8547 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.8547 · **1.0000** · 0 |
+| `negbinom` | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 |
+| `poisson` | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 |
 | `roc` | **1.000000** · **1.000000** · 50/50 · — · — · — | **1.000000** · **1.000000** · 50/50 · — · — · — |
 | `mast` | **1.000000** · **1.000000** · 50/50 · 0.8574 · 0.9976 · 33 | **1.000000** · **1.000000** · 50/50 · 0.8574 · 0.9976 · 33 |
 | `deseq2` | **1.000000** · **1.000000** · 50/50 · 0.9407 · 0.9998 · 2 | **1.000000** · **1.000000** · 50/50 · 0.9407 · 0.9998 · 2 |
@@ -477,7 +485,8 @@ values as single-precision floats and leaves the group tied at the top out of it
 tie correction. truecell now computes the test as presto does (#236), and against
 both Seurat versions every `wilcox` p-value agrees to **1.4e-13** relative (3,977
 of 13,714 are the same double), so `p_val_adj` agrees to six significant figures
-on every gene, though below the clamp at 1 it is rarely the same double. The
+on every gene, though below the clamp at 1 it is rarely the same double. So do
+`negbinom` and `poisson` since #235 (1.2e-9 and 3.3e-11 relative at most). The
 other tests' p-values differ by more. What survives that is what matters: the
 ordering is exact, and **every gene** falls on the same side of 0.05 for
 `wilcox`, `t`, `LR`, `negbinom`
@@ -515,7 +524,9 @@ if one falls outside:
 |---|---|---|
 | top 50, the eight p-value tests | **= 50** | Same statistic, same cells. One dropped gene is a regression. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
 | p Spearman >5 %, `wilcox`/`t`/`bimod`/`LR` | **≥ 0.9999** | Measured at 1.0 to nine decimal places. |
-| p Spearman >5 %, `negbinom` | **≥ 0.9999** | glm.nb's own estimator: 0.9999996. It was 0.9217, and set at ≥ 0.88, while `negbinom` ran statsmodels' fit. |
+| p Spearman >5 %, `negbinom`, `poisson` | **≥ 0.999999** | Started and stopped where R's fits are (#235): 0.99999999 for both. `negbinom` read 0.9999996 while truecell maximised the likelihood fully, and 0.9217, against a floor of 0.88, while it ran statsmodels' fit. |
+| max \|log10 p ratio\|, `negbinom` | **≤ 1e-7** | Measured 5.4e-10. It was 5.4e-3 (SCGB3A1, 1.3 %) before #235. |
+| max \|log10 p ratio\|, `poisson` | **≤ 1e-8** | Measured 1.4e-11. It was 0.062 (NPC2, 15 %) while statsmodels fitted it. |
 | p Spearman >5 %, `mast` | **≥ 0.99** | A hand-rolled hurdle model, not the MAST package: 0.9993. |
 | p Spearman >5 %, `deseq2` | **≥ 0.9999** | DESeq2's Wald test on the same cells: 0.9999984. |
 | max \|Δlog2FC\|, every test | **≤ 1e-12** | Arithmetic on the shared matrix, and every test, `deseq2` included, reports Seurat's fold change. |
@@ -536,8 +547,9 @@ Seurat's three-decimal rounding and no worse. They differed for **12,491 of
 13,712 genes**.
 
 Runtime, for scale: Seurat's slowest test here is `negbinom` at 91.6 s
-(`MAST` 63.8 s, `DESeq2` 61.8 s); truecell's are 50.8 s, 29.1 s and 7.8 s.
-`negbinom` took 35.7 s while it ran statsmodels' fit, and `DESeq2` is now per cell,
+(`MAST` 63.8 s, `DESeq2` 61.8 s); truecell's are 17 s (three runs),
+29.1 s and 7.8 s. `negbinom` took 35.7 s while it ran statsmodels' fit and
+43–54 s while it maximised the likelihood fully, and `DESeq2` is now per cell,
 as Seurat's is.
 
 ---
