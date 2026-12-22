@@ -128,12 +128,12 @@ def test_the_wilcoxon_p_values_are_seurats(objects, run):
     """Seurat runs the test through presto, whose p-values differ from base R's
     wilcox.test, which truecell follows, where values tie (#236): G044 is
     3.2180e-12 here, 3.2179e-12 in wilcox.test and 3.2296e-12 in presto, 0.36 %.
-    On RC data the larger part of a 0.72 % gap is truecell's RC rounding (#237),
-    which ties values Seurat does not. On CLR data they agree to 1e-11."""
+    RC data are Seurat's bit for bit (#237), and on them, as on CLR data, the
+    p-values agree to 1e-11."""
     ref = R["runs"][run]
     ours = _call(run, objects)
     theirs = pd.Series(ref["p_val"], index=ref["genes"]).loc[ours.index]
-    rtol = {"clr": 1e-11, "rc": 1e-2}.get(run, 5e-3)
+    rtol = {"clr": 1e-11, "rc": 1e-11}.get(run, 5e-3)
     np.testing.assert_allclose(ours["p_val"], theirs, rtol=rtol, atol=0)
 
 

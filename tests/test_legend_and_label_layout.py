@@ -126,7 +126,7 @@ def pca_obj():
 
 @pytest.mark.parametrize("shrink", [False, True])
 def test_the_loadings_legend_sits_off_the_bars(pca_obj, shrink):
-    fig = tc.viz_dim_loadings(pca_obj, dims=[1, 2], n_features=15)
+    fig = tc.viz_dim_loadings(pca_obj, dims=[1, 2], n_features=30, balanced=True)
     if shrink:
         _layout.shrink(fig)
     assert not [p for p in _layout.check_layout(fig) if p.startswith("legend covers")]

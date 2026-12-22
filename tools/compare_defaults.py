@@ -361,10 +361,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
 
     # -- Not yet fixed.
-    ("truecell.viz_dim_loadings", "n_features"):
-        "Not yet fixed (#281): truecell's 15 counts per direction, 15 most positive and 15 "
-        "most negative, which is Seurat's balanced = TRUE; Seurat's default "
-        "(balanced = FALSE) shows the 30 largest by magnitude.",
     ("truecell.find_spatially_variable_features", "method"):
         "Not yet fixed (#282): match.arg makes Seurat's default 'markvariogram', the first "
         "choice; truecell defaults to 'moransi'.",

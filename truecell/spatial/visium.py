@@ -214,6 +214,7 @@ class VisiumV2(FOV):
             key=fov._key,
             misc=dict(fov.misc),
         )
+        obj._default_boundary = fov._default_boundary
         # Spot boundaries know their own radius, in the same fullres pixel space.
         r = obj.radius()
         if r is not None:
@@ -244,7 +245,7 @@ class VisiumV2(FOV):
 
     def _with(self, fov: FOV) -> "VisiumV2":
         """Re-attach image + scale factors to an FOV produced by the base class."""
-        return VisiumV2(
+        out = VisiumV2(
             boundaries=fov.boundaries,
             molecules=fov.molecules,
             image=self.image,
@@ -255,6 +256,8 @@ class VisiumV2(FOV):
             key=fov._key,
             misc=dict(fov.misc),
         )
+        out._default_boundary = fov._default_boundary
+        return out
 
     # ------------------------------------------------------------------
     # Image-space helpers
