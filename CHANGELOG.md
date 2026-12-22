@@ -502,6 +502,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: p-values below 2.2e-308 are given, as in Seurat, instead of 0 (#403).**
+  SciPy's normal, chi-squared and t tails stop at the smallest normal double; R's go on
+  to about 5e-324. The `wilcox`, `t`, `LR`, `bimod` and `mast` tests, JackStraw's test
+  and Moran's I now follow R there. PBMC 3k's FCN1 in cluster 1 has p = 7.766e-319 in
+  both tools; it was 0. A p-value above 1e-300 is unchanged to the last digit.
 - **BREAKING: `fetch_data` leaves out a variable it cannot find, with a warning**, as
   SeuratObject 5.4.0's `FetchData` does (#255). An unknown name among known ones
   raised `KeyError`, and so did a gene the layer lacks (one of the unscaled genes

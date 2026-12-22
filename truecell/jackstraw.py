@@ -114,7 +114,7 @@ def _prop_test(x1: float, x2: float, n1: float, n2: float) -> float:
     values on pbmc3k to nine significant figures across the full range
     (1e-143 to 1.0).
     """
-    from scipy.stats import chi2
+    from ._tails import chi2_upper
 
     x = np.array([x1, x2], dtype=float)
     n = np.array([n1, n2], dtype=float)
@@ -129,7 +129,7 @@ def _prop_test(x1: float, x2: float, n1: float, n2: float) -> float:
     observed = np.column_stack([x, n - x])
     expected = np.column_stack([n * p, n * (1.0 - p)])
     stat = np.sum((np.abs(observed - expected) - yates) ** 2 / expected)
-    return float(chi2.sf(stat, 1))
+    return float(chi2_upper(stat, 1))
 
 
 def jack_straw(

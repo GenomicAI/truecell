@@ -171,7 +171,7 @@ def hurdle_pvalues(first: np.ndarray, second: np.ndarray,
     * the detected values, 1 degree of freedom: with at least 2 residual degrees of freedom,
       and where the group can be told from the intercept and the covariates.
     """
-    from scipy.stats import chi2
+    from ._tails import chi2_upper
 
     group = np.repeat([1.0, 0.0], [first.shape[1], second.shape[1]])
     inputs = _inputs(group, latent)
@@ -219,7 +219,7 @@ def hurdle_pvalues(first: np.ndarray, second: np.ndarray,
     v = values_count
     statistic[v] += n[v] * np.log((without[v] + pseudo) / (with_group[v] + pseudo))
     statistic = np.maximum(statistic, 0)
-    # Chi-squared on 2 degrees of freedom has a closed tail, which reaches as far down as
-    # R's; scipy's stops at 1e-308.
-    p = np.where(v, np.exp(-statistic / 2), chi2.sf(statistic, 1))
+    # Chi-squared on 2 degrees of freedom has a closed tail, and `chi2_upper` reaches
+    # as far down as R's.
+    p = np.where(v, np.exp(-statistic / 2), chi2_upper(statistic, 1))
     return np.where(n > 0, p, 1.0)

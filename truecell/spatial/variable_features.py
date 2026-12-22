@@ -211,7 +211,7 @@ def _moransi_table(
     weights: str = "inverse_square",
 ) -> pd.DataFrame:
     """Moran's I, its p-value and rank, for every row of ``Z``."""
-    from scipy.stats import norm
+    from .._tails import normal_two_sided
 
     if weights == "inverse_square":
         Y, s0, s1, s2 = _inverse_square_lag(Z, xy)
@@ -224,7 +224,7 @@ def _moransi_table(
 
     if var > 0:
         z = (moran - e_i) / np.sqrt(var)
-        pval = 2.0 * norm.sf(np.abs(z))
+        pval = normal_two_sided(z)
     else:
         pval = np.ones_like(moran)
     pval = np.where(np.isnan(moran), 1.0, pval)
