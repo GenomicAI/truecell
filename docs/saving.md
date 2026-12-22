@@ -49,6 +49,28 @@ obj = from_anndata(anndata.read_h5ad("pbmc.h5ad"))
 ```
 
 Counts, normalised data, metadata, identities and their level order, variable features in
-order, embeddings, loadings, SDs, graphs and the command log come back. `scale.data` over
-only the variable features does not, because an AnnData layer has a row for every gene;
-run `scale_data` again. The [AnnData page](interop.md#what-goes-where) lists the rest.
+order, embeddings, loadings, SDs, graphs, the command log and an SCT assay's models come
+back. `scale.data` over only the variable features does not, because an AnnData layer has
+a row for every gene; run `scale_data` again. The
+[AnnData page](interop.md#what-goes-where) lists the rest.
+
+Some things come back in another form:
+
+- A v3 `Assay` becomes an `Assay5`, with the same layers.
+- The file sorts reductions, graphs and `misc` by name, so they come back in that order.
+- An object with images gains a `fov` column in `meta_data`, naming each cell's image.
+- An assay's own `misc` keeps arrays, tables, numbers, text, and dicts and lists of
+  them. Anything else in it, such as a fitted model object, is left out, and `as_anndata`
+  warns and names it.
+
+An SCT assay's models come back, but not the raw counts they were fitted on, which are in
+another assay. `prep_sct_find_markers` needs them when the object is a merge, and says so.
+Run it before saving, or save the `RNA` assay to a file of its own and put it back:
+
+```python
+as_anndata(obj, assay="SCT").write_h5ad("sct.h5ad")
+as_anndata(obj, assay="RNA").write_h5ad("rna.h5ad")
+
+obj = from_anndata(anndata.read_h5ad("sct.h5ad"))
+obj.assays["RNA"] = from_anndata(anndata.read_h5ad("rna.h5ad")).assays["RNA"]
+```

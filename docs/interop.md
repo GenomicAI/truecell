@@ -29,10 +29,11 @@ The conversion transposes for you, so don't transpose again by hand.
 | the variable features, and their order | `var["highly_variable"]`, and `var["highly_variable_rank"]` |
 | a reduction's embeddings | `obsm["X_<name>"]` |
 | the PCA's loadings, and the square of its SDs | `varm["PCs"]`, and `uns["pca"]["variance"]` |
+| each PC's share of the total variance | `uns["pca"]["variance_ratio"]` |
 | another reduction's loadings | `varm["<NAME>s"]` |
 | `graphs` | `obsp` |
 | `misc` | `uns` |
-| reduction keys, assay names, SDs, the layers' names and order, the command log | `uns["truecell"]` |
+| reduction keys, assay names, SDs, the layers' names and order, the command log, the assay's `misc` with any SCT models | `uns["truecell"]` |
 | each cell's position in `images` | `obsm["spatial"]` |
 | the image each cell was placed from | `obs["fov"]` |
 | a `VisiumV2`'s tissue image and scale factors | `uns["spatial"][image]` |

@@ -186,7 +186,7 @@ names, as in `create_truecell_object`.
 **The PCA and variable features travel under Scanpy's names**: `obsm["X_pca"]`,
 `varm["PCs"]` (zeros for genes the PCA did not use), `uns["pca"]["variance"]` (SDs
 squared), `var["highly_variable"]` and `var["highly_variable_rank"]`. Keys, assay names,
-exact SDs, layer names and the command log are in `uns["truecell"]`. `X` comes back as
+exact SDs, layer names, the command log and SCT models are in `uns["truecell"]`. `X` comes back as
 the layer it was; in a Scanpy file it is `counts`, or `data` when `layers["counts"]`
 holds something else. The object's other assays, a `scale.data` narrower than the assay,
 `neighbors`, and a reduction's `misc` stay behind. `pickle` keeps the whole object: see

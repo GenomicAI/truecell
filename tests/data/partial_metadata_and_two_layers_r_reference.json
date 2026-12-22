@@ -54,6 +54,48 @@
       "levels": ["A", "C"],
       "error": ""
     },
+    "int_into_int": {
+      "class": "integer",
+      "values": ["7", "2", "3", "4"],
+      "levels": null,
+      "error": ""
+    },
+    "int_into_num": {
+      "class": "numeric",
+      "values": ["7", "20", "30", "40"],
+      "levels": null,
+      "error": ""
+    },
+    "num_into_int": {
+      "class": "numeric",
+      "values": ["7.5", "2", "3", "4"],
+      "levels": null,
+      "error": ""
+    },
+    "int_into_chr": {
+      "class": "character",
+      "values": ["7", "x", "y", "z"],
+      "levels": null,
+      "error": ""
+    },
+    "num_into_chr": {
+      "class": "character",
+      "values": ["7", "x", "y", "z"],
+      "levels": null,
+      "error": ""
+    },
+    "lgl_into_int": {
+      "class": "integer",
+      "values": ["1", "2", "3", "4"],
+      "levels": null,
+      "error": ""
+    },
+    "lgl_into_chr": {
+      "class": "character",
+      "values": ["TRUE", "x", "y", "z"],
+      "levels": null,
+      "error": ""
+    },
     "num_new": {
       "class": "numeric",
       "values": ["-1", "NA", "-3", "NA"],

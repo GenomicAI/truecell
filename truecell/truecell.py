@@ -1126,15 +1126,30 @@ def _set_named_cells(meta: pd.DataFrame, col, supplied: pd.Series) -> None:
 
     A cell it does not name keeps the value an existing column has. Two
     categoricals give a categorical: the column's levels, then any new ones.
+    Numbers and text together give text, and truth values among numbers give 1
+    and 0, as in R.
     """
     named = meta.index.isin(supplied.index)
-    aligned = supplied.reindex(meta.index)
     if col not in meta.columns or named.all():
-        meta[col] = aligned
+        meta[col] = supplied.reindex(meta.index)
         return
     held = meta[col]
+    # Only the named cells: over all of them an integer would become a float, to
+    # hold the missing values of the others.
+    new = supplied.reindex(meta.index[named]).astype(object)
     values = held.astype(object)
-    values[named] = aligned.astype(object).to_numpy()[named]
+    text, new_text = (any(isinstance(v, str) for v in s) for s in (values, new))
+    if text != new_text:
+        from .aggregate import _r_string
+
+        values, new = (s.map(lambda v: v if pd.isna(v) else _r_string(v)) for s in (values, new))
+    elif not text:
+        truth = [all(isinstance(v, (bool, np.bool_)) for v in s if not pd.isna(v))
+                 for s in (values, new)]
+        if truth[0] != truth[1]:
+            values, new = (s.map(lambda v: int(v) if isinstance(v, (bool, np.bool_)) else v)
+                           for s in (values, new))
+    values[named] = new.to_numpy()
     if isinstance(held.dtype, pd.CategoricalDtype) and isinstance(
             supplied.dtype, pd.CategoricalDtype):
         levels = held.cat.categories

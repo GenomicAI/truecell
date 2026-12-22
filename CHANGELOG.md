@@ -63,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`run_pca` keeps the total variance** of its features in the reduction's
+  `misc["total.variance"]`, as Seurat 6.0.1's `RunPCA` does
+  (`tests/data/make_pca_total_variance_reference.R`), so
+  `stdev ** 2 / misc["total.variance"]` is each PC's share. (#195)
 - **Seurat's object helpers** (M1): `split_object` (`SplitObject`),
   `cells_by_identities` (`CellsByIdentities`), `regroup_idents` (`RegroupIdents`),
   `top_features`, `top_cells` and `top_neighbors` (`TopFeatures`, `TopCells`,
@@ -405,6 +409,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Loadings are written whichever genes the PCA used, with zeros for the rest, to
     `varm["PCs"]`, not `varm["PCAs"]`. They were written only for a PCA on every gene.
     SDs go to `uns["pca"]["variance"]`, squared. Both come back, for the genes used.
+    `uns["pca"]["variance_ratio"]`, which Scanpy's elbow plot reads, is written too.
+  - An SCT assay keeps its models, so after a reload `prep_sct_find_markers` re-corrects
+    a merge, `merge` keeps both models and `find_transfer_anchors` refuses the assay, as
+    before saving. They were lost without a word. Whatever else in an assay's `misc` is
+    arrays, tables, numbers or text is kept, and the rest named in a warning.
   - Variable features keep their order (`var["highly_variable_rank"]`), and a v3
     assay's are written at all.
   - `X` comes back as the layer it was. It was always `counts`, which lost the `data` of
@@ -426,6 +435,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     were in a column the object already has; it blanked them. Seurat does the same,
     except that a factor blanks them. truecell keeps them then too, and so does
     `create_truecell_object(meta_data=)`, which now also keeps the levels.
+  - The values keep their type: 7 given to one cell of an integer column is 7, not 7.0,
+    and `"7"` in a text column.
   - `create_assay5_object(counts=, data=)` holds both layers, each filtered by its own
     values; it dropped `data` without a word. The cells have to be the same.
   - `create_assay_object(counts=, data=)` raises, as `CreateAssayObject` does; it

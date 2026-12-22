@@ -17,6 +17,7 @@ import scipy.sparse as sp
 from .._layers import in_order, layer_names
 from ..lazy import is_lazy
 from ..mixins.key_mixin import update_key
+from ._plain import from_plain, to_plain
 
 if TYPE_CHECKING:
     # `truecell.truecell` pulls in the assay and reduction stack, which this module
@@ -56,7 +57,8 @@ def as_anndata(
     reductions["pca"].stdev         → ``adata.uns["pca"]["variance"]``, its square
     graphs                          → adata.obsp
     misc                            → adata.uns
-    commands, keys, assay names     → adata.uns["truecell"]
+    commands, keys, assay names,
+    the assay's own misc            → adata.uns["truecell"]
     images                          → adata.obsm[spatial_key], adata.obs[fov_key],
                                       adata.uns[spatial_key]
 
@@ -68,8 +70,11 @@ def as_anndata(
 
     ``uns["truecell"]`` holds what AnnData has no field for and ``from_anndata``
     needs: each reduction's name, key, assay, SDs and loading features, the graphs'
-    assays, which layer ``X`` is, the order of the layers, and the command log as
-    JSON text. Scanpy ignores it.
+    assays, which layer ``X`` is, the order of the layers, the command log as JSON
+    text, and the assay's own ``misc``: an SCT assay's models, which
+    ``prep_sct_find_markers``, ``merge`` and ``find_transfer_anchors`` read. Anything
+    in ``misc`` that is not arrays, tables, numbers, text or dicts and lists of them is
+    left out, with a warning that names it. Scanpy ignores the entry.
 
     Split layers are joined, with a warning, because an AnnData layer covers every
     cell. A :class:`~truecell.lazy.LazyMatrix` layer is read into memory whole, once:
@@ -95,7 +100,7 @@ def as_anndata(
     AnnData has nowhere to put cell polygons or molecules, so those stay behind, as
     does a second image of cells another image already placed, such as a crop.
     So do the object's other assays, its ``neighbors`` and ``tools``, and a
-    reduction's ``misc`` and JackStraw results. Pickle keeps the whole object.
+    reduction's ``misc`` (but the PCA's total variance) and JackStraw results. Pickle keeps the whole object.
 
     An AnnData layer is as wide as ``var``, so a layer with fewer features than the
     assay also stays behind, with a warning. That is ``scale.data`` after
@@ -271,8 +276,22 @@ def as_anndata(
     uns["project_name"] = seurat.project_name
     uns["active_assay"] = assay_name
     if "stdev" in reduction_entries.get("X_pca", {}):
-        _write_variance(uns, reduction_entries["X_pca"]["stdev"])
+        _write_variance(uns, **{k: v for k, v in reduction_entries["X_pca"].items()
+                                if k in ("stdev", "total_variance")})
     record: dict = {"format": 1, "assay_key": assay_obj.key}
+    if assay_obj.assay_orig:
+        record["assay_orig"] = str(assay_obj.assay_orig)
+    if assay_obj.misc:
+        plain, lost = to_plain(dict(assay_obj.misc), "misc")
+        if lost:
+            warnings.warn(
+                f"as_anndata left out {', '.join(lost)} of assay {assay_name!r}: only "
+                f"arrays, tables, numbers, text, and dicts and lists of them, go into an "
+                f"AnnData.",
+                stacklevel=2,
+            )
+        if plain is not None:
+            record["assay_misc"] = plain
     if x_layer is not None:
         record["x_layer"] = x_layer
         record["layers"] = _text(full)
@@ -357,11 +376,13 @@ def from_anndata(
     Loadings come back for the features the reduction was computed on: those
     ``as_anndata`` recorded, or, in a Scanpy file, those in the PCA's gene mask or
     with a loading other than zero. A cell whose embedding is all NaN is left out
-    of that reduction, and a graph comes back over the cells it had. A reduction's key is the recorded one, or else the one
-    truecell's own function would give it: ``PC_``, ``umap_``, ``tSNE_``.
+    of that reduction, and a graph comes back over the cells it had. A reduction's key
+    is the recorded one, or else the one truecell's own function would give it:
+    ``PC_``, ``umap_``, ``tSNE_``.
 
     What Scanpy has changed since wins over what ``as_anndata`` recorded: a new
-    PCA's variances and loadings, or a new choice of variable genes.
+    PCA's variances and loadings, or a new choice of variable genes. An entry of
+    ``uns["truecell"]`` that cannot be read is left out, with a warning.
 
     ``obs["ident"]``, which ``as_anndata`` writes, becomes the identities and is
     taken out of ``meta_data``, where ``group_by="ident"`` would read it in place
@@ -395,6 +416,8 @@ def from_anndata(
             f"image_resolution must be 'hires' or 'lowres', got {image_resolution!r}."
         )
 
+    from natsort import natsorted        # anndata's own dependency
+
     from ..assay5 import Assay5
     from ..dimreduc import DimReduc
     from ..graph import Graph
@@ -424,7 +447,7 @@ def from_anndata(
     if adata.X is not None or not layers:
         X_t = (_features_by_cells(adata.X) if adata.X is not None
                else sp.csc_matrix((len(features), len(cells))))
-        x_layer = _layer_of_x(X_t, layers, record.get("x_layer"))
+        x_layer = _layer_of_x(X_t, layers, _one(record, "x_layer"))
         layers = {x_layer: X_t, **{k: v for k, v in layers.items() if k != x_layer}}
     order = ["scale.data" if name == "scale_data" else name for name in _names(record, "layers")]
     layers = {name: layers[name]
@@ -432,15 +455,17 @@ def from_anndata(
 
     meta_data_var = adata.var.copy() if adata.var is not None else pd.DataFrame(index=features)
     variable = _read_variable_features(meta_data_var)
-    if record.get("ranks_added", False):
+    if _one(record, "ranks_added", bool):
         meta_data_var = meta_data_var.drop(columns="highly_variable_rank", errors="ignore")
+    written_key = _one(record, "assay_key") if assay == written_assay else None
     assay_obj = Assay5(
         layers=layers,
         feature_names=features,
         cell_names=cells,
         meta_data=meta_data_var,
-        key=str(record["assay_key"]) if "assay_key" in record and assay == written_assay
-        else f"{assay.lower()}_",
+        assay_orig=_one(record, "assay_orig"),
+        misc=_read_assay_misc(record, cells),
+        key=written_key or f"{assay.lower()}_",
         default=list(layers).index(x_layer),
     )
     if variable:
@@ -452,8 +477,10 @@ def from_anndata(
         if name not in meta_data or not isinstance(meta_data[name].dtype, pd.CategoricalDtype):
             continue
         levels = meta_data[name].cat.categories
-        # Levels put in an order of their own since are kept.
-        if not meta_data[name].cat.ordered and levels.is_monotonic_increasing:
+        # AnnData sorts them its own way, S2 before S10. Levels put in another order
+        # since are kept.
+        if not meta_data[name].cat.ordered and list(levels) in (
+                sorted(levels), natsorted(levels)):
             meta_data[name] = meta_data[name].astype(levels.dtype)
 
     # ---- Identities ----
@@ -484,8 +511,8 @@ def from_anndata(
 
     # ---- Reductions ----
     def renamed_assay(entry):
-        used = entry.get("assay_used")
-        return assay if used is None or str(used) == written_assay else str(used)
+        used = _one(entry, "assay_used")
+        return assay if used is None or used == written_assay else used
 
     entries = _entries(record, "reductions")
     reductions: dict = {}
@@ -493,7 +520,7 @@ def from_anndata(
         if obsm_key == spatial_key:
             continue                         # handled as images, not a reduction
         entry = entries.get(obsm_key, {})
-        red_name = str(entry.get("name", obsm_key.removeprefix("X_")))
+        red_name = _one(entry, "name") or obsm_key.removeprefix("X_")
         emb = np.asarray(emb)
         held = _cells_held(emb)
         loaded = {}
@@ -502,18 +529,21 @@ def from_anndata(
                                            emb.shape[1], features)
             loaded["feature_loadings" + suffix] = matrix
             loaded["feature_names" + suffix] = named
+        stdev, total_variance = _read_spread(adata, obsm_key, entry, emb.shape[1])
         reductions[red_name] = DimReduc(
             cell_embeddings=emb if held is None else emb[held],
             cell_names=cells if held is None else [cells[i] for i in held],
             assay_used=renamed_assay(entry),
-            global_=bool(entry.get("global", False)),
-            stdev=_read_stdev(adata, obsm_key, entry, emb.shape[1]),
-            key=str(entry.get("key") or _default_key(red_name)),
+            global_=bool(_one(entry, "global", bool)),
+            stdev=stdev,
+            misc=None if total_variance is None else {"total.variance": total_variance},
+            key=_one(entry, "key") or _default_key(red_name),
             **loaded,
         )
     # Written by as_anndata for Scanpy; reductions["pca"].stdev has it.
     written = misc.get("pca")
-    if entries and isinstance(written, Mapping) and set(written) == {"variance"}:
+    if entries and isinstance(written, Mapping) and set(written) in (
+            {"variance"}, {"variance", "variance_ratio"}):
         del misc["pca"]
 
     # ---- Graphs ----
@@ -524,7 +554,7 @@ def from_anndata(
             entry = graph_entries.get(obsp_key, {})
             g = Graph(
                 matrix=mat if sp.issparse(mat) else sp.csc_matrix(mat), cell_names=cells,
-                assay_used=renamed_assay(entry) if "assay_used" in entry else None,
+                assay_used=renamed_assay(entry) if _one(entry, "assay_used") else None,
             )
             graphs[obsp_key] = g.subset(_names(entry, "cells")) if "cells" in entry else g
 
@@ -539,7 +569,7 @@ def from_anndata(
         project_name=project_name,
         misc=misc,
         version=_VERSION,
-        commands=[_command_from(text) for text in _names(record, "commands")],
+        commands=_read_commands(record),
     )
 
 
@@ -558,9 +588,60 @@ def _names(entry: Mapping, field: str) -> list[str]:
     return [] if held is None else [str(name) for name in np.atleast_1d(held)]
 
 
-def _entries(record: Mapping, field: str) -> Mapping:
-    held = record.get(field)
-    return held if isinstance(held, Mapping) else {}
+def _unreadable(what: str) -> None:
+    warnings.warn(
+        f"from_anndata left out {what}: it is not as as_anndata writes it.", stacklevel=4)
+
+
+def _entries(record: Mapping, field: str) -> dict:
+    """The entries of ``uns["truecell"][field]``, one per reduction or graph."""
+    held = record.get(field, {})
+    if not isinstance(held, Mapping):
+        _unreadable(f'uns["truecell"]["{field}"]')
+        return {}
+    bad = [name for name, entry in held.items() if not isinstance(entry, Mapping)]
+    if bad:
+        _unreadable(f'{", ".join(map(repr, bad))} of uns["truecell"]["{field}"]')
+    return {name: entry for name, entry in held.items() if name not in bad}
+
+
+def _one(entry: Mapping, field: str, kind: type = str):
+    """One text or truth value of the record, or ``None`` when it is not one."""
+    value = entry.get(field)
+    if isinstance(value, (np.generic, np.ndarray)) and np.ndim(value) == 0:
+        value = value.item()
+    if value is None or isinstance(value, kind):
+        return value
+    _unreadable(f'{field!r} ({type(value).__name__}) of uns["truecell"]')
+    return None
+
+
+def _read_assay_misc(record: Mapping, cells: list[str]) -> dict:
+    from ..assay5 import _subset_sct_models
+
+    held = record.get("assay_misc")
+    if held is None:
+        return {}
+    try:
+        misc = dict(from_plain(held))
+        if "SCTModel.list" in misc:
+            # Cells taken out of the AnnData, or renamed there, leave their model too.
+            models = _subset_sct_models(misc.pop("SCTModel.list"), set(cells))
+            if models:
+                misc["SCTModel.list"] = models
+    except (KeyError, TypeError, ValueError, AttributeError):
+        _unreadable('uns["truecell"]["assay_misc"]')
+        return {}
+    return misc
+
+
+def _read_commands(record: Mapping) -> list:
+    """The command log, without the entries that cannot be read."""
+    texts = _names(record, "commands")
+    commands = [c for c in map(_command_from, texts) if c is not None]
+    if len(commands) < len(texts):
+        _unreadable(f"{len(texts) - len(commands)} of the command log's {len(texts)} entries")
+    return commands
 
 
 def _reduction_entry(name: str, dr) -> dict:
@@ -576,6 +657,9 @@ def _reduction_entry(name: str, dr) -> dict:
         entry["global"] = True
     if dr.stdev.size:
         entry["stdev"] = dr.stdev
+    total = dr.misc.get("total.variance")
+    if isinstance(total, (int, float, np.number)) and np.isfinite(total) and total > 0:
+        entry["total_variance"] = float(total)
     return entry
 
 
@@ -666,8 +750,9 @@ def _scanpy_mask(adata, obsm_key: str, loaded: np.ndarray) -> np.ndarray:
     return mask
 
 
-def _write_variance(uns: dict, stdev: np.ndarray) -> None:
-    """``uns["pca"]["variance"]``, beside whatever Scanpy has there for the same PCA."""
+def _write_variance(uns: dict, stdev: np.ndarray, total_variance: float | None = None) -> None:
+    """``uns["pca"]["variance"]`` and, when `run_pca` kept the total, its share
+    ``variance_ratio``, beside whatever Scanpy has there for the same PCA."""
     held = uns.get("pca", {})
     if not isinstance(held, Mapping):
         return                           # the user's own entry, not Scanpy's
@@ -676,6 +761,8 @@ def _write_variance(uns: dict, stdev: np.ndarray) -> None:
         # Another PCA's figures.
         held = {k: v for k, v in held.items() if k not in ("variance", "variance_ratio", "params")}
     uns["pca"] = {**held, "variance": variance}
+    if total_variance is not None:
+        uns["pca"]["variance_ratio"] = variance / total_variance
 
 
 def _same_variance(held, variance: np.ndarray) -> bool:
@@ -683,16 +770,30 @@ def _same_variance(held, variance: np.ndarray) -> bool:
             and np.allclose(np.asarray(held, dtype=float), variance, rtol=1e-5, atol=0))
 
 
-def _read_stdev(adata, obsm_key: str, entry: Mapping, n_dims: int):
-    recorded = entry.get("stdev")
-    if recorded is not None and np.shape(recorded) != (n_dims,):
-        recorded = None
-    variance = _scanpy_uns(adata, obsm_key).get("variance")
-    if variance is None or np.shape(variance) != (n_dims,):
-        return recorded
-    if recorded is not None and _same_variance(variance, np.asarray(recorded, dtype=float) ** 2):
-        return recorded
-    return np.sqrt(np.clip(np.asarray(variance, dtype=float), 0, None))
+def _read_spread(adata, obsm_key: str, entry: Mapping, n_dims: int):
+    """``(SDs, total variance)`` of a reduction, each ``None`` when the file lacks it."""
+    def numbers(value):
+        """One number per dimension, or ``None``."""
+        value = np.asarray(value) if value is not None else np.zeros(0)
+        return value if value.shape == (n_dims,) and value.dtype.kind in "iuf" else None
+
+    recorded = numbers(entry.get("stdev"))
+    scanpys = _scanpy_uns(adata, obsm_key)
+    variance = numbers(scanpys.get("variance"))
+    if variance is None or (recorded is not None and _same_variance(
+            variance, recorded.astype(float) ** 2)):
+        total = entry.get("total_variance") if recorded is not None else None
+        if isinstance(total, (int, float, np.number)):
+            return recorded, float(total)
+        if recorded is not None:
+            return recorded, None
+    if variance is None:
+        return None, None
+    variance = np.clip(variance.astype(float), 0, None)
+    ratio = numbers(scanpys.get("variance_ratio"))
+    total = (float(variance.sum() / ratio.sum())
+             if ratio is not None and ratio.sum() > 0 else None)
+    return np.sqrt(variance), total
 
 
 def _cells_held(emb: np.ndarray):
@@ -733,13 +834,11 @@ def _features_by_cells(mat):
 
 def _layer_of_x(X, layers: Mapping, recorded) -> str:
     """The layer ``X`` is. ``layers`` are the others, already features × cells."""
-    for name in ("counts", "data"):
-        if name in layers and _same_matrix(X, layers[name]):
-            return name
-    for name in ([str(recorded)] if recorded is not None else []) + ["counts", "data"]:
-        if name not in layers:
-            return name
-    return "X"
+    if recorded is not None and recorded not in layers:
+        return recorded
+    if "counts" not in layers or _same_matrix(X, layers["counts"]):
+        return "counts"
+    return "data" if "data" not in layers or _same_matrix(X, layers["data"]) else "X"
 
 
 def _same_matrix(a, b) -> bool:
@@ -767,11 +866,21 @@ def _command_json(command) -> str:
 
 
 def _command_from(text: str):
+    """The command `_command_json` wrote, or ``None``. A field this version does not
+    know, which a later one may add, is ignored."""
     from ..command import TruecellCommand
 
-    held = json.loads(text)
-    held["time_stamp"] = datetime.fromisoformat(held["time_stamp"])
-    return TruecellCommand(**held)
+    try:
+        held = json.loads(text)
+        params = held.get("params") or {}
+        if not isinstance(held["name"], str) or not isinstance(params, dict):
+            return None
+        return TruecellCommand(
+            name=held["name"], time_stamp=datetime.fromisoformat(held["time_stamp"]),
+            assay_used=held.get("assay_used"), call_string=str(held.get("call_string", "")),
+            params=params, key=held.get("key"))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 # ---------------------------------------------------------------------------

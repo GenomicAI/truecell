@@ -10,6 +10,7 @@ The names are Scanpy's (``X_pca``, ``PCs``, ``uns["pca"]["variance"]``,
 ``sc.pp.pca`` and ``sc.pp.neighbors`` leave behind, by hand. Seurat has no AnnData
 bridge, so there is no R reference.
 """
+import json
 import pickle
 import warnings
 
@@ -290,6 +291,176 @@ def test_twice_is_the_same_as_once(trip):
     pd.testing.assert_frame_equal(twice.get_assay().meta_data, once.get_assay().meta_data)
 
 
+def test_strings_with_numbers_in_them_come_back_as_strings(trip):
+    """AnnData sorts a string column's levels naturally, S2 before S10."""
+    obj = _standard()
+    obj.meta_data["sample"] = [f"S{i % 12 + 1}" for i in range(N_CELLS)]
+    obj.meta_data["type"] = np.array(["CD14 Mono", "CD4 T", "B"])[np.arange(N_CELLS) % 3]
+    back = trip(obj).meta_data
+    for name in ("sample", "type"):
+        assert not isinstance(back[name].dtype, pd.CategoricalDtype)
+        assert list(back[name]) == list(obj.meta_data[name])
+
+
+def test_counts_equal_to_data_are_both_kept(trip):
+    counts = _counts()
+    assay = truecell.create_assay5_object(counts=counts, data=counts.copy(),
+                                          feature_names=GENES, cell_names=CELLS)
+    obj = truecell.Truecell({"RNA": assay}, pd.DataFrame(index=CELLS), "RNA")
+    assert list(trip(obj).get_assay().layers) == ["counts", "data"]
+
+
+def test_the_total_variance_gives_scanpy_its_variance_ratio(trip):
+    obj = _standard()
+    pca = obj.reductions["pca"]
+    total = pca.misc["total.variance"]
+    with pytest.warns(UserWarning, match="left out 'scale.data'"):
+        ratio = as_anndata(obj).uns["pca"]["variance_ratio"]
+    np.testing.assert_allclose(ratio, pca.stdev ** 2 / total)
+    assert 0 < ratio.sum() < 1
+    back = trip(obj)
+    assert back.reductions["pca"].misc == {"total.variance": total} and back.misc == {}
+
+
+# ---------------------------------------------------------------------------
+# An assay's misc: the SCT models
+# ---------------------------------------------------------------------------
+
+def _sct(prefix, depth, seed):
+    """An SCTransformed object with two groups of cells, at one sequencing depth."""
+    rng = np.random.default_rng(seed)
+    genes, cells = 80, 90
+    mean = rng.gamma(2.0, 1.0, size=(genes, 1)) * depth * rng.uniform(0.7, 1.3, size=(1, cells))
+    mean[:15, cells // 2:] *= 3
+    obj = truecell.create_truecell_object(
+        sp.csc_matrix(rng.poisson(mean).astype(float)),
+        feature_names=[f"g{i}" for i in range(genes)],
+        cell_names=[f"{prefix}{i}" for i in range(cells)])
+    obj.meta_data["group"] = ["a"] * (cells // 2) + ["b"] * (cells // 2)
+    truecell.sctransform(obj, verbose=False)
+    return obj
+
+
+def _same_models(now, was):
+    assert list(now) == list(was)
+    for name, model in was.items():
+        assert list(now[name]) == list(model)
+        for field in ("feature_attributes", "cell_attributes"):
+            pd.testing.assert_frame_equal(now[name][field], model[field],
+                                          check_index_type=False, check_column_type=False)
+        assert now[name]["median_umi"] == model["median_umi"]
+        assert now[name]["umi_assay"] == model["umi_assay"] == "RNA"
+
+
+def _markers(obj):
+    truecell.prep_sct_find_markers(obj, verbose=False)
+    obj.idents = pd.Categorical(obj.meta_data["group"])
+    return truecell.find_markers(obj, "a", "b", assay="SCT")
+
+
+@pytest.fixture(scope="module")
+def sct_objects():
+    return _sct("x", 1.0, 1), _sct("y", 4.0, 2)
+
+
+def test_sct_models_come_back(trip, sct_objects):
+    """They were lost without a word, and prep_sct_find_markers then skipped the
+    re-correction of a merge, which changed its markers."""
+    merged = sct_objects[0].merge([sct_objects[1]])
+    was = merged.assays["SCT"].misc["SCTModel.list"]
+    assert len(was) == 2
+    back = trip(merged)
+    _same_models(back.assays["SCT"].misc["SCTModel.list"], was)
+    assert back.assays["SCT"].assay_orig == "RNA"
+
+    with pytest.raises(KeyError, match="'RNA' holds the raw counts"):
+        truecell.prep_sct_find_markers(back, verbose=False)
+    back.assays["RNA"] = merged.assays["RNA"]          # an AnnData holds one assay
+    before = _dense(back.assays["SCT"].layers["counts"])
+    now, want = _markers(back), _markers(merged)
+    assert (_dense(back.assays["SCT"].layers["counts"]) != before).any()
+    pd.testing.assert_frame_equal(now, want, check_index_type=False)
+
+
+def test_reloaded_sct_objects_merge_and_are_refused_as_before(trip, sct_objects):
+    x, y = sct_objects
+    want = x.merge([y]).assays["SCT"].misc["SCTModel.list"]
+    now = trip(x).merge([trip(y)])
+    _same_models(now.assays["SCT"].misc["SCTModel.list"], want)
+    with pytest.raises(ValueError, match="is an SCTransform assay"):
+        truecell.find_transfer_anchors(trip(x), trip(y))
+
+
+def test_cells_taken_out_leave_their_sct_model(trip, sct_objects):
+    merged = sct_objects[0].merge([sct_objects[1]])
+    kept = merged.cell_names()[80:90]                   # the first object's only
+    models = trip(merged, lambda a: a[kept].copy()).assays["SCT"].misc["SCTModel.list"]
+    assert list(models) == ["model1"]
+    assert list(models["model1"]["cell_attributes"].index) == kept
+    renamed = trip(merged, lambda a: a[kept].copy())
+    assert renamed.assays["SCT"].misc.keys() == {"SCTModel.list"}
+
+
+def test_an_assay_s_plain_misc_comes_back_and_the_rest_is_named(trip):
+    obj = _standard()
+    kept = {"z/first": [1, "two", None, 2.5], "a": {"nested": (True, np.arange(3))}, "empty": {},
+            "table": pd.DataFrame({"n": [1, 2], "s": ["u", "v"]}, index=["r1", "r2"])}
+    obj.get_assay().misc = {**kept, "model": object(), "deep": {"f": len, "x": 1}}
+    with pytest.warns(UserWarning, match="left out misc/model, misc/deep/f of assay 'RNA'"):
+        back = trip(obj).get_assay().misc
+    assert list(back) == [*kept, "deep"] and back["deep"] == {"x": 1}
+    assert back["z/first"] == kept["z/first"] and back["empty"] == {}
+    assert back["a"]["nested"][0] is True
+    np.testing.assert_array_equal(back["a"]["nested"][1], np.arange(3))
+    pd.testing.assert_frame_equal(back["table"], kept["table"], check_index_type=False,
+                                  check_column_type=False)
+
+
+# ---------------------------------------------------------------------------
+# A record this version cannot read whole
+# ---------------------------------------------------------------------------
+
+def test_a_command_that_cannot_be_read_is_left_out(trip):
+    obj = _standard()
+
+    def spoil(adata):
+        log = [json.loads(text) for text in adata.uns["truecell"]["commands"]]
+        log[0]["added_later"] = 1
+        del log[1]["time_stamp"]
+        texts = [json.dumps(entry) for entry in log]
+        texts[2] = "not JSON"
+        adata.uns["truecell"]["commands"] = np.array([*texts, "[1]"], dtype=object)
+        return adata
+
+    with pytest.warns(UserWarning, match=f"left out 3 of the command log's {len(obj.commands) + 1}"):
+        back = trip(obj, spoil)
+    keys = [c.key for c in obj.commands]
+    assert [c.key for c in back.commands] == [keys[0], *keys[3:]]
+
+
+def test_entries_of_another_kind_are_left_out(trip):
+    def spoil(adata):
+        record = adata.uns["truecell"]
+        record["reductions"]["X_umap"] = "text"
+        record["reductions"]["X_pca"].update(key=np.array(["PC_", "x"], dtype=object),
+                                             stdev=np.array(["a"] * N_PCS, dtype=object))
+        record["reductions"]["X_pca"]["global"] = np.array([True, False])
+        record["graphs"] = np.arange(3)
+        record["assay_misc"] = {"type": "dict", "values": {"0": 1}}
+        adata.obsm["X_umap"] = adata.obsm["X_pca"][:, :2]
+        return adata
+
+    with pytest.warns(UserWarning) as seen:
+        back = trip(_standard(), spoil)
+    said = " ".join(str(w.message) for w in seen)
+    for part in ("'X_umap' of", "'key' (ndarray)", "'global' (ndarray)", '["graphs"]', "assay_misc"):
+        assert part in said, part
+    assert back.reductions["pca"].key == "PC_" and not back.reductions["pca"].is_global()
+    assert back.reductions["pca"].stdev.shape == (N_PCS,)     # from Scanpy's variance
+    assert back.reductions["umap"].key == "umap_"
+    assert set(back.graphs) == {"RNA_nn", "RNA_snn"}
+
+
 # ---------------------------------------------------------------------------
 # What AnnData cannot hold is named, not lost quietly
 # ---------------------------------------------------------------------------
@@ -406,7 +577,7 @@ def _scanpy_file(key_added=None, mask=True):
         obsp={"connectivities": graph, "distances": graph},
         uns={"log1p": {}, "hvg": {"flavor": "seurat_v3"},
              uns_key: {"params": params, "variance": np.array([9.0, 4.0, 1.0]),
-                       "variance_ratio": np.array([0.5, 0.2, 0.1])}},
+                       "variance_ratio": np.array([9, 4, 1]) * 0.8 / 14}},
     )
 
 
@@ -441,7 +612,10 @@ def test_a_scanpy_file_with_no_mask_keeps_the_genes_with_loadings():
 def test_scanpys_own_figures_go_back_with_the_same_pca_only():
     obj = from_anndata(_scanpy_file())
     assert set(as_anndata(obj).uns["pca"]) == {"params", "variance", "variance_ratio"}
-    obj.reductions["pca"].stdev = np.array([5.0, 4.0, 3.0])
+    old = obj.reductions["pca"]
+    np.testing.assert_allclose(as_anndata(obj).uns["pca"]["variance_ratio"],
+                               np.array([9, 4, 1]) * 0.8 / 14)
+    obj.reductions["pca"] = DimReduc(old.cell_embeddings, CELLS, stdev=np.array([5.0, 4.0, 3.0]))
     assert set(as_anndata(obj).uns["pca"]) == {"variance"}
 
 

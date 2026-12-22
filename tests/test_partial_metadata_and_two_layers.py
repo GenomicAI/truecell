@@ -28,6 +28,7 @@ OTHER = pd.DataFrame(REF["other"], index=list("abc"), columns=CELLS, dtype=float
 def _object():
     obj = create_truecell_object(COUNTS)
     obj.meta_data["num"] = [10.0, 20.0, 30.0, 40.0]
+    obj.meta_data["int"] = [1, 2, 3, 4]
     obj.meta_data["chr"] = ["w", "x", "y", "z"]
     obj.meta_data["fac"] = pd.Categorical(["u", "v", "u", "v"], categories=["v", "u"])
     return obj
@@ -59,6 +60,22 @@ def test_cells_not_named_keep_their_values(make, case, values, col):
     assert _as_r(obj.meta_data[col]) == REF["meta"][case]["values"]
     if REF["meta"][case]["class"] == "numeric":
         assert obj.meta_data[col].dtype == np.float64
+
+
+@pytest.mark.parametrize("case,value,col,held", [
+    ("int_into_int", 7, "int", np.int64), ("int_into_num", 7, "num", np.float64),
+    ("num_into_int", 7.5, "int", np.float64), ("lgl_into_int", True, "int", np.int64),
+    ("int_into_chr", 7, "chr", str), ("num_into_chr", 7.0, "chr", str),
+    ("lgl_into_chr", True, "chr", str)])
+def test_one_named_cell_changes_no_other_and_no_type(case, value, col, held):
+    """The new values were first spread over every cell, which made 7 into 7.0."""
+    obj = _object()
+    obj.add_meta_data({"c1": value}, col_name=col)
+    assert _as_r(obj.meta_data[col]) == REF["meta"][case]["values"]
+    if held is str:
+        assert all(isinstance(v, str) for v in obj.meta_data[col])
+    else:
+        assert obj.meta_data[col].dtype == held
 
 
 def test_a_data_frame_does_the_same_for_each_column():

@@ -18,6 +18,7 @@ try_msg <- function(expr) tryCatch({ expr; "" }, error = function(e) conditionMe
 make <- function() {
   obj <- suppressWarnings(CreateSeuratObject(counts))
   obj$num <- c(10, 20, 30, 40)
+  obj$int <- 1:4
   obj$chr <- c("w", "x", "y", "z")
   obj$fac <- factor(c("u", "v", "u", "v"), levels = c("v", "u"))
   obj
@@ -44,6 +45,13 @@ meta <- list(
   chr_into_fac = add(setNames(c("u", "new"), some), "fac"),
   fac_into_fac = add(setNames(factor(c("v", "v"), levels = c("v", "u")), some), "fac"),
   fac_into_chr = add(setNames(factor(c("C", "A")), some), "chr"),
+  int_into_int = add(c(c1 = 7L), "int"),
+  int_into_num = add(c(c1 = 7L), "num"),
+  num_into_int = add(c(c1 = 7.5), "int"),
+  int_into_chr = add(c(c1 = 7L), "chr"),
+  num_into_chr = add(c(c1 = 7), "chr"),
+  lgl_into_int = add(c(c1 = TRUE), "int"),
+  lgl_into_chr = add(c(c1 = TRUE), "chr"),
   num_new = {
     obj <- suppressWarnings(AddMetaData(make(), setNames(c(-3, -1), some), col.name = "fresh"))
     show(obj, "fresh")
