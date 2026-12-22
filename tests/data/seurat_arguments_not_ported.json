@@ -116,7 +116,6 @@
     "latent.vars": null,
     "mean.fxn": null,
     "min.cells.feature": null,
-    "min.cells.group": null,
     "min.diff.pct": null,
     "node": null
   },
@@ -138,7 +137,6 @@
     "latent.vars": null,
     "max.cells.per.ident": null,
     "min.cells.feature": null,
-    "min.cells.group": null,
     "min.diff.pct": null,
     "random.seed": null,
     "reduction": null,
@@ -162,7 +160,6 @@
     "fc.results": null,
     "group.by": null,
     "min.cells.feature": null,
-    "min.cells.group": null,
     "min.diff.pct": null,
     "reduction": null,
     "subset.ident": null

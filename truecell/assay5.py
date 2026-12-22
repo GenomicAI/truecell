@@ -22,6 +22,7 @@ from ._utils import (
     validate_cell_names,
     validate_feature_names,
 )
+from .assay import _held, _positions
 from .lazy import is_lazy
 from .logmap import LogMap
 from .mixins import KeyMixin
@@ -301,9 +302,20 @@ class StdAssay(KeyMixin, ABC):
         return list(self._all_cell_names)
 
     def features(self, layer: Optional[str] = None) -> list[str]:
-        if layer is not None and layer in self._layer_features:
-            return list(self._layer_features[layer])
-        return list(self._all_feature_names)
+        """The assay's features, or those of one layer; ``KeyError`` for a layer
+        the assay does not have, as :meth:`layer_data` raises."""
+        if layer is None:
+            return list(self._all_feature_names)
+        if layer not in self.layers:
+            raise self._no_layer(layer)
+        return list(self._layer_features.get(layer, self._all_feature_names))
+
+    def _no_layer(self, layer: str) -> KeyError:
+        parts = split_parts(self, layer)
+        if parts:
+            return KeyError(f"Layer '{layer}' not found. It is split into {parts}: name one "
+                            "of them, or join them with join_layers().")
+        return KeyError(f"Layer '{layer}' not found; this assay has {list(self.layers)}.")
 
     def layers_list(self, pattern: Optional[str] = None) -> list[str]:
         names = list(self.layers)
@@ -367,10 +379,7 @@ class StdAssay(KeyMixin, ABC):
                               f"`layer` reads {found[0]!r} only.", UserWarning, stacklevel=2)
             layer = found[0]
         if layer not in self.layers:
-            parts = split_parts(self, layer)
-            raise KeyError(f"Layer '{layer}' not found." + (
-                f" It is split into {parts}: name one of them, or join them with "
-                "join_layers()." if parts else ""))
+            raise self._no_layer(layer)
 
         mat = self.layers[layer]
         # Index against the layer's *own* feature / cell names, which may be a
@@ -379,10 +388,12 @@ class StdAssay(KeyMixin, ABC):
         layer_cell = self._layer_cells.get(layer, self._all_cell_names)
 
         row_idx = (
-            [layer_feat.index(f) for f in features] if features is not None else slice(None)
+            _positions(features, layer_feat, "feature", layer)
+            if features is not None else slice(None)
         )
         col_idx = (
-            [layer_cell.index(c) for c in cells] if cells is not None else slice(None)
+            _positions(cells, layer_cell, "cell", layer)
+            if cells is not None else slice(None)
         )
 
         if isinstance(row_idx, list) or isinstance(col_idx, list):
@@ -613,14 +624,15 @@ class StdAssay(KeyMixin, ABC):
         # as Seurat's `subset.StdAssay` does through `MatchCells(ordered = TRUE)`.
         # The layers below always kept theirs. The axes used to follow the request
         # instead, and from the first name out of place every column of every
-        # layer was labelled with another cell.
+        # layer was labelled with another cell. A name the assay lacks is left
+        # out, and asking only for such names is an error, as in Seurat.
         if features is not None:
-            wanted_features = set(features)
+            wanted_features = set(_held(features, all_feat, "features"))
             new_features = [f for f in all_feat if f in wanted_features]
         else:
             new_features = list(all_feat)
         if cells is not None:
-            wanted_cells = set(cells)
+            wanted_cells = set(_held(cells, all_cells, "cells"))
             new_cells = [c for c in all_cells if c in wanted_cells]
         else:
             new_cells = list(all_cells)

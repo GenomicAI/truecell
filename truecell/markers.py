@@ -315,10 +315,10 @@ def _latent_columns(
             table[name] = seurat.meta_data.loc[cells, name]
         else:                                       # a gene or a component, as FetchData's
             found = seurat.fetch_data([name], cells=cells)
-            if list(found.columns) != [name]:
+            if found.shape[1] != 1:
                 raise KeyError(f"latent_vars: {name!r} is several columns "
                                f"({', '.join(found.columns)}); name the ones to use.")
-            table[name] = found[name]
+            table[name] = found.iloc[:, 0]          # named by its key, from another assay
 
     used = np.ones(len(cells), dtype=bool)
     if test_use == "LR":
@@ -555,6 +555,20 @@ def _order_like_seurat(results: pd.DataFrame) -> pd.DataFrame:
 _TESTS = ("wilcox", "t", "bimod", "LR", "negbinom", "poisson", "mast", "deseq2", "roc")
 
 
+class TooFewCellsError(ValueError):
+    """A group compared has fewer cells than ``min_cells_group``."""
+
+
+def _check_group_sizes(cells_1: list, cells_2: list, min_cells_group: int) -> None:
+    """Seurat's ``ValidateCellGroups``: stop on a group too small to test."""
+    for number, group in ((1, cells_1), (2, cells_2)):
+        if len(group) < min_cells_group:
+            raise TooFewCellsError(
+                f"Cell group {number} has fewer than {min_cells_group} cells ({len(group)}). "
+                "Pass a smaller min_cells_group to test it all the same."
+            )
+
+
 def _check_test_use(test_use: str) -> None:
     """Stop on a test truecell does not have, before any work is done (#182)."""
     if test_use not in _TESTS:
@@ -581,6 +595,7 @@ def find_markers(
     random_seed: int = 1,
     fc_layer: str = "data",
     recorrect_umi: bool = True,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -673,7 +688,17 @@ def find_markers(
                       replicate before the test. ``None`` (default) tests every
                       cell as a replicate, as Seurat's ``DESeq2DETest`` does.
                       Ignored by the other tests.
-    max_cells_per_ident : downsample each group to this many cells
+    max_cells_per_ident : test on at most this many cells of each group, drawn at
+                      random with ``random_seed`` (Seurat's
+                      ``max.cells.per.ident``; R draws other cells). Only the
+                      p-values, and for 'roc' ``myAUC``, ``avg_diff`` and
+                      ``power``, come from the cells drawn. The fold change, the
+                      percentages and the ``min_pct`` and ``logfc_threshold``
+                      filters use every cell.
+    min_cells_group : the fewest cells either group may have (Seurat's
+                      ``min.cells.group``), counted before
+                      ``max_cells_per_ident`` draws from them. A smaller group
+                      raises ``ValueError``.
 
     Returns
     -------
@@ -767,14 +792,7 @@ def find_markers(
             f"No cells {absent} are in assay {assay_name!r}, which holds "
             f"{len(held)} of the object's {len(cells)} cells."
         )
-
-    # Optional downsampling
-    if max_cells_per_ident is not None:
-        rng = np.random.default_rng(random_seed)
-        if len(cells_1) > max_cells_per_ident:
-            cells_1 = list(rng.choice(cells_1, max_cells_per_ident, replace=False))
-        if len(cells_2) > max_cells_per_ident:
-            cells_2 = list(rng.choice(cells_2, max_cells_per_ident, replace=False))
+    _check_group_sizes(cells_1, cells_2, min_cells_group)
 
     # Seurat's FindMarkers.StdAssay tests `layer` (counts for the count-based
     # tests, DEmethods_counts) and takes the fold change and the percentages
@@ -806,7 +824,6 @@ def find_markers(
     # `logfc_threshold`) are computable on the sparse matrices, and they are
     # what decides the handful of genes that a dense array is finally built for.
     fc1, fc2 = _columns(fc_data, fc_idx_1), _columns(fc_data, fc_idx_2)
-    n1, n2 = fc1.shape[1], fc2.shape[1]
 
     # Restrict features
     if features is not None:
@@ -857,13 +874,28 @@ def find_markers(
     tested_names = [fc_features[i] for i in fc_rows]
     avg_fc, pct1, pct2 = avg_fc[fc_rows], pct1[fc_rows], pct2[fc_rows]
 
+    # Seurat draws `max.cells.per.ident` cells here, for the test alone: the fold
+    # change, the percentages and the filters above are the whole groups' (#177).
+    sampled = False
+    if max_cells_per_ident is not None:
+        rng = np.random.default_rng(random_seed)
+        if len(cells_1) > max_cells_per_ident:
+            drawn = rng.choice(len(cells_1), max_cells_per_ident, replace=False)
+            cells_1, idx_1 = [cells_1[i] for i in drawn], [idx_1[i] for i in drawn]
+            sampled = True
+        if len(cells_2) > max_cells_per_ident:
+            drawn = rng.choice(len(cells_2), max_cells_per_ident, replace=False)
+            cells_2, idx_2 = [cells_2[i] for i in drawn], [idx_2[i] for i in drawn]
+            sampled = True
+    n1, n2 = len(cells_1), len(cells_2)
+
     # The pre-filters are done, so this is where the dense arrays the per-gene
     # tests need get built — for the surviving genes only. `deseq2` is excluded
     # because it never looks at them; it aggregates the counts layer itself.
     if test_use != "deseq2" and len(test_indices) > 0:
         # The default call tests the layer the fold change came from: reuse its
         # slices rather than cut the matrix (a lazy store, maybe) twice.
-        same = data is fc_data
+        same = data is fc_data and not sampled
         mat1 = _dense_rows(fc1 if same else _columns(data, idx_1), test_indices)
         mat2 = _dense_rows(fc2 if same else _columns(data, idx_2), test_indices)
     del fc1, fc2
@@ -999,6 +1031,7 @@ def find_all_markers(
     return_thresh: float = 1e-2,
     fc_layer: str = "data",
     recorrect_umi: bool = True,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
@@ -1030,7 +1063,8 @@ def find_all_markers(
     ``recorrect_umi`` is as in :func:`find_markers`.
 
     A ``test_use`` truecell does not have stops before any cluster is tested.
-    A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
+    A cluster with fewer than ``min_cells_group`` cells, or with fewer than that
+    outside it, is not tested either. A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
     left out with a ``RuntimeWarning`` naming it and the reason, as Seurat
     warns "When testing A versus all"; other errors are raised. An empty table
     warns "No DE genes identified", as Seurat's does.
@@ -1089,6 +1123,7 @@ def find_all_markers(
                 random_seed=random_seed,
                 fc_layer=fc_layer,
                 recorrect_umi=recorrect_umi,
+                min_cells_group=min_cells_group,
             )
             if len(df) > 0:
                 df = df.copy()
@@ -1189,6 +1224,7 @@ def find_conserved_markers(
     fc_layer: str = "data",
     meta_method: str = "minimump",
     recorrect_umi: bool = True,
+    min_cells_group: int = 3,
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
@@ -1230,8 +1266,9 @@ def find_conserved_markers(
     Only genes that are markers in all levels tested are returned. When no gene
     passes the filters in one of them, nothing is conserved: the table has no
     rows, and a warning names the level. A level that cannot be tested, such as one
-    without one of the clusters in ``ident_1`` or ``ident_2``, is skipped with a
-    warning; a cluster that no cell of the object has is an error. When that leaves a single
+    without one of the clusters in ``ident_1`` or ``ident_2``, or with fewer than
+    ``min_cells_group`` cells on either side, is skipped with a
+    warning (Seurat stops when it is the second side that is too small); a cluster that no cell of the object has is an error. When that leaves a single
     level, its markers come back as :func:`find_markers` gives them, with a
     warning and without the summary columns, as in Seurat. Cells with no value in
     ``grouping_var`` are left out, with a warning.
@@ -1330,6 +1367,7 @@ def find_conserved_markers(
                 features=features,
                 fc_layer=fc_layer,
                 recorrect_umi=False,
+                min_cells_group=min_cells_group,
             )
         except ValueError as e:
             warnings.warn(

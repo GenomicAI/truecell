@@ -897,7 +897,8 @@ def sctransform(
     counts: Any
     if isinstance(src, Assay5):
         counts = src.layers.get("counts")
-        all_genes, layer_cells = src.features("counts"), src.cells("counts")
+        all_genes, layer_cells = ([], []) if counts is None else (
+            src.features("counts"), src.cells("counts"))
     else:
         counts = src.counts if src.has_layer("counts") else None
         all_genes, layer_cells = src._feature_names, src._cell_names

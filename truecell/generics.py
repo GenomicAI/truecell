@@ -313,6 +313,9 @@ def _register_all() -> None:
     def _vf_s(x, assay=None): return x.get_assay(assay).variable_features
 
     # --- layers ---
+    @layers.register(Assay)
+    def _layers_assay(x, pattern=None): return x._filled_layers(pattern)
+
     @layers.register(StdAssay)
     def _layers_std(x, pattern=None): return x.layers_list(pattern)
 
@@ -321,7 +324,7 @@ def _register_all() -> None:
         a = x.get_assay(assay)
         if isinstance(a, StdAssay):
             return a.layers_list(pattern)
-        return []
+        return a._filled_layers(pattern)
 
     # --- join_layers ---
     @join_layers.register(StdAssay)

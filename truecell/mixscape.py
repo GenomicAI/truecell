@@ -947,7 +947,7 @@ def _de_genes(
     :func:`_get_missing_perturb`, as ``RunMixscape`` and ``PrepLDA`` call
     ``GetMissingPerturb``.
     """
-    from .markers import _check_layers_present, find_markers
+    from .markers import TooFewCellsError, _check_layers_present, find_markers
 
     try:
         _check_layers_present(seurat.assays[de_assay], de_assay, de_test, None, "data")
@@ -960,15 +960,18 @@ def _de_genes(
             f"normalize_data(obj, assay={de_assay!r}) first, joining split layers before that."
         ) from e
 
-    res = find_markers(
-        seurat,
-        ident_1=gene,
-        ident_2=nt_class,
-        assay=de_assay,
-        test_use=de_test,
-        logfc_threshold=logfc_threshold,
-        min_pct=min_pct,
-    )
+    try:
+        res = find_markers(
+            seurat,
+            ident_1=gene,
+            ident_2=nt_class,
+            assay=de_assay,
+            test_use=de_test,
+            logfc_threshold=logfc_threshold,
+            min_pct=min_pct,
+        )
+    except TooFewCellsError:
+        return []  # a guide with one or two cells: TopDEGenesMixscape finds no genes
     if res.empty or "p_val_adj" not in res.columns:
         return []
     return list(res.index[res["p_val_adj"] < pval_cutoff])

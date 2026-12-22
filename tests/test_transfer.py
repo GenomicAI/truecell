@@ -378,6 +378,60 @@ def test_transfer_data_imputes_expression():
         imputed.loc["g60"].to_numpy()[a_mask].mean()
 
 
+def test_imputation_wants_one_column_per_reference_cell():
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    n = len(reference)
+    for width in (n - 1, n + 3):
+        for make in (np.asarray, sp.csc_matrix, pd.DataFrame):
+            with pytest.raises(ValueError, match=f"{width} columns but the reference has {n} cells"):
+                transfer_data(anchors, refdata=make(np.ones((2, width))))
+
+
+def test_imputation_matches_a_named_frame_by_name():
+    # Seurat 6.0.1's ValidateParams_TransferData: refdata[, reference.cells].
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    cells, feats = reference.cell_names(), ["g10", "g60"]
+    expr = np.random.default_rng(0).random((2, len(cells)))
+    want = transfer_data(anchors, refdata=expr, refdata_features=feats)
+
+    frame = pd.DataFrame(expr, index=feats, columns=cells)
+    shuffled = frame[list(np.random.default_rng(1).permutation(cells))]
+    for refdata in (frame, shuffled):
+        pd.testing.assert_frame_equal(transfer_data(anchors, refdata=refdata), want)
+    named = transfer_data(anchors, refdata=shuffled, refdata_features=["x", "y"])
+    assert list(named.index) == ["x", "y"]
+
+    # Without names of its own a frame is taken by position, like an array.
+    plain = transfer_data(anchors, refdata=pd.DataFrame(expr))
+    np.testing.assert_array_equal(plain, want)
+    assert list(plain.index) == ["feature_0", "feature_1"]
+
+
+def test_imputation_refuses_a_frame_named_for_other_cells():
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    cells = reference.cell_names()
+    expr = np.ones((2, len(cells)))
+    with pytest.raises(ValueError, match="not the reference's cells .*'other'"):
+        transfer_data(anchors, refdata=pd.DataFrame(expr, columns=[*cells[:-1], "other"]))
+    with pytest.raises(ValueError, match="not the reference's cells .*is there twice"):
+        transfer_data(anchors, refdata=pd.DataFrame(expr, columns=[*cells[:-1], cells[0]]))
+
+
+def test_imputation_takes_a_sparse_layer():
+    """The example in tutorials/README.md hands over the data layer as it is stored."""
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    feats = ["g10", "g60"]
+    layer = reference.get_assay().layer_data("data", features=feats)
+    assert sp.issparse(layer)
+    np.testing.assert_allclose(
+        transfer_data(anchors, refdata=layer, refdata_features=feats),
+        transfer_data(anchors, refdata=layer.toarray(), refdata_features=feats))
+
+
 def test_transfer_data_no_anchors_raises():
     reference, query, _, _ = _ref_query()
     anchors = find_transfer_anchors(reference, query)

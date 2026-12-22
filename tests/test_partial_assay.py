@@ -240,14 +240,14 @@ def test_subset_takes_the_features_each_assay_has(use_v5):
     np.testing.assert_array_equal(counts, np.hstack([np.zeros((6, 80)), np.asarray(R["counts"])]))
 
 
-def test_a_v3_subset_still_refuses_names_nothing_has():
-    merged = _merged("second", use_v5=False)
-    # list.index's ValueError: "'nope' is not in list" up to Python 3.13,
-    # "list.index(x): x not in list" from 3.14. Match what both say.
-    with pytest.raises(ValueError, match="not in list"):
-        merged.subset(features=["g2", "nope"])
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_subset_leaves_out_a_name_nothing_has_and_refuses_when_that_is_all(use_v5):
+    merged = _merged("second", use_v5)
+    assert merged.subset(features=["g2", "nope"]).assays["RNA"].features() == ["g2"]
+    with pytest.raises(KeyError, match="None of the features provided found in this assay"):
+        merged.subset(features=["nope"])
     merged.meta_data.index = [f"s_{c}" for c in merged.cell_names()]
-    with pytest.raises(ValueError, match="not in list"):
+    with pytest.raises(KeyError, match="None of the cells provided found in this assay"):
         merged.subset(cells=merged.cell_names()[:30])
 
 

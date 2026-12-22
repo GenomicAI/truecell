@@ -68,6 +68,15 @@ objects. Mixing them is the point:
 df = obj.fetch_data(["umap_1", "umap_2", "seurat_clusters", "MS4A1"])
 ```
 
+`"ident"` gives the active identities, and an assay's key in front of a gene
+(`"adt_CD3"`) reads it from that assay. A gene only one other assay has is read from
+there, under its keyed name and with a warning.
+
+A name found nowhere, or a gene the layer lacks (`layer="scale.data"` holds only the
+scaled genes), is left out with a `UserWarning`, as in Seurat: check the columns.
+`KeyError` is raised when nothing asked for is found, or when the layer holds none of
+the genes asked for.
+
 A reduction may cover only some cells, as one run on an assay only some cells have
 does. `fetch_data` gives the other cells NaN; Seurat gives NA and then drops rows
 that are NA throughout, which `fetch_data` does not. A feature of an assay only
@@ -117,6 +126,10 @@ Read `a.layers[name]` with `a.features(name)` and `a.cells(name)`, never with th
 assay's own lists: `scale.data` holds the scaled genes only, in the assay's gene
 order. A PCA's loadings follow `variable_features` instead (both as in Seurat).
 
+`layer_data` raises `KeyError` for a cell or feature the layer lacks, and `layer_data`
+and `features` for a layer the assay lacks. `subset` leaves out names the assay lacks,
+as Seurat's does, and raises `KeyError` when it has none of them.
+
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
 and by gene name over the scaled genes only. Prefer `Assay5`.
@@ -164,7 +177,7 @@ containers. The registered pairs that matter:
 | `features` | `Assay`(`layer=`), `StdAssay`(`layer=`), `DimReduc`(`projected=`), `Truecell`(`assay=`) |
 | `layer_data` | `Assay`, `StdAssay`(`layer=None`, `cells=`, `features=`), `Truecell`(also `assay=`) |
 | `get_assay_data` | `Assay`, `StdAssay`(`layer=None`), `Truecell`(also `assay=`) |
-| `layers` | `StdAssay`(`pattern=`), `Truecell`(`assay=`, `pattern=`) |
+| `layers` | `Assay`(`pattern=`), `StdAssay`(`pattern=`), `Truecell`(`assay=`, `pattern=`) |
 | `split_layers` / `join_layers` | `StdAssay` |
 | `variable_features` | `Assay`, `StdAssay`, `Truecell`(`assay=`) |
 | `default_assay` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Truecell` |

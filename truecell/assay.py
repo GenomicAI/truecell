@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import warnings
 from collections.abc import Mapping
 from typing import Optional, Union
@@ -170,7 +171,16 @@ class Assay(KeyMixin):
     def features(self, layer: Optional[str] = None) -> list[str]:
         if layer in ("scale_data", "scale.data"):
             return list(self._scaled_features)
+        if layer is not None:
+            self._get_layer(layer)  # stops for a layer this class does not have
         return list(self._feature_names)
+
+    def _filled_layers(self, pattern: str | None = None) -> list[str]:
+        """The layers that hold something, by Seurat's names, as ``Layers`` lists
+        them for a v3 assay; ``pattern`` is a regular expression, as for v5."""
+        slots = {"counts": self.counts, "data": self.data, "scale.data": self.scale_data}
+        return [name for name, mat in slots.items()
+                if not is_matrix_empty(mat) and (not pattern or re.search(pattern, name))]
 
     # ------------------------------------------------------------------
     # Layer accessors  (mirrors GetAssayData / SetAssayData / LayerData)
@@ -313,16 +323,18 @@ class Assay(KeyMixin):
         whichever order it is. Seurat's ``subset.Assay`` keeps the assay's own cell
         order (and the requested feature order); :meth:`Truecell.subset` hands the
         cells over in object order already, so the two agree through the object.
+        As there, a name the assay lacks is left out; asking only for such names is
+        an error.
         """
         col_idx = (
-            [self._cell_names.index(c) for c in cells]
-            if cells is not None
-            else list(range(len(self._cell_names)))
+            list(range(len(self._cell_names))) if cells is None
+            else _positions(_held(cells, self._cell_names, "cells"),
+                            self._cell_names, "cell", "counts")
         )
         row_idx = (
-            [self._feature_names.index(f) for f in features]
-            if features is not None
-            else list(range(len(self._feature_names)))
+            list(range(len(self._feature_names))) if features is None
+            else _positions(_held(features, self._feature_names, "features"),
+                            self._feature_names, "feature", "counts")
         )
 
         def _sub(mat):
@@ -463,13 +475,26 @@ def _positions(names: list[str], within: list[str], kind: str, layer: str) -> li
     """Positions of ``names`` in ``within``; a name not there is an error.
     Repeated names give repeated positions, in the order asked."""
     names = list(names)  # walked twice: a generator would be empty the second time
-    where = {n: i for i, n in enumerate(within)}
+    where: dict[str, int] = {}
+    for i, n in enumerate(within):
+        where.setdefault(n, i)
     missing = [n for n in names if n not in where]
     if missing:
         raise KeyError(
             f"{len(missing)} {kind}(s) not in layer {layer!r}, e.g. {missing[:3]}."
         )
     return [where[n] for n in names]
+
+
+def _held(names: list[str], within: list[str], kind: str) -> list[str]:
+    """The ``names`` that are in ``within``, for ``subset``: SeuratObject leaves out
+    a name the assay lacks, and stops when it lacks all of them."""
+    names = list(names)
+    known = set(within)
+    held = [n for n in names if n in known]
+    if names and not held:
+        raise KeyError(f"None of the {kind} provided found in this assay, e.g. {names[:3]}.")
+    return held
 
 
 def create_assay_object(

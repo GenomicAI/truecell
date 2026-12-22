@@ -163,14 +163,16 @@ These are Seurat 5's defaults. Seurat 4 used `min_pct=0.1` and
   significant small-effect genes.
 - `only_pos=True` — up in group 1 only. Standard for cluster markers.
 - `features=[...]` — restrict to a gene list, e.g. a pathway.
-- `max_cells_per_ident=N` — downsample each group; use on huge objects and
-  record that you did. It changes the p-values, and here also `avg_log2FC`, `pct.1`,
-  `pct.2` and so the genes that pass the filters, where Seurat samples for the test
-  only ([#177](https://github.com/GenomicAI/truecell/issues/177)).
+- `max_cells_per_ident=N` — test on at most N cells of each group; use on huge
+  objects and record that you did. It changes the p-values (for `roc`, `myAUC`,
+  `avg_diff` and `power`) only: the fold change, the percentages and the genes that
+  pass the filters come from every cell, as in Seurat.
 
-A group of one or two cells is tested, where Seurat stops or leaves the cluster out
-([#178](https://github.com/GenomicAI/truecell/issues/178)). Check
-`obj.idents.value_counts()` first and ignore markers of a group that small.
+- `min_cells_group=3` — the fewest cells a group may have, as in Seurat.
+  `find_markers` raises `ValueError` for a smaller one; `find_all_markers` leaves the
+  cluster out, and `find_conserved_markers` the level, with a `RuntimeWarning`. A
+  cluster missing from the table may be one of these: check
+  `obj.idents.value_counts()`.
 
 ## Covariates
 

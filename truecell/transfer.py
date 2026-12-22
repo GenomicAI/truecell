@@ -491,9 +491,13 @@ def transfer_data(
       per-reference-cell labels. Returns a DataFrame indexed by query cell with
       ``predicted.id``, one ``prediction.score.<class>`` column per reference
       class (each query cell's rows sum to 1), and ``prediction.score.max``.
-    * **imputation** — a 2-D ``features × reference-cells`` matrix. Returns a
-      DataFrame of predicted query expression (features × query cells); name the
-      rows with ``refdata_features``.
+    * **imputation** — a 2-D ``features × reference-cells`` matrix (an array, a
+      sparse matrix or a ``DataFrame``). Returns a DataFrame of predicted query
+      expression (features × query cells); name the rows with
+      ``refdata_features``. A matrix without one column per reference cell raises
+      ``ValueError``. An array's columns are taken in the reference's cell order; a
+      ``DataFrame`` whose columns are the reference's cells is matched by name,
+      and one with other names is refused (Seurat skips it with a warning).
 
     Parameters
     ----------
@@ -503,7 +507,8 @@ def transfer_data(
                        ``features × reference-cells`` matrix to impute.
     k_weight         : anchors used to weight each query cell.
     sd_weight        : bandwidth multiplier for the Gaussian anchor kernel.
-    refdata_features : row names for the imputation output (2-D ``refdata``).
+    refdata_features : row names for the imputation output (2-D ``refdata``);
+                       by default a ``DataFrame``'s own.
     l2_norm          : weight on the L2-normalised embedding instead of the raw
                        one (Seurat's ``l2.norm``, default ``FALSE``). The raw
                        embedding is the query's projection for ``pcaproject``
@@ -560,7 +565,7 @@ def _transfer(
             anchors.reference, refdata, ref_cell1, weights, query_cells
         )
     return _transfer_expression(
-        refdata, refdata_features, ref_cell1, weights, query_cells
+        anchors.reference.cell_names(), refdata, refdata_features, ref_cell1, weights, query_cells
     )
 
 
@@ -748,10 +753,14 @@ def _data_rows(obj, features: list[str]):
 
     The columns are the object's cells in its order, which the anchors number.
     """
+    from .assay5 import Assay5
+
     assay = obj.get_assay()
     try:
         mat = assay.layer_data("data", features=list(features))
     except KeyError as e:
+        if not isinstance(assay, Assay5) or "data" in assay.layers:
+            raise  # a feature the layer lacks, which the message below is not about
         raise ValueError(
             "Reference mapping reads the 'data' layer of the reference and the "
             "query; run normalize_data() first."
@@ -1236,7 +1245,38 @@ def _transfer_labels(
     return out
 
 
+def _reference_columns(refdata, reference_cells: list[str]):
+    """``refdata`` with one column per reference cell, in their order.
+
+    Seurat's ``ValidateParams_TransferData``: the width must be the reference's cell
+    count, and a matrix whose columns are named is put in order by name. Seurat skips
+    one that fails either check, with a warning; this stops, as for labels.
+    """
+    if refdata.shape[1] != len(reference_cells):
+        raise ValueError(
+            f"refdata has {refdata.shape[1]} columns but the reference has "
+            f"{len(reference_cells)} cells."
+        )
+    # A DataFrame built without column names has a RangeIndex: nothing to match.
+    if not isinstance(refdata, pd.DataFrame) or isinstance(refdata.columns, pd.RangeIndex):
+        return refdata
+    names = list(refdata.columns)
+    if names == reference_cells:
+        return refdata
+    if set(names) != set(reference_cells):
+        known = set(reference_cells)
+        other = [n for n in names if n not in known]
+        reason = (f"for example {other[0]!r}" if other
+                  else f"{next(n for n in names if names.count(n) > 1)!r} is there twice")
+        raise ValueError(
+            f"The column names of refdata are not the reference's cells ({reason}). "
+            "Pass refdata.to_numpy() to match them by position."
+        )
+    return refdata[reference_cells]
+
+
 def _transfer_expression(
+    reference_cells: list[str],
     refdata,
     refdata_features: list[str] | None,
     ref_cell1: np.ndarray,
@@ -1244,12 +1284,21 @@ def _transfer_expression(
     query_cells: list[str],
 ) -> pd.DataFrame:
     """Continuous imputation → predicted query expression (features × cells)."""
-    refmat = np.asarray(refdata, dtype=float)
-    if refmat.ndim != 2:
+    if not sp.issparse(refdata) and not isinstance(refdata, pd.DataFrame):
+        refdata = np.asarray(refdata, dtype=float)
+    if refdata.ndim != 2:
         raise ValueError("Continuous refdata must be a 2-D features × cells matrix.")
+    refdata = _reference_columns(refdata, reference_cells)
+    if refdata_features is None and isinstance(refdata, pd.DataFrame) \
+            and not isinstance(refdata.index, pd.RangeIndex):
+        refdata_features = list(refdata.index)
 
-    n_features = refmat.shape[0]
-    anchor_ref = refmat[:, ref_cell1]          # features × n_anchor
+    # features × n_anchor
+    if sp.issparse(refdata):
+        anchor_ref = refdata.tocsc()[:, ref_cell1].toarray().astype(float)
+    else:
+        anchor_ref = np.asarray(refdata, dtype=float)[:, ref_cell1]
+    n_features = anchor_ref.shape[0]
     imputed = anchor_ref @ weights.T           # features × n_query
 
     if refdata_features is None:
