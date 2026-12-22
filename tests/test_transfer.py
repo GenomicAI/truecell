@@ -416,7 +416,7 @@ def test_imputation_refuses_a_frame_named_for_other_cells():
     expr = np.ones((2, len(cells)))
     with pytest.raises(ValueError, match="not the reference's cells .*'other'"):
         transfer_data(anchors, refdata=pd.DataFrame(expr, columns=[*cells[:-1], "other"]))
-    with pytest.raises(ValueError, match="not the reference's cells"):
+    with pytest.raises(ValueError, match="not the reference's cells .*is there twice"):
         transfer_data(anchors, refdata=pd.DataFrame(expr, columns=[*cells[:-1], cells[0]]))
 
 
