@@ -192,6 +192,8 @@ find_multi_modal_neighbors(seurat, reduction_list=("pca", "apca"), dims_list=Non
   truecell 1.2. `n_iterations` is a deprecated alias of `n_iter`.
 - `group_singletons=True` absorbs size-1 clusters into their best-connected
   neighbour, as Seurat's `GroupSingletons` does.
+- `seed` has no effect in `find_neighbors` or `find_multi_modal_neighbors`: the
+  neighbour searches are exact, and Seurat's functions take no seed.
 
 ## Differential expression → `truecell-differential-expression`
 
@@ -256,6 +258,10 @@ project_umap(query, reference, reduction="pca", umap_reduction="umap", dims=None
 
 `integrate_layers(method=)`: `"harmony"` · `"cca"` · `"rpca"`. `group_by=` is
 required for every method.
+
+`seed` has no effect in `find_integration_anchors` or `find_transfer_anchors`:
+their PCA and neighbour searches are exact, and Seurat's functions take no
+seed. In `integrate_data` it seeds the per-pair weight PCA.
 
 ## Signature scoring
 
