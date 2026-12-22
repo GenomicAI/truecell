@@ -62,6 +62,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import in_order, layer_names
 from .dimreduc import DimReduc
 from .reduction import _default_features, _get_scaled_data, _layer_feature_names
 
@@ -122,7 +123,9 @@ def leverage_score(
 
     # (n_features × n_cells), left sparse when it already is: sketching exists to
     # keep large data cheap, and densifying here would give that away up front.
-    A = _leverage_matrix(assay_obj, feats, layer, assay_name)
+    A = in_order(_leverage_matrix(assay_obj, feats, layer, assay_name),
+                 layer_names(assay_obj, layer),
+                 cells=obj.cell_names(), what=f"Layer {layer!r} of assay {assay_name!r}")
     n_cells = A.shape[1]
 
     if n_cells < nsketch * 1.5:

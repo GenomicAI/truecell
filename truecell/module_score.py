@@ -207,7 +207,6 @@ def _program_scores(mat, feat_names: list[str], programs, labels, pool, nbin: in
     rng = np.random.default_rng(seed)
     matched = _match_programs(programs, labels, feat_names, search)
     feat_idx = {f: i for i, f in enumerate(feat_names)}
-    pool = list(pool) if pool is not None else list(feat_names)
     pool = [g for g in pool if g in feat_idx]
 
     # Average expression per pooled gene, then equal-frequency bins.
@@ -320,6 +319,9 @@ def add_module_score(
 
     layers = _assay_data(seurat, assay, layer, "add_module_score")
     by_cell = _scores_by_cell(seurat, assay, [c for *_, cells in layers for c in cells])
+    # Every gene, in the assay's order: the draw of the controls depends on it.
+    pool = (list(pool) if pool is not None
+            else seurat.assays[assay or seurat.active_assay].features())
     # Every part before any column is written: one that cannot be scored stops here.
     scored = [_program_scores(mat, names, programs, labels, pool, nbin, ctrl, seed, search)
               for mat, names, _ in layers]

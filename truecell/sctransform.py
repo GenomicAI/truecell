@@ -64,6 +64,7 @@ import scipy.sparse as sp
 from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
+from ._layers import in_order
 from .assay5 import Assay5, missing_layer_message, split_parts
 from .preprocessing import _latent_design, _regress_out
 
@@ -650,10 +651,10 @@ def sctransform(
     counts: Any
     if isinstance(src, Assay5):
         counts = src.layers.get("counts")
-        all_genes = src._all_feature_names
+        all_genes, layer_cells = src.features("counts"), src.cells("counts")
     else:
         counts = src.counts
-        all_genes = src._feature_names
+        all_genes, layer_cells = src._feature_names, src._cell_names
     if counts is None:
         if split_parts(src, "counts"):
             raise ValueError(missing_layer_message("counts", src.layers, "sctransform",
@@ -661,7 +662,11 @@ def sctransform(
         raise ValueError("SCTransform requires a counts layer.")
 
     counts = counts.tocsc() if sp.issparse(counts) else sp.csc_matrix(counts)
-    cell_names = seurat.cell_names()
+    # The layer's own cells, put in the object's order: its columns may be in
+    # another order, or be some of the object's cells.
+    held = set(layer_cells)
+    cell_names = [c for c in seurat.cell_names() if c in held]
+    counts = in_order(counts, (all_genes, layer_cells), cells=cell_names)
     G_all, N = counts.shape
     # The covariates are checked before the model is fitted, as SCTransform
     # checks them: a name not in the meta data stops it.
@@ -1016,11 +1021,11 @@ def prep_sct_find_markers(
                                                    umi_assay))
         raise ValueError(f"assay {umi_assay!r} has no counts layer.")
     raw = raw.tocsc() if sp.issparse(raw) else sp.csc_matrix(raw)
-    raw_genes = (src._all_feature_names if isinstance(src, Assay5)
+    raw_genes = (src.features("counts") if isinstance(src, Assay5)
                  else src._feature_names)
     raw_gene_pos = {g: i for i, g in enumerate(raw_genes)}
     raw_cell_pos = {c: i for i, c in enumerate(
-        src.cells() if isinstance(src, Assay5) else src._cell_names)}
+        src.cells("counts") if isinstance(src, Assay5) else src._cell_names)}
 
     all_genes = sct.features()
     all_cells = sct.cells()
@@ -1068,7 +1073,11 @@ def prep_sct_find_markers(
         (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
         shape=(len(all_genes), len(all_cells)),
     )
-    sct.set_layer_data("counts", corrected_full)
-    sct.set_layer_data("data", _log1p_sparse(corrected_full))
+    # Named, since the layers replaced may hold the cells or genes in another
+    # order.
+    sct.set_layer_data("counts", corrected_full,
+                       cell_names=all_cells, feature_names=all_genes)
+    sct.set_layer_data("data", _log1p_sparse(corrected_full),
+                       cell_names=all_cells, feature_names=all_genes)
     sct.misc["SCTModel.list"] = models
     return seurat

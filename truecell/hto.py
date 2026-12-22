@@ -57,6 +57,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import in_order, layer_names
 from .preprocessing import _clr_normalize
 
 
@@ -245,18 +246,21 @@ def _hto_matrices(seurat, assay, normalize, margin, needed_by, need_counts=True)
         feats = list(assay_obj._feature_names)
         cells = list(assay_obj._cell_names)
 
+    def read(layer, remedy=None):
+        """A layer that must be there (#289), in the assay's order (#250)."""
+        name, mat = read_layer(assay_obj, layer, needed_by, assay, remedy)
+        return in_order(_dense(mat), layer_names(assay_obj, name), features=feats,
+                        cells=cells, what=f"Layer {name!r} of assay {assay!r}")
+
     counts = None
-    without_counts = "pass normalize=False to use the data layer as it is"
     if need_counts or normalize:
-        counts = _dense(read_layer(assay_obj, "counts", needed_by, assay,
-                                   None if need_counts else without_counts)[1])
+        counts = read("counts", None if need_counts else
+                      "pass normalize=False to use the data layer as it is")
     if normalize:
         data = _clr_normalize(counts, margin=margin)
     else:
-        data = _dense(read_layer(
-            assay_obj, "data", needed_by, assay,
-            f"pass normalize=True, or run normalize_data(obj, assay={assay!r}, "
-            "normalization_method='CLR') first")[1])
+        data = read("data", f"pass normalize=True, or run normalize_data(obj, assay={assay!r}, "
+                            "normalization_method='CLR') first")
     return counts, data, feats, cells
 
 

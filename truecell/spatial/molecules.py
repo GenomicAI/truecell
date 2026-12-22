@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Optional
 
 import pandas as pd
 
+from .._utils import detached, new_cell_names
 from .base import SpatialImage
 
 
@@ -62,16 +64,16 @@ class Molecules(SpatialImage):
             df = df[mask]
         return df
 
-    def rename_cells(self, new_names: list[str]) -> "Molecules":
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "Molecules":
         if "cell" not in self._coords.columns:
             raise ValueError("This Molecules object has no 'cell' column to rename.")
         old_names = self.cells()
-        if len(new_names) != len(old_names):
-            raise ValueError("new_names length must match number of unique cells.")
+        new_names = new_cell_names(old_names, new_names)
         mapping = dict(zip(old_names, new_names))
         new_coords = self._coords.copy()
         new_coords["cell"] = new_coords["cell"].map(mapping)
-        return Molecules(coords=new_coords, assay=self.assay, key=self._key, misc=dict(self.misc))
+        return Molecules(coords=new_coords, assay=self.assay, key=self._key,
+                         misc=detached(self.misc))
 
     def subset(self, cells: list[str]) -> "Molecules":
         if "cell" not in self._coords.columns:

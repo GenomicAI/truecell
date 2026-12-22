@@ -179,6 +179,47 @@ def _dense_rows(m, rows: np.ndarray) -> np.ndarray:
     return np.asarray(m)[rows, :].astype(float, copy=False)
 
 
+def _presto_wilcox_pvalue(x1: np.ndarray, x2: np.ndarray) -> float:
+    """Two-sided Wilcoxon rank-sum p-value as presto computes it.
+
+    Seurat 6.0.1's default test runs through ``presto::wilcoxauc`` when presto
+    is installed (otherwise limma, then base R's ``wilcox.test``). presto uses
+    the normal approximation with a continuity correction and a tie correction,
+    as ``wilcox.test(exact = FALSE)`` does, with two differences (#236):
+
+    * it ranks the values as C++ ``float``, so two doubles that round to the
+      same single-precision value tie;
+    * its tie list leaves out the group of tied values at the top of the
+      ranking, so those ties do not shrink the variance. Ranks are still
+      averaged over that group.
+
+    Checked against presto 1.0.0 on the transfer bundle: log-normalised, RC,
+    CLR, count and scale.data layers agree to 5e-12 (``wilcox.test`` is up to
+    0.36 % away on log-normalised data, 5e-5 on counts).
+    """
+    from scipy.special import ndtr
+    from scipy.stats import rankdata
+
+    n1, n2 = len(x1), len(x2)
+    values = np.concatenate([x1, x2]).astype(np.float32)
+    ranks = rankdata(values)
+    ustat = ranks[:n1].sum() - n1 * (n1 + 1) / 2
+    ties = np.unique(values, return_counts=True)[1][:-1].astype(float)
+    n = n1 + n2
+    n1n2 = n1 * n2
+    # The textbook normal approximation: the variance of U with ties is
+    # n1*n2/12 * ((N + 1) - sum(t^3 - t) / (N*(N - 1))). It is factored this way
+    # so that it rounds as presto's result does.
+    z = ustat - 0.5 * n1n2
+    z = z - np.sign(z) * 0.5
+    rhs = (n ** 3 - n - np.sum(ties ** 3 - ties)) * (1 / (12 * (n ** 2 - n)))
+    sigma = np.sqrt(n1n2 * rhs)
+    if not sigma > 0:
+        return 1.0
+    p = 2 * ndtr(-abs(z / sigma))
+    return float(p) if np.isfinite(p) else 1.0
+
+
 def _roc_auc(x1: np.ndarray, x2: np.ndarray) -> tuple[float, float]:
     """Return (AUC, power) for classifying group 1 vs group 2 by expression.
 
@@ -790,19 +831,7 @@ def find_markers(
             if x1.sum() == 0 and x2.sum() == 0:
                 p_vals[i] = 1.0
             else:
-                # mannwhitneyu (asymptotic) applies the tie correction and
-                # continuity correction that base-R wilcox.test / presto use —
-                # essential for scRNA data, which is dominated by zero ties.
-                # scipy.stats.ranksums does NOT correct for ties.
-                try:
-                    _, p = mannwhitneyu(
-                        x1, x2, alternative="two-sided",
-                        use_continuity=True, method="asymptotic",
-                    )
-                except ValueError:
-                    # Raised only when every value in both groups is identical.
-                    p = 1.0
-                p_vals[i] = p if not np.isnan(p) else 1.0
+                p_vals[i] = _presto_wilcox_pvalue(x1, x2)
     elif test_use == "t":
         from scipy.stats import ttest_ind
         for i in range(len(test_indices)):
@@ -1338,7 +1367,10 @@ def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str 
             continue
         if isinstance(assay_obj, Assay5):
             if any(assay_obj._stem_of(key) == name for key in assay_obj.layers):
-                raise ValueError(f"{name} layers are not joined. Please run join_layers().")
+                raise ValueError(
+                    f"{name} layers are not joined. Join them first: obj.assays[{assay_name!r}] "
+                    f"= obj.assays[{assay_name!r}].join_layers()."
+                )
         elif name == "data" and _has_layer(assay_obj, "counts"):
             continue              # CreateAssayObject starts `data` as a copy of counts
         remedy = {
@@ -1457,11 +1489,9 @@ def _get_expression_layer(assay_obj, layer: str | None, needed_by: str = "This c
     A missing layer raises, naming ``needed_by``: this used to read ``data``, then
     ``counts``, in its place (#289).
     """
-    from .assay5 import Assay5, read_layer
+    from ._layers import layer_names
+    from .assay5 import read_layer
 
     name, mat = read_layer(assay_obj, layer, needed_by, assay)
-    if isinstance(assay_obj, Assay5):
-        features = assay_obj._layer_features.get(name, assay_obj._all_feature_names)
-        cells = assay_obj._layer_cells.get(name, assay_obj._all_cell_names)
-        return mat, list(features), list(cells)
-    return mat, assay_obj.features(name), list(assay_obj._cell_names)
+    features, cells = layer_names(assay_obj, name)
+    return mat, features, cells

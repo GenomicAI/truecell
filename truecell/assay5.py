@@ -4,6 +4,7 @@ import os
 import re
 import warnings
 from abc import ABC
+from collections.abc import Mapping
 from typing import Optional, Self, Union
 
 import numpy as np
@@ -13,6 +14,9 @@ import scipy.sparse as sp
 from ._sparse import as_dense
 from ._utils import (
     count_detected,
+    detached,
+    frame_names,
+    names_from_mapping,
     sanitize_feature_names,
     validate_cell_names,
     validate_feature_names,
@@ -274,12 +278,11 @@ class StdAssay(KeyMixin, ABC):
                 f"{len(lc)} cell names were supplied."
             )
 
+        feat_set = set(lf)
+        cell_set = set(lc)
         self.layers[name] = mat
         self._layer_features[name] = lf
         self._layer_cells[name] = lc
-
-        feat_set = set(lf)
-        cell_set = set(lc)
         self._features[name] = np.array(
             [f in feat_set for f in self._all_feature_names], dtype=bool
         )
@@ -377,14 +380,19 @@ class StdAssay(KeyMixin, ABC):
         ``feature_names`` / ``cell_names`` declare which features / cells the
         matrix spans, so a layer may legitimately cover only a subset (e.g.
         scale.data over the variable features). When replacing an existing
-        layer without supplying names, the previous span is reused, and the layer
-        keeps its place, so the default layer does not move.
+        layer without supplying names, the previous span is reused if the value
+        fits it; a value with a column per assay cell (or a row per assay
+        feature) spans them all, as in Seurat's ``LayerData<-``. Any other size
+        is refused, and a refused value leaves the assay as it was. The layer
+        keeps its place among the layers.
         """
         if layer in self.layers:
             if feature_names is None:
-                feature_names = self._layer_features.get(layer)
+                feature_names = _names_for(
+                    value.shape[0], self._layer_features.get(layer), self._all_feature_names)
             if cell_names is None:
-                cell_names = self._layer_cells.get(layer)
+                cell_names = _names_for(
+                    value.shape[1], self._layer_cells.get(layer), self._all_cell_names)
         self._add_layer(layer, value, feature_names=feature_names, cell_names=cell_names)
 
     # ------------------------------------------------------------------
@@ -659,17 +667,24 @@ class StdAssay(KeyMixin, ABC):
     # Cell renaming
     # ------------------------------------------------------------------
 
-    def rename_cells(self, new_names: list[str]) -> Self:
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> Self:
         """A copy with ``new_names[i]`` for the i-th cell, in every layer.
+
+        ``new_names`` may be a mapping ``{old: new}`` instead, which leaves the
+        cells it does not name as they are.
 
         Each layer keeps its own cell list (one may hold only some cells, in
         its own order), so each is renamed through the old-to-new mapping, and
-        so are the cell tables of the SCT models.
+        so are the cell tables of the SCT models. The copy shares nothing with
+        this assay but the store of a :class:`~truecell.lazy.LazyMatrix` layer.
         """
+        if isinstance(new_names, Mapping):
+            new_names = names_from_mapping(self._all_cell_names, new_names)
         if len(new_names) != len(self._all_cell_names):
             raise ValueError("new_names must match the number of cells.")
         mapping = dict(zip(self._all_cell_names, new_names))
         obj = self._copy()
+        obj.misc = detached(self.misc)
         obj._all_cell_names = list(new_names)
         obj._layer_cells = {
             layer: [mapping.get(c, c) for c in cells]
@@ -843,6 +858,9 @@ class StdAssay(KeyMixin, ABC):
         """nCount and nFeature per cell from the default layer, every part of it
         when it is split.
 
+        The rows are the cells that layer holds, in the assay's order, as in
+        Seurat's ``.CalcN``.
+
         ``stored_entries`` is passed to :func:`truecell._utils.calc_n`: by
         default nFeature counts entries > 0 for an in-memory layer and stored
         entries for a :class:`~truecell.lazy.LazyMatrix`, as Seurat 6.0.1 does
@@ -863,7 +881,11 @@ class StdAssay(KeyMixin, ABC):
             ncount, nfeature = _calc_n(self.layers[part], stored_entries=stored_entries)
             tables.append(pd.DataFrame({"nCount": ncount, "nFeature": nfeature},
                                        index=self.cells(part)))
-        return tables[0] if stem is None else pd.concat(tables).reindex(self._all_cell_names)
+        out = tables[0] if stem is None else pd.concat(tables)
+        if list(out.index) == self._all_cell_names:
+            return out
+        held = set(out.index)
+        return out.loc[[c for c in self._all_cell_names if c in held]]
 
     # ------------------------------------------------------------------
     # Copy helper
@@ -911,6 +933,15 @@ class StdAssay(KeyMixin, ABC):
             f"  Layers: {layer_names}\n"
             f"  Default layer: {self.default_layer!r}"
         )
+
+
+def _names_for(size: int, held: list[str] | None, every: list[str]) -> list[str]:
+    """The names of ``size`` unnamed rows or columns replacing a layer's: the ones
+    the layer ``held`` when they fit, else ``every`` one of the assay's, else
+    ``held`` again, for the error to name."""
+    if held is None or (len(held) != size and len(every) == size):
+        return every
+    return held
 
 
 def _rename_model_cells(model, mapping: dict):
@@ -1037,6 +1068,23 @@ class Assay5(StdAssay):
 # Factory
 # ------------------------------------------------------------------
 
+def stop_if_empty(shape, given, min_cells: int, min_features: int) -> None:
+    """Raise when no gene or no cell is left, as Seurat's constructors stop.
+
+    ``shape`` and ``given`` are (genes, cells) after and before the filters.
+    """
+    if shape[0] and shape[1]:
+        return
+    kind, n = ("cells", given[1]) if not shape[1] else ("genes", given[0])
+    if not n:
+        raise ValueError(f"The matrix has no {kind}; an object needs at least one.")
+    rule = (f"min_features={min_features} keeps none of the {n} cells"
+            if kind == "cells" else
+            f"min_cells={min_cells} keeps none of the {n} genes"
+            + (f" in the cells min_features={min_features} keeps" if min_features > 0 else ""))
+    raise ValueError(f"No {kind} left: {rule}. Lower the threshold.")
+
+
 def create_assay5_object(
     counts=None,
     data=None,
@@ -1049,6 +1097,7 @@ def create_assay5_object(
     matrix = counts if counts is not None else data
     if matrix is None:
         raise ValueError("Provide at least one of 'counts' or 'data'.")
+    feature_names, cell_names = frame_names(matrix, feature_names, cell_names)
 
     if is_lazy(matrix):
         # Keep the on-disk layer on disk. `np.asarray` below would read the
@@ -1101,6 +1150,8 @@ def create_assay5_object(
         keep_feat = np.where(detected_per_feat >= min_cells)[0]
         mat = mat[keep_feat, :]
         feature_names = [feature_names[i] for i in keep_feat]
+
+    stop_if_empty(mat.shape, (n_features, n_cells), min_cells, min_features)
 
     layer_name = "counts" if counts is not None else "data"
     return Assay5(

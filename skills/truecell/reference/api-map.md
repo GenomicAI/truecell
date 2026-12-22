@@ -82,7 +82,8 @@ Everything caches to `~/.truecell_data/` (~770 MB for the full set).
 from truecell.compat.anndata import as_anndata, from_anndata
 as_anndata(seurat, assay=None, spatial_key="spatial", fov_key="fov")
 from_anndata(adata, assay="RNA", spatial_key="spatial", fov_key="fov",
-             image_resolution="lowres") -> Truecell
+             image_resolution="lowres", names_field=1, names_delim="_") -> Truecell
+#   identities from obs["ident"] (as_anndata writes it), else from the cell names
 ```
 
 Space goes both ways in Scanpy's layout: `obsm["spatial"]` (x, y per cell),
@@ -304,15 +305,15 @@ mixscape_lda(seurat, labels="gene", nt_class="NT", assay="PRTB", de_assay="RNA",
 ## Spatial → `truecell-spatial`
 
 ```python
-load_xenium(path, assay="Xenium", fov="fov", fov_column=None, project="Xenium",
-            keep_controls=False)
-load_visium(path, assay="Spatial", project="Visium", image=True,
+load_xenium(path, assay="Xenium", fov="fov", fov_column=None,
+            project="SeuratProject", keep_controls=False)
+load_visium(path, assay="Spatial", project="SeuratProject", image=True,
             image_resolution="lowres", filter_by_tissue=True, slice_name="slice1",
             filename="filtered_feature_bc_matrix.h5")
 load_cosmx(path, expr_file=None, meta_file=None, assay="Nanostring", fov="fov",
-           fov_column=None, project="CosMx")
+           fov_column=None, project="SeuratProject")
 load_merscope(path, expr_file=None, meta_file=None, assay="Vizgen", fov="fov",
-              fov_column=None, project="MERSCOPE", keep_controls=False)
+              fov_column=None, project="SeuratProject", keep_controls=False)
 
 create_centroids(coords, nsides=0, radius=None, theta=None, assay="", key="centroids_")
 create_segmentation(coords, assay="", key="segmentation_")
@@ -325,10 +326,10 @@ spatial_knn(coords, k=10, query=None) -> (distances, indices)
 nearest_neighbor_distance(seurat, group_by, reference, target=None, image=None) -> pd.DataFrame
 local_neighborhood(seurat, group_by, reference=None, k=10, image=None) -> pd.DataFrame
 build_niche_assay(seurat, group_by, image=None, k=20, niches=4, assay_name="niche",
-                  cluster=True, seed=0)
-find_spatially_variable_features(seurat, features=None, method="moransi", k=10,
+                  cluster=True, seed=0, cluster_name="niches")
+find_spatially_variable_features(seurat, features=None, method="markvariogram", k=10,
                                  weights="inverse_square", assay=None, layer="scale.data",
-                                 image=None, r_metric=5.0, bandwidth=1.0) -> pd.DataFrame
+                                 image=None, r_metric=5.0, bandwidth=None) -> pd.DataFrame
 composition_test(seurat, group_by, split_by, reference=None, sample_col=None) -> pd.DataFrame
 ```
 

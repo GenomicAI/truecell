@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import scipy.sparse as sp
 from truecell import create_assay5_object
 
@@ -151,3 +152,88 @@ def test_subset_keeps_the_split_provenance():
     joined = sub.join_layers()
     assert joined.layers_list() == ["counts"]
     assert joined.cells("counts") == ["c0", "c2", "c4"]
+
+
+# ----------------------------------------------------------------------
+# set_layer_data on a layer over only some cells or features (#250).
+# Expected values are SeuratObject 5.4.0's: `LayerData<-` on the assay below,
+# made with CreateAssay5Object and split(f = c("x","x","x","y","y","y")).
+# ----------------------------------------------------------------------
+
+
+def _split_assay():
+    counts = np.arange(1.0, 13.0).reshape(6, 2).T        # g1: 1 3 5 .., g2: 2 4 6 ..
+    assay = create_assay5_object(sp.csc_matrix(counts), feature_names=["g1", "g2"],
+                                 cell_names=[f"c{i}" for i in range(1, 7)])
+    return assay.split_layers(list("xxxyyy")), counts
+
+
+def _state(assay):
+    return (
+        {k: v.toarray().tolist() for k, v in assay.layers.items()},
+        list(assay.layers), assay.default_layer,
+        dict(assay._layer_cells), dict(assay._layer_features), dict(assay._split_stems),
+        {k: v.tolist() for k, v in assay._cells.items()},
+        {k: v.tolist() for k, v in assay._features.items()},
+    )
+
+
+@pytest.mark.parametrize("layer", ["counts.x", "counts.y"])
+def test_a_partial_layer_can_be_replaced_by_one_over_every_cell(layer):
+    assay, counts = _split_assay()
+    assay.set_layer_data(layer, sp.csc_matrix(counts * 10))
+    assert assay.layers_list() == ["counts.x", "counts.y"]
+    assert assay.cells(layer) == ["c1", "c2", "c3", "c4", "c5", "c6"]
+    assert assay._cells[layer].all()
+    np.testing.assert_array_equal(assay.layer_data(layer).toarray(), counts * 10)
+
+
+def test_a_feature_subset_layer_can_be_replaced_by_one_over_every_feature():
+    assay, counts = _split_assay()
+    assay.set_layer_data("scale.data", counts[:1], feature_names=["g2"])
+    assay.set_layer_data("scale.data", counts)
+    assert assay.features("scale.data") == ["g1", "g2"]
+
+
+def test_a_replacement_that_fits_the_layers_own_span_keeps_it():
+    # Seurat gives nameless columns the assay's first cells, c1 to c3 here, which
+    # labels a replaced counts.y with counts.x's cells. truecell keeps c4 to c6.
+    assay, counts = _split_assay()
+    assay.set_layer_data("counts.y", sp.csc_matrix(counts[:, 3:] * 10))
+    assert assay.cells("counts.y") == ["c4", "c5", "c6"]
+
+
+@pytest.mark.parametrize("value, kwargs", [
+    (np.ones((2, 5)), {}),
+    (np.ones((3, 3)), {}),
+    (np.ones((2, 6)), {"cell_names": ["c1", "c2"]}),
+    (np.ones((2, 3)), {"feature_names": ["g1"]}),
+])
+def test_a_refused_layer_changes_nothing(value, kwargs):
+    assay, _ = _split_assay()
+    before = _state(assay)
+    with pytest.raises(ValueError, match="were supplied"):
+        assay.set_layer_data("counts.x", value, **kwargs)
+    assert _state(assay) == before
+
+
+def test_replacing_the_default_layer_keeps_it_first_and_default():
+    counts = np.ones((2, 3))
+    assay = create_assay5_object(sp.csc_matrix(counts), feature_names=["g1", "g2"],
+                                 cell_names=["a", "b", "c"])
+    assay.set_layer_data("data", counts)
+    assay.set_layer_data("counts", sp.csc_matrix(counts * 2))
+    assert assay.layers_list() == ["counts", "data"]
+    assert assay.default_layer == "counts"
+
+
+@pytest.mark.parametrize("layer, first_row", [
+    ("counts.x", [10, 30, 50, 70, 90, 110]),    # every cell is in counts.x, which is first
+    ("counts.y", [1, 3, 5, 70, 90, 110]),       # c1 to c3 are in counts.x first
+])
+def test_a_cell_in_two_split_layers_joins_with_the_first_ones_values(layer, first_row):
+    assay, counts = _split_assay()
+    assay.set_layer_data(layer, sp.csc_matrix(counts * 10))
+    joined = assay.join_layers()
+    assert joined.layers_list() == ["counts"]
+    np.testing.assert_array_equal(joined.layer_data("counts").toarray()[0], first_row)
