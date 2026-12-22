@@ -358,6 +358,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_markers` stops on data it should not test, as Seurat does (#181).**
+  Both cases gave a full marker table without a word. Checked against Seurat 6.0.1.
+  - A layer that is missing was replaced by another: on an object never normalised,
+    raw counts were tested as if they were log values. It now raises "Layer 'data' is
+    empty". The same goes for a missing `counts` or `scale.data`, and layers that are
+    still split raise "data layers are not joined". `layer="counts"` needs `data` too,
+    for the fold change, unless `fc_layer="counts"`. An object read by `from_anndata`
+    from a file whose log-normalised values are in `X` only is stopped too: store them
+    as `data` first (`docs/interop.md`). An `Assay` made from counts is
+    still tested on them, since Seurat's `CreateAssayObject` copies counts to data.
+  - On an SCT assay with several models of unequal median depth, as after a merge, it
+    raises Seurat's "Object contains multiple models with unequal library sizes" until
+    `prep_sct_find_markers` has run. The new `recorrect_umi=False`, Seurat's argument,
+    skips the check; Seurat advises it for a subset of a prepared object, which
+    stops as well.
+  - `find_all_markers` returns an empty table and warns with the reason for each
+    cluster; `find_conserved_markers` raises. Both take `recorrect_umi`.
+  - `run_mixscape` raises too when its DE assay was never normalised. Seurat's hides
+    the error and finds no genes.
 - **BREAKING: the ROC test's `avg_diff` is Seurat's (#180).** With `test_use="roc"`
   it was the difference of the groups' mean log values. Seurat 6.0.1's `MarkerTest`
   takes the difference of `ExpMean`, `log(mean(expm1(x)) + 1)`, whichever layer is

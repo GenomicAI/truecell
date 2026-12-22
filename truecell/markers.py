@@ -481,6 +481,7 @@ def find_markers(
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
     fc_layer: str = "data",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -512,6 +513,11 @@ def find_markers(
                       no recorded normalisation, such as one read from AnnData,
                       is treated as log-normalised, as Seurat treats an object
                       without the command.
+    recorrect_umi   : for an SCT assay with several models, whether to stop unless
+                      ``prep_sct_find_markers`` has put their counts on one depth
+                      (default). ``False`` tests the counts as they are; Seurat
+                      advises it for a subset of an object already prepared, whose
+                      medians have moved. It corrects nothing itself.
     test_use        : statistical test — 'wilcox' (default), 't', 'bimod'
                       (McDavid 2013 bimodal LRT), 'LR' (logistic-regression LRT),
                       'negbinom' (negative-binomial GLM Wald test on counts),
@@ -558,6 +564,17 @@ def find_markers(
     power and then myAUC, both descending, with no p-value — matching Seurat.
     ``avg_diff`` is Seurat's: the difference between the groups' natural
     ``log(mean(expm1(x)) + 1)`` in the layer tested, whichever it is.
+
+    Raises
+    ------
+    ValueError
+        As Seurat stops, when the layer tested or ``fc_layer`` is missing or still
+        split. An object that was never normalised has no ``data`` layer: run
+        ``normalize_data`` first, or pass ``layer="counts", fc_layer="counts"``.
+        (An ``Assay`` made from counts is tested on them, since Seurat's
+        ``CreateAssayObject`` copies counts to data.) Also when an SCT assay holds
+        several models with unequal median depths, as after a merge: run
+        ``prep_sct_find_markers`` first, or see ``recorrect_umi``.
 
     Notes
     -----
@@ -632,6 +649,8 @@ def find_markers(
     # come from the tested layer, always un-logged with expm1: wrong for CLR
     # protein data, for counts, and NaN for scale.data.
     _check_fc_layer(seurat, assay_name, fc_layer, test_use)
+    _check_sct_depths(assay_obj, recorrect_umi)
+    _check_layers_present(assay_obj, assay_name, test_use, layer, fc_layer)
     fc_scaled = _is_scale_layer(fc_layer)
     fc_col = "avg_diff" if fc_scaled else "avg_log2FC"
     test_layer = "counts" if test_use in _COUNT_TESTS else layer
@@ -859,6 +878,7 @@ def find_all_markers(
     random_seed: int = 1,
     return_thresh: float = 1e-2,
     fc_layer: str = "data",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
@@ -882,6 +902,11 @@ def find_all_markers(
     was 3,036 rows against Seurat's 3,446 spread over one fewer cluster, and on
     the two clusters whose membership matched Seurat exactly the filtered table
     reproduces Seurat's gene set exactly (151 and 242 genes).
+
+    When the layer or the SCT models stop :func:`find_markers` (a missing ``data``
+    layer, a merge without ``prep_sct_find_markers``), no cluster is tested: the
+    table is empty and the warnings give the reason, as in Seurat.
+    ``recorrect_umi`` is as in :func:`find_markers`.
 
     A ``test_use`` truecell does not have stops before any cluster is tested.
     A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
@@ -915,9 +940,11 @@ def find_all_markers(
     # cluster. (Seurat's other tests go through FindMarkers and stop with
     # "subscript out of bounds"; truecell tests the layer's genes for them too.)
     assay_obj = seurat.assays[assay or seurat.active_assay]
-    tested = _get_expression_matrix(
-        assay_obj, "counts" if test_use in _COUNT_TESTS else layer)[1]
-    held = None if len(tested) == len(assay_obj.features()) else list(tested)
+    test_layer = "counts" if test_use in _COUNT_TESTS else layer or "data"
+    held = None
+    if _has_layer(assay_obj, test_layer):          # else find_markers says it is missing
+        tested = _get_expression_matrix(assay_obj, test_layer)[1]
+        held = None if len(tested) == len(assay_obj.features()) else list(tested)
     threshold = (0.0 if test_use == "wilcox" and _is_scale_layer(layer)
                  else logfc_threshold)
 
@@ -938,6 +965,7 @@ def find_all_markers(
                 max_cells_per_ident=max_cells_per_ident,
                 random_seed=random_seed,
                 fc_layer=fc_layer,
+                recorrect_umi=recorrect_umi,
             )
             if len(df) > 0:
                 df = df.copy()
@@ -1037,6 +1065,7 @@ def find_conserved_markers(
     features: Optional[list[str]] = None,
     fc_layer: str = "data",
     meta_method: str = "minimump",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
@@ -1047,7 +1076,8 @@ def find_conserved_markers(
     ``meta_method``.
 
     Every argument not listed below is forwarded verbatim to
-    :func:`find_markers`.
+    :func:`find_markers`, except that the layers and the SCT models
+    (``recorrect_umi``) are checked once, on the whole assay, as in Seurat.
 
     Parameters
     ----------
@@ -1138,6 +1168,12 @@ def find_conserved_markers(
     size = group_of.value_counts()
     levels = sorted(base, key=lambda lv: int(size[lv]))
 
+    # Checked once, on the whole assay as Seurat does: a level's cells alone may
+    # hold a single SCT model, or other medians.
+    assay_obj = seurat.assays[assay or seurat.active_assay]
+    _check_sct_depths(assay_obj, recorrect_umi)
+    _check_layers_present(assay_obj, assay or seurat.active_assay, test_use, layer, fc_layer)
+
     per_level: dict[str, pd.DataFrame] = {}
     for level in levels:
         level_cells = [c for c, g in zip(cells, group_of) if g == level]
@@ -1155,6 +1191,7 @@ def find_conserved_markers(
                 logfc_threshold=logfc_threshold,
                 features=features,
                 fc_layer=fc_layer,
+                recorrect_umi=False,
             )
         except ValueError as e:
             warnings.warn(
@@ -1284,6 +1321,57 @@ def _deseq2_pvalues(
 # ------------------------------------------------------------------
 # Helper
 # ------------------------------------------------------------------
+
+def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str | None,
+                          fc_layer: str) -> None:
+    """Stop when the layer tested, or the fold change's, is missing or split.
+
+    :func:`_get_expression_layer` falls back to ``counts``, which would test raw
+    counts as if they were log values. Seurat finds the layer empty and stops.
+    """
+    from .assay5 import Assay5
+
+    tested = "counts" if test_use in _COUNT_TESTS else layer or "data"
+    for asked in dict.fromkeys((tested, fc_layer)):
+        name = "scale.data" if _is_scale_layer(asked) else asked
+        if _has_layer(assay_obj, name):
+            continue
+        if isinstance(assay_obj, Assay5):
+            if any(assay_obj._stem_of(key) == name for key in assay_obj.layers):
+                raise ValueError(f"{name} layers are not joined. Please run join_layers().")
+        elif name == "data" and _has_layer(assay_obj, "counts"):
+            continue              # CreateAssayObject starts `data` as a copy of counts
+        remedy = {
+            "data": " Run normalize_data() first. To compare the raw counts instead, "
+                    "pass layer='counts' and fc_layer='counts'. If the counts layer "
+                    "already holds log-normalised values, as an AnnData's X often does, "
+                    "store them as the data layer with set_layer_data('data', ...).",
+            "scale.data": " Run scale_data() first.",
+        }.get(name, "")
+        raise ValueError(f"Layer {name!r} is empty in assay {assay_name!r}.{remedy}")
+
+
+def _check_sct_depths(assay_obj, recorrect_umi: bool) -> None:
+    """Seurat's ``ValidateSCTFindMarkers``: an assay with several SCT models must
+    have every one's counts corrected to the lowest median depth among them."""
+    models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
+    if not recorrect_umi or len(models) <= 1:
+        return
+    stored = [model.get("median_umi") for model in models.values()]
+    if any(depth is None for depth in stored):
+        raise ValueError(
+            "SCT assay does not contain median UMI information. Run "
+            "`prep_sct_find_markers()` before running `find_markers()` or invoke "
+            "`find_markers(recorrect_umi=False)`."
+        )
+    lowest = min(float(np.median(model["cell_attributes"]["umi"])) for model in models.values())
+    if any(float(depth) != lowest for depth in stored):
+        raise ValueError(
+            "Object contains multiple models with unequal library sizes. Run "
+            "`prep_sct_find_markers()` before running `find_markers()`. (For a subset of "
+            "an object that was prepared, `recorrect_umi=False` keeps its counts.)"
+        )
+
 
 def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
     """The spellings a layer name can arrive as.

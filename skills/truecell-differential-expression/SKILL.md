@@ -68,7 +68,19 @@ truecell.find_markers(merged, "0", "1", assay="SCT")
 SCTransform corrects each object's counts to *its own* median sequencing depth,
 so without this a fold change across the merge partly measures how deeply each
 batch was sequenced. It is a no-op on a single-model object, so it is safe to
-call unconditionally.
+call unconditionally. As in Seurat, `find_markers` raises "Object contains multiple
+models with unequal library sizes" when it was not run; `find_all_markers` returns an
+empty table and gives that reason in a warning per cluster. A **subset** of a prepared
+object raises too, because its medians moved: pass `recorrect_umi=False` to keep the
+prepared counts, as Seurat advises.
+
+## The `data` layer must exist
+
+`find_markers` raises "Layer 'data' is empty" on an object that was never normalised
+(it used to test the raw counts as if they were log values). Run `normalize_data`
+first. `layer="counts"` alone still needs `data`, for the fold change; to compare raw
+counts pass `layer="counts", fc_layer="counts"`. Any other layer you name must exist
+too, and split layers must be joined.
 
 ## An assay only some cells have
 
