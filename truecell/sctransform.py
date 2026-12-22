@@ -43,9 +43,10 @@ variable features    2,913 of 3,000 shared (97.1%); 98 of the
 ===================  ==========================================
 
 ``residual_mean`` is the one column that does not track by rank (Spearman 0.71,
-Pearson 0.99) and the one nothing downstream reads — Seurat records it but
-selects features on ``residual_variance``. The disagreement sits in genes whose
-residual mean is ~1e-3 or smaller.
+Pearson 0.99). The disagreement sits in genes whose residual mean is ~1e-3 or
+smaller. Features are selected on ``residual_variance``, as in Seurat; what reads
+``residual_mean`` is SCTransform reference mapping, which centres the query's
+residuals on it (``find_transfer_anchors(normalization_method="SCT")``).
 
 Those numbers are **reproduced by the tutorial**, not measured by hand:
 ``python tutorials/pbmc3k_sctransform_tutorial.py --report`` after running

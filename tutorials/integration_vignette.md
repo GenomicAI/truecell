@@ -240,6 +240,13 @@ and the CCA and RPCA rows with them (RPCA's cell-type ARI from 0.728 to 0.737).
 The uncorrected baseline, which neither tool is meant to get right, agrees at
 ARI 0.9775 / 0.9794.
 
+**With exact neighbours in Seurat too, CCA and RPCA agree at ARI 1.0000 on
+Seurat 6.0.1.** The table uses Seurat's default approximate search; run the verify
+script with `IFNB_EXACT_NN=1` for exact ones. On 5.5.1, whose corrected embeddings
+differ from 6.0.1's, that gives 0.9884 for CCA and 0.7885 for RPCA. RPCA's clusters
+are unstable at this resolution: ten random seeds of Seurat 6.0.1's `FindClusters`
+on one graph agree with each other at 0.79 to 0.996.
+
 **RPCA took four bugs to get here, in two rounds.** The first two were caught
 by an earlier pass of this tutorial and are described in
 [the anchor-internals vignette](anchors_vignette.md): a crash on unequal batch

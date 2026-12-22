@@ -168,17 +168,45 @@ def _standardize_cols(mat: np.ndarray) -> np.ndarray:
     return (mat - mu) / sd
 
 
-def _check_features(mats: list[np.ndarray]) -> np.ndarray:
-    """Indices of features with non-zero variance in *every* matrix.
+def _eigen_row_means(mat: np.ndarray) -> np.ndarray:
+    """Row means with the rounding of Eigen's ``mean()``, which ``RowVar`` uses.
 
-    ``RunCCA`` runs ``CheckFeatures`` on both objects' scale.data and silently
-    drops anything constant in either — 83 of the 2,000 anchor features on the
-    ifnb pair. Left in, those columns standardize to NaN and contaminate the
-    whole cross-covariance.
+    Eigen adds a row in four interleaved running sums (two registers of two
+    doubles), joins them, and adds the one to three values left over last.
+    """
+    n = mat.shape[1]
+    whole = n // 4 * 4
+    if whole:
+        a, b, c, d = (np.cumsum(mat[:, i:whole:4], axis=1)[:, -1] for i in range(4))
+        even, odd = a + c, b + d
+    else:
+        even = odd = np.zeros(mat.shape[0])
+    if n - whole >= 2:
+        even, odd = even + mat[:, whole], odd + mat[:, whole + 1]
+        whole += 2
+    total = even + odd
+    if whole < n:
+        total = total + mat[:, whole]
+    return total / n
+
+
+def _check_features(mats: list[np.ndarray]) -> np.ndarray:
+    """Indices of the features ``CheckFeatures`` keeps, as ``RunCCA`` calls it.
+
+    A feature is dropped when its variance (``RowVar``) is exactly 0 in either
+    object. A gene no cell of an object expresses is 0 there once the object is
+    scaled on its own, and is dropped: 83 of the 2,000 anchor features on the
+    ifnb pair. ``integrate_layers`` takes batches from one joint scale.data,
+    where such a gene is some other constant. The mean of n equal numbers is
+    often off in the last digit, which leaves a variance near 1e-33, so Seurat
+    keeps most of those genes (all 215 on ifnb). Dropping them all, or trusting
+    numpy's rounding, gives another gene set; hence Eigen's sums here.
     """
     ok = np.ones(mats[0].shape[0], dtype=bool)
     for mat in mats:
-        ok &= mat.std(axis=1, ddof=1) > 0
+        constant = np.flatnonzero(mat.max(axis=1) == mat.min(axis=1))
+        rows = mat[constant]
+        ok[constant[_eigen_row_means(rows) == rows[:, 0]]] = False
     return np.where(ok)[0]
 
 

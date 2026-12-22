@@ -250,8 +250,10 @@ def find_transfer_anchors(
     assay is one :func:`truecell.sctransform` made, and the anchors run on
     Pearson residuals. The query needs only raw counts: its residuals are
     computed under the *reference's* model from its counts and its ``nCount``
-    column (the column of the counts' assay; the counts' own sums when there is
-    none), centred on the reference's ``residual_mean`` and clipped as the
+    column (the column of the counts' assay). Without that column a cell's total
+    is the sum of all its counts; Seurat sums the anchor features alone, which
+    understates the depth and gives slightly different anchors. The residuals are
+    centred on the reference's ``residual_mean`` and clipped as the
     reference's ``scale.data`` was. A query whose active assay is an SCTransform
     assay goes back to the counts that assay was made from; with
     ``recompute_residuals=False`` its own ``scale.data`` is used as it is. When
@@ -779,6 +781,8 @@ def _scale_rows(mat: np.ndarray, scale: bool) -> tuple[np.ndarray, np.ndarray, n
     """ScaleData on a dense features × cells block: centre, divide, clip above."""
     mu = mat.mean(axis=1)
     sd = mat.std(axis=1, ddof=1) if mat.shape[1] > 1 else np.zeros(mat.shape[0])
+    # Rounding leaves a constant row an SD near 1e-16 and would scale it to ±1.
+    sd[mat.max(axis=1) == mat.min(axis=1)] = 0.0
     div = np.where(sd > 0, sd, 1.0) if scale else np.ones_like(mu)
     return np.minimum((mat - mu[:, None]) / div[:, None], _SCALE_MAX), mu, sd
 
@@ -787,8 +791,8 @@ def _row_mean_sd(mat, scale: bool) -> tuple[np.ndarray, np.ndarray]:
     """Per-row mean and SD (n − 1), as Seurat's ``RowMeanSparse`` / ``RowVarSparse``.
 
     Sparse input stays sparse: the sum of squared deviations is taken over the
-    stored values plus ``mean²`` for every implicit zero. An SD that is 0 or
-    undefined becomes 1, and with ``scale`` off every SD is 1.
+    stored values plus ``mean²`` for every implicit zero. The SD of a constant
+    row, or an undefined one, becomes 1, and with ``scale`` off every SD is 1.
     """
     n = mat.shape[1]
     if sp.issparse(mat):
@@ -800,15 +804,17 @@ def _row_mean_sd(mat, scale: bool) -> tuple[np.ndarray, np.ndarray]:
         dev = csr.data - mean[rows]
         ss = np.bincount(rows, weights=dev ** 2, minlength=csr.shape[0])
         ss = ss + (n - nnz) * mean ** 2
+        constant = (csr.max(axis=1) != csr.min(axis=1)).toarray().ravel() == 0
     else:
         dense = np.asarray(mat, dtype=np.float64)
         mean = dense.mean(axis=1)
         ss = ((dense - mean[:, None]) ** 2).sum(axis=1)
+        constant = dense.max(axis=1) == dense.min(axis=1)
     if not scale:
         return mean, np.ones_like(mean)
     with np.errstate(invalid="ignore", divide="ignore"):
         sd = np.sqrt(ss / (n - 1)) if n > 1 else np.full_like(mean, np.nan)
-    sd = np.where(np.isfinite(sd) & (sd > 0), sd, 1.0)
+    sd = np.where(np.isfinite(sd) & (sd > 0) & ~constant, sd, 1.0)
     return mean, sd
 
 
@@ -1006,7 +1012,11 @@ class _SCTQuery:
         )
 
     def _depth(self) -> np.ndarray:
-        """Each cell's total UMIs: ``nCount_<assay>``, else the counts' sums."""
+        """Each cell's total UMIs: ``nCount_<assay>``, else the counts' sums.
+
+        Without the column Seurat sums only the anchor features, as it has
+        subset the query to them by then. That is not the cell's depth.
+        """
         column = f"nCount_{self.name}"
         if column in self.query.meta_data.columns:
             depth = self.query.meta_data.loc[self.query.cell_names(), column].to_numpy(float)

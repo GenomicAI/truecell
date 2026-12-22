@@ -360,7 +360,9 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   (`tests/test_transfer_vs_seurat.py`).
   #225 added `reference_reduction` (the reference's stored PCA) and
   `normalization_method="SCT"` with `recompute_residuals`
-  (`tests/test_transfer_reduction_vs_seurat.py`). Not offered: `lsiproject`,
+  (`tests/test_transfer_reduction_vs_seurat.py`). For a query without an `nCount`
+  column Seurat takes the anchor features' counts as a cell's depth; truecell takes
+  all of its counts. Not offered: `lsiproject`,
   `rpca`, `cca` with `"SCT"`, `project.query`; set `active_assay` in place of
   `reference.assay` / `query.assay`.
 - **R:** `FindTransferAnchors(reference, query, dims = 1:30)`

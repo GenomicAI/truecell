@@ -72,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Seurat says nothing.
   - `normalization_method="SCT"` maps onto a `sctransform` reference: the query's
     residuals are computed from its raw counts under the reference's model.
+    A query without an `nCount` column has each cell's counts summed over all genes;
+    Seurat sums only the anchor features, so its anchors differ slightly there.
     `recompute_residuals=False` keeps an SCTransform query's own. Two SCTransform assays
     switch the default to `"SCT"` with a warning, as in Seurat; they were refused.
   - `map_query(reference_reduction=)` now defaults to the reduction the anchors were found
@@ -642,7 +644,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the reference's side; it now runs from the first object's, so some anchors change.
   - On ifnb, whose smaller batch is first, 2,737 of the 13,999 cells of the CCA embedding
     and 920 of the RPCA one move, by up to 0.12. The integration tutorial's CCA and RPCA
-    rows are measured again against Seurat 5.5.1 and 6.0.1.
+    rows are measured again against Seurat 5.5.1 and 6.0.1. With exact neighbours in
+    Seurat 6.0.1 (`IFNB_EXACT_NN=1` for the verify script) both rows are ARI 1.0000.
+  - `method="cca"` leaves out a gene whose variance in either batch is exactly 0, as
+    Seurat does. A gene that no cell of a batch expresses is constant there, but its
+    computed variance is often about 1e-33 and not 0, so Seurat keeps most of these
+    genes: all 215 on ifnb. Which ones truecell kept depended on numpy's rounding. It
+    now rounds as Seurat's `RowVar` does, checked on 280 constants. ifnb is unchanged.
+    The scaled value itself can differ from Seurat's in its last digits, so in a small
+    batch one of these genes may still be kept on one side only.
+  - A gene with one value above 0 in every cell now scales to 0 in
+    `find_transfer_anchors`, `map_query` and Mixscape. Rounding could scale it to ±1.
   - Not changed: for three or more batches Seurat's default merges along a guide tree;
     truecell corrects each onto the largest, as Seurat does given that `reference`.
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).

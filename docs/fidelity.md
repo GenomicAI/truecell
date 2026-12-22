@@ -204,7 +204,9 @@ PBMC 3k, PBMC 8k and object-model verify scripts build their graphs with
 `nn.method = "rann"`, and the anchor and reference-mapping ones find their anchors
 with it. The CITE-seq, integration, SCTransform, Xenium and sketch ones do not, so
 their R neighbour graphs are approximate (the sketch script switches only
-`ProjectData`'s neighbour search to `rann`). Skipping it once cost one script a
+`ProjectData`'s neighbour search to `rann`; the integration script makes all of them
+exact with `IFNB_EXACT_NN=1`, and its CCA and RPCA clusters are then truecell's on
+Seurat 6.0.1). Skipping it once cost one script a
 false negative of 182 SNN edges. One step cannot be switched: `TransferData` calls
 `FindWeights` without passing `nn.method`, so Seurat 6.0.1 always finds each
 query cell's nearest anchors with annoy. That is the most likely reason 1 of the

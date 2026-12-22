@@ -182,7 +182,9 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
 - SCTransform: `normalization_method="SCT"`, with the reference's SCT assay
   active and a PCA run on it. The query needs only raw counts: its residuals
   are computed under the reference's model, also when the query was
-  SCTransformed itself (`recompute_residuals=False` keeps its own).
+  SCTransformed itself (`recompute_residuals=False` keeps its own). Keep the
+  query's `nCount_<assay>` column: without it truecell sums all of a cell's
+  counts, Seurat only the anchor features, and the anchors differ slightly.
   `map_query` needs `reference_reduction="pca"` on these anchors. With
   `"LogNormalize"` one SCTransform assay alone is refused, and two switch to
   `"SCT"` with a warning, as in Seurat. `project_umap` projects log-normalised
