@@ -576,17 +576,18 @@ class Truecell:
         """The identities at ``positions``, level order kept, unused levels dropped.
 
         Seurat's ``Idents(x, drop = TRUE) <- Idents(x)[cells]``. The levels come
-        back as strings, as a subset has always returned them.
+        back as strings, as a subset has always returned them. A cell with no
+        identity stays missing, as ``NA`` stays ``NA`` in R; it used to become a
+        real ``"nan"`` level, which only a subset could then select.
         """
         ident = ident if isinstance(ident, pd.Categorical) else pd.Categorical(ident)
         levels = [str(c) for c in ident.categories]
         codes = np.asarray(ident.codes)[positions]
-        # Code -1 is a cell with no identity, which `str()` has always made "nan".
-        values = np.asarray(levels + ["nan"], dtype=object)[codes]
         used = np.unique(codes)
-        kept = [levels[c] for c in used if c >= 0] + (["nan"] if (used < 0).any() else [])
-        return pd.Categorical(values, categories=list(dict.fromkeys(kept)),
-                              ordered=ident.ordered)
+        kept = list(dict.fromkeys(levels[c] for c in used if c >= 0))
+        # Code -1 is a cell with no identity; it indexes the trailing None.
+        values = np.asarray(levels + [None], dtype=object)[codes]
+        return pd.Categorical(values, categories=kept, ordered=ident.ordered)
 
     def subset(
         self,
@@ -615,6 +616,11 @@ class Truecell:
         Seurat drops it silently; a misspelt barcode is better reported. An
         identity in ``idents`` the object does not have raises ``KeyError`` too,
         as Seurat stops; it used to match no cells.
+
+        A selection that leaves no cells — ``cells=[]``, ``idents=[]``, or cells
+        none of which carry ``idents`` — raises ``ValueError("No cells found")``,
+        as Seurat's ``subset`` stops; it used to return an object with no cells,
+        which then failed later and less clearly.
         """
         index = self.meta_data.index
         if cells is not None:
@@ -632,6 +638,8 @@ class Truecell:
             positions = np.arange(len(index))
         else:
             positions = np.flatnonzero(index.isin(set(cells)))
+        if len(positions) == 0:
+            raise ValueError("No cells found")
         cells = index[positions].tolist()
 
         new_meta = self.meta_data.iloc[positions].copy()
@@ -652,9 +660,9 @@ class Truecell:
         new_ident = self._subset_idents(self._active_ident, positions)
         # A reduction, like an assay, may hold only some of the cells: one run on
         # an assay that only some cells have does. Each keeps the requested cells
-        # it has, and one left with none is dropped, as Seurat drops it (an empty
-        # request keeps every reduction, empty, as before). One with none of the
-        # object's cells is misnamed and is asked for them all, to refuse.
+        # it has, and one left with none is dropped, as Seurat drops it. One with
+        # none of the object's cells is misnamed and is asked for them all, to
+        # refuse.
         new_reductions = {}
         for name, r in self.reductions.items():
             own = set(r.cells())
@@ -662,7 +670,7 @@ class Truecell:
                 new_reductions[name] = r.subset(cells=cells)
                 continue
             kept = [c for c in cells if c in own]
-            if kept or not cells:
+            if kept:
                 new_reductions[name] = r.subset(cells=kept)
         new_images = {name: img.subset(cells) for name, img in self.images.items()}
 
