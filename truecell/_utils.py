@@ -6,6 +6,7 @@ import warnings
 from collections.abc import Mapping
 
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 
 
@@ -172,6 +173,41 @@ def detached(value):
         return value
 
 
+def slim_copy(value):
+    """A copy of ``value`` whose matrices are the same objects, and nothing else is.
+
+    For a copy made to save memory. Shared: arrays, sparse matrices, layers on
+    disk, the values of an image's coordinate tables, and a neighbour search
+    index. Every object, dict, list and table around them is new, at any depth.
+    """
+    from .lazy import is_lazy
+    from .logmap import LogMap
+
+    if isinstance(value, np.ndarray) or sp.issparse(value) or is_lazy(value):
+        return value
+    if isinstance(value, LogMap):
+        return value.copy()
+    if type(value) is dict:
+        return {k: slim_copy(v) for k, v in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(slim_copy(v) for v in value)
+    if isinstance(value, (pd.DataFrame, pd.Series, pd.Categorical)):
+        return value.copy()
+    try:
+        out = copy.copy(value)
+    except Exception:  # noqa: BLE001 - whatever the object's own copy hooks raise
+        return value
+    if type(value).__module__.split(".")[0] != "truecell":
+        return out
+    slots = [s for cls in type(value).__mro__ for s in vars(cls).get("__slots__", ())]
+    for name in [*slots, *getattr(value, "__dict__", {})]:
+        part = getattr(value, name, None)
+        if part is None or name == "alg_idx":
+            continue
+        setattr(out, name, part.copy(deep=False) if name == "_coords" else slim_copy(part))
+    return out
+
+
 def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:
     """``old_names`` with those in ``new_names`` (old name to new) replaced.
 
@@ -185,6 +221,16 @@ def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:
         shown = ", ".join(unknown[:5]) + (", ..." if len(unknown) > 5 else "")
         raise ValueError(f"new_names renames {len(unknown)} cell(s) not present ({shown}).")
     return [mapping.get(c, c) for c in old_names]
+
+
+def new_cell_names(old_names: list[str], new_names) -> list:
+    """One new name for each of ``old_names``, from a list or a ``{old: new}`` mapping."""
+    if isinstance(new_names, Mapping):
+        return names_from_mapping(old_names, new_names)
+    if len(new_names) != len(old_names):
+        raise ValueError(f"new_names has {len(new_names)} names for {len(old_names)} cells; "
+                         "it must match the number of cells.")
+    return list(new_names)
 
 
 def validate_cell_names(names) -> list[str]:

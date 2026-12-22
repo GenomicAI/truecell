@@ -6,7 +6,8 @@ centred `data`, and do_heatmap with no scale.data drew another layer, all
 without a word. Seurat 6.0.1's RunPCA and DoHeatmap stop, and on a v5 assay
 FindVariableFeatures warns and selects nothing (checked in R); on a v3 assay
 its vst warns and uses `data`, which truecell now does too. With no layer
-named, plots read `data`, or `counts` with a warning, as Seurat's FetchData.
+named, plots read `data`; with none, vln_plot, dot_plot and image_feature_plot
+warn and read `counts`, and the others stop, as Seurat's do (#289).
 """
 from __future__ import annotations
 
@@ -69,7 +70,7 @@ def test_vst_on_a_v3_assay_with_no_counts_warns_and_uses_data_as_seurat():
 @pytest.mark.parametrize("method", ["dispersion", "mean.var.plot"])
 def test_dispersion_methods_with_no_data_stop(method):
     o = _obj(normalise=False)
-    with pytest.raises(ValueError, match=r"'data' layer.*run normalize_data\(\) first"):
+    with pytest.raises(ValueError, match=r"'data' layer.*run normalize_data\(.*\) first"):
         tc.find_variable_features(o, selection_method=method, nfeatures=30)
 
 
@@ -94,7 +95,7 @@ def test_run_pca_on_v3_reads_the_layer_it_is_given():
 @pytest.mark.parametrize("use_v5", [True, False])
 def test_do_heatmap_with_no_scale_data_stops(use_v5):
     o = _obj(use_v5=use_v5)
-    with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(\) first"):
+    with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(.*\) first"):
         tc.do_heatmap(o, features=["g1", "g2"])
     tc.do_heatmap(o, features=["g1", "g2"], layer="data")  # named on purpose: drawn
 
@@ -108,7 +109,8 @@ def test_vln_plot_of_split_counts_stops_rather_than_drawing_data():
 
 def test_a_plot_with_no_data_layer_warns_and_uses_counts():
     o = _obj(normalise=False)
-    with pytest.warns(RuntimeWarning, match="no 'data' layer; plotting 'counts'"):
+    with pytest.warns(RuntimeWarning, match='Default search for "data" layer in "RNA" assay '
+                                            'yielded no results; utilizing "counts" layer instead'):
         tc.vln_plot(o, ["g1"])
 
 
@@ -144,13 +146,13 @@ def _scaled_then_unscaled(o):
 ])
 def test_each_reduction_with_no_scale_data_stops_and_says_who(name, call):
     o = _scaled_then_unscaled(_obj())
-    with pytest.raises(ValueError, match=rf"^{name} needs the 'scale\.data' layer.*run scale_data\(\) first"):
+    with pytest.raises(ValueError, match=rf"^{name} needs the 'scale\.data' layer.*run scale_data\(.*\) first"):
         call(o)
 
 
 def test_dim_heatmap_with_no_scale_data_stops():
     o = _scaled_then_unscaled(_obj())
-    with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(\) first"):
+    with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(.*\) first"):
         tc.dim_heatmap(o, dims=[1, 2])
 
 
@@ -175,6 +177,6 @@ def test_dot_plot_with_no_data_warns_at_the_callers_line_and_uses_counts():
     """Seurat's DotPlot has no layer argument; its FetchData warns and uses
     counts. The warning points at the line that called the plot."""
     o = _obj(normalise=False)
-    with pytest.warns(RuntimeWarning, match="no 'data' layer; plotting 'counts'") as w:
+    with pytest.warns(RuntimeWarning, match="data layer is not found and counts layer is used") as w:
         tc.dot_plot(o, ["g1", "g2"])
     assert w[0].filename == __file__
