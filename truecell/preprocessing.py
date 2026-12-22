@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import layer_names
 from .command import log_truecell_command
 from .lazy import is_lazy
 
@@ -122,11 +123,7 @@ def percentage_feature_set(
     assay_obj = _get_assay(seurat, assay)
     mat = _get_layer(assay_obj, layer)
 
-    from .assay5 import Assay5
-    if isinstance(assay_obj, Assay5):
-        feature_names = assay_obj._all_feature_names
-    else:
-        feature_names = assay_obj._feature_names
+    feature_names, layer_cells = layer_names(assay_obj, layer)
 
     # Find matching features
     rx = re.compile(pattern)
@@ -150,13 +147,9 @@ def percentage_feature_set(
     if col_name is None:
         col_name = "percent.mt" if re.search(r"mt|mito", pattern, re.I) else "percent_feature"
 
-    cells = seurat.cell_names()
-    if isinstance(assay_obj, Assay5):
-        cell_list = assay_obj._all_cell_names
-    else:
-        cell_list = assay_obj._cell_names
-
-    seurat.meta_data[col_name] = pd.Series(pct, index=cell_list).reindex(cells).values
+    # A cell the layer lacks gets NaN, as Seurat's AddMetaData gives it NA.
+    seurat.meta_data[col_name] = (
+        pd.Series(pct, index=layer_cells).reindex(seurat.cell_names()).values)
 
 
 # ------------------------------------------------------------------
@@ -397,6 +390,7 @@ def find_variable_features(
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
 
+    read = layer
     if layer is not None:
         data = _get_layer(assay_obj, layer)
     else:
@@ -409,7 +403,7 @@ def find_variable_features(
         # (700 of 2,000 in common on PBMC 3k), and Seurat warns and selects
         # none there. On a v3 assay Seurat's vst warns and uses `data`, so
         # that one fallback stays, with Seurat's warning.
-        wanted = "counts" if selection_method == "vst" else "data"
+        read = wanted = "counts" if selection_method == "vst" else "data"
         if isinstance(assay_obj, Assay5):
             data = assay_obj.layers.get(wanted)
             present = list(assay_obj.layers)
@@ -464,11 +458,8 @@ def find_variable_features(
         raise ValueError(f"Unknown selection_method: {selection_method!r}")
 
     from .assay5 import Assay5
-    if isinstance(assay_obj, Assay5):
-        feature_names = assay_obj._all_feature_names
-    else:
-        feature_names = assay_obj._feature_names
-
+    assert read is not None
+    feature_names = layer_names(assay_obj, read)[0]
     hvg_names = [feature_names[i] for i in hvg_indices]
 
     # Store results
@@ -479,6 +470,11 @@ def find_variable_features(
             index=feature_names,
         )
         hvf_df.loc[hvg_names, "highly_variable"] = True
+        # The table's rows are the assay's features. One the layer lacks has no
+        # statistics and is not variable.
+        if feature_names != assay_obj.features():
+            hvf_df = hvf_df.reindex(assay_obj.features())
+            hvf_df["highly_variable"] = hvf_df["highly_variable"].eq(True)
         # Retire the other method's columns. SeuratObject can keep both — it
         # namespaces them by method and layer (`vf_vst_counts_mean`) and
         # `HVFInfo(method = )` picks — but truecell's meta_data *is* the
