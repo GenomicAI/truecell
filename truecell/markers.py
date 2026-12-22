@@ -437,9 +437,9 @@ def _bimod_likelihood(x: np.ndarray, xmin: float = 0.0) -> float:
     lik_a = n_zero * np.log(1 - alpha)
     if n_pos == 0:
         return float(lik_a)
-    sd = np.std(x_pos, ddof=1) if n_pos >= 2 else 1.0
-    if sd == 0:
-        sd = 1.0  # degenerate all-equal detected values (Seurat guards n<2 only)
+    # Equal detected values, one or more, have no spread to fit: SD 1. Compared as values,
+    # since np.std of equal numbers can be 1e-16. (Seurat guards one value only.)
+    sd = 1.0 if np.ptp(x_pos) == 0 else np.std(x_pos, ddof=1)
     lik_b = n_pos * np.log(alpha) + float(np.sum(norm.logpdf(x_pos, loc=x_pos.mean(), scale=sd)))
     return float(lik_a + lik_b)
 

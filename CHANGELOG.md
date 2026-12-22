@@ -467,6 +467,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `test_use="bimod"` no longer depends on the value when a group's detected
+  values are all equal (#375).** Such values have a standard deviation of 0 and truecell
+  uses 1 instead, but it compared NumPy's result with exactly 0. For three or more equal
+  values that is sometimes about 1e-16, so the likelihood became enormous: with the gene
+  in 20 and 2 of 50 cells, p was 9.2e-5 when every value was 1.5 and 1.0 when it was 1.7.
+  In other cases p came out near 0. The values themselves are now compared. P-values
+  change only for genes whose detected values, three or more, are all equal in one group
+  or over both.
+
 - **Every tutorial's `--report` can fail (part of #219).** Three of the scripts that compare
   truecell with Seurat stopped when a number left its range. The others printed whatever
   they measured and exited 0, also when R's output was not there.

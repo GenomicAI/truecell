@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from scipy.stats import norm
+from scipy.stats import chi2, norm
 
 from truecell import create_truecell_object, find_markers
 from truecell.markers import _bimod_likelihood, _bimod_pvalue
@@ -29,6 +29,31 @@ def test_bimod_likelihood_edge_cases():
     assert np.isfinite(_bimod_likelihood(np.array([0.0, 0.0, 5.0])))
     # Identical detected values (sd == 0) is guarded, not NaN/inf.
     assert np.isfinite(_bimod_likelihood(np.array([0.0, 2.0, 2.0, 2.0])))
+
+
+def test_equal_detected_values_use_an_sd_of_one_whatever_the_value():
+    """The SD of equal values is 0, and NumPy's is about 1e-16 for some (#375).
+
+    With an SD of 1 the value drops out, so every p depends only on how many cells of
+    each group have the gene.
+    """
+    n, values = 60, np.log1p(1e4 / np.arange(500, 8000, 150))
+    assert any(np.std([v] * 7, ddof=1) > 0 for v in values)     # the trap is there
+
+    def cells(k, v):
+        return np.r_[np.zeros(n - k), np.full(k, v)]
+
+    for k1, k2 in [(2, 1), (3, 3), (5, 12), (7, 7), (20, 2), (33, 41), (60, 60)]:
+        by_value = np.array([_bimod_pvalue(cells(k1, v), cells(k2, v)) for v in values])
+        rate = _bimod_likelihood(cells(k1, 1.5)) + _bimod_likelihood(cells(k2, 1.5))
+        both = np.r_[cells(k1, 1.5), cells(k2, 1.5)]
+        expected = chi2.sf(max(2 * (rate - _bimod_likelihood(both)), 0), 3)
+        np.testing.assert_allclose(by_value, expected, rtol=1e-9)
+
+    # One group equal, the other not: no value makes the difference certain
+    other = np.r_[np.zeros(n - 4), 1.4, 1.5, 1.7, 1.9]
+    for k in range(2, 12):
+        assert min(_bimod_pvalue(cells(k, v), other) for v in (1.6, 1.65, 1.7)) > 0.05
 
 
 def test_bimod_pvalue_separates_distributions():
