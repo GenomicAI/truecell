@@ -46,6 +46,7 @@ from truecell.preprocessing import (  # noqa: E402
 )
 from truecell.reduction import run_pca
 from truecell.truecell import create_truecell_object  # noqa: E402
+from tutorials.r_versions import check_r_versions
 
 HERE = Path(__file__).resolve().parent
 FIG = HERE / "figures_anchors"
@@ -207,24 +208,16 @@ def compare(reduction):
     return out
 
 
-def _seurat_version():
-    """The Seurat version the R script recorded, after a space; "" if none."""
-    for reduction in ("cca", "rpca"):
-        path = FIG / f"r_summary_{reduction}.json"
-        if path.exists():
-            version = json.loads(path.read_text()).get("seurat_version")
-            if version:
-                return f" {version}"
-    return ""
-
-
 def report():
     rows = [c for c in (compare("cca"), compare("rpca")) if c]
     if not rows:
         print("No Seurat anchors found. Run `Rscript tutorials/anchors_verify.R` first.")
         return 1
+    read = [f"r_{kind}_{c['reduction']}.{end}" for c in rows
+            for kind, end in (("anchors", "csv"), ("summary", "json"))]
+    versions = check_r_versions(FIG, [f for f in read if (FIG / f).exists()])
     print("=" * 78)
-    print(f"Anchor agreement — truecell vs Seurat{_seurat_version()}")
+    print(f"Anchor agreement — truecell vs Seurat {versions['Seurat']}")
     print("=" * 78)
     print(f"{'reduction':<10}{'Seurat':>9}{'truecell':>9}{'shared':>9}"
           f"{'recall':>9}{'prec':>8}{'score r':>10}{'same':>8}")

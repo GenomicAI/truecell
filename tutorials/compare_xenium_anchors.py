@@ -8,12 +8,19 @@ Reads both JSONs from tutorials/figures_spatial/:
 and, for the niches, py_niches.csv and r_niches.csv, which the same two write.
 """
 import json
+import sys
 from pathlib import Path
 
 import pandas as pd
 from sklearn.metrics import adjusted_rand_score
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tutorials.r_versions import check_r_versions
+
 FIG = Path(__file__).parent / "figures_spatial"
+check_r_versions(FIG, ["r_reference.json",
+                       *(f for f in ["r_niches.csv"] if (FIG / f).exists())])
 py = json.loads((FIG / "anchors.json").read_text())
 r = json.loads((FIG / "r_reference.json").read_text())
 

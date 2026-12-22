@@ -35,6 +35,7 @@ if str(_ROOT) not in sys.path:
 from tutorials.ifnb_sketch_tutorial import (
     run_full, FIGURES, SKETCH_CELLS, _read_r_scores,
 )
+from tutorials.r_versions import check_r_versions
 from truecell.plotting import _palette
 
 FIGURES.mkdir(exist_ok=True)
@@ -57,6 +58,7 @@ def _r_leverage(cells, regime):
     path = FIGURES / "r_leverage.csv"
     if not path.exists():
         return None
+    check_r_versions(FIGURES, [path.name], verbose=False)
     return _read_r_scores(path, f"r_leverage_{regime}", cells)
 
 

@@ -84,10 +84,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+_ROOT = Path(__file__).parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
 from truecell.datasets import xenium_mouse_brain
 from truecell.preprocessing import normalize_data
@@ -98,6 +103,7 @@ from truecell.spatial import (
     find_spatially_variable_features,
     load_xenium,
 )
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_svf"
 ASSAY = "Xenium"
@@ -368,6 +374,7 @@ def report_concordance() -> pd.DataFrame:
             "figures_svf/r_anchors.json is missing.\n"
             "Run: Rscript tutorials/xenium_svf_verify.R"
         )
+    check_r_versions(FIGURES, [r_path.name])
     py = json.loads(py_path.read_text())
     r = json.loads(r_path.read_text())
     # knn_vs_fixed has no R counterpart by construction — it is truecell measuring

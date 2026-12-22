@@ -934,6 +934,20 @@ def test_sd_weight_must_be_positive(sd_weight):
         project_data(obj, sk, refdata="celltype", sd_weight=sd_weight, project_umap=False)
 
 
+def test_projected_loadings_do_not_change_the_projection():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    project_data(obj, sk, project_umap=False)
+    want = obj.reductions["pca.full"]
+    pca = sk.reductions["pca"]
+    genes = [f"EXTRA{i}" for i in range(3)] + pca.features()   # as project_dim leaves it
+    pca.set_loadings(np.ones((len(genes), pca.cell_embeddings.shape[1])), feature_names=genes)
+    project_data(obj, sk, project_umap=False)
+    np.testing.assert_array_equal(obj.reductions["pca.full"].cell_embeddings,
+                                  want.cell_embeddings)
+    assert obj.reductions["pca.full"].features() == want.features()
+
+
 def test_project_data_speaks_of_the_sketch_and_the_full_object():
     """Its checks are shared with the mapping functions, whose messages say query,
     reference and reference mapping."""
@@ -966,7 +980,8 @@ def test_project_data_speaks_of_the_sketch_and_the_full_object():
         "the full object has none; run normalize_data()": said(full=without(obj, no_data)),
         "the sketch has none; run normalize_data()": said(sketch=without(sk, no_data)),
         "Use run_pca(sketch)": said(sketch=without(
-            sk, lambda o: o.reductions["pca"].set_loadings(np.empty((0, 0))))),
+            sk, lambda o: o.reductions["pca"].set_loadings(
+                np.empty((0, 10)), projected=False))),
         "genes of the sketch's 'pca' are not in": said(
             full=obj.subset(features=genes[1:] + others)),
         "The full object shares none of": said(full=obj.subset(features=others)),

@@ -455,8 +455,8 @@ def project_data(
     full.reductions[full_reduction] = DimReduc(
         cell_embeddings=full_pca,
         cell_names=full.cell_names(),
-        feature_loadings=loadings[:, dims] if loadings.ndim == 2 else None,
-        feature_names=list(sketch_pca.features()),
+        feature_loadings=loadings[:, dims] if loadings.shape[0] else None,
+        feature_names=list(sketch_pca.features(projected=False)),
         assay_used=full.active_assay,
         key=key,
         misc={"projected_from": reduction, "sketch_reduction": reduction,
@@ -764,7 +764,7 @@ def _project_onto_sketch(full, sketch, reduction: str, dims: list[int],
     from .transfer import _data_rows, _named, _project_rows
 
     sketch_pca = sketch.reductions[reduction]
-    genes = list(sketch_pca.features())
+    genes = list(sketch_pca.features(projected=False))
     loadings = np.asarray(sketch_pca.feature_loadings)       # (genes × PCs)
     if loadings.ndim != 2 or loadings.shape[0] != len(genes) or not genes:
         raise ValueError(

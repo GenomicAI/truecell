@@ -13,6 +13,8 @@
 # cell, for the values 0, 5 and -2; "split_constant" is the same for a
 # feature that is 0 in one split.by panel and 3 in the other.
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite); library(ggplot2) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_feature_plot_reference.R <out.json>")
 
@@ -67,8 +69,7 @@ split_constant <- lapply(suppressWarnings(FeaturePlot(obj, "half", reduction = "
   split.by = "grp", cols = cols, combine = FALSE)), positions)
 
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
-  ggplot2_version = as.character(packageVersion("ggplot2")),
+  versions = r_versions("ggplot2"),
   genes = genes, cells = colnames(obj), counts = unname(counts),
   emb = unname(emb), score = unname(obj$score), big = unname(obj$big),
   cases = lapply(cases, function(case) list(feature = case$feature,
@@ -78,4 +79,4 @@ out <- list(
   constant = constant, split_constant = split_constant
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22, null = "null"), args[1])
-cat(sprintf("wrote %s: Seurat %s, ggplot2 %s\n", args[1], out$seurat_version, out$ggplot2_version))
+cat(sprintf("wrote %s: Seurat %s, ggplot2 %s\n", args[1], out$versions$Seurat, out$versions$ggplot2))

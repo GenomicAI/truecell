@@ -81,7 +81,7 @@ this assay"), as Seurat 6.0.1's `FetchData` stops.
 ```python
 a = obj.get_assay()                  # active assay
 a.layers_list(pattern=None)          -> list[str]        # Layers()
-a.layer_data(layer=None, cells=None, features=None)      # LayerData()
+a.layer_data(layer=None, cells=None, features=None)      # LayerData(); None reads `data`
 a.set_layer_data(layer, value, cell_names=None, feature_names=None) -> None
 a.cells(layer=None) / a.features(layer=None)
 a.variable_features                  # property
@@ -127,12 +127,16 @@ dr = obj.reductions["pca"]
 truecell.generics.embeddings(dr)              # cells × components
 truecell.generics.loadings(dr, projected=False)   # features × components
 truecell.generics.stdev(dr)                   # per-component standard deviation
-truecell.generics.features(dr, projected=False)   # the features it was computed on
+truecell.generics.features(dr, projected=False)   # the features those loadings are for
 truecell.generics.key(dr)                     # "PC_", "umap_", …
 ```
 
 A reduction records the features it **actually used**, not the ones requested —
 those two diverged once and it was a defect.
+
+`projected=None` takes the projected loadings when the reduction has them, and is
+the default of `features` but not of `loadings`, as in Seurat. Without loadings
+(UMAP, t-SNE) `loadings` is 0×0.
 
 ## Graph
 
@@ -157,7 +161,8 @@ containers. The registered pairs that matter:
 |---|---|
 | `cells` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Neighbor`, `SpatialImage`, `Truecell` |
 | `features` | `Assay`(`layer=`), `StdAssay`(`layer=`), `DimReduc`(`projected=`), `Truecell`(`assay=`) |
-| `layer_data` | `Assay`(`layer="data"`), `StdAssay`(`layer=None`, `cells=`, `features=`) |
+| `layer_data` | `Assay`, `StdAssay`(`layer=None`, `cells=`, `features=`), `Truecell`(also `assay=`) |
+| `get_assay_data` | `Assay`, `StdAssay`(`layer=None`), `Truecell`(also `assay=`) |
 | `layers` | `StdAssay`(`pattern=`), `Truecell`(`assay=`, `pattern=`) |
 | `split_layers` / `join_layers` | `StdAssay` |
 | `variable_features` | `Assay`, `StdAssay`, `Truecell`(`assay=`) |

@@ -11,6 +11,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 args <- commandArgs(trailingOnly = FALSE)
 here <- dirname(normalizePath(sub("^--file=", "", args[grep("^--file=", args)])))
@@ -21,8 +23,7 @@ runs <- list(
   list(bundle = "object_helpers", min_cells = 13, min_features = 85),
   list(bundle = "object_helpers", min_cells = 4, min_features = 89)
 )
-out <- list(seurat = as.character(packageVersion("Seurat")),
-            seurat_object = as.character(packageVersion("SeuratObject")), runs = list())
+out <- list(versions = r_versions(), runs = list())
 for (r in runs) {
   x <- Read10X(file.path(here, r$bundle))
   for (version in c("v5", "v3")) {

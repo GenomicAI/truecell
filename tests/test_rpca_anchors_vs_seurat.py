@@ -171,6 +171,16 @@ def test_a_pca_in_another_cell_order_is_read_by_name():
     pd.testing.assert_frame_equal(got.anchors, want.anchors)
 
 
+def test_projected_loadings_do_not_change_the_anchors():
+    objects = _objects("own")
+    want = tc.find_integration_anchors(objects, anchor_features=FEATURES, reduction="rpca", dims=20)
+    pca = objects[0].reductions["pca"]
+    genes = [f"EXTRA{i}" for i in range(3)] + pca.features()   # as project_dim leaves it
+    pca.set_loadings(np.ones((len(genes), pca.cell_embeddings.shape[1])), feature_names=genes)
+    got = tc.find_integration_anchors(objects, anchor_features=FEATURES, reduction="rpca", dims=20)
+    pd.testing.assert_frame_equal(got.anchors, want.anchors)
+
+
 def test_integrate_layers_needs_more_cells_than_dims_in_every_batch():
     whole = _merged()
     small = whole.subset(cells=whole.cell_names()[:260])         # 250 of a, 10 of b

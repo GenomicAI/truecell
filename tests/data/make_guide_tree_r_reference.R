@@ -22,6 +22,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 options(future.globals.maxSize = 2 * 1024^3)
 
 seurat_imports <- parent.env(asNamespace("Seurat"))
@@ -119,7 +121,7 @@ data_of <- function(case, method) {
 each <- function(run) unlist(lapply(c("cca", "rpca"), function(m) lapply(cases, run, m)),
                              recursive = FALSE)
 
-out <- list(seurat_version = as.character(packageVersion("Seurat")), trees = trees,
+out <- list(versions = r_versions(), trees = trees,
             cells = I(colnames(common)), layers = each(layers_of), data = each(data_of))
 write_json(out, file.path(here, "guide_tree_r_reference.json"), digits = NA,
            auto_unbox = TRUE, null = "null", pretty = FALSE)

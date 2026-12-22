@@ -1,8 +1,12 @@
 {
-  "r": "R version 4.6.1 (2026-06-24)",
+  "versions": {
+    "R": "4.6.1",
+    "Seurat": "6.0.1",
+    "SeuratObject": "5.4.0",
+    "sctransform": "0.4.3",
+    "sp": "2.2-1"
+  },
   "arch": "aarch64",
-  "seuratobject": "5.4.0",
-  "sp": "2.2.1",
   "polygons": [
     {
       "cell": "star01",

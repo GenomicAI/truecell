@@ -19,6 +19,8 @@
 # "nan": how many cells of s1 are drawn, the colour of the NaN one (null when it
 # is not drawn) and the warnings, for "score_nan".
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite); library(ggplot2) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_spatial_feature_plot_reference.R <out.json>")
 
@@ -88,8 +90,7 @@ cases <- list(
   list("score_nan", -1, 1.5), list("score_inf", -1, 1.5)
 )
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
-  ggplot2_version = as.character(packageVersion("ggplot2")),
+  versions = r_versions("ggplot2"),
   genes = genes, cells = cells, counts = unname(counts), x = coords$x, y = coords$y,
   n_s1 = length(on$s1), score = unname(obj$score), big = unname(obj$big),
   cases = lapply(cases, function(case) {
@@ -114,4 +115,4 @@ out <- list(
   })
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22, null = "null"), args[1])
-cat(sprintf("wrote %s: Seurat %s, ggplot2 %s\n", args[1], out$seurat_version, out$ggplot2_version))
+cat(sprintf("wrote %s: Seurat %s, ggplot2 %s\n", args[1], out$versions$Seurat, out$versions$ggplot2))

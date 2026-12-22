@@ -8,6 +8,8 @@
 # which fuses the multiply-add in the rule that moves a node, and an x86_64 build
 # disagree with each other. truecell follows the x86_64 arithmetic.
 suppressPackageStartupMessages({ library(Seurat); library(Matrix); library(jsonlite) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_modularity_reference.R <out.json>")
 set.seed(1)
@@ -111,8 +113,7 @@ m <- c(1:300, 1000, 4095, 4096, 4097, 65535, 65536, 65537, 100000, 1000000)
 draws <- sapply(m, function(size) { set.seed(1); sample.int(size, 1) })
 
 out <- list(
-  r = paste(R.version$major, R.version$minor, sep = "."),
-  seurat = as.character(packageVersion("Seurat")),
+  versions = r_versions(c("Matrix", "RANN")),
   snn = list(n = nrow(snn), k = k, p = snn@p, i = snn@i, inter = as.integer(inter),
              runs = grid_runs(snn)),
   asym = list(n = nrow(asym), p = asym@p, i = asym@i, x = asym@x, runs = grid_runs(asym)),
@@ -122,5 +123,5 @@ out <- list(
   sample = list(m = m, draws = draws)
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22), args[1])
-cat(sprintf("wrote %s: Seurat %s, SNN %d cells / %d entries\n", args[1], out$seurat,
+cat(sprintf("wrote %s: Seurat %s, SNN %d cells / %d entries\n", args[1], out$versions$Seurat,
             nrow(snn), length(snn@x)))

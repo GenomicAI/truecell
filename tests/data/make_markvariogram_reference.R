@@ -11,6 +11,8 @@
 # each image at three distances, one of them beyond the largest distance the
 # curve is estimated at ("curve_max"): Seurat then reads it there.
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_markvariogram_reference.R <out.json>")
 
@@ -46,8 +48,7 @@ for (image in names(on)) for (r in c(5, 16, 500)) {
   cases <- c(cases, list(list(image = image, r_metric = r)))
 }
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
-  spatstat_explore_version = as.character(packageVersion("spatstat.explore")),
+  versions = r_versions("spatstat.explore"),
   genes = rownames(counts), cells = cells, counts = unname(counts), x = x, y = y, n_random = n,
   cases = lapply(cases, function(case) c(case, if (is.null(case$r_metric)) {
     run(case$image)
@@ -56,4 +57,4 @@ out <- list(
   }))
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22, null = "null"), args[1])
-cat(sprintf("wrote %s: Seurat %s, spatstat.explore %s\n", args[1], out$seurat_version, out$spatstat_explore_version))
+cat(sprintf("wrote %s: Seurat %s, spatstat.explore %s\n", args[1], out$versions$Seurat, out$versions$spatstat.explore))

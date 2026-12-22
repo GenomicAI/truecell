@@ -12,6 +12,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 args <- commandArgs(trailingOnly = FALSE)
 here <- dirname(normalizePath(sub("^--file=", "", args[grep("^--file=", args)])))
@@ -79,8 +81,7 @@ meta_runs$only_a_filtered_cell <- c(
   list(input = list(index = I("c1"), columns = list(a = I("1")))),
   run(CreateSeuratObject(m2, min.features = 3, meta.data = data.frame(a = 1, row.names = "c1"))))
 
-write_json(list(seurat = as.character(packageVersion("Seurat")),
-                seurat_object = as.character(packageVersion("SeuratObject")),
+write_json(list(versions = r_versions(),
                 filters = filter_runs, meta_data = meta_runs),
            file.path(here, "create_object_rules_r_reference.json"),
            auto_unbox = TRUE, digits = NA, pretty = TRUE)

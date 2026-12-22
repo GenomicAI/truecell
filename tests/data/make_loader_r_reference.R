@@ -13,6 +13,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 stopifnot(requireNamespace("arrow", quietly = TRUE),
           requireNamespace("hdf5r", quietly = TRUE))
 
@@ -56,8 +58,7 @@ xenium <- function(name) {
 }
 
 reference <- list(
-  seurat = as.character(packageVersion("Seurat")),
-  seurat_object = as.character(packageVersion("SeuratObject")),
+  versions = r_versions(c("arrow", "hdf5r")),
   cosmx = describe(LoadNanostring(file.path(bundles, "cosmx"), fov = "fov"), "fov"),
   merscope = describe(LoadVizgen(file.path(bundles, "merscope"), fov = "fov"), "fov"),
   xenium_csv = describe(xenium("xenium_csv"), "fov"),

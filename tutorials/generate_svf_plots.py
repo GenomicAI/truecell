@@ -37,6 +37,7 @@ from tutorials.xenium_svf_tutorial import (  # noqa: E402
     load_slide,
     subset_cells,
 )
+from tutorials.r_versions import check_r_versions
 from truecell.spatial import find_spatially_variable_features  # noqa: E402
 
 FIGURES.mkdir(exist_ok=True)
@@ -59,6 +60,7 @@ def _r_moransi():
     """R's Moran's I per gene, from the verify script's anchors, if present."""
     path = FIGURES / "r_moransi.csv"
     if path.exists():
+        check_r_versions(FIGURES, [path.name], verbose=False)
         return pd.read_csv(path, index_col=0, float_precision="round_trip")["observed"]
     return None
 

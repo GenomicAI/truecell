@@ -13,6 +13,8 @@
 # the smallest one it can give ("p_floor") differ from run to run. The genes at
 # the floor are ranked by the magnitude of I.
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_svf_ranking_reference.R <out.json>")
 stopifnot(requireNamespace("Rfast2", quietly = TRUE))
@@ -43,12 +45,11 @@ run <- function(image) {
        rank = info$rank[, 1])
 }
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
-  rfast2_version = as.character(packageVersion("Rfast2")),
+  versions = r_versions("Rfast2"),
   genes = rownames(counts), cells = cells, counts = unname(counts),
   x = coords$x, y = coords$y, n_one = n,
   default = run(NULL), one = run("one"), two = run("two")
 )
 out$p_floor <- min(out$one$pval, out$two$pval)
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22), args[1])
-cat(sprintf("wrote %s: Seurat %s, Rfast2 %s\n", args[1], out$seurat_version, out$rfast2_version))
+cat(sprintf("wrote %s: Seurat %s, Rfast2 %s\n", args[1], out$versions$Seurat, out$versions$Rfast2))

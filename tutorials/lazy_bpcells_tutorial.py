@@ -66,6 +66,7 @@ from truecell.lazy import (  # noqa: E402
     open_lazy_matrix,
     write_lazy_matrix,
 )
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_lazy"
 ASSAY = "RNA"
@@ -315,6 +316,8 @@ def report_concordance(py_anchors=None, r_anchors=None):
     if not r_path.exists():
         raise SystemExit("figures_lazy/r_anchors.json missing — run "
                          "`Rscript tutorials/lazy_bpcells_verify.R` first.")
+    read = (r_path.name, "r_variable_features_mem.txt", "r_variable_features.txt")
+    check_r_versions(FIGURES, [f for f in read if (FIGURES / f).exists()])
     r_anchors = r_anchors or json.loads(r_path.read_text())
 
     # R names its two runs bp./mem.; truecell's out-of-core run is `lazy.`, and

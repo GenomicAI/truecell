@@ -19,6 +19,7 @@ import scipy.sparse as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests._r_outputs import record_r_versions
 import tutorials.panc8_reference_mapping_tutorial as tut  # noqa: E402
 from tutorials.panc8_reference_mapping_tutorial import (  # noqa: E402
     transfer_accuracy,
@@ -189,6 +190,7 @@ def test_report_concordance_reads_fabricated_r_calls(mapped):
         "R_score_max": 1.0,
     })
     df.to_csv(tmp / "r_calls.csv", index=False)
+    record_r_versions(tmp)
     out = tut.report_concordance(query, predictions, verbose=False)
     assert out is not None
     assert out["concordance"] == pytest.approx(1.0)

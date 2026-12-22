@@ -886,7 +886,7 @@ def _projection_loadings(
     missing from. Returns the genes and rows kept, then all of them.
     """
     dr = reference.reductions[reduction]
-    names = list(dr.features())
+    names = list(dr.features(projected=False))
     loadings = np.asarray(dr.feature_loadings)      # (genes × components)
     if loadings.ndim != 2 or loadings.shape[0] != len(names) or not names:
         raise ValueError(

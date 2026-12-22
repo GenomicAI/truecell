@@ -36,6 +36,7 @@ if str(_ROOT) not in sys.path:
 from tutorials.pbmc3k_dimreduc_tutorial import (
     run_full, FIGURES, ALPHA, SCORE_THRESH, TSNE_DIMS,
 )
+from tutorials.r_versions import check_r_versions
 from truecell.plotting import _palette
 
 FIGURES.mkdir(exist_ok=True)
@@ -58,7 +59,10 @@ def _save(fig, name):
 def _r_pcs():
     """R's per-PC JackStraw reference, if the verify script has run."""
     path = FIGURES / "r_jackstraw_pcs.csv"
-    return pd.read_csv(path, float_precision="round_trip") if path.exists() else None
+    if not path.exists():
+        return None
+    check_r_versions(FIGURES, [path.name], verbose=False)
+    return pd.read_csv(path, float_precision="round_trip")
 
 
 def jackstraw_scores(summary):
