@@ -61,9 +61,9 @@ def test_an_empty_comparison_group_names_the_ident_that_was_empty(two_group_obje
     # Both empty-group errors used to be reachable, but only the ident_1 one
     # said which ident it had looked for; the ident_2 branch raised a constant
     # string that named nothing.
-    with pytest.raises(ValueError, match="ident nope"):
+    with pytest.raises(ValueError, match="identities in the object: nope$"):
         find_markers(two_group_object, ident_1="nope")
-    with pytest.raises(ValueError, match="ident alsonope"):
+    with pytest.raises(ValueError, match="identities in the object: alsonope$"):
         find_markers(two_group_object, ident_1="A", ident_2="alsonope")
 
 

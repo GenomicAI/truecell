@@ -325,7 +325,7 @@ table(Idents(obj))
 
 length(WhichCells(obj, idents = "T"))        # 1300
 levels(Idents(RenameIdents(obj, "T" = "T_cell")))
-# "B" "Mono" "Other" "T_cell"
+# "T_cell" "B" "Mono" "Other"
 dim(subset(obj, idents = "Mono"))            # 13714 788
 
 names(obj@commands)
@@ -341,8 +341,8 @@ ident_anchor(obj.idents)["counts"]
 # {'B': 322, 'Mono': 788, 'Other': 290, 'T': 1300}
 
 len(G.which_cells(obj, ident="T"))           # 1300
-sorted(set(obj.rename_idents({"T": "T_cell"}).idents))
-# ['B', 'Mono', 'Other', 'T_cell']
+list(obj.rename_idents({"T": "T_cell"}).idents.categories)
+# ['T_cell', 'B', 'Mono', 'Other']
 len(obj.subset(idents="Mono").cell_names())  # 788
 
 [c.key for c in obj.commands]

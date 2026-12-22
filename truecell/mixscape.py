@@ -96,6 +96,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._utils import ident_name, named_values
+
 
 # ----------------------------------------------------------------------
 # Public API — perturbation signature
@@ -186,7 +188,8 @@ def calc_perturb_sig(
         raise ValueError("No features selected for the perturbation signature.")
     data = _taken(_layer_rows(src, layer, feats), columns, axis=1)
 
-    labels_vec = _aligned_meta(seurat, labels, cells)
+    labels_vec = named_values(_aligned_meta(seurat, labels, cells))
+    nt_class = ident_name(nt_class)
     nt_mask = labels_vec == nt_class
     if not nt_mask.any():
         raise ValueError(
@@ -350,7 +353,8 @@ def run_mixscape(
     # only decides whether ScaleData runs on each gene's DE genes first.
     _, cells = _layer_names(seurat.assays[assay], "data", "run_mixscape", assay)
 
-    labels_vec = _aligned_meta(seurat, labels, cells)
+    labels_vec = named_values(_aligned_meta(seurat, labels, cells))
+    nt_class = ident_name(nt_class)
     nt_idx = np.where(labels_vec == nt_class)[0]
     if nt_idx.size == 0:
         raise ValueError(
@@ -374,7 +378,7 @@ def run_mixscape(
 
     # find_markers reads the active identity, so drive the gene-vs-NT DE off the
     # guide labels — restored afterwards.
-    saved_ident = pd.Categorical(list(seurat.idents))
+    saved_ident = seurat.idents
     seurat.idents = list(labels_vec)
     try:
         # Pass 1, as RunMixscape: every guide's DE genes first, a guide with
@@ -609,7 +613,8 @@ def mixscape_lda(
 
     have, cells = _layer_names(seurat.assays[assay], layer, "mixscape_lda", assay)
 
-    labels_vec = _aligned_meta(seurat, labels, cells)
+    labels_vec = named_values(_aligned_meta(seurat, labels, cells))
+    nt_class = ident_name(nt_class)
     nt_idx = np.where(labels_vec == nt_class)[0]
     if nt_idx.size == 0:
         raise ValueError(
@@ -629,7 +634,7 @@ def mixscape_lda(
 
     # find_markers reads the active identity — drive the guide-vs-NT DE off the
     # guide labels, restored afterwards.
-    saved_ident = pd.Categorical(list(seurat.idents))
+    saved_ident = seurat.idents
     seurat.idents = list(labels_vec)
     try:
         for gene in genes:

@@ -260,8 +260,9 @@ obj = obj.rename_idents({
 obj.meta_data["cell_type"] = obj.idents
 ```
 
-`rename_idents` returns the object — rebind it. Stash the numeric labels first
-with `obj.stash_ident("seurat_clusters_orig")` if you may want them back.
+`rename_idents` returns the object — rebind it. The new names come first, in the order
+the dictionary gives them, and plots and tables follow that order. Stash the numeric
+labels first with `obj.stash_ident("seurat_clusters_orig")` if you may want them back.
 
 Full DE detail — all nine tests, pseudobulk, conserved markers — in
 `truecell-differential-expression`.

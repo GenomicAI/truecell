@@ -31,7 +31,14 @@ import numpy as np
 import pandas as pd
 
 from ._layers import in_order
-from ._utils import ident_sort_key
+from ._utils import (
+    group_order,
+    ident_labels,
+    ident_name,
+    ident_names,
+    ident_sort_key,
+    named_values,
+)
 
 if TYPE_CHECKING:
     # Annotation-only, so matplotlib stays an optional runtime dependency: the
@@ -634,12 +641,20 @@ def _axis_labels(obj, reduction: str) -> tuple[str, str]:
     return f"{key}1", f"{key}2"
 
 
+def _group_text(column: pd.Series) -> np.ndarray:
+    """A column's values as R names them; a missing one as ``astype(str)`` gives it."""
+    text = named_values(column)
+    missing = pd.isna(text)
+    text[missing] = column.astype(str).to_numpy(dtype=object)[missing]
+    return text
+
+
 def _get_groups(obj, group_by: Optional[str]) -> np.ndarray:
     """Return per-cell group labels as an array of strings."""
     if group_by is None:
-        return np.array([str(i) for i in obj.idents])
+        return _group_text(pd.Series(obj.idents))
     if group_by in obj.meta_data.columns:
-        return obj.meta_data[group_by].astype(str).values
+        return _group_text(obj.meta_data[group_by])
     raise KeyError(f"group_by column '{group_by}' not found in meta_data.")
 
 
@@ -647,30 +662,18 @@ def _group_levels(obj, group_by: str | None, groups: np.ndarray) -> list[str]:
     """The groups to draw, in the order to draw them.
 
     R draws a factor's levels in the order they are declared, so ``DotPlot`` and
-    ``VlnPlot`` follow ``factor(x, levels = ...)``, and ``ReorderIdent`` changes the
-    plots by changing the levels. A categorical's own order is followed here too.
-
-    The one exception is categories that are only the sorted order every categorical
-    starts with, which is what ``pd.Categorical(values)`` and ``rename_idents`` leave.
-    That order says nothing about the order wanted, and string order puts "10" before
-    "2", so those are sorted as any other column is: numbers numerically, then names.
-    Groups no cell belongs to are not drawn, as ggplot drops unused levels.
+    ``VlnPlot`` follow ``factor(x, levels = ...)``, and ``RenameIdents`` and
+    ``ReorderIdent`` change the plots by changing the levels. A categorical's own order
+    is followed here too, as :func:`group_order` says. Groups no cell belongs to are not
+    drawn, as ggplot drops unused levels.
     """
-    present = set(groups)
     column = obj.idents if group_by is None else obj.meta_data[group_by]
     categories = None
     if isinstance(column, pd.Categorical):
         categories = column.categories
     elif isinstance(column.dtype, pd.CategoricalDtype):
         categories = column.cat.categories
-    if categories is not None:
-        declared = [str(c) for c in categories]
-        if declared != sorted(declared):
-            # A missing value comes through `astype(str)` as "nan" or as NaN, by pandas
-            # version, and no category names it: it goes last, as it always has.
-            return ([g for g in declared if g in present]
-                    + sorted(present - set(declared), key=ident_sort_key))
-    return sorted(present, key=ident_sort_key)
+    return group_order(groups, None if categories is None else ident_names(categories))
 
 
 def _strip_axes(ax):
@@ -692,10 +695,10 @@ def _split_levels(obj, split_by: str) -> tuple:
         )
     col = obj.meta_data[split_by]
     if isinstance(col.dtype, pd.CategoricalDtype):
-        levels = [str(c) for c in col.cat.categories]
+        levels = ident_names(col.cat.categories)
     else:
-        levels = sorted({str(v) for v in col}, key=ident_sort_key)
-    return col.astype(str).values, levels
+        levels = sorted(set(ident_names(col)), key=ident_sort_key)
+    return _group_text(col), levels
 
 
 def _shared_limits(emb: np.ndarray, pad: float = 0.04) -> tuple:
@@ -1975,7 +1978,7 @@ def do_heatmap(
     else:
         declared = None
     if declared is not None:
-        everything = np.array(sorted({str(c) for c in declared} | set(drawn)))
+        everything = np.array(sorted(set(ident_names(declared)) | set(drawn)))
         unique = _group_levels(obj, group_by, everything)
     else:
         unique = _group_levels(obj, group_by, drawn)
@@ -2430,7 +2433,7 @@ def image_dim_plot(
     coords = coords.assign(group=coords["cell"].map(lab_by_cell).astype(str))
 
     images = list(dict.fromkeys(coords["image"]))
-    uniq = sorted(coords["group"].unique())
+    uniq = _group_levels(obj, group_by, coords["group"].unique())
     if cols is None:
         cols = dict(zip(uniq, _palette(len(uniq))))
 
@@ -2704,7 +2707,8 @@ def spatial_dim_plot(
     if not panels:
         raise ValueError("No spots left to plot: the images share no cells with the object.")
 
-    uniq = sorted({g for coords, _, _ in panels.values() for g in coords["group"]})
+    uniq = _group_levels(obj, group_by, np.concatenate(
+        [coords["group"].unique() for coords, _, _ in panels.values()]))
     if cols is None:
         cols = dict(zip(uniq, _palette(len(uniq))))
 
@@ -2952,6 +2956,7 @@ def plot_perturb_score(
     from scipy.stats import gaussian_kde
     plt = _mpl()
 
+    target_gene_ident = ident_name(target_gene_ident)
     scores = _mixscape_scores(obj, target_gene_ident, assay)
     pvec = scores["pvec"].to_numpy(dtype=float)
     cells = list(scores.index)
@@ -3001,7 +3006,7 @@ def plot_perturb_score(
     else:
         if split_by not in obj.meta_data.columns:
             raise KeyError(f"split_by column {split_by!r} not found in meta_data.")
-        split_vals = obj.meta_data[split_by].reindex(cells).astype(str).to_numpy()
+        split_vals = _group_text(obj.meta_data[split_by].reindex(cells))
         facets = [
             (lvl, np.where(split_vals == lvl)[0])
             for lvl in sorted(set(split_vals))
@@ -3065,8 +3070,8 @@ def plot_perturb_score(
 
 def mixscape_heatmap(
     obj,
-    ident_1: str,
-    ident_2: Optional[str] = None,
+    ident_1: str | float | list,
+    ident_2: str | float | list | None = None,
     balanced: bool = True,
     logfc_threshold: float = 0.25,
     assay: str = "RNA",
@@ -3098,7 +3103,9 @@ def mixscape_heatmap(
 
     Parameters
     ----------
-    ident_1, ident_2 : the two classes to contrast (``ident_2=None`` → all others).
+    ident_1, ident_2 : the two classes to contrast (``ident_2=None`` → all others),
+                       by name; a number stands for its name, as in
+                       :func:`find_markers`.
     balanced         : take up to ``max_genes`` genes from *each* direction of the
                        fold change; otherwise only up-regulated ones.
     max_genes        : cap on DE genes per direction.
@@ -3127,13 +3134,15 @@ def mixscape_heatmap(
 
     # find_markers resolves ident_1/ident_2 against the active identity, so drive
     # the DE off the mixscape classes — restored afterwards.
-    saved_ident = pd.Categorical(list(obj.idents))
-    obj.idents = list(obj.meta_data[mixscape_class].astype(str))
+    names_1 = ident_names(ident_1)
+    names_2 = None if ident_2 is None else ident_names(ident_2)
+    saved_ident = obj.idents
+    obj.idents = obj.meta_data[mixscape_class]
     try:
         markers = find_markers(
             obj,
-            ident_1=ident_1,
-            ident_2=ident_2,
+            ident_1=names_1,
+            ident_2=names_2,
             assay=assay,
             test_use=test_use,
             only_pos=False,
@@ -3158,11 +3167,12 @@ def mixscape_heatmap(
             f"|{fc_name}| > {logfc_threshold}; nothing to plot."
         )
 
-    idents = [ident_1] + ([ident_2] if ident_2 is not None else [])
-    klass = obj.meta_data[mixscape_class].astype(str)
-    if ident_2 is None:
-        keep = list(obj.meta_data.index[klass == ident_1])
-        keep += list(obj.meta_data.index[klass != ident_1])
+    idents = names_1 + (names_2 or [])
+    klass = pd.Series(ident_labels(obj.meta_data[mixscape_class]), index=obj.meta_data.index)
+    in_1 = klass.isin(names_1)
+    if names_2 is None:
+        keep = list(obj.meta_data.index[in_1])
+        keep += list(obj.meta_data.index[~in_1])
     else:
         keep = list(obj.meta_data.index[klass.isin(idents)])
     if not keep:
@@ -3172,7 +3182,7 @@ def mixscape_heatmap(
     rng = np.random.default_rng(seed)
 
     if max_cells_group is not None:
-        sub_klass = sub.meta_data[mixscape_class].astype(str)
+        sub_klass = _group_text(sub.meta_data[mixscape_class])
         picked: list[str] = []
         for lvl in sorted(set(sub_klass)):
             lvl_cells = list(sub.meta_data.index[sub_klass == lvl])

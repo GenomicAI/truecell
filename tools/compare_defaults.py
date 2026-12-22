@@ -258,9 +258,6 @@ EQUIVALENT: dict[tuple[str, str], str] = {
 #: (function, argument) -> why truecell's default differs from Seurat's.
 KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     # -- Kept on purpose.
-    ("truecell.sctransform", "seed"):
-        "R's random-number stream cannot be reproduced in Python, so no seed makes the "
-        "cell subsample match Seurat's; 42 is truecell's convention.",
     ("truecell.run_tsne", "seed"):
         "R's random-number stream cannot be reproduced in Python, so no seed makes the "
         "embedding match Seurat's; 42 is truecell's convention.",

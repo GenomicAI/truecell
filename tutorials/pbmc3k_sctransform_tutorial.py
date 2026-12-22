@@ -97,7 +97,7 @@ def load_object(data_dir=None):
 
 def run_sct_workflow(pbmc, dims=range(30), resolution=0.8, seed=0):
     """SCTransform workflow (mirrors the vignette: regress percent.mt, dims 1:30)."""
-    sctransform(pbmc, vars_to_regress=["percent.mt"], n_features=3000, seed=42)
+    sctransform(pbmc, vars_to_regress=["percent.mt"], n_features=3000)
     run_pca(pbmc, n_pcs=50, features=pbmc.assays["SCT"].variable_features)
     find_neighbors(pbmc, dims=dims, k_param=20)
     find_clusters(pbmc, resolution=resolution, algorithm=1, random_seed=seed)
@@ -281,6 +281,8 @@ def write_anchors(sct, n_sct, n_std):
         "clip_sct_hi": float(np.sqrt(n_cells / 30.0)),
         "n_poisson_genes": int(np.isinf(md["theta"].to_numpy()).sum()),
         "residual_variance_sum": float(md["residual_variance"].sum()),
+        "corrected_counts_sum": float(assay.layers["counts"].sum()),
+        "corrected_counts_nonzero": int(assay.layers["counts"].count_nonzero()),
         "n_clusters_sct": int(n_sct),
         "n_clusters_std": int(n_std),
     }
@@ -328,8 +330,8 @@ def report():
     print(f"  genes modelled: truecell {len(py)}  R {len(r)}  shared {len(shared)}\n")
 
     print(f"  {'quantity':<20}{'spearman':>10}{'pearson':>10}"
-          f"{'max|diff|':>12}{'note':>18}")
-    print(f"  {'-' * 70}")
+          f"{'max|diff|':>12}{'relative':>12}{'note':>18}")
+    print(f"  {'-' * 82}")
     for col in _MODEL_COLS:
         a, b = py[col].to_numpy(float), r[col].to_numpy(float)
         finite = np.isfinite(a) & np.isfinite(b)
@@ -337,6 +339,8 @@ def report():
         if not finite.all():
             note = f"{(~finite).sum()} non-finite"
         max_diff = np.abs(a[finite] - b[finite]).max() if finite.any() else np.nan
+        both = finite & (b != 0)
+        rel = np.abs(a[both] / b[both] - 1).max() if both.any() else np.nan
         # A correlation is undefined when either side is constant, which is not
         # a failure — `log_umi` is pinned at log(10) for every gene under v2, so
         # it is *supposed* to be constant. Say so instead of printing nan.
@@ -348,17 +352,11 @@ def report():
 
         if finite.sum() < 2 or _flat(a[finite]) or _flat(b[finite]):
             const = "constant" if finite.sum() >= 2 else "too few"
-            print(f"  {col:<20}{const:>10}{'':>10}{max_diff:>12.3e}{note:>18}")
+            print(f"  {col:<20}{const:>10}{'':>10}{max_diff:>12.3e}{rel:>12.3e}{note:>18}")
             continue
         sp_ = spearmanr(a[finite], b[finite]).statistic
         pe_ = pearsonr(a[finite], b[finite]).statistic
-        print(f"  {col:<20}{sp_:>10.4f}{pe_:>10.4f}{max_diff:>12.3e}{note:>18}")
-
-    print("\n  residual_mean is the one column that does not track by rank."
-          "\n  Pearson ~0.99 says the large values agree; the rank disagreement"
-          "\n  sits in genes whose residual mean is ~1e-3 or smaller, where it is"
-          "\n  numerical dust. Features are selected on residual_variance;"
-          "\n  residual_mean only centres a query mapped with SCTransform.")
+        print(f"  {col:<20}{sp_:>10.4f}{pe_:>10.4f}{max_diff:>12.3e}{rel:>12.3e}{note:>18}")
 
     # theta is Inf exactly for the genes v2 declares non-overdispersed, so the
     # *set* matters as much as the correlation over the rest.

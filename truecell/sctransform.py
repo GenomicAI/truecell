@@ -23,30 +23,32 @@ slope and regularizes every gene.
 
 Fidelity
 --------
-This is a pure-Python/NumPy reimplementation, verified against R's sctransform
-0.4.3 on PBMC 3k. It is not bit-identical — R samples its step-1 genes at random
-(so R does not reproduce itself across seeds either) — but the fitted model
-tracks R closely. Measured against Seurat 5.5.1 and 6.0.1 (the same numbers under
-both) over all 12,572 modelled genes:
+This is a pure-Python/NumPy implementation, verified against R's sctransform 0.4.3
+on PBMC 3k. There v2 fits the same model: the step-1 cells and genes are the ones
+R draws, and each stage starts and stops where R's does. Largest differences from
+Seurat 5.5.1 and 6.0.1 (the same under both) over all 12,572 modelled genes, with
+R's side read from a table of 15 digits:
 
-===================  ==========================================
-``detection_rate``   Spearman 1.0000, max abs diff 5.0e-16
-``gmean``            Spearman 1.0000, max abs diff 1.2e-12
-``(Intercept)``      Spearman 1.0000
-``log_umi``          constant at log(10) on both, to 1.6e-14
-``theta``            Spearman 1.0000; the 3,848 genes v2 calls
-                     non-overdispersed are *exactly* the same
-                     set on both sides (Jaccard 1.0000)
-``residual_variance`` Spearman 0.9986, Pearson 0.9996
-variable features    2,913 of 3,000 shared (97.1%); 98 of the
-                     top 100
-===================  ==========================================
+=====================  ==========================================
+``detection_rate``     5.0e-16 absolute
+``gmean``              4.6e-14 absolute
+``(Intercept)``        6.5e-14 relative
+``log_umi``            constant at log(10) on both, to 1.6e-14
+``theta``              4.5e-11 relative; the same 3,848 genes
+                       are infinite
+``residual_variance``  9.8e-12 relative
+``residual_mean``      7.8e-13 absolute
+variable features      all 3,000, in the same order
+``counts``, ``data``   every entry equal
+=====================  ==========================================
 
-``residual_mean`` is the one column that does not track by rank (Spearman 0.71,
-Pearson 0.99). The disagreement sits in genes whose residual mean is ~1e-3 or
-smaller. Features are selected on ``residual_variance``, as in Seurat; what reads
-``residual_mean`` is SCTransform reference mapping, which centres the query's
-residuals on it (``find_transfer_anchors(normalization_method="SCT")``).
+That is not so on every data set. The step-1 genes are weighted by a density that
+comes out of an FFT, and R's FFT rounds differently from NumPy's. Genes whose weights
+agree to the last bits then change places, and other genes are drawn. On the first
+2,500 cells of PBMC 8k, 95 of the 2,000 genes drawn differ from R's: theta is up to
+5.9 % off, and 2,999 of the 3,000 variable features are shared, in another order.
+Whether it happens depends on the counts, and on the computer too. v1 follows R less
+closely (PBMC 3k: median theta error 12 %, about 2,990 variable features shared).
 
 Those numbers are **reproduced by the tutorial**, not measured by hand:
 ``python tutorials/pbmc3k_sctransform_tutorial.py --report`` after running
@@ -58,15 +60,17 @@ from __future__ import annotations
 
 import os
 import warnings
+from fractions import Fraction
 from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-from scipy.optimize import brentq
-from scipy.special import digamma, polygamma
+from scipy.special import digamma, gammaln, polygamma
 
+from ._glm_nb import MAX_ROUNDS, SMALLEST_MEAN, THETA_TOLERANCE, TOLERANCE
 from ._layers import in_order
+from ._r_random import RRandom, density_at
 from .assay5 import (
     DROPPED_SCT_MODELS,
     Assay5,
@@ -77,11 +81,13 @@ from .assay5 import (
 )
 from .preprocessing import _latent_design, _regress_out
 
-_SQRT2PI = np.sqrt(2.0 * np.pi)
-# R's bandwidths.c cuts the kernel off at sqrt(DELMAX) standard deviations.
-_DELMAX = 1000.0
 # R scales ksmooth's normal kernel so its quartiles sit at +/-0.25*bandwidth.
 _KSMOOTH_SD = 0.3706506
+# Genes fitted together in step 1. Small enough for the arrays to stay in cache.
+_FIT_AT_ONCE = 64
+_MAX_HALVINGS = 60
+# Genes whose counts are corrected together: this many dense rows are held in memory.
+_CORRECT_AT_ONCE = 500
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +122,8 @@ def _row_gmean(counts_csr: sp.csr_matrix, eps: float = 1.0) -> np.ndarray:
     indptr, data = counts_csr.indptr, counts_csr.data
     for i in range(G):
         row = data[indptr[i]:indptr[i + 1]]
-        total = np.log(row + eps).sum() + (N - row.shape[0]) * log_eps
+        total = (np.add.accumulate(np.log(row + eps))[-1] if row.size else 0.0)
+        total += (N - row.shape[0]) * log_eps
         out[i] = np.exp(total / N) - eps
     return out
 
@@ -143,86 +150,153 @@ def _cells_detected(counts_csr: sp.csr_matrix, *, strict_zero: bool) -> np.ndarr
     return np.bincount(per_entry[hit], minlength=counts_csr.shape[0])
 
 
-def _row_var(counts_csr: sp.csr_matrix) -> np.ndarray:
-    """Per-gene sample variance (ddof=1) of a sparse matrix, without densifying."""
-    N = counts_csr.shape[1]
-    mean = np.asarray(counts_csr.mean(axis=1)).ravel()
-    sq = np.asarray(counts_csr.multiply(counts_csr).sum(axis=1)).ravel()
-    return (sq - N * mean ** 2) / (N - 1)
+def _row_mean_var(counts_csr: sp.csr_matrix) -> tuple[np.ndarray, np.ndarray]:
+    """Per-gene mean and sample variance of a sparse matrix, rounded as R rounds them.
+
+    v2 models a gene as Poisson unless its variance is above its mean. The two can be
+    equal, and then the last bit decides, so the order of the sums matters. It was read
+    off the variances that ``sctransform::vst`` returns: the squared deviations of the
+    nonzero counts are added cell by cell, and those of the zeros together, at the end.
+    An ARM processor rounds once in that last step, which is done here for the genes
+    where it can matter; R on an x86 processor may round twice.
+    """
+    G, N = counts_csr.shape
+    counts_csr = _canonical(counts_csr)
+    held = np.diff(counts_csr.indptr)
+    gene = np.repeat(np.arange(G), held)
+    mean = np.bincount(gene, weights=counts_csr.data, minlength=G) / N
+    squares = np.bincount(gene, weights=(counts_csr.data - mean[gene]) ** 2, minlength=G)
+    of_zero, zeros = mean * mean, N - held
+    total = squares + of_zero * zeros
+    for i in np.flatnonzero(np.abs(total / (N - 1) - mean) <= 1e-9 * mean):
+        total[i] = float(Fraction(squares[i]) + Fraction(of_zero[i]) * int(zeros[i]))
+    return mean, total / (N - 1)
 
 
 # ---------------------------------------------------------------------------
-# Bandwidth selection — port of R's bw.SJ / bw.nrd
+# Bandwidth selection
 # ---------------------------------------------------------------------------
 
-def _bw_pair_cnts(x: np.ndarray, nb: int = 1000):
-    """Bin pairwise differences, as R's ``band_den_bin``."""
-    n = x.shape[0]
-    rang = (x.max() - x.min()) * 1.01
-    dd = rang / nb
-    idx = (x / dd).astype(np.int64)  # C truncates toward zero
-    cnt = np.zeros(nb, dtype=np.int64)
-    for i in range(1, n):
-        diff = np.abs(idx[i] - idx[:i])
-        np.add.at(cnt, diff[diff < nb], 1)
-    return dd, cnt
+def _binned_distances(x: np.ndarray, width: float, bins: int) -> np.ndarray:
+    """How many pairs of ``x`` lie ``0, 1, 2, ...`` bins of ``width`` apart.
+
+    Up to ``bins / 2`` points the pairs are counted one by one. Above that the points
+    are binned first, and the products of the bins' counts give the same thing.
+    """
+    place = np.trunc(x / width).astype(np.intp)
+    if x.size <= bins / 2:
+        first, second = np.triu_indices(x.size, 1)
+        between = np.abs(place[first] - place[second])
+        return np.bincount(between, minlength=bins)[:bins].astype(float)
+    held = np.bincount(place - place.min(), minlength=bins)[:bins].astype(float)
+    pairs = np.correlate(held, held, "full")[bins - 1:]
+    pairs[0] = np.sum(held * (held - 1) / 2)
+    return pairs
 
 
-def _bw_phi(n: int, d: float, cnt: np.ndarray, h: float, order: int) -> float:
-    """R's ``band_phi4_bin`` / ``band_phi6_bin`` (Scott 1992, eq. 6.67/6.69)."""
-    delta = (np.arange(cnt.shape[0]) * d / h) ** 2
-    keep = delta < _DELMAX
-    delta = delta[keep]
-    if order == 4:
-        term = np.exp(-delta / 2) * (delta * delta - 6 * delta + 3)
-        total = 2 * np.sum(term * cnt[keep]) + n * 3
-        return total / (n * (n - 1) * h ** 5 * _SQRT2PI)
-    term = np.exp(-delta / 2) * (delta ** 3 - 15 * delta ** 2 + 45 * delta - 15)
-    total = 2 * np.sum(term * cnt[keep]) - 15 * n
-    return total / (n * (n - 1) * h ** 7 * _SQRT2PI)
+def _brent_root(f, left: float, right: float, tolerance: float) -> float:
+    """A root of ``f`` between ``left`` and ``right``, where R's ``uniroot`` stops.
+
+    Brent's method (1973, *Algorithms for Minimization Without Derivatives*, chapter 4):
+    ``best`` and ``other`` bracket the root, and each step interpolates where that is
+    safe and bisects where it is not. One rule was read off the points at which
+    ``uniroot`` evaluates its function: an interpolated step is taken only if it is under
+    half of the last step, where the book compares it with the step before that.
+    ``scipy.optimize.brentq`` follows the book and stops up to 1 % away.
+    """
+    before, best = left, right
+    f_before, f_best = f(before), f(best)
+    other, f_other = before, f_before
+    while True:
+        last_step = best - before
+        if abs(f_other) < abs(f_best):            # the other end is the better one
+            before, best, other = best, other, best
+            f_before, f_best, f_other = f_best, f_other, f_best
+        smallest = 2 * np.finfo(float).eps * abs(best) + tolerance / 2
+        half = (other - best) / 2
+        if abs(half) <= smallest or f_best == 0:
+            return float(best)
+        step = half
+        if abs(last_step) >= smallest and abs(f_before) > abs(f_best):
+            ratio = f_best / f_before
+            if before == other:                   # two points: the secant
+                top, bottom = 2 * half * ratio, 1 - ratio
+            else:                                 # three: inverse quadratic interpolation
+                q, r = f_before / f_other, f_best / f_other
+                top = ratio * (2 * half * q * (q - r) - (best - before) * (r - 1))
+                bottom = (q - 1) * (r - 1) * (ratio - 1)
+            if top > 0:
+                bottom = -bottom
+            top = abs(top)
+            if 2 * top < min(3 * half * bottom - abs(smallest * bottom),
+                             abs(last_step * bottom)):
+                step = top / bottom
+        before, f_before = best, f_best
+        best += step if abs(step) > smallest else np.copysign(smallest, half)
+        f_best = f(best)
+        if (f_best > 0) == (f_other > 0):         # both on one side: the root is behind
+            other, f_other = before, f_before
 
 
-def _bw_sj(x: np.ndarray, nb: int = 1000) -> float:
-    """Sheather-Jones "solve-the-equation" bandwidth — port of R's ``bw.SJ``.
+def _bw_sj(x: np.ndarray, bins: int = 1000) -> float:
+    """The Sheather-Jones bandwidth, as R's ``bw.SJ(x, method = "ste")`` returns it.
 
-    NumPy/SciPy have no equivalent, and the smoother's bandwidth sets how hard
-    the per-gene parameters are pulled toward the trend, so approximating it
-    would quietly change every residual. Verified against R to <1e-6 relative.
+    Sheather & Jones (1991, JRSS B 53:683-690) take the bandwidth that minimises the
+    asymptotic mean integrated squared error, ``(R(K) / (n S(alpha(h))))^(1/5)``, where
+    ``S(g)`` estimates the integral of the squared second derivative with a pilot
+    bandwidth ``g`` that itself depends on ``h``, and solve for ``h`` ("solve the
+    equation"). The first bandwidths for ``S`` and for ``T``, the same integral for the
+    third derivative, come from the scale of the data.
+    R stops the root search early, at a tenth of the lower end of its bracket, and that
+    stopping point is the bandwidth: the exact root is up to 0.3 % away.
     """
     x = np.asarray(x, dtype=float)
-    n = x.shape[0]
-    d, cnt = _bw_pair_cnts(x, nb)
+    n = x.size
+    width = 1.01 * (x.max() - x.min()) / bins
+    pairs = _binned_distances(x, width, bins)
+    apart = np.arange(bins) * width
+
+    def curvature(g: float, polynomial, at_zero: float, power: int) -> float:
+        """Mean over pairs of a derivative of the normal density, scaled by ``g``.
+
+        ``at_zero`` is the polynomial at 0: each point's pair with itself.
+        """
+        square = (apart / g) ** 2
+        near = square < 1000                      # beyond this exp() adds nothing
+        square = square[near]
+        total = np.add.accumulate(np.exp(-square / 2) * polynomial(square) * pairs[near])[-1]
+        return (2 * total + n * at_zero) / (n * (n - 1) * g ** power * np.sqrt(2 * np.pi))
+
+    def fourth(g: float) -> float:
+        return curvature(g, lambda u: u * u - 6 * u + 3, 3, 5)
+
+    def sixth(g: float) -> float:
+        return curvature(g, lambda u: u ** 3 - 15 * u * u + 45 * u - 15, -15, 7)
 
     q75, q25 = np.percentile(x, [75, 25])
     scale = min(np.std(x, ddof=1), (q75 - q25) / 1.349)
-    a = 1.24 * scale * n ** (-1 / 7)
-    b = 1.23 * scale * n ** (-1 / 9)
-    c1 = 1.0 / (2 * np.sqrt(np.pi) * n)
+    s_pilot = fourth(1.24 * scale * n ** (-1 / 7))
+    t_pilot = -sixth(1.23 * scale * n ** (-1 / 9))
+    if not (np.isfinite(t_pilot) and t_pilot > 0):
+        raise ValueError("the sample is too sparse to find a Sheather-Jones bandwidth")
+    alpha = 1.357 * (s_pilot / t_pilot) ** (1 / 7)
+    roughness = 1 / (2 * np.sqrt(np.pi) * n)      # R(K) / n for the normal kernel
 
-    td = -_bw_phi(n, d, cnt, b, order=6)
-    if not np.isfinite(td) or td <= 0:
-        raise ValueError("sample is too sparse to find TD")
+    def excess(h: float) -> float:
+        return (roughness / fourth(alpha * h ** (5 / 7))) ** (1 / 5) - h
 
-    alph2 = 1.357 * (_bw_phi(n, d, cnt, a, order=4) / td) ** (1 / 7)
-
-    def f(h):
-        return (c1 / _bw_phi(n, d, cnt, alph2 * h ** (5 / 7), order=4)) ** (1 / 5) - h
-
-    hmax = 1.144 * scale * n ** (-1 / 5)
-    lower, upper = 0.1 * hmax, hmax
-    for _ in range(100):
-        if f(lower) * f(upper) <= 0:
+    upper = 1.144 * scale * n ** (-1 / 5)
+    lower = 0.1 * upper
+    for attempt in range(1, 100):
+        if excess(lower) * excess(upper) <= 0:
             break
-        if f(lower) > 0:
+        if attempt % 2:
             upper *= 1.2
         else:
             lower /= 1.2
     else:
-        raise ValueError("no solution in the specified range of bandwidths")
-    # R stops uniroot at tol=0.1*lower, so its answer is only defined to a few
-    # tenths of a percent and depends on the path the bracket took. We solve
-    # tightly instead: a reproducible root, well inside R's own tolerance.
-    return float(brentq(f, lower, upper, xtol=1e-12, rtol=1e-12))
+        raise ValueError("no Sheather-Jones bandwidth in the range searched")
+    return _brent_root(excess, lower, upper, 0.1 * lower)
 
 
 def _bw_nrd(x: np.ndarray) -> float:
@@ -244,21 +318,24 @@ def _bw_nrd(x: np.ndarray) -> float:
 
 def _ksmooth_normal(x: np.ndarray, y: np.ndarray, x_points: np.ndarray,
                     bandwidth: float) -> np.ndarray:
-    """Nadaraya-Watson smoother with a normal kernel — R's ``ksmooth``."""
-    bw = _KSMOOTH_SD * bandwidth
-    cutoff = 4.0 * bw
-    order = np.argsort(x)
+    """Nadaraya-Watson smoother with a normal kernel, as R's ``ksmooth``.
+
+    ``y`` may hold several columns, smoothed with the same weights. A point with no data
+    within four standard deviations is NaN. The sums run in the order of ``x``.
+    """
+    sd = _KSMOOTH_SD * bandwidth
+    order = np.argsort(x, kind="stable")
     xs, ys = np.asarray(x, float)[order], np.asarray(y, float)[order]
-    out = np.empty(len(x_points))
-    for i, x0 in enumerate(np.asarray(x_points, float)):
-        lo = np.searchsorted(xs, x0 - cutoff, "left")
-        hi = np.searchsorted(xs, x0 + cutoff, "right")
-        if hi <= lo:
-            out[i] = np.nan
-            continue
-        w = np.exp(-0.5 * ((xs[lo:hi] - x0) / bw) ** 2)
-        sw = w.sum()
-        out[i] = np.dot(w, ys[lo:hi]) / sw if sw > 0 else np.nan
+    x_points = np.asarray(x_points, float)
+    first = np.searchsorted(xs, x_points - 4 * sd, "left")
+    past = np.searchsorted(xs, x_points + 4 * sd, "right")
+    out = np.full((x_points.size,) + ys.shape[1:], np.nan)
+    for i in np.flatnonzero(past > first):
+        near = slice(first[i], past[i])
+        weight = np.exp(-0.5 * ((xs[near] - x_points[i]) / sd) ** 2)
+        total = np.add.accumulate(weight)[-1]
+        if total > 0:
+            out[i] = np.add.accumulate((ys[near].T * weight).T, axis=0)[-1] / total
     return out
 
 
@@ -269,7 +346,7 @@ def _robust_scale(x: np.ndarray) -> np.ndarray:
 
 
 def _robust_scale_binned(y: np.ndarray, x: np.ndarray, breaks: np.ndarray) -> np.ndarray:
-    bins = np.digitize(x, breaks)
+    bins = np.digitize(x, breaks, right=True)     # (a, b], as R's cut
     score = np.zeros(x.shape[0])
     for b in np.unique(bins):
         m = bins == b
@@ -373,52 +450,191 @@ def _fit_poisson(counts_sub: np.ndarray, log10_umi: np.ndarray, gene_chunk: int,
     return b0, b1, np.maximum(theta, 1e-10)
 
 
-def _fit_nb_offset(counts_sub: np.ndarray, log10_umi: np.ndarray, gene_chunk: int,
-                   n_outer: int = 10, n_inner: int = 25, tol: float = 1e-8):
-    """v2 step 1: NB GLM with the depth slope fixed — ``glm.nb(y ~ 1 + offset(log_umi))``.
+def _fit_nb_offset(counts_sub: np.ndarray, log10_umi: np.ndarray, gene_chunk: int):
+    """v2 step 1: ``glm.nb(y ~ 1 + offset(log(umi)))`` for every row of ``counts_sub``.
 
-    Only the intercept and theta are free; the slope is pinned at ``log(10)`` on
-    the log10-UMI scale, i.e. mu is proportional to sequencing depth. Alternates
-    IRLS for the intercept with ``theta.ml``, as R's ``glm.nb`` does.
+    The model of :mod:`truecell._glm_nb` with an intercept only and each cell's depth as
+    an offset, so ``mu = exp(b0) * umi``. The starting values, limits and stopping rules
+    are the same ones, applied to each gene on its own; the genes only share the
+    arithmetic. Returns the intercepts and thetas. A gene whose fit fails gets its
+    Poisson intercept and an infinite theta.
     """
-    G = counts_sub.shape[0]
-    offset = np.log(10.0) * log10_umi  # log(umi)
-    b0 = np.zeros(G)
-    theta = np.full(G, np.inf)
+    genes = counts_sub.shape[0]
+    offset = np.log(10.0) * log10_umi             # log(umi)
+    intercept, theta = np.empty(genes), np.empty(genes)
+    step = min(gene_chunk, _FIT_AT_ONCE)
+    with np.errstate(all="ignore"):
+        for start in range(0, genes, step):
+            part = slice(start, start + step)
+            intercept[part], theta[part] = _fit_nb_block(
+                np.ascontiguousarray(counts_sub[part].T), offset[:, None])
+    return intercept, theta
 
-    for start in range(0, G, gene_chunk):
-        end = min(start + gene_chunk, G)
-        Y = counts_sub[start:end]
 
-        # Poisson start: closed form for an intercept-only log-link model.
-        bb = np.log(np.maximum(Y.sum(axis=1), 1e-9)) - np.log(np.exp(offset).sum())
-        mu = np.exp(np.clip(bb[:, None] + offset[None, :], -30, 30))
-        th = _theta_ml(Y, mu)
+def _total(terms: np.ndarray) -> np.ndarray:
+    """Column sums, each added from first to last cell as R adds.
 
-        for _ in range(n_outer):
-            for _ in range(n_inner):
-                eta = np.clip(bb[:, None] + offset[None, :], -30, 30)
-                mu = np.exp(eta)
-                w = mu / (1.0 + mu / np.maximum(th, 1e-10)[:, None])
-                z = eta + (Y - mu) / mu
-                nb = np.sum(w * (z - offset[None, :]), axis=1) / np.sum(w, axis=1)
-                done = np.max(np.abs(nb - bb)) < tol
-                bb = nb
-                if done:
-                    break
-            mu = np.exp(np.clip(bb[:, None] + offset[None, :], -30, 30))
-            th_new = _theta_ml(Y, mu)
-            if np.max(np.abs(th_new - th)) < tol * np.maximum(1.0, np.max(th)):
-                th = th_new
+    ``reduce`` does that when it walks across the columns. It adds in pairs, with other
+    rounding, when a column lies together in memory: one column, or Fortran order.
+    """
+    if terms.shape[1] == 1:
+        return np.add.accumulate(terms, axis=0)[-1]
+    return np.add.reduce(np.ascontiguousarray(terms), axis=0)
+
+
+def _columns(values: np.ndarray, which: np.ndarray) -> np.ndarray:
+    """``values[:, which]`` for a mask, in C order."""
+    return np.compress(which, values, axis=1)
+
+
+class _Block:
+    """Counts of a few genes, cells by genes, and what the likelihood needs of them."""
+
+    def __init__(self, y: np.ndarray) -> None:
+        self.y = y
+        self.cell, self.gene = np.nonzero(y)
+        self.y_nonzero = y[self.cell, self.gene]
+        self.values, self.which = np.unique(self.y_nonzero, return_inverse=True)
+
+    def take(self, genes: np.ndarray) -> _Block:
+        return self if genes.all() else _Block(_columns(self.y, genes))
+
+    def beyond_zero(self, function, theta: np.ndarray) -> np.ndarray:
+        """``function(y + theta) - function(theta)``, evaluated once per distinct count."""
+        out = np.zeros_like(self.y)
+        table = function(self.values[:, None] + theta) - function(theta)
+        out[self.cell, self.gene] = table[self.which, self.gene]
+        return out
+
+    def deviance(self, mu: np.ndarray, theta: np.ndarray | None) -> np.ndarray:
+        y = self.y
+        terms = np.zeros_like(y)                  # y log(y / mu), which is 0 at y = 0
+        terms[self.cell, self.gene] = self.y_nonzero * np.log(
+            self.y_nonzero / mu[self.cell, self.gene])
+        if theta is None:
+            return 2 * _total(terms - (y - mu))
+        return 2 * _total(terms - (y + theta) * np.log((y + theta) / (mu + theta)))
+
+    def loglik(self, mu: np.ndarray, theta: np.ndarray, log_factorial: np.ndarray) -> np.ndarray:
+        y = self.y
+        return _total(self.beyond_zero(gammaln, theta) - log_factorial + theta * np.log(theta)
+                      + y * np.log(mu) - (theta + y) * np.log(theta + mu))
+
+
+def _intercepts(block: _Block, offset: np.ndarray, theta: np.ndarray | None, mu: np.ndarray):
+    """Refit each gene's intercept with its theta fixed (Poisson if None), from means ``mu``.
+
+    Returns the intercepts, the means, and which genes have a usable fit. This is
+    :func:`truecell._glm_nb.glm_fit` where the weighted regression is a weighted mean.
+    """
+    genes = mu.shape[1]
+    intercept, good = np.full(genes, np.nan), np.ones(genes, dtype=bool)
+    final = mu.copy()
+    running = np.arange(genes)
+    eta = np.log(mu)
+    deviance = block.deviance(mu, theta)
+    previous = None
+    for _ in range(MAX_ROUNDS):
+        y = block.y
+        weight = mu if theta is None else mu * mu / (mu + mu * mu / theta)
+        b = _total(weight * (eta + (y - mu) / mu - offset)) / _total(weight)
+        last = deviance
+        eta = b + offset
+        mu = np.maximum(np.exp(eta), SMALLEST_MEAN)
+        deviance = block.deviance(mu, theta)
+        for _ in range(_MAX_HALVINGS if previous is not None else 0):
+            if (np.isfinite(deviance) | ~np.isfinite(b)).all():
                 break
-            th = th_new
+            b = np.where(np.isfinite(deviance), b, (b + previous) / 2)
+            eta = b + offset
+            mu = np.maximum(np.exp(eta), SMALLEST_MEAN)
+            deviance = block.deviance(mu, theta)
+        failed = ~(np.isfinite(b) & np.isfinite(deviance))
+        done = failed | (np.abs(deviance - last) / (np.abs(deviance) + 0.1) < TOLERANCE)
+        intercept[running], final[:, running] = b, mu
+        good[running[failed]] = False
+        if done.all():
+            break
+        if done.any():
+            on = ~done
+            block, running = block.take(on), running[on]
+            b, eta, mu, deviance = b[on], _columns(eta, on), _columns(mu, on), deviance[on]
+            theta = None if theta is None else theta[on]
+        previous = b
+    return intercept, final, good
 
-        # R caps theta at mean(y)/1e-4 rather than letting it run to infinity.
-        th = np.minimum(th, Y.mean(axis=1) / 1e-4)
-        b0[start:end] = bb
-        theta[start:end] = th
 
-    return b0, np.maximum(theta, 1e-10)
+def _thetas(block: _Block, mu: np.ndarray) -> np.ndarray:
+    """Theta of each gene for fixed means; not finite or not positive where it fails.
+
+    :func:`truecell._glm_nb.theta_ml`, many genes at a time.
+    """
+    theta = block.y.shape[0] / _total((block.y / mu - 1) ** 2)
+    running = np.arange(theta.size)
+    for _ in range(MAX_ROUNDS - 1):
+        t = np.abs(theta[running])
+        theta[running] = t
+        usable = np.isfinite(t) & (t > 0)
+        if not usable.any():
+            break
+        block, mu, running, t = (block.take(usable), _columns(mu, usable),
+                                 running[usable], t[usable])
+        spread = mu + t
+        ratio = (block.y + t) / spread
+        score = _total(block.beyond_zero(digamma, t) + np.log(t) + 1 - np.log(spread) - ratio)
+        information = _total(-block.beyond_zero(_trigamma, t) - 1 / t
+                             + (2 - ratio) / spread)
+        change = score / information
+        theta[running] = t + change
+        on = ~(np.abs(change) < THETA_TOLERANCE)
+        if not on.any():
+            break
+        block, mu, running = block.take(on), _columns(mu, on), running[on]
+    return theta
+
+
+def _trigamma(x: np.ndarray) -> np.ndarray:
+    return polygamma(1, x)
+
+
+def _fit_nb_block(y: np.ndarray, offset: np.ndarray):
+    """:func:`truecell._glm_nb.fit` for the columns of ``y``, with an offset."""
+    block = _Block(y)
+    log_factorial = gammaln(y + 1)
+    poisson, mu, good = _intercepts(block, offset, None, y + 0.1)
+    intercept, theta = poisson.copy(), _thetas(block, mu)
+    good &= np.isfinite(theta) & (theta > 0)
+    scale = np.sqrt(2 * max(1, y.shape[0] - 1))
+
+    running = np.flatnonzero(good)
+    block, mu, log_factorial = (block.take(good), _columns(mu, good),
+                                _columns(log_factorial, good))
+    t = theta[good]
+    loglik = block.loglik(mu, t, log_factorial)
+    for _ in range(MAX_ROUNDS):
+        if not running.size:
+            break
+        b, refitted, fine = _intercepts(block, offset, t, mu)
+        new = _thetas(block, mu)
+        fine &= np.isfinite(new) & (new > 0)
+        new_loglik = block.loglik(refitted, new, log_factorial)
+        intercept[running], theta[running] = b, new
+        good[running[~fine]] = False
+        on = fine & ~(np.abs(loglik - new_loglik) / scale + np.abs(t - new) < TOLERANCE)
+        block, running = block.take(on), running[on]
+        mu, log_factorial, t, loglik = (_columns(refitted, on), _columns(log_factorial, on),
+                                        new[on], new_loglik[on])
+    return np.where(good, intercept, poisson), np.where(good, theta, np.inf)
+
+
+def _theta_inf_by_moments(theta: np.ndarray, amean: np.ndarray, var: np.ndarray) -> np.ndarray:
+    """v2: theta is infinite where the moment estimate is under 1e-3 of the fitted one.
+
+    When exactly one gene qualifies, sctransform changes none, and neither does this.
+    """
+    with np.errstate(all="ignore"):
+        qualifies = amean ** 2 / (var - amean) / theta < 1e-3
+    return theta if qualifies.sum() == 1 else np.where(qualifies, np.inf, theta)
 
 
 # ---------------------------------------------------------------------------
@@ -444,26 +660,38 @@ def _theta_from_dispersion_par(log10_gmean: np.ndarray, disp: np.ndarray) -> np.
 
 
 def _reg_model_pars(model_pars: np.ndarray, log10_gmean_step1: np.ndarray,
-                    log10_gmean: np.ndarray, bw_adjust: float, verbose: bool):
+                    log10_gmean: np.ndarray, bw_adjust: float, verbose: bool,
+                    ignore: np.ndarray, leave_out: np.ndarray, needed: np.ndarray):
     """Smooth per-gene parameters against log10 geometric mean.
 
     ``model_pars`` is (step1 genes x params) with the dispersion parameter in
-    column 0. Returns the smoothed parameters for every gene.
+    column 0. Genes flagged in ``ignore`` count as outliers, and those in ``leave_out``
+    are dropped after the outliers. Returns the smoothed parameters for every gene.
+
+    A gene can be too far from all the genes left for the smoother to reach it. Seurat
+    gives it no model, and its SCT assay then has no counts or variable features at all.
+    Here its parameters are interpolated between its neighbours', with a warning if it
+    is flagged in ``needed`` (v2 replaces those of the genes it models as Poisson).
     """
-    outliers = np.zeros(model_pars.shape[0], dtype=bool)
+    outliers = ignore.copy()
     for j in range(model_pars.shape[1]):
         outliers |= _is_outlier(model_pars[:, j], log10_gmean_step1)
-    if outliers.any():
-        if verbose:
-            print(f"  {outliers.sum()} outliers ignored during regularization")
-        model_pars = model_pars[~outliers]
-        log10_gmean_step1 = log10_gmean_step1[~outliers]
-
-    bw = _bw_sj(log10_gmean_step1) * bw_adjust
-    x_points = np.clip(log10_gmean, log10_gmean_step1.min(), log10_gmean_step1.max())
-    fit = np.empty((log10_gmean.shape[0], model_pars.shape[1]))
-    for j in range(model_pars.shape[1]):
-        fit[:, j] = _ksmooth_normal(log10_gmean_step1, model_pars[:, j], x_points, bw)
+    if verbose and outliers.any():
+        print(f"  {outliers.sum()} outliers ignored during regularization")
+    used = ~outliers & ~leave_out
+    model_pars, x = model_pars[used], log10_gmean_step1[used]
+    at = np.clip(log10_gmean, x.min(), x.max())
+    fit = _ksmooth_normal(x, model_pars, at, _bw_sj(x) * bw_adjust)
+    lost = np.isnan(fit).any(axis=1)
+    if (lost & needed).any():
+        warnings.warn(
+            f"{(lost & needed).sum()} gene(s) are expressed at levels far from every gene "
+            "the SCTransform model could be estimated on, so their model is interpolated. "
+            "Seurat gives no result for such counts.", UserWarning, stacklevel=3)
+    if lost.any():
+        order = np.argsort(at[~lost], kind="stable")
+        for j in range(fit.shape[1]):
+            fit[lost, j] = np.interp(at[lost], at[~lost][order], fit[~lost, j][order])
     return fit
 
 
@@ -479,53 +707,45 @@ def _pearson_residuals(y: np.ndarray, b0: np.ndarray, b1: np.ndarray, theta: np.
     return (y - mu) / np.sqrt(var)
 
 
-def _correct_counts(
-    counts_csr: sp.csr_matrix,
-    b0: np.ndarray,
-    b1: np.ndarray,
-    theta: np.ndarray,
-    log10_umi: np.ndarray,
-    target_log10_umi: float,
-    gene_chunk: int = 500,
-) -> sp.csc_matrix:
-    """sctransform's ``correct_counts``: re-express counts at a common depth.
+def _counts_at_depth(counts: sp.csr_matrix, model: dict[str, np.ndarray],
+                     cell_log10_umi: np.ndarray, log10_umi: float,
+                     min_variance: float = 0.0) -> sp.csc_matrix:
+    """The counts the model expects had every cell been sequenced to one depth.
 
-    Transcribed from ``sctransform::correct_counts``. Each cell's Pearson
-    residual is taken at *its own* sequencing depth, then read back out as a
-    count at ``target_log10_umi``::
+    Hafemeister & Satija (2019, Genome Biology 20:296, Methods) reverse the regression:
+    a count's Pearson residual at its own cell's depth is kept, and the count with that
+    residual at the common depth ``10^log10_umi`` is the corrected one. For a gene with
+    mean ``mu(d) = exp(intercept + slope d)`` at log10 depth ``d`` and variance
+    ``v(d) = mu + mu^2 / theta``::
 
-        mu       = exp(b0 + b1 * log10_umi)        # per cell, own depth
-        resid    = (y - mu) / sqrt(mu + mu^2/theta)
-        mu_t     = exp(b0 + b1 * target_log10_umi) # common depth
-        y_corr   = round(mu_t + resid * sqrt(mu_t + mu_t^2/theta)), floored at 0
+        residual  = (count - mu(cell)) / sqrt(v(cell))
+        corrected = mu(common) + residual * sqrt(v(common))
 
-    The residual here is **unclipped and has no variance floor** — those belong
-    to `scale.data`, not to the corrected counts, and R keeps them apart the
-    same way.
+    rounded, and 0 where it is negative. The residual is not clipped.
 
-    Shared by `sctransform` (which passes the object's own median depth) and
-    `prep_sct_find_markers` (which passes the minimum median across models) so
-    the two cannot drift into being two implementations of one formula — the
-    failure T-lazy found between the sparse and lazy paths, where they agreed
-    to 1e-14 until a tie-break turned that into 147 reordered features.
+    ``min_variance`` is v2's lower limit on the variance of a residual. It limits
+    ``v(cell)`` only, so a gene with a small mean, whose residuals it shrinks, comes back
+    smaller too (#363). :func:`sctransform` passes the limit its residuals had, and
+    :func:`prep_sct_find_markers` passes none, as Seurat does.
+
+    ``model`` holds ``intercept``, ``slope`` and ``theta``, one value for each row of
+    ``counts``.
     """
-    G = counts_csr.shape[0]
-    blocks = []
-    for start in range(0, G, gene_chunk):
-        end = min(start + gene_chunk, G)
-        y = counts_csr[start:end].toarray().astype(float)
-        th = theta[start:end, None]
-        # The exponent clip is on the per-cell mean only, matching the fit path
-        # below; the target-depth mean is a single column and cannot overflow
-        # the way a per-cell one can.
-        mu = np.exp(np.clip(b0[start:end, None] + b1[start:end, None] * log10_umi[None, :],
-                            -30, 30))
-        resid = (y - mu) / np.sqrt(mu + mu * mu / th)
-        mu_t = np.exp(b0[start:end, None] + b1[start:end, None] * target_log10_umi)
-        var_t = mu_t + mu_t * mu_t / th
-        blocks.append(sp.csr_matrix(
-            np.clip(np.round(mu_t + resid * np.sqrt(var_t)), 0.0, None)))
-    return sp.vstack(blocks, format="csc")
+    def moments(genes: slice, depth):
+        """Mean and variance of ``genes`` (rows) at each of ``depth`` (columns)."""
+        mean = np.exp(model["intercept"][genes, None]
+                      + np.multiply.outer(model["slope"][genes], depth))
+        return mean, mean + mean ** 2 / model["theta"][genes, None]
+
+    common = np.array([log10_umi])
+    parts = []
+    for start in range(0, counts.shape[0], _CORRECT_AT_ONCE):
+        genes = slice(start, start + _CORRECT_AT_ONCE)
+        mean, variance = moments(genes, cell_log10_umi)
+        residual = (counts[genes].toarray() - mean) / np.sqrt(np.maximum(variance, min_variance))
+        mean, variance = moments(genes, common)
+        parts.append(sp.csr_matrix(np.maximum(np.rint(mean + residual * np.sqrt(variance)), 0.0)))
+    return sp.vstack(parts, format="csc")
 
 
 def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
@@ -601,7 +821,7 @@ def sctransform(
     vars_to_regress: Optional[list[str]] = None,
     clip_range: Optional[tuple] = None,
     gene_chunk: int = 500,
-    seed: int = 42,
+    seed: int = 1448145,
     set_default: bool = True,
     vst_flavor: str = "v2",
     bw_adjust: float = 3.0,
@@ -651,12 +871,21 @@ def sctransform(
                   ``vars_to_regress`` the regression centres them either way,
                   as in Seurat.
     vst_flavor  : "v2" (default, as Seurat 5) or "v1". See the module docstring.
+    seed        : seeds the draw of the step-1 cells and genes, made as R's ``sample()``
+                  makes it after ``set.seed(seed)``; Seurat's ``seed.use``. The cells
+                  are R's, the genes not always (see Fidelity in the module docstring).
     bw_adjust   : multiplier on the Sheather-Jones smoothing bandwidth (R's 3).
     set_default : make the new assay the active assay.
 
     Returns
     -------
     ``seurat``, with the new assay added.
+
+    Warns
+    -----
+    When genes are expressed at levels far from every gene the model could be
+    estimated on, as a small panel can have. Their model is interpolated, which
+    is rough. Seurat gives missing counts for every gene there.
     """
     if vst_flavor not in ("v1", "v2"):
         raise ValueError(f"vst_flavor must be 'v1' or 'v2', got {vst_flavor!r}")
@@ -691,6 +920,11 @@ def sctransform(
                              function="sctransform")
               if vars_to_regress else None)
 
+    # A cell's depth counts every gene, those dropped next included.
+    total_umi = np.asarray(counts.sum(axis=0)).ravel().astype(float)
+    total_umi[total_umi == 0] = 1.0
+    log10_umi = np.log10(total_umi)
+
     # Drop genes detected in too few cells. Detected means a value of at least
     # 0.01, as sctransform's `rowSums(umi >= 0.01)`: a stored zero is not a
     # detection.
@@ -704,16 +938,13 @@ def sctransform(
         print(f"  SCTransform ({vst_flavor}): {G}/{G_all} genes kept "
               f"(>= {min_cells} cells), {N} cells")
 
-    total_umi = np.asarray(counts.sum(axis=0)).ravel().astype(float)
-    total_umi[total_umi == 0] = 1.0
-    log10_umi = np.log10(total_umi)
     log10_gmean = np.log10(_row_gmean(counts_csr, eps=1.0))
 
-    rng = np.random.default_rng(seed)
+    rng = RRandom(seed)
 
     # ---- step 1: which cells and genes estimate the model ----
     if N > n_cells:
-        cells_step1 = np.sort(rng.choice(N, n_cells, replace=False))
+        cells_step1 = rng.sample(N, n_cells)
         # sctransform's `rowSums(umi[, cells_step1] > 0)`.
         det = _cells_detected(counts_csr[:, cells_step1].tocsr(), strict_zero=True)
         genes_step1 = np.where(det >= min_cells)[0]
@@ -721,8 +952,7 @@ def sctransform(
         cells_step1 = np.arange(N)
         genes_step1 = np.arange(G)
 
-    gene_amean = np.asarray(counts_csr.mean(axis=1)).ravel()
-    gene_var = _row_var(counts_csr)
+    gene_amean, gene_var = _row_mean_var(counts_csr)
     overdispersion = gene_var - gene_amean
     poisson_genes = np.zeros(G, dtype=bool)
 
@@ -738,13 +968,8 @@ def sctransform(
         # Sample step-1 genes inversely to their density in log-gmean, so the
         # smoother sees the sparse tails, not just the crowded middle.
         x = log10_gmean[genes_step1]
-        bw = _bw_nrd(x)
-        dens = np.exp(-0.5 * ((x[:, None] - x[None, :]) / bw) ** 2).sum(axis=1)
-        dens /= (len(x) * bw * _SQRT2PI)
-        prob = 1.0 / (dens + np.finfo(float).eps)
-        genes_step1 = rng.choice(genes_step1, size=n_genes, replace=False,
-                                 p=prob / prob.sum())
-        genes_step1 = np.sort(genes_step1)
+        prob = 1.0 / (density_at(x, _bw_nrd(x)) + np.finfo(float).eps)
+        genes_step1 = genes_step1[rng.sample_prob(prob, n_genes)]
 
     log10_gmean_step1 = log10_gmean[genes_step1]
     Y1 = counts_csr[genes_step1][:, cells_step1].toarray().astype(float)
@@ -757,6 +982,9 @@ def sctransform(
     # ---- step 1: fit ----
     if vst_flavor == "v2":
         b0_s1, theta_s1 = _fit_nb_offset(Y1, log10_umi_step1, gene_chunk)
+        theta_s1 = _theta_inf_by_moments(theta_s1, gene_amean[genes_step1],
+                                         gene_var[genes_step1])
+        theta_s1 = np.maximum(theta_s1, 1e-7)
         b1_s1 = np.full(len(genes_step1), np.log(10.0))
     else:
         b0_s1, b1_s1, theta_s1 = _fit_poisson(Y1, log10_umi_step1, gene_chunk)
@@ -765,23 +993,25 @@ def sctransform(
     # ---- step 2: regularize ----
     model_pars = np.column_stack([_dispersion_par(log10_gmean_step1, theta_s1),
                                   b0_s1, b1_s1])
-    fit = _reg_model_pars(model_pars, log10_gmean_step1, log10_gmean, bw_adjust, verbose)
+    # Genes v2 models as Poisson, or whose own theta is infinite, inform neither the
+    # bandwidth nor the smoothing, though they are there when outliers are judged.
+    fit = _reg_model_pars(model_pars, log10_gmean_step1, log10_gmean, bw_adjust, verbose,
+                          ignore=np.isinf(theta_s1), leave_out=poisson_genes[genes_step1],
+                          needed=~poisson_genes)
 
     theta_r = _theta_from_dispersion_par(log10_gmean, fit[:, 0])
     b0r, b1r = fit[:, 1], fit[:, 2]
 
     if vst_flavor == "v2":
-        mean_cell_sum = total_umi.mean()
+        mean_cell_sum = np.asarray(counts.sum(axis=0)).mean()    # over the kept genes
         with np.errstate(divide="ignore"):
             b0r = np.where(poisson_genes,
                            np.log(np.maximum(gene_amean, 1e-300)) - np.log(mean_cell_sum),
                            b0r)
         theta_r = np.where(poisson_genes, np.inf, theta_r)
         b1r = np.full(G, np.log(10.0))  # fix_slope
-
-    bad = ~np.isfinite(theta_r) & ~poisson_genes
-    theta_r = np.where(bad, 1e6, theta_r)
-    theta_r = np.where(poisson_genes, np.inf, np.clip(theta_r, 1e-2, 1e6))
+    else:
+        theta_r = np.clip(np.where(np.isfinite(theta_r), theta_r, 1e6), 1e-2, 1e6)
 
     # ---- step 3: residuals ----
     # Two different clips, as in R. Residual *variance* — which ranks the
@@ -817,14 +1047,12 @@ def sctransform(
         res_var[start:end] = z_clipped.var(axis=1, ddof=1)
         res_mean[start:end] = z_clipped.mean(axis=1)
 
-    # Corrected counts: the residual re-expressed at this object's median depth.
-    # `median(log10(umi))` rather than `log10(median(umi))` because that is what
-    # sctransform's `correct` does when no `scale_factor` is passed — it takes
-    # the median of the latent variable itself. `prep_sct_find_markers` is the
-    # one caller that *does* pass a scale factor, and there R uses
-    # `log10(median(umi))`; the two differ whenever the cell count is even.
-    corrected = _correct_counts(counts_csr, b0r, b1r, theta_r, log10_umi,
-                                median_log10_umi, gene_chunk)
+    # Corrected counts, at this object's median depth: the median of log10(umi), where
+    # `prep_sct_find_markers` takes log10 of the median umi. Seurat does the same, and the
+    # two differ when the number of cells is even.
+    corrected = _counts_at_depth(
+        counts_csr, {"intercept": b0r, "slope": b1r, "theta": theta_r}, log10_umi,
+        median_log10_umi, min_variance=max(min_var, 0.0))
 
     # ---- variable features by residual variance ----
     n_feat = min(n_features, G)
@@ -1113,10 +1341,13 @@ def prep_sct_find_markers(
     -----
     **Scale factor.** The target depth is ``log10(median(umi))`` — the median on
     the count scale — where an ordinary `sctransform` call uses
-    ``median(log10(umi))``. That asymmetry is R's, not a slip: ``correct_counts``
-    takes the median of the latent variable when no ``scale_factor`` is passed
-    and ``log10`` of the supplied one when there is. The two differ whenever a
-    model has an even number of cells.
+    ``median(log10(umi))``. That asymmetry is Seurat's, not a slip. The two differ
+    whenever a model has an even number of cells.
+
+    **Minimum variance.** v2's lower limit on a residual's variance, which
+    `sctransform` uses when it corrects counts, is not used here, as in Seurat. So
+    a gene with a small mean can get higher counts from this function than from
+    `sctransform`, even at the same depth.
     """
     sct = seurat.assays[assay]
     # Each model is copied before its median_umi is rewritten: an object made
@@ -1219,14 +1450,10 @@ def prep_sct_find_markers(
             continue
 
         sub = raw[[raw_gene_pos[g] for g in genes], :][:, [raw_cell_pos[c] for c in cells]]
-        corrected = _correct_counts(
-            sub.tocsr(),
-            fa.loc[genes, "(Intercept)"].to_numpy(dtype=float),
-            fa.loc[genes, "log_umi"].to_numpy(dtype=float),
-            fa.loc[genes, "theta"].to_numpy(dtype=float),
-            ca.loc[cells, "log_umi"].to_numpy(dtype=float),
-            target,
-        )
+        fitted = {part: fa.loc[genes, column].to_numpy(dtype=float) for part, column in
+                  (("intercept", "(Intercept)"), ("slope", "log_umi"), ("theta", "theta"))}
+        corrected = _counts_at_depth(
+            sub.tocsr(), fitted, ca.loc[cells, "log_umi"].to_numpy(dtype=float), target)
         coo = corrected.tocoo()
         finite = np.isfinite(coo.data)
         gidx = np.array([gene_pos[g] for g in genes])
