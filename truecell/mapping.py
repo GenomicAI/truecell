@@ -824,9 +824,9 @@ def _check_anchor_space(
     reasons = []
     if not anchors.scale:
         reasons.append("the anchors were found with scale=False")
-    missing = set(anchors.reference.reductions[reduction].features()) - set(
-        anchors.projection_features
-    )
+    # the genes the reduction was run on, not those project_dim added
+    used = anchors.reference.reductions[reduction].features(projected=False)
+    missing = set(used) - set(anchors.projection_features)
     if missing:
         reasons.append(
             f"{len(missing)} of the reduction's genes are not among the anchors' "
