@@ -109,9 +109,11 @@ def test_a_pickle_from_before_opens():
     state = {name: getattr(obj, name) for name in tc.Truecell.__slots__ if name != "_assays"}
     state["assays"] = {"RNA": _assay("g", key="rna_"), "ADT": _assay("p", key="rna_")}
     old = tc.Truecell.__new__(tc.Truecell)
+    assays = state.pop("assays")
     with pytest.warns(UserWarning, match="Key 'rna_' taken, using 'adt_' instead"):
-        for name, value in state.items():
-            setattr(old, name, value)
+        old.assays = assays
+    for name, value in state.items():
+        setattr(old, name, value)
     assert _keys(old) == {"RNA": "rna_", "ADT": "adt_"}
 
 
