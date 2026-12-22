@@ -140,8 +140,8 @@ JS_PROP_FREQ = 0.01
 SCORE_THRESH = 1e-5          # R's ScoreJackStraw(score.thresh=)
 ALPHA = 0.05                 # the cutoff an analyst actually applies
 
-# ICA / t-SNE. 20 components rather than Seurat's default 50: FastICA on 2000
-# features is the slowest step here, and 20 is plenty to establish the subspace.
+# ICA / t-SNE. 20 components rather than Seurat's default 50, which the R
+# script uses too: 20 is plenty to establish the subspace.
 N_ICS = 20
 TSNE_DIMS = 10               # t-SNE runs on PC 1..10, as in the Seurat vignette
 KNN_K = 30                   # neighbourhood size for the structure comparisons

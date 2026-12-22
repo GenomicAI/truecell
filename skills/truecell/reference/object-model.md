@@ -110,7 +110,8 @@ Any other size raises `ValueError` and changes nothing.
 Pass `cell_names=` when the value's columns come from another layer, whose order may
 differ: `normalize_data`, `scale_data` and `sctransform` do.
 Read `a.layers[name]` with `a.features(name)` and `a.cells(name)`, never with the
-assay's own lists: `scale.data` holds the variable features by rank.
+assay's own lists: `scale.data` holds the scaled genes only, in the assay's gene
+order. A PCA's loadings follow `variable_features` instead (both as in Seurat).
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,

@@ -46,7 +46,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from ._layers import in_order, layer_names
+from ._layers import in_order, layer_names, positions
 from .dimreduc import DimReduc
 
 REDUCTIONS = ("cca", "rpca")
@@ -1147,10 +1147,11 @@ def _pair_weight_embedding(
         merged = ref_obj.merge([query_obj], add_cell_ids=["ref", "query"])
     scale_data(merged, features=features)
     run_pca(merged, n_pcs=dims, features=features, reduction_name="_weights", seed=seed)
+    # By the reduction's own cells, which follow its layer, not the object (#291).
     weights = merged.reductions["_weights"]
-    emb = weights.cell_embeddings
-    order = {c: i for i, c in enumerate(weights.cells())}
-    return emb[[order[f"query_{c}"] for c in query_obj.cell_names()], :]
+    query = [f"query_{c}" for c in query_obj.cell_names()]
+    at = positions(weights.cells(), query, "The anchor weights' reduction")
+    return weights.cell_embeddings if at is None else weights.cell_embeddings[at, :]
 
 
 def _anchor_weights(
