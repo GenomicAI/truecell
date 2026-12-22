@@ -376,6 +376,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: SCTransform v2's model agrees with sctransform's** (#263). On structured
+  counts some genes' regularized theta was up to 2.7 times R's (83 of the issue's 300
+  genes more than 30 % off; PC 1's standard deviation 11 % high). What changed:
+  - the step-1 fit is the negative binomial model `find_markers` uses since #235, with
+    each cell's depth as an offset, run on many genes at once; it has the starting
+    values, limits and stopping rule that reproduce `glm.nb`, and no cap on theta.
+    Theta is infinite where the moment estimate is under 1e-3 of the fitted one, and
+    at least 1e-7 elsewhere;
+  - genes with an infinite step-1 theta count when outliers are judged and are then left
+    out of the smoothing; the smoothed theta is no longer clipped to [1e-2, 1e6];
+  - the Sheather-Jones bandwidth is the point where R's root search stops, not the exact
+    root (up to 0.3 % away), and samples above 500 genes are binned first, as in R;
+  - a cell's depth counts every gene, including those `min_cells` drops;
+  - the step-1 cells and genes are the ones R's `sample()` draws; `seed` is Seurat's
+    `seed.use` and defaults to 1448145 (it was NumPy's, 42).
+
+  Against Seurat 6.0.1, on the issue's counts theta now agrees to 3e-9 and the PCA to
+  1e-10. On PBMC 3k, against 5.5.1 too, theta agrees to 5e-11 (it was up to 1.87 times
+  R's) and the 3,000 variable features are R's, in R's order (2,913 before). On a
+  computer whose FFT rounds differently, 90 of PBMC 3k's 2,000 step-1 genes can differ,
+  which moves theta by up to 1.2 %. SCTransform on PBMC 8k takes 19 to 22 s, down from
+  68 to 75 s. The default draw changed for `vst_flavor="v1"` as well.
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's

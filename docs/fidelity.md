@@ -203,6 +203,14 @@ Differences here get proved distribution-against-distribution over matched seeds
 never from a single pair — single-run pairs were actively misleading on the
 sketch composition.
 
+SCTransform is the exception that follows R's generator: it draws its step-1
+cells and genes as R's `sample()` does after Seurat's `set.seed(1448145)`
+(#263). On PBMC 3k, PBMC 8k and ifnb it draws the same ones as Seurat 6.0.1, and
+theta, the intercept and the residual variance then agree to 2e-9 relative or better. One case can turn on the last bit: the
+genes are weighted by a density that comes out of an FFT, and on PBMC 3k two
+groups of genes have weights so close that an FFT rounding the other way changes
+90 of the 2,000 genes drawn. That leaves theta within 1.2 % of R's.
+
 **R's `clara` is architecture-dependent.** It gives different answers on arm64
 and x86_64. The port targets IEEE/x86_64 semantics on purpose rather than
 emulating whichever one a given laptop produces.
