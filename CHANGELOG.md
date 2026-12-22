@@ -484,7 +484,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     across the tested cells or a 0/1 batch equal to the group, is left out of the
     model as R leaves it out. The p-value used to be whatever rounding made of the
     singular system. On genes with no counts in one group R can miss such a column
-    and report exactly 1 or 0, or no row; truecell gives the p-value without it.
+    and report 0, or 1 to 12 digits, or no row; truecell gives the p-value without it.
   - p-values underflow to R's subnormals rather than to 0 (HLA-DRA, 4.25e-322).
   - Against Seurat 5.5.1 and 6.0.1 on PBMC 3k (clusters 0 and 1, 11,357 genes)
     every `negbinom` p-value agrees to 1.2e-9 relative and every `poisson` one to
