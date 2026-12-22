@@ -21,7 +21,7 @@ This tutorial exercises the spatial Seurat-parity layer added to Truecell:
 > marker-defined cell types, spatial nearest-neighbour distances, local density,
 > the region composition test) matches R Seurat **to 8 significant figures** —
 > see the [parity table](#parity--verified-against-r-seurat) at the end.
-> Clustering / UMAP / niche layout are stochastic and agree in structure only,
+> Clustering and UMAP are stochastic and agree in structure only,
 > exactly as in the [PBMC 3k tutorial](pbmc3k_tutorial.md).
 
 ---
@@ -496,6 +496,7 @@ Cluster cells by the composition of their spatial neighbourhood into spatial
 obj <- BuildNicheAssay(obj, fov = "fov",
                        group.by = "cell_type",
                        niches.k = 6, neighbors.k = 20)
+DefaultAssay(obj) <- "Xenium"   # it was set to "niche"
 ImageDimPlot(obj, group.by = "niches")
 ```
 
@@ -505,6 +506,7 @@ ImageDimPlot(obj, group.by = "niches")
 ```python
 build_niche_assay(obj, "cell_type",
                   k=20, niches=6, seed=0)
+obj.active_assay = "Xenium"   # it was set to "niche"
 fig = image_dim_plot(obj, group_by="niches", size=1.5)
 ```
 
@@ -516,10 +518,13 @@ fig = image_dim_plot(obj, group_by="niches", size=1.5)
 </tr>
 </table>
 
-> Both build a neighbourhood-composition matrix and k-means it into niches. The
-> k-means initialisation differs between R and Python so niche *labels* differ,
-> but both partition the section into the same spatial domains — cortical
-> layers, white matter, and hippocampal subfields.
+> Both count the cell types among each cell's 20 nearest cells, itself included, scale
+> the counts, and k-means them into niches. The counts are identical in 36,406 of 36,419
+> cells; in the other 13 Seurat's approximate neighbour search (annoy) missed a cell the
+> exact search finds. k-means starts at random, so the niches are numbered differently,
+> but they are the same niches: the adjusted Rand index between the two is 0.9991, and
+> two R runs with different seeds agree no better (0.9968 to 0.9997). Both functions leave
+> the new `niche` assay as the default one.
 
 ---
 
@@ -542,7 +547,11 @@ difference among the matched anchors is 3.6e-14, the χ² p).
 | composition log2 ratios (×8) | *exact* ✓ | *exact* ✓ |
 | composition Fisher p / BH padj | *exact* ✓ | *exact* ✓ |
 | composition χ² p | 1.138165e-163 ✓ | 1.138165e-163 ✓ |
-| clusters / niches, Truecell v R (stochastic) | 19 / 6 v 20 / 6 (structure) | 19 / 6 v 20 / 6 (structure) |
+| clusters, Truecell v R (stochastic) | 19 v 20 (structure) | 19 v 20 (structure) |
+| cells with identical niche counts | 36,406 of 36,419 | 36,406 of 36,419 |
+| niches, adjusted Rand index (stochastic) | 0.9991 | 0.9991 |
+
+The two niche rows were measured on 22 Dec 2026, when `build_niche_assay` changed (#207).
 
 ---
 

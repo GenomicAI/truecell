@@ -91,7 +91,7 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 393 Seurat arguments, many of which exist under another
+same-named parameter for 392 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
@@ -217,7 +217,7 @@ reimplemented from their papers, never translated, and bundled resources
   place of `DEenrichRPlot`).
 - **B4, annotation and deconvolution:** marker-set annotation, CellTypist-style
   logistic regression beside `transfer_data` (after #172), RCTD-style Visium
-  deconvolution, spatial domains building on `build_niche_assay` (after #207). The
+  deconvolution, spatial domains building on `build_niche_assay`. The
   Visium HD part needs M4.
 
 Later candidates: GPU (CuPy), MuData and SpatialData, Signac's annotation layer, RNA

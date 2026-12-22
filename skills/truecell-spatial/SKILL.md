@@ -126,12 +126,15 @@ type can reach p < 0.05, which the function warns about.
 
 ```python
 truecell.build_niche_assay(obj, group_by="cell_type", k=20, niches=4,
-                         assay_name="niche", cluster=True, seed=0)
+                         assay_name="niche", cluster=True, seed=0,
+                         cluster_name="niches")
+obj.active_assay = "Xenium"     # build_niche_assay leaves the niche assay active, as Seurat does
 fig = truecell.image_dim_plot(obj, group_by="niches")
 ```
 
-Each cell is described by the composition of its `k` nearest neighbours; those
-profiles are clustered into `niches` tissue neighbourhoods. `k` sets the spatial
+Each cell is described by how many of its `k` nearest cells, **itself included**, are of
+each type; the counts are scaled per type and clustered into `niches` tissue
+neighbourhoods, numbered from 1. A cell without a label is counted in no type. `k` sets the spatial
 scale — a small `k` finds tight micro-environments, a large one finds regions.
 Sweep it rather than accepting the default; `niches` likewise.
 

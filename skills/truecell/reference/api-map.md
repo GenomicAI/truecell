@@ -318,7 +318,7 @@ spatial_knn(coords, k=10, query=None) -> (distances, indices)
 nearest_neighbor_distance(seurat, group_by, reference, target=None, image=None) -> pd.DataFrame
 local_neighborhood(seurat, group_by, reference=None, k=10, image=None) -> pd.DataFrame
 build_niche_assay(seurat, group_by, image=None, k=20, niches=4, assay_name="niche",
-                  cluster=True, seed=0)
+                  cluster=True, seed=0, cluster_name="niches")
 find_spatially_variable_features(seurat, features=None, method="markvariogram", k=10,
                                  weights="inverse_square", assay=None, layer="scale.data",
                                  image=None, r_metric=5.0, bandwidth=None) -> pd.DataFrame

@@ -192,7 +192,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 393
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 392
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -1056,6 +1056,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     defaults to R's rule. It was the half-width of a band, in spacings.
   - `weights="knn"` without `method="moransi"` raises, so that a call written for
     Moran's I does not get another statistic.
+- **BREAKING: `build_niche_assay` builds and clusters Seurat's niche assay (#207).** It
+  left the cell itself out of its neighbourhood and clustered unscaled proportions
+  from 10 starts. On the Xenium tutorial's 36,419 cells its niches had an adjusted Rand
+  index of 0.45 with Seurat's; now it is 0.9991, as close as two R runs with
+  different seeds. Checked against Seurat 6.0.1
+  (`tests/data/make_niche_reference.R`), and the tutorial's R script now calls
+  `BuildNicheAssay` itself. As in Seurat:
+  - `k` counts the cell itself. The counts are scaled per group, and k-means runs on
+    the scaled values from 30 starts. The assay holds `counts`, `data` and `scale.data`.
+  - The niches are whole numbers from 1, not `"niche_1"`. `cluster_name` names their
+    column. `nCount_<assay>` and `nFeature_<assay>` are added too.
+  - The new assay becomes the active one. Set `obj.active_assay` back before reading a
+    gene without `assay=`.
+  - A cell without a label is counted in no group; it was a group named `"nan"`. The
+    groups follow a categorical's order, and numbers their value.
+  - An image with fewer than `k` cells uses all but one, with a warning; it was skipped.
+    More niches than distinct neighbourhoods raises.
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
