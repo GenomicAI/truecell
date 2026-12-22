@@ -49,8 +49,17 @@ def _clean_table() -> pd.DataFrame:
           "log2fc_max_abs_diff": v[2], "auc_max_abs_diff": v[3],
           "padj_disagreements_at_0.05": differ.get(k, 0)}
          for k, v in rows.items()]).set_index("test")
+    table["n_python"] = 13714
+    table["n_compared"] = pd.Series({
+        "wilcox": 13714, "t": 13268, "bimod": 13709, "LR": 13711, "negbinom": 11357,
+        "poisson": 11357, "roc": 13714, "mast": 13713, "deseq2": 13108})
+    table["p_log10_slope"] = pd.Series({"mast": 1.00237, "deseq2": 0.99935})
+    table["p_median_log10_ratio"] = pd.Series({"mast": 0.038, "deseq2": 0.0012})
     table["p_max_log10_ratio"] = np.nan
     table.loc["wilcox", "p_max_log10_ratio"] = 6.27e-14
+    table.loc["t", "p_max_log10_ratio"] = 6.6e-13
+    table.loc["bimod", "p_max_log10_ratio"] = 1.6e-12
+    table.loc["LR", "p_max_log10_ratio"] = 1.2e-5
     table.loc["negbinom", "p_max_log10_ratio"] = 5.40e-10
     table.loc["poisson", "p_max_log10_ratio"] = 1.44e-11
     return table
@@ -202,6 +211,72 @@ def test_compare_reads_r_s_values_from_the_hex_table():
     assert through_hex["r_values"] == "hex"
     assert through_hex["log2fc_max_abs_diff"] == 0
     assert through_hex["p_max_log10_ratio"] == 0
+
+
+def _two_runs(n=400):
+    """A p-value table from each tool, the same to the bit."""
+    rng = np.random.default_rng(0)
+    p = 10.0 ** -rng.uniform(0.1, 60, n)
+    table = pd.DataFrame({"p_val": p, "avg_log2FC": rng.normal(size=n), "pct.1": 0.5,
+                          "pct.2": 0.3, "p_val_adj": np.minimum(p * n, 1)},
+                         index=[f"g{i}" for i in range(n)])
+    return table, table.copy()
+
+
+def test_genes_one_tool_lost_are_not_counted_as_compared():
+    """Both left every correlation, overlap and largest difference as good as before."""
+    py, r = _two_runs()
+    assert de.compare(py, r, "t")["n_compared"] == 400
+    gone = de.compare(py.iloc[:300], r, "t")
+    assert (gone["n_python"], gone["n_compared"]) == (300, 300)
+    assert gone["p_spearman_expressed"] == pytest.approx(1)
+
+    blank = py.copy()
+    blank.loc[blank.index[:100], "p_val"] = np.nan
+    assert de.compare(blank, r, "t")["n_compared"] == 300
+    blank = py.copy()
+    blank.loc[blank.index[:100], "p_val_adj"] = np.nan
+    assert de.compare(blank, r, "t")["n_compared"] == 300
+
+
+def test_a_p_value_of_zero_is_compared_when_both_tools_have_it():
+    py, r = _two_runs()
+    py.loc["g0", "p_val"] = r.loc["g0", "p_val"] = 0.0
+    assert de.compare(py, r, "t")["n_compared"] == 400
+    py.loc["g0", "p_val"] = 1.0
+    assert de.compare(py, r, "t")["n_compared"] == 399
+
+
+@pytest.mark.parametrize("test", de.RANKED_TESTS)
+@pytest.mark.parametrize("column,value", [("n_compared", 11000), ("n_python", 12714)])
+def test_a_thousand_genes_gone_fails_for_every_test(test, column, value):
+    table = _clean_table()
+    table.loc[test, column] = value
+    assert len(_holds(table)) == 1
+
+
+def test_p_to_the_power_0_99_fails_for_every_test():
+    """No rank moves, so the correlations and the overlaps cannot see it."""
+    py, r = _two_runs()
+    py["p_val"] **= 0.99
+    res = de.compare(py, r, "t")
+    assert res["p_spearman"] == pytest.approx(1) and res["top50_overlap"] == 50
+    assert res["p_log10_slope"] == pytest.approx(0.99)
+    for test in de.RANKED_TESTS:
+        table = _clean_table()
+        for column in ("p_max_log10_ratio", "p_log10_slope", "p_median_log10_ratio"):
+            if pd.notna(table.loc[test, column]):
+                table.loc[test, column] = res[column]
+        assert _holds(table), test
+
+
+@pytest.mark.parametrize("test,column", [("t", "avg_log2FC"), ("roc", "myAUC")])
+def test_a_nan_fold_change_or_auc_is_not_skipped(test, column):
+    py, r = _two_runs()
+    py["myAUC"] = r["myAUC"] = 0.5
+    py.loc["g3", column] = np.nan
+    res = de.compare(py, r, test)
+    assert np.isnan(res["log2fc_max_abs_diff" if test == "t" else "auc_max_abs_diff"])
 
 
 def test_a_missing_column_fails_rather_than_disappearing():

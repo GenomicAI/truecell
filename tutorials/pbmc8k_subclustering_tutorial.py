@@ -46,7 +46,9 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
-from tutorials.bands import Band, enforce_bands, require_files, rounding
+from tutorials.bands import (
+    Band, compared, enforce_bands, in_both, require_files, rounding,
+)
 from tutorials.r_versions import check_r_versions
 
 
@@ -380,6 +382,8 @@ _SAME = ("Same cells, same graph and the same optimiser with the same seed, so t
 #: truecell matches Seurat exactly in both stages.
 BANDS = {
     "cells kept by one tool only": Band(0, 0, "QC is three thresholds on counts."),
+    "cells compared": compared(7475, "Every cell left after QC, with a cluster and a lineage"),
+    "T/NK cells compared": compared(4635, "The whole compartment, with a subcluster and a subset"),
     "per-cell QC metrics, largest difference": rounding("nCount, nFeature, percent.mt", "5.3e-15"),
     "global clusters, ARI": Band(1, 1, _SAME),
     "broad lineage, cells labelled the same": Band(1, 1, _SAME),
@@ -439,6 +443,9 @@ def report() -> dict[str, float]:
     seen = {"cells kept by one tool only": len(only_py) + len(only_r),
             "per-cell QC metrics, largest difference": np.max(worst)}
 
+    seen["cells compared"] = in_both(
+        *(side[col] for side in (p, r) for col in ("global_cluster", "broad_celltype")))
+
     # ---- 2. stage one: the global clusters ---------------------------------
     m = match_partitions(p["global_cluster"], r["global_cluster"])
     seen["global clusters, ARI"] = m["ari"]
@@ -490,6 +497,8 @@ def report() -> dict[str, float]:
 
     # ---- 4. stage two: the subclusters, on the shared cells ----------------
     shared = sorted(inter)
+    seen["T/NK cells compared"] = in_both(
+        *(side.loc[shared, col] for side in (pt, rt) for col in ("sub_cluster", "tnk_subset")))
     if len(shared) >= 2:
         ms = match_partitions(pt.loc[shared, "sub_cluster"], rt.loc[shared, "sub_cluster"])
         print(f"\n  Stage 2 — T/NK subclusters on the {len(shared)} shared cells: "

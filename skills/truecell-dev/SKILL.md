@@ -180,7 +180,7 @@ outside its band or missing. A number printed without a band needs a line in the
 every band of every script; when a published number changes, update
 `tests/data/tutorial_report_values.json` with it.
 
-Four rules, all load-bearing:
+Six rules, all load-bearing:
 
 - **A band on a number that moves came from a sweep, not one run.** The JackStraw
   band is 60 seeds. Set the limit a little outside the sweep's extreme and quote the
@@ -191,6 +191,11 @@ Four rules, all load-bearing:
   and write the new sweep down.
 - **A missing measurement fails.** `Band.holds(nan)` is `False` — a measurement
   that quietly vanished is exactly how a stale reference goes unnoticed.
+- **Band how much was compared.** A join or a finite-values filter drops lost rows and
+  NaNs without a word. Count with `in_both(...)` before that, and band the count with
+  `compared(total, what)`. Use `np.max`, not pandas' or Python's `max`, which skip a NaN.
+- **A correlation needs a difference beside it.** Every value times 1.3, or p to the power
+  0.99, leaves the correlation at 1.
 
 `bands.py` also carries `StaleReferenceError` and the handoff guards. Those exist
 because a Python run from 25 July was compared against R files from 19 July,

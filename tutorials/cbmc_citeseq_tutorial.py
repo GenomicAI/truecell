@@ -54,7 +54,7 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
-from tutorials.bands import Band, enforce_bands, require_files, rounding
+from tutorials.bands import Band, compared, enforce_bands, in_both, require_files, rounding
 from tutorials.r_versions import check_r_versions
 
 
@@ -376,6 +376,8 @@ _WNN = ("No seed in it. Seurat looks for the neighbours with annoy, which misses
 
 #: The published numbers, as ranges ``--report`` fails outside of.
 BANDS = {
+    "proteins compared": compared(13, "The whole panel"),
+    "cells compared": compared(8617, "Every cell, with a weight and a label in both"),
     "CLR statistics, largest difference": rounding(
         "mean, SD, minimum and maximum of each protein", "4.9e-15"),
     "ADT weight, Pearson": Band(0.985, 1, _WNN + "0.9902 on both Seurats.", ".4f"),
@@ -435,7 +437,8 @@ def report() -> dict[str, float]:
         d = np.abs(py.loc[prot, col].to_numpy() - r.loc[prot, col].to_numpy()).max()
         worst.append(d)
         print(f"  {col:<12}{d:>14.3e}")
-    seen = {"CLR statistics, largest difference": np.max(worst)}
+    seen = {"proteins compared": len(prot),
+            "CLR statistics, largest difference": np.max(worst)}
 
     # ---- 2. the WNN weights, per cell, on shared barcodes -------------------
     pw = pd.read_csv(FIGURES / "py_cell_weights.csv", float_precision="round_trip").set_index("cell")
@@ -443,6 +446,8 @@ def report() -> dict[str, float]:
     cells = pw.index.intersection(rw.index)
     pw, rw = pw.loc[cells], rw.loc[cells]
     a, b = pw["ADT.weight"].to_numpy(), rw["ADT.weight"].to_numpy()
+    seen["cells compared"] = in_both(a, b, pw["RNA.weight"], rw["RNA.weight"],
+                                     pw["protein_celltype"], rw["protein_celltype"])
     print(f"\n  WNN modality weights — {len(cells)} shared barcodes")
     print(f"    ADT weight  pearson {pearsonr(a, b).statistic:.4f}   "
           f"spearman {spearmanr(a, b).statistic:.4f}")

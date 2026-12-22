@@ -104,7 +104,7 @@ from truecell.reduction import run_pca
 from truecell.umap import run_umap
 from truecell.transfer import find_transfer_anchors, transfer_data
 from truecell.mapping import map_query
-from tutorials.bands import REPORT_HELP, Band, enforce_bands
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_refmap"
@@ -133,6 +133,7 @@ _NO_SEED = "No random number in either tool, and the same against both Seurats: 
 
 #: The published numbers, as ranges ``--report`` fails outside of.
 BANDS = {
+    "cells compared": compared(2394, "Every query cell, with a label and a score in both"),
     "transfer anchors": Band(
         2550, 2760, "2,654, in both Seurats' logs too. Near-tied neighbours break differently "
         "on another BLAS: from the Mac to x86-64 Linux an anchor count has moved by up to 4 %."),
@@ -143,7 +144,7 @@ BANDS = {
     "mean prediction score, truecell - R": Band(
         -1e-3, 1e-3, _NO_SEED + "-1.9e-4.", ".1e"),
     "ref.pca, largest difference": Band(
-        0, 1e-6, "6.8e-8 against Seurat 6.0.1, on values up to 84.", ".1e"),
+        0, 1e-6, "1.1e-7 against Seurat 6.0.1, on values up to 84.", ".1e"),
     "cells placed from the same reference cells": Band(
         0.999, 1, "All 2,394 against Seurat 6.0.1. The floor allows two.", ".4f"),
     "same type around the cell in the UMAP": Band(
@@ -418,6 +419,9 @@ def report_concordance(query, predictions, r_calls_path=None, verbose=True) -> d
         "py_accuracy": transfer_accuracy(py_pred, truth),
         "r_accuracy": transfer_accuracy(r_pred, truth),
         "concordance": label_concordance(py_pred, r_pred),
+        "n_compared": in_both(
+            r["R_predicted"], r["R_score_max"],
+            *(predictions[c].reindex(cells) for c in ("predicted.id", "prediction.score.max"))),
         "py_mean_score": float(predictions["prediction.score.max"].reindex(cells).mean()),
         "r_mean_score": float(np.nanmean(r["R_score_max"].to_numpy())),
         "seurat": versions["Seurat"],
@@ -471,10 +475,11 @@ def report_map_query(reference, query, figures=None, verbose=True) -> dict | Non
 
     r_pca = read("r_ref_pca.csv").loc[cells].to_numpy()
     ours = query.reductions["ref.pca"].cell_embeddings
-    worst = max(
+    # numpy's max and not Python's, which can drop a nan
+    worst = np.max([
         min(np.abs(ours[:, j] - r_pca[:, j]).max(), np.abs(ours[:, j] + r_pca[:, j]).max())
-        for j in range(r_pca.shape[1])
-    )
+        for j in range(ours.shape[1])
+    ])
 
     ref_cells = reference.cell_names()
     r_nn = read("r_query_ref_nn.csv").loc[cells].to_numpy()
@@ -514,6 +519,7 @@ def measure_bands(summary) -> dict[str, float]:
     labels, mapped = summary["concordance"], summary["map_query"]
     out = {}
     if labels:
+        out["cells compared"] = labels["n_compared"]
         out["transfer anchors"] = summary["n_anchors"]
         out["cells labelled the same"] = labels["concordance"]
         out["accuracy, truecell - R"] = labels["py_accuracy"] - labels["r_accuracy"]

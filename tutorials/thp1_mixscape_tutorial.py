@@ -86,7 +86,7 @@ from truecell.assay5 import create_assay5_object
 from truecell.preprocessing import normalize_data, find_variable_features, scale_data
 from truecell.reduction import run_pca
 from truecell.mixscape import calc_perturb_sig, run_mixscape, mixscape_lda
-from tutorials.bands import REPORT_HELP, Band, enforce_bands
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_mixscape"
@@ -110,6 +110,7 @@ _SAME = ("All 20,729 cells against both Seurats and on x86-64 Linux: run_mixscap
 
 #: The published numbers, as ranges ``--report`` fails outside of.
 BANDS = {
+    "cells compared": compared(20729, "Every cell, with the calls of both tools"),
     "KO / NP / NT, cells called the same": Band(1, 1, _SAME, ".5f"),
     "guide and class, cells called the same": Band(1, 1, _SAME, ".5f"),
     "LDA guide, cells called the same": Band(
@@ -332,6 +333,8 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         py = pd.Series(np.asarray(meta[pycol]), index=cells)
         agree[rcol] = call_concordance(py.values, r[rcol].values)
 
+    agree["n_compared"] = in_both(*(r[c] for c in pairs), *(meta[c] for c in pairs.values()))
+
     if verbose:
         section("4. R-vs-Python concordance (shared inputs & variable-feature basis)")
         print(f"    Mixscape global class (KO/NP/NT)     : {agree['R_mixscape_global']:.4f}")
@@ -347,7 +350,8 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
 def measure_bands(concordance) -> dict[str, float]:
     """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
     c = concordance or {}
-    names = {"R_mixscape_global": "KO / NP / NT, cells called the same",
+    names = {"n_compared": "cells compared",
+             "R_mixscape_global": "KO / NP / NT, cells called the same",
              "R_mixscape_class": "guide and class, cells called the same",
              "R_lda": "LDA guide, cells called the same"}
     return {name: c[key] for key, name in names.items() if key in c}

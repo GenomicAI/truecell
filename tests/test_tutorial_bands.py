@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -53,7 +54,7 @@ def _exit_status(monkeypatch, module, values, *, args=("--report",), seurat="6.0
     summary = {"concordance": {**values, "seurat": seurat}}
     monkeypatch.setattr(module, "run_full", lambda **kw: (None, summary), raising=False)
     monkeypatch.setattr(module, "report_concordance", lambda *a, **kw: True, raising=False)
-    monkeypatch.setattr(module, "report", lambda: values, raising=False)
+    monkeypatch.setattr(module, "report", lambda **kw: values, raising=False)
     monkeypatch.setattr(module, "measure_bands", lambda *a: values, raising=False)
     try:
         module.main(list(args))
@@ -128,6 +129,48 @@ def test_a_number_outside_its_band_is_an_error_without_report_too(monkeypatch, n
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
+def test_every_script_has_a_band_on_how_much_it_compared(name):
+    """A row that one tool lost, or a NaN, is left out of every other number."""
+    counts = {number: band for number, band in _bands(_module(name)).items()
+              if re.search(r"compared|comparison", number)}
+    assert counts
+    assert all(band.low > 1 for band in counts.values())
+
+
+#: What ``--report`` measured on 22 December 2026 with something wrong planted in one tool's
+#: saved run. Each used to pass.
+PLANTED = [
+    ("cbmc_citeseq_tutorial", "cells compared", 6617),              # 2,000 cells gone
+    ("cbmc_citeseq_tutorial", "proteins compared", 10),
+    ("pbmc3k_tutorial", "genes compared", 13214),
+    ("pbmc3k_tutorial", "cells compared", 1638),
+    ("pbmc3k_tutorial", "marker p-values, largest |log10 ratio|, same cells", 1.0),   # x10
+    ("pbmc3k_tutorial", "marker pct.1 and pct.2, largest difference, same cells", 0.99),
+    ("pbmc3k_sctransform_tutorial", "genes compared, fewest of the columns", 10572),
+    ("pbmc3k_sctransform_tutorial", "genes with a finite theta in both", 7384),
+    ("ifnb_integration_tutorial", "harmony: clusters, best ARI with Seurat", 0.7657),  # RPCA's
+    ("ifnb_integration_tutorial", "harmony: clusters, best ARI with Seurat", 0.9435),  # CCA's
+    ("ifnb_integration_tutorial", "harmony: clusters, best ARI with Seurat", 0.8076),  # 10 % shuffled
+    ("ifnb_integration_tutorial", "rpca: clusters, best ARI with Seurat", 0.7624),     # Harmony's
+    ("ifnb_integration_tutorial", "rpca: clusters, best ARI with Seurat", 0.7857),     # 10 % shuffled
+    ("ifnb_integration_tutorial", "cca: clusters, best ARI with Seurat", 0.8836),      # Harmony's
+    ("anchors_tutorial", "rpca: Seurat's anchors found", 0.9908),   # 6 of 654 lost
+    ("anchors_tutorial", "rpca: anchors compared", 648),
+    ("pbmc3k_dimreduc_tutorial", "pca_basis_median_r", 0.9580),
+    ("pbmc3k_dimreduc_tutorial", "ica_mean_abs_r", 0.9363),         # fun = "cube"
+    ("xenium_svf_tutorial", "Moran's I over every gene, largest difference", 1e-6),
+    ("xenium_svf_tutorial", "genes with Moran's I compared", 247),
+    ("pbmc_hashing_tutorial", "MULTIseqDemux, call the same", 0.9467),  # before #204
+]
+
+
+@pytest.mark.parametrize("name,number,value", PLANTED)
+def test_what_a_planted_error_measured_is_outside_its_band(monkeypatch, name, number, value):
+    wrong = {**VALUES[name]["6.0.1"], number: value}
+    assert _exit_status(monkeypatch, _module(name), wrong) == 1
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
 def test_every_number_without_a_band_says_why(name):
     module = _module(name)
     reasons = getattr(module, "NOT_BANDED", {})
@@ -147,28 +190,42 @@ def test_a_new_number_needs_a_band_or_a_reason(monkeypatch, name):
 # From R's file to the exit status
 # ---------------------------------------------------------------------------
 
-def _spatial(tmp_path, monkeypatch, change):
-    """The Xenium comparison, whose two files are in the repository, on a changed copy."""
+def _spatial(tmp_path, monkeypatch, change=lambda r: None, niches=lambda py, r: (py, r)):
+    """The Xenium comparison on a changed copy of its files. The anchors are in the repository;
+    the niches, which are not, are made up."""
     module = _module("compare_xenium_anchors")
     for name in ("anchors.json", "r_reference.json"):
         shutil.copy(module.FIG / name, tmp_path / name)
     r = json.loads((tmp_path / "r_reference.json").read_text())
     change(r)
     (tmp_path / "r_reference.json").write_text(json.dumps(r))
+    n = r["n_cells_qc"]
+    table = pd.DataFrame({"Astrocyte": np.arange(n) % 7, "OPC": np.arange(n) % 5,
+                          "niches": np.arange(n) % 6 + 1}, index=np.arange(n) + 1)
+    # R numbers the same six niches from another start
+    py, theirs = niches(table, table.assign(niches=table["niches"] % 6 + 1))
+    py.to_csv(tmp_path / "py_niches.csv")
+    theirs.to_csv(tmp_path / "r_niches.csv")
     record_r_versions(tmp_path)
     monkeypatch.setattr(module, "FIG", tmp_path)
     return module
 
 
-def test_the_committed_xenium_numbers_pass(tmp_path, monkeypatch):
-    _spatial(tmp_path, monkeypatch, lambda r: None).main(["--report"])
+def test_the_committed_xenium_numbers_pass(tmp_path, monkeypatch, capsys):
+    _spatial(tmp_path, monkeypatch).main(["--report"])
+    assert "adjusted Rand index of the niches 1.0000" in capsys.readouterr().out
+    # The anchors alone, which is what a clone has
+    for side in ("py", "r"):
+        (tmp_path / f"{side}_niches.csv").unlink()
+    _module("compare_xenium_anchors").main([])
+    with pytest.raises(SystemExit):
+        _module("compare_xenium_anchors").main(["--report"])
 
 
 @pytest.mark.parametrize("change,number", [
     (lambda r: r.update(focal_nn_median=r["focal_nn_median"] * 1.001), "anchors that differ"),
     (lambda r: r["composition"]["OPC"].update(odds_ratio=2.2), "odds ratios"),
     (lambda r: r.update(n_clusters=30), "clusters, truecell - R"),
-    (lambda r: r.update(n_niches=5), "niches, truecell - R"),
 ])
 def test_a_wrong_xenium_number_exits_with_an_error(tmp_path, monkeypatch, capsys, change, number):
     module = _spatial(tmp_path, monkeypatch, change)
@@ -176,3 +233,44 @@ def test_a_wrong_xenium_number_exits_with_an_error(tmp_path, monkeypatch, capsys
         module.main(["--report"])
     assert stop.value.code == 1
     assert re.search(rf"OUT  {re.escape(number)}", capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("niches,number", [
+    (lambda py, r: (py.iloc[1000:], r), "cells in the niche comparison"),
+    (lambda py, r: (py.assign(OPC=py["OPC"].where(py.index > 50, 9)), r),
+     "cells whose niche counts differ"),
+    (lambda py, r: (py.assign(niches=py["Astrocyte"]), r), "niches, adjusted Rand index"),
+])
+def test_wrong_xenium_niches_exit_with_an_error(tmp_path, monkeypatch, capsys, niches, number):
+    module = _spatial(tmp_path, monkeypatch, niches=niches)
+    with pytest.raises(SystemExit) as stop:
+        module.main(["--report"])
+    assert stop.value.code == 1
+    assert re.search(rf"OUT  {re.escape(number)}", capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("change,compared,largest", [
+    (lambda t: t, 248, 0.0),
+    (lambda t: t.drop(index="g200"), 247, 0.0),
+    (lambda t: t.assign(moransi=t["moransi"].where(t.index != "g200")), 247, np.nan),
+    (lambda t: t.assign(moransi=t["moransi"] + 1e-6 * (t.index == "g200")), 248, 1e-6),
+])
+def test_moran_s_i_is_compared_for_every_gene(tmp_path, monkeypatch, change, compared, largest):
+    """The anchors hold the top ten genes, the largest and the smallest."""
+    module = _module("xenium_svf_tutorial")
+    genes = pd.Index([f"g{i}" for i in range(248)])
+    table = pd.DataFrame({"moransi": np.linspace(0.9, 0.001, 248)}, index=genes)
+    change(table).to_csv(tmp_path / "py_moransi.csv")
+    table.rename(columns={"moransi": "observed"}).assign(**{"p.value": 0.0}).to_csv(
+        tmp_path / "r_moransi.csv")
+    for side in ("py", "r"):
+        (tmp_path / f"{side}_anchors.json").write_text("{}")
+    record_r_versions(tmp_path)
+    monkeypatch.setattr(module, "FIGURES", tmp_path)
+    monkeypatch.setattr(module, "compare_anchors",
+                        lambda *a, **kw: pd.DataFrame({"match": [True] * 39}))
+    monkeypatch.setattr(module, "_print_report", lambda table: None)
+    measured = module.measure_bands(module.report_concordance())
+    assert measured["genes with Moran's I compared"] == compared
+    assert measured["Moran's I over every gene, largest difference"] == pytest.approx(
+        largest, abs=1e-15, nan_ok=True)

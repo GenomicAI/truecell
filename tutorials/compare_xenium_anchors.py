@@ -22,6 +22,8 @@ from tutorials.bands import Band, anchor_bands, enforce_bands, require_files
 from tutorials.r_versions import check_r_versions
 
 FIG = Path(__file__).parent / "figures_spatial"
+HOW = ("Run `python tutorials/generate_spatial_plots.py` and then "
+       "`Rscript tutorials/xenium_spatial_verify.R`.")
 
 #: The published numbers, as ranges this script fails outside of.
 BANDS = {
@@ -34,8 +36,14 @@ BANDS = {
     "clusters, truecell - R": Band(
         -3, 1, "18 to 20, where Seurat finds 20, over seeds 0-19 of find_clusters. The band "
         "leaves one more on each side.", ".0f"),
-    "niches, truecell - R": Band(
-        0, 0, "Six are asked for, and k-means returns as many as it is asked for.", ".0f"),
+    "cells in the niche comparison": Band(
+        36419, 36419, "Every cell left after QC, on both sides.", ".0f"),
+    "cells whose niche counts differ": Band(
+        0, 40, "13 on both Seurats: BuildNicheAssay searches neighbours with annoy, which "
+        "misses one now and then, and truecell's search is exact.", ".0f"),
+    "niches, adjusted Rand index": Band(
+        0.99, 1, "0.9991 on both Seurats. k-means starts at random, so the six niches are "
+        "compared as a partition.", ".4f"),
 }
 
 
@@ -43,12 +51,12 @@ def rel(a, b):
     return abs(a - b) / max(1.0, abs(b))
 
 
-def report() -> dict[str, float]:
+def report(need_niches: bool = False) -> dict[str, float]:
     """Print the comparison and return the numbers :data:`BANDS` judges."""
-    require_files(FIG, ["anchors.json", "r_reference.json"],
-                  "Run `python tutorials/generate_spatial_plots.py` and then "
-                  "`Rscript tutorials/xenium_spatial_verify.R`.")
-    check_r_versions(FIG, ["r_reference.json"])
+    require_files(FIG, ["anchors.json", "r_reference.json",
+                        *(["py_niches.csv", "r_niches.csv"] if need_niches else [])], HOW)
+    niches = all((FIG / f).exists() for f in ("py_niches.csv", "r_niches.csv"))
+    check_r_versions(FIG, ["r_reference.json", *(["r_niches.csv"] if niches else [])])
     py = json.loads((FIG / "anchors.json").read_text())
     r = json.loads((FIG / "r_reference.json").read_text())
     rows = []
@@ -96,24 +104,41 @@ def report() -> dict[str, float]:
     print("\nStructural (stochastic, so not matched one to one): "
           f"clusters truecell={py['n_clusters']} R={r['n_clusters']}; "
           f"niches truecell={py['n_niches']} R={r['n_niches']}")
+
+    # Niches. Seurat searches neighbours with annoy, which misses one now and then, and
+    # k-means starts at random, so the niches are compared as a partition (1 = the same).
+    measured = {}
+    if niches:
+        a, b = (pd.read_csv(FIG / f, index_col=0, float_precision="round_trip")
+                for f in ("py_niches.csv", "r_niches.csv"))
+        both = a.index.intersection(b.index)
+        a, b = a.loc[both], b.loc[both, a.columns]
+        same = int((a.drop(columns="niches") == b.drop(columns="niches")).all(axis=1).sum())
+        ari = adjusted_rand_score(a["niches"], b["niches"])
+        print(f"Niches: neighbourhood counts identical in {same:,} of {len(a):,} cells; "
+              f"adjusted Rand index of the niches {ari:.4f}")
+        measured = {"cells in the niche comparison": len(a),
+                    "cells whose niche counts differ": len(a) - same,
+                    "niches, adjusted Rand index": ari}
     differ = sum(v == "DIFF" for *_, v in rows)
     print("\n" + ("SOME ANCHORS DIFFER" if differ else "ALL DETERMINISTIC ANCHORS MATCH"))
     return {
+        **measured,
         "anchors compared": len(rows),
         "anchors that differ": differ,
         "odds ratios, largest relative difference": max(
             abs(a - b) / b for a, b in odds.values()),
         "clusters, truecell - R": py["n_clusters"] - r["n_clusters"],
-        "niches, truecell - R": py["n_niches"] - r["n_niches"],
     }
 
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--report", action="store_true",
-                        help="what this script does without it too")
-    parser.parse_args(argv)
-    enforce_bands(BANDS, report(), "The Xenium anchors against their declared bands")
+                        help="need the niches too, whose two tables are not in the repository")
+    args = parser.parse_args(argv)
+    enforce_bands(BANDS, report(need_niches=args.report),
+                  "The Xenium anchors against their declared bands", required=args.report)
 
 
 if __name__ == "__main__":

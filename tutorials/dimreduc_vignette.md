@@ -36,10 +36,10 @@ are shown side by side.
 |---|---|---|---|
 | **PCs kept** (run before the drop-off) | **truecell 13 · R 14** | **truecell 13 · R 14** | \|Δ\| ≤ **5** |
 | PCs significant at α = 0.05 | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | truecell 1-13 + 15 + 20 · R 1-14 + 19 (Jaccard **0.76**) | ≥ **0.70** |
-| PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | through PC **20** of 20, min \|r\| **1.0000** | ≥ PC 14 |
-| ICA, matched \|Pearson r\| over 20 components | **1.0000**, every pair, in R's order¹ | **1.0000**, every pair, in R's order¹ | — |
-| t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.482** | truecell **0.477** · R **0.481** | — |
-| t-SNE, 30-NN shared between the two tools | 0.890 | 0.886 | — |
+| PCA bases matched one-to-one and in order | through PC **20** of 20, min \|r\| **1.0000** | through PC **20** of 20, min \|r\| **1.0000** | through ≥ PC **14**; median \|r\| ≥ **0.999999** |
+| ICA, matched \|Pearson r\| over 20 components | **1.0000**, every pair, in R's order¹ | **1.0000**, every pair, in R's order¹ | mean and lowest \|r\| ≥ **0.999999**; largest difference ≤ **1e-6** |
+| t-SNE, 30-NN retained from PCA | truecell **0.477** · R **0.482** | truecell **0.477** · R **0.481** | \|Δ\| ≤ **0.02** |
+| t-SNE, 30-NN shared between the two tools | 0.890 | 0.886 | ≥ **0.87** |
 
 R's JackStraw output is byte-identical under the two versions, and its PCA and
 ICA agree up to sign; only R's t-SNE layout changed between them.
@@ -51,11 +51,13 @@ moved. `run_ica` now runs scikit-learn's `FastICA` as Seurat's default ICA
 agree because both take the same steps. With `FastICA`'s own defaults, before
 #270, the mean was 0.9997 and the worst pair 0.9984.
 
-The **Band** column is the point of this revision: those three numbers are
-allowed to move, so the tutorial's run after the R script now checks each
-against a declared range and exits non-zero outside it. Every band is derived from measurement — a 60-seed
-sweep of each tool for the cutoff — and carries its reason in
-`BANDS` in `pbmc3k_dimreduc_tutorial.py`.
+The **Band** column is the range each number has to fall in: the tutorial's run
+after the R script checks every row and exits non-zero outside it. The numbers a seed
+moves (the PCs kept, the PCs significant and both t-SNE rows) have ranges from a sweep
+of seeds, 60 of each tool for the cutoff; PCA and ICA have no seed in them and get no
+room beyond rounding. Two more bands hold the p-values of the 2,000 features (Spearman
+≥ 0.98 on every PC) and how much was compared: 2,700 cells, 20 PCs, 2,000 features and
+20 components. The reason for each is in `BANDS` in `pbmc3k_dimreduc_tutorial.py`.
 
 ---
 

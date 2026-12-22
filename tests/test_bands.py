@@ -9,6 +9,7 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tutorials.bands import (  # noqa: E402
     Band, StaleReferenceError, check_bands, check_same_cells,
-    check_same_features, check_shared_groups, render_verdicts,
+    check_same_features, check_shared_groups, compared, in_both, render_verdicts,
     summarise_spread, PCT_ROUNDING_TOL,
 )
 
@@ -160,6 +161,33 @@ def test_shared_groups_checks_both_pct_columns():
     r = _marker_table([0.5, 0.5], [0.31, 0.5], genes=("A", "B"))
     with pytest.raises(StaleReferenceError, match="pct.2"):
         check_shared_groups(py, r, source="r_bimod.csv")
+
+
+def test_shared_groups_rejects_a_nan_rate():
+    """pandas' max skips a NaN, so a rate that went missing read as agreement."""
+    py = _marker_table([0.5, float("nan")], [0.1, 0.5], genes=("A", "B"))
+    r = _marker_table([0.5, 0.5], [0.1, 0.5], genes=("A", "B"))
+    with pytest.raises(StaleReferenceError):
+        check_shared_groups(py, r, source="r_bimod.csv")
+
+
+# ---------------------------------------------------------------------------
+# in_both / compared: how much a comparison rests on
+# ---------------------------------------------------------------------------
+
+def test_in_both_counts_the_rows_with_a_value_on_every_side():
+    a = pd.Series([1.0, np.nan, 3.0, 4.0])
+    b = pd.Series(["x", "y", None, "z"], index=list("abcd"))
+    assert in_both(a) == 3
+    assert in_both(a, b) == 2
+    assert in_both(a, b, np.array([1, 2, 3, np.nan])) == 1
+    assert in_both(pd.Categorical(["u", None])) == 1
+
+
+def test_compared_admits_one_count():
+    band = compared(2638, "Every cell")
+    assert band.holds(2638)
+    assert not band.holds(2637) and not band.holds(2639)
 
 
 # ---------------------------------------------------------------------------

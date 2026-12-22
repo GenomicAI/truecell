@@ -124,7 +124,8 @@ from truecell.preprocessing import normalize_data, find_variable_features, scale
 from truecell.reduction import run_pca, run_ica, run_tsne
 from truecell.jackstraw import jack_straw, score_jackstraw
 from tutorials.bands import (
-    REPORT_HELP, Band, check_bands, check_same_cells, check_same_features, enforce_bands,
+    REPORT_HELP, Band, check_bands, check_same_cells, check_same_features, compared,
+    enforce_bands, in_both,
 )
 from tutorials.r_versions import check_r_versions
 
@@ -169,6 +170,11 @@ KNN_K = 30                   # neighbourhood size for the structure comparisons
 # The guard is test_jackstraw_refit_is_run_pcas_estimator. The bands only state
 # how far one run may scatter from the R reference.
 BANDS = {
+    "cells_compared": compared(
+        2700, "Every cell, with a value in each of R's PCA, ICA and t-SNE"),
+    "pcs_compared": compared(20, "Every PC JackStraw scores"),
+    "features_compared": compared(2000, "Every variable feature, with a p-value on every PC"),
+    "ica_components_compared": compared(20, "Every component"),
     "jackstraw_keep_gap": Band(
         0, 5,
         "|truecell - R| over the PC cutoff. R's JackRandom seeds each replicate "
@@ -191,22 +197,29 @@ BANDS = {
         "in order; it has to reach at least R's cutoff of 14 or the cutoff "
         "itself is being read off components the two tools number differently."),
     "pca_basis_median_r": Band(
-        0.95, 1.0,
-        "Median |Pearson r| across the 20 diagonal PC pairs. The noise tail may "
-        "permute — that is what aligned_through is for — but a median below "
-        "0.95 means the two runs did not start from the same matrix."),
+        0.999999, 1.0,
+        "Median |Pearson r| across the 20 diagonal PC pairs: 1 to 1e-15 on both "
+        "Seurats, with no seed in it. The noise tail may permute, which is what "
+        "aligned_through is for; a lower median means the two runs did not start "
+        "from the same matrix.", ".7g"),
     "feature_p_spearman_min": Band(
         0.98, 1.0,
         "The lowest, over 20 PCs, rank correlation of the features' empirical p-values. "
         "0.988-0.996 over seeds 0-19 of jack_straw; the reference is R's one draw."),
     "ica_mean_abs_r": Band(
-        0.90, 1.0,
-        "Seurat's icafast starts from the identity, the same on every run; FastICA starts "
-        "from a random matrix and settles on 0.921-0.9997 over seeds 0-19, median 0.984. "
-        "The tutorial's seed, 42, is the best of them, so 0.9997 is not the typical value."),
+        0.999999, 1.0,
+        "run_ica takes the same steps as Seurat's icafast, from the same start (#270), so no "
+        "seed moves it: 1 to 1e-15 on both Seurats. With FastICA's logcosh and random start, "
+        "as before, it was 0.921-0.9997 over seeds 0-19; with fun = \"cube\", 0.94.", ".7g"),
     "ica_min_abs_r": Band(
-        0.50, 1.0,
-        "The component that agrees least, in the same sweep: 0.564-0.998, median 0.883."),
+        0.999999, 1.0,
+        "The component that agrees least: 1 to 4e-15. It was 0.564-0.998 before #270.",
+        ".7g"),
+    "ica_max_abs_diff": Band(
+        0.0, 1e-6,
+        "The largest difference in a cell's value, each component up to its sign: 2.9e-10, of "
+        "values up to 29. Neither tool converges in the 100 iterations, so the last digits "
+        "depend on the BLAS.", ".1e"),
     "tsne_cross_knn": Band(
         0.87, 1.0,
         "Both start from the PCA, so no seed moves it: 0.890 against Seurat 5.5.1 and 0.886 "
@@ -299,6 +312,9 @@ def matched_component_correlation(a, b) -> dict:
     return {
         "mean_abs_r": float(matched.mean()),
         "min_abs_r": float(matched.min()),
+        "max_abs_diff": max(
+            min(np.abs(a[:, i] - b[:, j]).max(), np.abs(a[:, i] + b[:, j]).max())
+            for i, j in zip(rows, cols)),
         "matched_r": matched,
         "pairs": list(zip((rows + 1).tolist(), (cols + 1).tolist())),
     }
@@ -582,6 +598,10 @@ def report_concordance(obj, summary, verbose=True) -> dict | None:
     # --- step 0: the shared basis -----------------------------------------
     out = basis_agreement(py_pca, r_pca.to_numpy())
     out["pca_basis_median_r"] = float(np.median(out["pca_basis_abs_r"]))
+    read = [r_pca, _read("r_ica.csv"), _read("r_tsne.csv")]
+    if all(frame is not None for frame in read):
+        # a cell with a NaN in any column is not whole
+        out["cells_compared"] = in_both(*(frame[c] for frame in read for c in frame.columns))
 
     # --- JackStraw ---------------------------------------------------------
     pcs_path = FIGURES / "r_jackstraw_pcs.csv"
@@ -610,6 +630,9 @@ def report_concordance(obj, summary, verbose=True) -> dict | None:
             n = min(r_emp.shape[1], obj.reductions["pca"].jackstraw
                     .empirical_p_values.shape[1])
             py_emp = obj.reductions["pca"].jackstraw.empirical_p_values
+            out["pcs_compared"] = n
+            out["features_compared"] = in_both(*(emp[:, j] for emp in (py_emp, r_emp)
+                                                 for j in range(n)))
             out["feature_p_spearman"] = np.array([
                 float(spearmanr(py_emp[:, j], r_emp[:, j]).statistic)
                 for j in range(n)
@@ -623,6 +646,8 @@ def report_concordance(obj, summary, verbose=True) -> dict | None:
             obj.reductions["ica"].cell_embeddings, r_ica.to_numpy())
         out["ica_mean_abs_r"] = out["ica"]["mean_abs_r"]
         out["ica_min_abs_r"] = out["ica"]["min_abs_r"]
+        out["ica_max_abs_diff"] = float(out["ica"]["max_abs_diff"])
+        out["ica_components_compared"] = len(out["ica"]["pairs"])
 
     # --- t-SNE -------------------------------------------------------------
     r_tsne = _read("r_tsne.csv")

@@ -468,10 +468,11 @@ If you change the neighbour method on one side only, expect this anchor to move.
 
 Every anchor is an exact match. The nine float anchors are compared at a
 relative tolerance: 1e-6 for seven sums (counts, data and scale.data totals,
-`nCount_RNA` from metadata and from `fetch_data`, `nFeature_RNA`, `CD3E`), and wider ones for the two fields that
-read a PCA, named explicitly in `FLOAT_TOLERANCES` rather than applied across
-the board. All nine agree to the six decimals written, so the tolerances go
-unused. The `graphs` row was 2 of 4 when this
+`nCount_RNA` from metadata and from `fetch_data`, `nFeature_RNA`, `CD3E`) and for the
+PCA's standard deviations, and 1e-9 for the \|PC_1\| column sum, named explicitly in
+`FLOAT_TOLERANCES` rather than applied across the board. All nine agree to the six
+decimals written, and the tolerances leave only the last of those room to round the
+other way. The `graphs` row was 2 of 4 when this
 tutorial was written — see [the two graph differences](#the-two-graph-differences-since-closed).
 
 ---

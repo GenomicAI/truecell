@@ -35,10 +35,12 @@ from dataclasses import dataclass
 from typing import Iterable, Optional, Sequence
 
 import numpy as np
+import pandas as pd
 
 __all__ = [
     "Band", "Verdict", "StaleReferenceError",
-    "ROUNDING_TOL", "rounding", "anchor_bands", "check_bands", "render_verdicts",
+    "ROUNDING_TOL", "rounding", "anchor_bands", "in_both", "compared",
+    "check_bands", "render_verdicts",
     "REPORT_HELP", "require_files", "enforce_bands",
     "PCT_ROUNDING_TOL", "check_shared_groups", "check_same_cells",
     "check_same_features",
@@ -131,6 +133,29 @@ def anchor_bands(total: int, why: str) -> dict[str, Band]:
                                  "6.0.1. Fewer means that one side did not write one.", ".0f"),
         "anchors that differ": Band(0, 0, why, ".0f"),
     }
+
+
+def in_both(*columns) -> int:
+    """How many rows have a value in every one of ``columns``: what a comparison rests on.
+
+    Pass each tool's column as it was read, aligned, before a missing label becomes the
+    string ``"nan"``. The count goes to a :func:`compared` band.
+    """
+    present = np.ones(len(columns[0]), dtype=bool)
+    for column in columns:
+        present &= pd.notna(np.asarray(column, dtype=object))
+    return int(present.sum())
+
+
+def compared(total: int, what: str) -> Band:
+    """The band for how many rows were compared.
+
+    A row that one tool lost, or a NaN, takes no part in a correlation, a share or a
+    largest difference, so without this count those are as good as before.
+    """
+    return Band(total, total, f"{what}, against Seurat 5.5.1 and 6.0.1. Fewer means that a "
+                "tool lost rows or gave no value for them, and the other numbers leave those "
+                "out.", ".0f")
 
 
 @dataclass(frozen=True)
@@ -246,15 +271,12 @@ def check_shared_groups(py, r, *, source: str, tol: float = PCT_ROUNDING_TOL,
         raise StaleReferenceError(
             f"{source} shares no genes with the Python output — regenerate it "
             f"with `Rscript tutorials/pbmc3k_de_verify.R`.")
-    worst = 0.0
-    worst_col = ""
-    for col in columns:
-        if col not in py.columns or col not in r.columns:
-            continue
-        d = float((py.loc[shared, col] - r.loc[shared, col]).abs().max())
-        if d > worst:
-            worst, worst_col = d, col
-    if worst > tol:
+    # numpy's max, which a NaN on either side turns into NaN; pandas' skips it
+    gaps = {col: float(np.max((py.loc[shared, col] - r.loc[shared, col]).abs().to_numpy()))
+            for col in columns if col in py.columns and col in r.columns}
+    worst_col, worst = max(gaps.items(), key=lambda g: (math.isnan(g[1]), g[1]),
+                           default=("", 0.0))
+    if not worst <= tol:
         raise StaleReferenceError(
             f"{source} was not computed on the current groups.csv: {worst_col} "
             f"differs by up to {worst:.4f}, and these are counts over the shared "

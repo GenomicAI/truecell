@@ -62,10 +62,12 @@ _FREE = ("Neither tool uses a random number here; near-tied neighbours break dif
          "another BLAS. ")
 
 
-def _bands(reduction: str, found: str, score: str, same: str, moved: str) -> dict[str, Band]:
+def _bands(reduction: str, total: tuple, floor: float, found: str, score: str, same: str,
+           moved: str) -> dict[str, Band]:
     return {
-        f"{reduction}: Seurat's anchors found": Band(0.99, 1, _FREE + found, ".4f"),
-        f"{reduction}: truecell's anchors in Seurat": Band(0.99, 1, _FREE + found, ".4f"),
+        f"{reduction}: anchors compared": Band(*total, _FREE + found, ".0f"),
+        f"{reduction}: Seurat's anchors found": Band(floor, 1, _FREE + found, ".4f"),
+        f"{reduction}: truecell's anchors in Seurat": Band(floor, 1, _FREE + found, ".4f"),
         f"{reduction}: anchor scores, Pearson": Band(0.999, 1, _FREE + score, ".5f"),
         f"{reduction}: anchor scores the same": Band(
             0.95, 1, "To 1e-9, on the shared anchors. One anchor more or less moves the "
@@ -78,11 +80,11 @@ def _bands(reduction: str, found: str, score: str, same: str, moved: str) -> dic
 
 #: The published numbers, as ranges ``--report`` fails outside of.
 BANDS = {
-    **_bands("cca", "All 2,859 on Seurat 6.0.1 and 2,856 of 2,860 on 5.5.1; before 2.0.0, "
+    **_bands("cca", (2785, 2865), 0.998, "All 2,859 on Seurat 6.0.1 and 2,856 of 2,860 on 5.5.1; before 2.0.0, "
              "2,811 of 2,814 on the Mac and 2,791 of 2,792 on x86-64 Linux.",
              "1.00000 on Seurat 6.0.1 and 0.99986 on 5.5.1.",
              "1.000 on Seurat 6.0.1 and 0.975 on 5.5.1.", "2.3e-4 on both Seurats."),
-    **_bands("rpca", "All 654 on both Seurats, and all of them on x86-64 Linux too.",
+    **_bands("rpca", (654, 654), 1, "All 654 on both Seurats, and all of them on x86-64 Linux too.",
              "1.00000 on Seurat 6.0.1 and 0.99997 on 5.5.1.",
              "1.000 on Seurat 6.0.1 and 0.995 on 5.5.1.", "5.0e-4 on both Seurats."),
 }
@@ -235,6 +237,7 @@ def measure_bands(rows) -> dict[str, float]:
     for c in rows:
         name, (py, r), (pyf, rf) = c["reduction"], c["delta_mean_abs"], c["delta_frac_nonzero"]
         out.update({
+            f"{name}: anchors compared": c["n_shared"],
             f"{name}: Seurat's anchors found": c["recall"],
             f"{name}: truecell's anchors in Seurat": c["precision"],
             f"{name}: anchor scores, Pearson": min(c["score_corr"], 1.0),

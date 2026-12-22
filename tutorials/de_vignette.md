@@ -523,13 +523,20 @@ if one falls outside:
 | band | range | why |
 |---|---|---|
 | top 50, the eight p-value tests | **= 50** | Same statistic, same cells. One dropped gene is a regression. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
-| p Spearman >5 %, `wilcox`/`t`/`bimod`/`LR` | **≥ 0.9999** | Measured at 1.0 to nine decimal places. |
+| p Spearman >5 %, `wilcox`/`t`/`bimod`/`LR` | **≥ 0.9999**; `wilcox` **≥ 0.999999** | Measured at 1.0 to nine decimal places. |
 | p Spearman >5 %, `negbinom`, `poisson` | **≥ 0.999999** | Started and stopped where R's fits are (#235): 0.99999999 for both. `negbinom` read 0.9999996 while truecell maximised the likelihood fully, and 0.9217, against a floor of 0.88, while it ran statsmodels' fit. |
+| max \|log10 p ratio\|, `wilcox`; `t`, `bimod` | **≤ 1e-12**; **≤ 1e-11** | The same statistic and the same tail: 6.3e-14, 6.6e-13 and 1.6e-12. |
+| max \|log10 p ratio\|, `LR` | **≤ 1e-4** | 1.2e-5, at RPS27, whose p is 1e-306: two logistic fits, each stopped by its own rule. |
 | max \|log10 p ratio\|, `negbinom` | **≤ 1e-7** | Measured 5.4e-10. It was 5.4e-3 (SCGB3A1, 1.3 %) before #235. |
 | max \|log10 p ratio\|, `poisson` | **≤ 1e-8** | Measured 1.4e-11. It was 0.062 (NPC2, 15 %) while statsmodels fitted it. |
+| slope of log10 p on Seurat's, >5 % | `mast` **0.998–1.007**, `deseq2` **0.997–1.002** | 1.00237 and 0.99935. A rank correlation cannot see a p-value on another scale: p to the power 0.99 gives a slope of 0.99. |
+| median \|log10 p ratio\|, >5 % | `mast` **≤ 0.06**, `deseq2` **≤ 3e-3** | 0.038 (9 % of p) and 0.0012 (0.3 %). |
 | p Spearman >5 %, `mast` | **≥ 0.99** | A hand-rolled hurdle model, not the MAST package: 0.9993. |
 | p Spearman >5 %, `deseq2` | **≥ 0.9999** | DESeq2's Wald test on the same cells: 0.9999984. |
-| genes on the other side of adjusted p = 0.05 | **= 0**; `bimod` and `deseq2` **≤ 4**, `mast` **≤ 45** | 2, 2 and 33 of 13,714, on both Seurats. |
+| genes on the other side of adjusted p = 0.05 | **= 0**; `bimod` **≤ 2**, `deseq2` **≤ 4**, `mast` **≤ 45** | 2, 2 and 33 of 13,714, on both Seurats. |
+| genes truecell tested | **= 13,714** in every test | Every gene. A gene that is gone, or has no p-value, is left out of every row above. |
+| genes compared, `wilcox`, `roc`; `t`; `deseq2`; `negbinom`, `poisson` | **= 13,714**; **= 13,268**; **= 13,108**; **= 11,357** | The genes to which Seurat gives a p-value. |
+| genes compared, `bimod`; `LR`; `mast` | **13,707**; **13,709**; **13,711** to 13,714 | 13,709, 13,711 and 13,713: a p near 1e-308 is 0 in one tool and not in the other, and in `bimod` two genes have p = 0 in Seurat and 1 in truecell (see `BANDS`). |
 | max \|Δlog2FC\|, every test | **≤ 1e-12** | Arithmetic on the shared matrix, and every test, `deseq2` included, reports Seurat's fold change. |
 | max \|ΔAUC\|, `roc` | **≤ 5e-4** | Half a unit in Seurat's third decimal. Measured exactly 5e-4 once the subtraction's last few ULPs are rounded off, i.e. on the boundary. |
 

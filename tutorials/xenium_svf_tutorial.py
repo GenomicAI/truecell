@@ -103,7 +103,7 @@ from truecell.spatial import (
     find_spatially_variable_features,
     load_xenium,
 )
-from tutorials.bands import anchor_bands, enforce_bands, require_files
+from tutorials.bands import Band, anchor_bands, compared, enforce_bands, require_files
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_svf"
@@ -125,7 +125,13 @@ FLOAT_TOLERANCES = {
 
 
 #: The published numbers, as ranges ``--report`` fails outside of.
-BANDS = anchor_bands(39, "Each is exact, or within the tolerance in FLOAT_TOLERANCES.")
+BANDS = {
+    **anchor_bands(39, "Each is exact, or within the tolerance in FLOAT_TOLERANCES."),
+    "genes with Moran's I compared": compared(248, "The whole panel"),
+    "Moran's I over every gene, largest difference": Band(
+        0, 1e-12, "1.6e-14 on both Seurats, over the 248 genes: the same weights and the "
+        "same sums. The anchors hold only the top ten, the largest and the smallest.", ".1e"),
+}
 
 #: Printed and not judged.
 NOT_BANDED = {
@@ -290,6 +296,8 @@ def moransi_anchors(obj, cells: list[str]) -> dict:
     res = find_spatially_variable_features(sub, layer="data", method="moransi",
                                            weights="inverse_square")
     res = res.sort_values("moransi", ascending=False)
+    # every gene, for --report; the anchors hold the top ten
+    res[["moransi"]].to_csv(FIGURES / "py_moransi.csv")
     return {
         "n_cells": len(cells),
         "n_genes": len(res),
@@ -376,11 +384,12 @@ def _print_summary(anchors: dict) -> None:
           f"top-{TOP_N} overlap {k['top10_overlap']}/{TOP_N}")
 
 
-def report_concordance() -> pd.DataFrame:
+def report_concordance() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The anchors, one row each, and Moran's I of every gene in both tools."""
     py_path, r_path = FIGURES / "py_anchors.json", FIGURES / "r_anchors.json"
-    require_files(FIGURES, [py_path.name, r_path.name],
+    require_files(FIGURES, [py_path.name, r_path.name, "py_moransi.csv", "r_moransi.csv"],
                   "Run the tutorial and then `Rscript tutorials/xenium_svf_verify.R`.")
-    check_r_versions(FIGURES, [r_path.name])
+    check_r_versions(FIGURES, [r_path.name, "r_moransi.csv"])
     py = json.loads(py_path.read_text())
     r = json.loads(r_path.read_text())
     # knn_vs_fixed has no R counterpart by construction — it is truecell measuring
@@ -388,12 +397,25 @@ def report_concordance() -> pd.DataFrame:
     py = {k: v for k, v in py.items() if k != "knn_vs_fixed"}
     table = compare_anchors(py, r)
     _print_report(table)
-    return table
+    ours, theirs = (pd.read_csv(FIGURES / f"{side}_moransi.csv", index_col=0,
+                                float_precision="round_trip") for side in ("py", "r"))
+    genes = pd.concat([ours["moransi"], theirs["observed"]], axis=1, keys=["python", "r"],
+                      join="inner")
+    print(f"\n  Moran's I of {len(genes)} genes: largest difference "
+          f"{(genes['python'] - genes['r']).abs().max():.1e}")
+    return table, genes
 
 
-def measure_bands(table: pd.DataFrame) -> dict[str, float]:
-    """The numbers :data:`BANDS` judges, from :func:`compare_anchors`' table."""
-    return {"anchors compared": len(table), "anchors that differ": int((~table["match"]).sum())}
+def measure_bands(result) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
+    table, genes = result
+    return {
+        "anchors compared": len(table),
+        "anchors that differ": int((~table["match"]).sum()),
+        "genes with Moran's I compared": len(genes.dropna()),
+        "Moran's I over every gene, largest difference": np.max(
+            np.abs(genes["python"] - genes["r"]).to_numpy()),
+    }
 
 
 def _print_report(table: pd.DataFrame) -> None:

@@ -49,7 +49,7 @@ from truecell.neighbors import find_neighbors
 from truecell.clustering import _res_label, find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_markers, find_all_markers
-from tutorials.bands import Band, enforce_bands, require_files, rounding
+from tutorials.bands import Band, compared, enforce_bands, in_both, require_files, rounding
 from tutorials.r_versions import check_r_versions
 
 
@@ -168,6 +168,9 @@ _SWEEP = ("Follows the clustering at resolution 0.5, which moves with its seed: 
 #: FindClusters on truecell's graph gives truecell's labels, cell for cell.
 BANDS: dict[str, Band] = {
     "cells kept by one tool only": Band(0, 0, "QC is three thresholds on counts."),
+    "cells compared": compared(2638, "Every cell left after QC, with a cluster and a cell type"),
+    "genes compared": compared(13714, "Every gene in three cells or more"),
+    "cells compared at each resolution, fewest": compared(2638, "Every cell left after QC"),
     "per-cell QC metrics, largest difference": rounding(
         "nCount, nFeature and percent.mt", "5.3e-15"),
     "VST statistics, largest relative difference": rounding(
@@ -197,6 +200,12 @@ BANDS: dict[str, Band] = {
         0, 0, "Where a cluster holds the same cells, find_all_markers returns the same genes."),
     "marker log2FC difference, same cells": rounding(
         "fold changes over the same cells", "4.6e-14"),
+    "marker p-values, largest |log10 ratio|, same cells": Band(
+        0, 1e-11, "The same Wilcoxon test over the same cells, for p_val and p_val_adj: "
+        "8.5e-14 on both Seurats, on values down to 1e-300. A p-value ten times too large is 1.",
+        ".1e"),
+    "marker pct.1 and pct.2, largest difference, same cells": Band(
+        0, 0, "Counts of the same cells, rounded to three decimals by both tools."),
     "counts that differ": Band(0, 0, "Genes, cells and variable features, and the k "
                                "neighbours of each cell: fixed by QC and the settings."),
     "SNN edges, relative difference": Band(
@@ -726,12 +735,15 @@ def report() -> dict[str, float]:
         worst.append(d)
         print(f"  {col:<18}{d:>14.3e}")
     seen = {"cells kept by one tool only": len(only_py) + len(only_r),
-            "per-cell QC metrics, largest difference": max(worst)}
+            "cells compared": in_both(*(side[col] for side in (p, r)
+                                        for col in ("cluster", "celltype"))),
+            "per-cell QC metrics, largest difference": np.max(worst)}
 
     # ---- 2. the VST statistics and the 2,000 it selected -------------------
     ph = pd.read_csv(FIGURES / "py_hvg.csv", float_precision="round_trip").set_index("gene")
     rh = pd.read_csv(FIGURES / "r_hvg.csv", float_precision="round_trip").set_index("gene")
     genes = ph.index.intersection(rh.index)
+    seen["genes compared"] = len(genes)
     print(f"\n  Variable features (VST) — {len(genes)} shared genes "
           f"of {len(ph)} / {len(rh)}")
     print(f"  {'per-gene statistic':<20}{'max|diff|':>14}{'max rel':>14}")
@@ -788,15 +800,19 @@ def report() -> dict[str, float]:
           "the rest of this file uses")
     print(f"    {'resolution':>11}{'truecell':>10}{'R':>5}{'ARI':>9}{'concordance':>13}")
     print(f"    {'-' * 48}")
+    n_cells = []
     for res in sorted(RESOLUTION_SWEEP):
         col = f"RNA_snn_res.{_res_label(res)}"
         if col not in pr.columns or col not in rr.columns:
             continue
         mr = match_partitions(pr.loc[shared_cells, col], rr.loc[shared_cells, col])
         seen[f"ARI at {res}"] = mr["ari"]
+        n_cells.append(in_both(pr.loc[shared_cells, col], rr.loc[shared_cells, col]))
         flag = "  <- the one used below" if res == RESOLUTION_SWEEP[-1] else ""
         print(f"    {res:>11}{mr['n_a']:>10}{mr['n_b']:>5}"
               f"{mr['ari']:>9.4f}{mr['concordance']:>13.4f}{flag}")
+
+    seen["cells compared at each resolution, fewest"] = min(n_cells, default=0)
 
     # ---- 4. clusters: match the partitions, then score ---------------------
     m = match_partitions(p["cluster"], r["cluster"])
@@ -868,7 +884,7 @@ def report() -> dict[str, float]:
     print(f"\n    {'py→R':>8}{'R ties@p=0':>12}{'top10 by p':>12}"
           f"{'top10 by FC':>13}{'genes shared':>14}{'log2FC r':>10}{'max|Δ|':>10}")
     print(f"    {'-' * 79}")
-    same_cells, genes_differ, fc_worst = 0, 0, []
+    same_cells, genes_differ, fc_worst, p_worst, pct_worst = 0, 0, [], [], []
     for a, b in m["mapping"].items():
         pa = pm[pm["cluster"] == a].set_index("gene")
         rb = rm[rm["cluster"] == b].set_index("gene")
@@ -887,7 +903,17 @@ def report() -> dict[str, float]:
         if ((p["cluster"].astype(str) == a) == (r["cluster"].astype(str) == b)).all():
             same_cells += 1
             genes_differ += len(pa.index.symmetric_difference(rb.index))
-            fc_worst.append((pa["avg_log2FC"] - rb["avg_log2FC"]).abs().max())
+            # numpy's max, which keeps a NaN, on every gene of either table
+            pa, rb = pa.reindex(shared), rb.reindex(shared)
+            fc_worst.append(np.max(np.abs(pa["avg_log2FC"] - rb["avg_log2FC"]).to_numpy()))
+            for col in ("p_val", "p_val_adj"):
+                # p = 0 in both tools is the same p, and in one tool is an infinite ratio
+                u, v = pa[col].to_numpy(), rb[col].to_numpy()
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    ratio = np.abs(np.log10(u) - np.log10(v))
+                p_worst.append(np.max(np.where((u == 0) & (v == 0), 0.0, ratio)))
+            pct_worst += [np.max(np.abs(pa[col] - rb[col]).to_numpy())
+                          for col in ("pct.1", "pct.2")]
         print(f"    {a + '→' + b:>8}{ties:>12}{len(top_p):>9}/10{len(top_f):>10}/10"
               f"{len(shared):>9}/{denom:<4}{rr:>10}{mx:>10}")
 
@@ -895,6 +921,8 @@ def report() -> dict[str, float]:
     if same_cells:
         seen["marker genes that differ, same cells"] = genes_differ
         seen["marker log2FC difference, same cells"] = np.max(fc_worst)
+        seen["marker p-values, largest |log10 ratio|, same cells"] = np.max(p_worst)
+        seen["marker pct.1 and pct.2, largest difference, same cells"] = np.max(pct_worst)
 
     # ---- 7. scalars ---------------------------------------------------------
     pa_ = json.loads((FIGURES / "py_anchors.json").read_text())

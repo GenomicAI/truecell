@@ -188,7 +188,7 @@ from truecell.neighbors import find_neighbors
 from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.sketch import leverage_score, sketch_data, project_data
-from tutorials.bands import REPORT_HELP, Band, enforce_bands
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_sketch"
@@ -218,6 +218,8 @@ _DRAWN = ("Each tool draws its own random projection, and truecell its own sketc
 
 #: The published numbers, as ranges ``--report`` fails outside of.
 BANDS = {
+    "cells compared, fewest of the comparisons": compared(
+        13999, "Every cell: both leverage scores, and the labels from both sketches"),
     "exact leverage, Spearman": Band(0.999999, 1, _EXACT + "1.000000 on both Seurats.", ".6f"),
     "exact leverage, Pearson": Band(0.999999, 1, _EXACT + "1.000000 on both Seurats.", ".6f"),
     "exact leverage, largest difference": Band(
@@ -584,10 +586,11 @@ def report_concordance(summary, figures=FIGURES):
         "r_projection_exact.csv") if (figures / f).exists()])
 
     cells = summary["cells"]
-    out = {"leverage": {}}
+    out = {"leverage": {}, "n_compared": []}
     for regime in ("exact", "sketched"):
         r_scores = _read_r_scores(lev_path, f"r_leverage_{regime}", cells)
         out["leverage"][regime] = agreement(summary["leverage"][regime], r_scores)
+        out["n_compared"].append(in_both(summary["leverage"][regime], r_scores))
         out["leverage"][regime]["r_sum"] = float(r_scores.sum())
         out["leverage"][regime]["py_sum"] = float(summary["leverage"][regime].sum())
         out["leverage"][regime]["r_rarity_spearman"] = rarity_correlation(
@@ -609,11 +612,15 @@ def report_concordance(summary, figures=FIGURES):
         # accurate while labelling different cells, and it is the calls that are
         # the port's output.
         out["projection"] = {
-            "n_compared": len(shared),
+            "n_compared": in_both(np.asarray(summary["projected"], dtype=object)[
+                [position[c] for c in shared]], frame.loc[shared, "r_predicted"]),
             "per_cell_concordance": float((py == r_pred).mean()),
             "py_accuracy": float((py == r_truth).mean()),
             "r_accuracy": float((r_pred == r_truth).mean()),
         }
+        out["n_compared"].append(out["projection"]["n_compared"])
+    if summary.get("shared_sketch"):
+        out["n_compared"].append(summary["shared_sketch"]["n_compared"])
     if "shared_sketch" in summary:
         out["shared_sketch"] = summary["shared_sketch"]
     return out
@@ -636,14 +643,14 @@ def project_on_r_sketch(obj, hvg, figures=FIGURES):
     analyse_sketch(sketch, hvg)
     full = obj.subset(cells=obj.cell_names())
     run_projection(full, sketch, hvg)
-    py = full.meta_data["projected.celltype"].astype(str)
+    py = full.meta_data["projected.celltype"]
     frame = pd.read_csv(exact_path, float_precision="round_trip").set_index("cell")
     cells = [c for c in full.cell_names() if c in frame.index]
     r_pred = frame.loc[cells, "r_predicted"].astype(str).to_numpy()
     truth = frame.loc[cells, "truth"].astype(str).to_numpy()
-    mine = py.loc[cells].to_numpy()
+    mine = py.loc[cells].astype(str).to_numpy()
     return {
-        "n_compared": len(cells),
+        "n_compared": in_both(py.loc[cells], frame.loc[cells, "r_predicted"]),
         "per_cell_concordance": float((mine == r_pred).mean()),
         "py_accuracy": float((mine == truth).mean()),
         "r_accuracy": float((r_pred == truth).mean()),
@@ -655,7 +662,7 @@ def measure_bands(summary) -> dict[str, float]:
     c = summary["concordance"]
     if c is None:
         return {}
-    out = {}
+    out = {"cells compared, fewest of the comparisons": min(c["n_compared"])}
     for regime, scores in c["leverage"].items():
         name = f"{regime} leverage"
         out[f"{name}, Spearman"] = min(scores["spearman"], 1.0)

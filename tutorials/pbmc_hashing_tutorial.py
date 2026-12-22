@@ -74,7 +74,7 @@ from truecell.assay5 import create_assay5_object
 from truecell.preprocessing import normalize_data
 from truecell.hto import hto_demux
 from truecell.multiseq import multiseq_demux
-from tutorials.bands import REPORT_HELP, Band, enforce_bands
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_hashing"
@@ -85,11 +85,13 @@ _CLARA = ("0.9981, 77 of 39,842 cells, against both Seurats and for every one of
 
 #: The published numbers, as ranges ``--report`` fails outside of.
 BANDS = {
+    "cells compared": compared(39842, "Every cell, with the three calls of both tools"),
     "HTODemux, class the same": Band(0.997, 1, _CLARA, ".4f"),
     "HTODemux, sample the same": Band(0.997, 1, _CLARA, ".4f"),
     "MULTIseqDemux, call the same": Band(
-        0.94, 1, "0.9467 against both Seurats, with no random number in it: truecell's "
-        "density estimate is SciPy's, and Seurat's is R's density().", ".4f"),
+        1, 1, "All 39,842 cells against both Seurats, with no random number in it: truecell "
+        "takes the modes from the same density as Seurat, KernSmooth's (#204). It was 0.9467 "
+        "with SciPy's density and its two tallest peaks.", ".5f"),
 }
 
 #: Printed and not judged.
@@ -279,6 +281,7 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         "R_MULTI_ID": pd.Series(meta["MULTI_ID"].values, index=cells),
     }
     agree = {col: call_concordance(py[col].values, r[col].values) for col in py}
+    agree["n_compared"] = in_both(*py.values(), *(r[col] for col in py))
 
     if verbose:
         section("4. R-vs-Python call concordance (byte-identical inputs)")
@@ -293,7 +296,8 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
 def measure_bands(concordance) -> dict[str, float]:
     """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
     c = concordance or {}
-    names = {"R_HTO_global": "HTODemux, class the same",
+    names = {"n_compared": "cells compared",
+             "R_HTO_global": "HTODemux, class the same",
              "R_hash_ID": "HTODemux, sample the same",
              "R_MULTI_ID": "MULTIseqDemux, call the same"}
     return {name: c[key] for key, name in names.items() if key in c}

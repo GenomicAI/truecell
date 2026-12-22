@@ -90,7 +90,7 @@ from truecell.integration import run_harmony, integrate_layers
 from truecell.neighbors import find_neighbors
 from truecell.clustering import find_clusters
 from truecell.umap import run_umap
-from tutorials.bands import REPORT_HELP, Band, enforce_bands
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_integration"
@@ -107,47 +107,56 @@ N_HVG = 2000
 N_PCS = 30
 RESOLUTION = 0.5
 
+# The seeds of find_clusters the partitions are compared over (see BANDS). Seed 0 is
+# Seurat's default, and its partition is the one in `seurat_clusters` and the figures.
+CLUSTER_SEEDS = (0, 1, 2, 3, 4)
+
 # The three integration reductions, each keyed for its clusters/umap/metrics.
 METHODS = ("harmony", "cca", "rpca")
 
 
-#: What the sweeps behind :data:`BANDS` found, over seeds 0-29 of find_clusters: against
-#: Seurat 5.5.1 and 6.0.1, the lowest and the highest.
-_TWO = (" Clustering has two near-equal answers here, one that splits CD14 Mono on batch and "
-        "one that does not, and the seed picks: Seurat's saved run and truecell's seed 0 "
-        "picked the same one.")
-
-
+#: Clustering has two near-equal answers on some of these graphs, one that splits CD14 Mono
+#: on batch and one that does not, and find_clusters' seed picks. A band wide enough for both
+#: would also pass RPCA's clusters as Harmony's, so each is on the best of CLUSTER_SEEDS.
 def _bands(method: str, floor: float, ari: str, celltype: tuple, by_type: str,
-           mixing: tuple, by_batch: str, why: str) -> dict[str, Band]:
+           mixing: tuple, by_batch: str) -> dict[str, Band]:
     return {
-        f"{method}: clusters, ARI with Seurat": Band(floor, 1, f"{ari}.{why}", ".4f"),
+        f"{method}: clusters, best ARI with Seurat": Band(floor, 1, ari, ".4f"),
         f"{method}: ARI with the cell types, truecell - R": Band(
-            *celltype, f"{by_type}.{why}", ".4f"),
-        f"{method}: batch mixing, truecell - R": Band(*mixing, f"{by_batch}.{why}", ".4f"),
+            *celltype, f"At the best of the seeds: {by_type}.", ".4f"),
+        f"{method}: batch mixing, truecell - R": Band(
+            *mixing, f"At the best of the seeds: {by_batch}.", ".4f"),
     }
 
 
-#: The published numbers, as ranges ``--report`` fails outside of. Each is a sweep of the
-#: clustering's seed, 0-29, against both Seurats; for Harmony, of its own seed too, 0-20.
-#: The spread is Seurat's own as well: find_clusters is its optimiser.
+#: The published numbers, as ranges ``--report`` fails outside of. Each range comes from a
+#: sweep of find_clusters' seeds 0-29 against both Seurats, taken five at a time; for Harmony,
+#: with each of its own seeds 0-10 as well.
 BANDS = {
-    **_bands("pca", 0.93, "0.954-0.981 over the seeds",
-             (-0.02, 0.03), "+0.001 to +0.008 over the seeds",
-             (-0.03, 0.10), "-0.008 to +0.070 over the seeds", ""),
-    **_bands("harmony", 0.73, "0.756-0.978 over the seeds; 4 of 50 runs are under 0.9",
-             (-0.24, 0.03), "-0.210 to +0.006 over the seeds",
-             (-0.24, 0.01), "-0.217 to +0.001 over the seeds", _TWO),
-    **_bands("cca", 0.88, "0.905-0.954 over the seeds",
-             (-0.01, 0.08), "+0.010 to +0.059 over the seeds",
-             (-0.005, 0.005), "-0.001 to +0.001 over the seeds", ""),
-    **_bands("rpca", 0.76, "0.786-0.964 over the seeds; 6 of 30 runs are under 0.9",
-             (-0.03, 0.22), "-0.004 to +0.196 over the seeds",
-             (-0.01, 0.10), "-0.003 to +0.075 over the seeds", _TWO),
+    "cells compared, fewest of the methods": compared(
+        13999, "Every cell, with a cluster from both tools"),
+    **_bands("pca", 0.96, "The best of five seeds is 0.977-0.981; one seed, 0.954-0.981.",
+             (-0.01, 0.01), "+0.002 to +0.004", (-0.02, 0.01), "-0.008 to -0.002"),
+    **_bands("harmony", 0.95,
+             "The best of five seeds is 0.974-0.977 at Harmony's seed 0, the tutorial's, and "
+             "0.973-0.979 at 2, 4, 6, 7, 8 and 10. At 1, 3, 5 and 9 Harmony's embedding itself "
+             "gives the other answer at every clustering seed, 0.758-0.777: a change that "
+             "lands there fails here, and is to be looked at. RPCA's clusters would score "
+             "0.77 and CCA's 0.94.",
+             (-0.01, 0.02), "+0.002 to +0.007", (-0.01, 0.01), "-0.001 to +0.001"),
+    **_bands("cca", 0.90,
+             "The best of five seeds is 0.909-0.917; one seed, 0.904-0.917. Harmony's clusters "
+             "would score 0.88.",
+             (-0.01, 0.07), "+0.053 to +0.057", (-0.01, 0.01), "0.000 to +0.001"),
+    **_bands("rpca", 0.93,
+             "The best of five seeds is 0.942-0.964; one seed, 0.785-0.964, with 7 of 30 seeds "
+             "under 0.80. Harmony's clusters would score 0.76.",
+             (-0.01, 0.02), "0.000 to +0.007", (-0.01, 0.01), "-0.003 to -0.001"),
 }
-
 #: Printed and not judged.
 NOT_BANDED = {
+    "ARI with Seurat at seed 0 alone": "it says which of two answers one seed picked; the "
+    "best over the seeds has a band.",
     "silhouettes": "of truecell's embedding alone; R writes none to compare them with.",
 }
 
@@ -278,7 +287,10 @@ def cluster_and_embed(obj, reduction, key, resolution=RESOLUTION, n_pcs=N_PCS,
     """
     dims = range(min(n_pcs, obj.reductions[reduction].cell_embeddings.shape[1]))
     find_neighbors(obj, reduction=reduction, dims=dims)
-    find_clusters(obj, resolution=resolution)
+    for s in CLUSTER_SEEDS[1:]:
+        find_clusters(obj, resolution=resolution, random_seed=s)
+        obj.meta_data[f"clusters_{key}_seed{s}"] = np.asarray(obj.meta_data["seurat_clusters"])
+    find_clusters(obj, resolution=resolution, random_seed=CLUSTER_SEEDS[0])
     obj.meta_data[f"clusters_{key}"] = np.asarray(obj.meta_data["seurat_clusters"])
     if do_umap:
         run_umap(obj, reduction=reduction, dims=dims,
@@ -362,7 +374,8 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
 
     Reads ``figures_integration/r_calls.csv`` (per-cell R cluster labels for each
     method, plus stim and cell type) and reports, per method: the adjusted Rand
-    index between the two tools' cluster partitions, and each tool's own
+    index between the two tools' cluster partitions, at seed 0 of ``find_clusters``
+    and at the best of :data:`CLUSTER_SEEDS`, and each tool's own
     cell-type recovery ARI and batch-mixing entropy — so a difference shows up as
     *both tools integrate about equally well* rather than *identical clusters*.
     Returns ``None`` (with a hint) when the R calls are absent.
@@ -389,26 +402,39 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         pycol = f"clusters_{m}"
         if rcol not in r.columns or pycol not in meta.columns:
             continue
-        py = np.asarray(meta[pycol])
-        rv = r[rcol].to_numpy()
+        # A cell R lost is then a cluster of its own, "nan", and fails the count below
+        rv = np.array([str(v) for v in r[rcol]])
+        # One partition per seed of find_clusters, seed 0 first
+        runs = {s: np.asarray(meta[c]) for s in CLUSTER_SEEDS
+                if (c := f"{pycol}_seed{s}" if s else pycol) in meta.columns}
+        aris = {s: cluster_ari(labels, rv) for s, labels in runs.items()}
+        best = max(aris, key=aris.get)
+        py = runs[best]
         out[m] = {
-            "ari_partitions": cluster_ari(py, rv),
+            "ari_partitions": aris[CLUSTER_SEEDS[0]],
+            "best_ari_partitions": aris[best],
+            "best_seed": best,
             "py_ari_celltype": cluster_ari(py, celltype),
             "r_ari_celltype": cluster_ari(rv, celltype),
             "py_batch_entropy": batch_entropy(py, batch),
             "r_batch_entropy": batch_entropy(rv, batch),
+            "n_compared": in_both(r[rcol], meta[pycol]),
         }
-        rows.append((m, out[m]["ari_partitions"], out[m]["py_ari_celltype"],
-                     out[m]["r_ari_celltype"], out[m]["py_batch_entropy"],
-                     out[m]["r_batch_entropy"]))
+        rows.append((m, out[m]["ari_partitions"], out[m]["best_ari_partitions"], best,
+                     out[m]["py_ari_celltype"], out[m]["r_ari_celltype"],
+                     out[m]["py_batch_entropy"], out[m]["r_batch_entropy"]))
 
     if verbose:
         section("R-vs-Python concordance (shared counts & variable-feature basis)")
         tbl = pd.DataFrame(rows, columns=[
-            "method", "ARI(py,R)", "py ARI→type", "R ARI→type",
+            "method", "ARI(py,R)", "best", "seed", "py ARI→type", "R ARI→type",
             "py mix", "R mix"]).round(4)
         print("    " + tbl.to_string(index=False).replace("\n", "\n    "))
         print("\n  ARI(py,R): agreement of the two cluster partitions (1 = identical).")
+        print("             The same graph splits CD14 Mono on batch at one find_clusters seed "
+              "and not at\n             another, in Seurat too, so `best` is the highest over "
+              f"seeds {CLUSTER_SEEDS[0]}-{CLUSTER_SEEDS[-1]},\n             and the columns "
+              "after it are that seed's.")
         print("  ARI→type : each tool's clusters vs the known cell types — the")
         print("             biological check; the two columns should track closely.")
         print("  mix      : batch-mixing entropy (1 = fully mixed, 0 = unintegrated).")
@@ -418,8 +444,11 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
 def measure_bands(concordance) -> dict[str, float]:
     """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
     out = {}
+    if concordance:
+        out["cells compared, fewest of the methods"] = min(
+            c["n_compared"] for c in concordance.values())
     for method, c in (concordance or {}).items():
-        out[f"{method}: clusters, ARI with Seurat"] = c["ari_partitions"]
+        out[f"{method}: clusters, best ARI with Seurat"] = c["best_ari_partitions"]
         out[f"{method}: ARI with the cell types, truecell - R"] = (
             c["py_ari_celltype"] - c["r_ari_celltype"])
         out[f"{method}: batch mixing, truecell - R"] = (

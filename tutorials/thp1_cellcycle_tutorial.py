@@ -86,7 +86,7 @@ from truecell.datasets import thp1_eccite
 from truecell.truecell import create_truecell_object
 from truecell.preprocessing import normalize_data
 from truecell.module_score import add_module_score, cell_cycle_scoring, CC_GENES
-from tutorials.bands import REPORT_HELP, Band, enforce_bands
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_cellcycle"
@@ -135,6 +135,7 @@ def _moves(floor: float, measured: str, seurat: str) -> Band:
 #: The published numbers, as ranges ``--report`` fails outside of. Seurat 5.5.1 and 6.0.1
 #: write the same scores. truecell is as far from Seurat as Seurat is from itself.
 BANDS = {
+    "cells compared": compared(20729, "Every cell, with a phase and every score in both"),
     "cells in the same phase": _moves(0.95, "0.9562-0.9599", "0.9558-0.9610"),
     "S score, Pearson": _moves(0.996, "0.9972-0.9975", "0.9971-0.9975"),
     "S score, Spearman": _moves(0.970, "0.9745-0.9777", "0.9736-0.9771"),
@@ -352,12 +353,20 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         "ifn_score": score_correlation(meta[IFN_NAME].to_numpy(), r["R_IFN"].to_numpy()),
     }
 
+    pairs = {"R_Phase": PHASE_COL, "R_S_Score": S_COL, "R_G2M_Score": G2M_COL,
+             "R_IFN": IFN_NAME, "R_IFN_exact": EXACT_NAME,
+             **{f"R_Multi{i}": f"{MULTI_NAME}{i}" for i in (1, 2, 3)}}
+    out["n_compared"] = in_both(
+        *(side[c] for ours, theirs in ((c, k) for k, c in pairs.items())
+          if ours in meta.columns and theirs in r.columns
+          for side, c in ((meta, ours), (r, theirs))))
+
     # The deterministic regime, compared as an equality rather than a correlation.
     if "R_IFN_exact" in r.columns and EXACT_NAME in meta.columns:
         diff = np.abs(meta[EXACT_NAME].to_numpy() - r["R_IFN_exact"].to_numpy())
         out["exact"] = {
-            "max_abs_diff": float(np.nanmax(diff)),
-            "within_tolerance": bool(np.nanmax(diff) <= EXACT_TOLERANCE),
+            "max_abs_diff": float(np.max(diff)),
+            "within_tolerance": bool(np.max(diff) <= EXACT_TOLERANCE),
             "n_cells": int(np.isfinite(diff).sum()),
         }
 
@@ -421,6 +430,8 @@ def measure_bands(concordance) -> dict[str, float]:
     """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
     c = concordance or {}
     out = {}
+    if "n_compared" in c:
+        out["cells compared"] = c["n_compared"]
     if "phase_concordance" in c:
         out["cells in the same phase"] = c["phase_concordance"]
     for key, name in (("s_score", "S"), ("g2m_score", "G2M"), ("ifn_score", "interferon")):

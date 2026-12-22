@@ -50,7 +50,8 @@ truecell's side was run again at d68daee, after the fixes for #302–#311, again
 
 **`--report` checks these numbers.** Each script declares the range every number has to fall
 in (`BANDS`, with the reason for each) and exits with an error when one is outside it or
-missing. The numbers printed without a range are in `NOT_BANDED`, also with the reason.
+missing. How many cells, genes or proteins were compared has a range too, so a tool that
+loses some fails. The numbers printed without a range are in `NOT_BANDED`, also with the reason.
 Tutorials 6 to 13 run the analysis and compare it with R's saved output in one go; for them
 `--report` makes that comparison required. For Tutorial 5 the script is
 `compare_xenium_anchors.py`.
@@ -181,7 +182,7 @@ RPCA. On the Mac today (21 Dec 2026) PBMC 3k and CITE-seq read the same on
 Seurat 5.5.1 and 6.0.1: PBMC 3k reads ARI 0.957, labels 98.33 %, and truecell 3,440 marker rows against Seurat's
 3,470; CITE-seq reads 16 v 16 RNA clusters and labels 99.58 %. Integration reads
 0.9775 · 0.9755 · 0.9145 · 0.9419 on Seurat 5.5.1 and 0.9794 · 0.9744 · 0.9088 · 0.9484 on 6.0.1
-(CCA and RPCA with the anchor order of #230, 22 Dec 2026).
+(CCA and RPCA with the anchor order of #230, 22 Dec 2026), at `find_clusters`' default seed.
 
 truecell moved as well in four places, each a step that turns rounding into a
 different choice:
@@ -895,7 +896,7 @@ python  tutorials/generate_dimreduc_plots.py    # figures + the side-by-side num
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
 | PCs kept, truecell · R | **13 · 14**, band \|Δ\| ≤ 5 | **13 · 14**, band \|Δ\| ≤ 5 |
-| ICA, mean matched \|Pearson r\| over 20 components | **0.9997** (worst pair 0.9984) | **0.9997** (worst pair 0.9984) |
+| ICA, mean matched \|Pearson r\| over 20 components | **1.0000** (every pair) | **1.0000** (every pair) |
 | t-SNE, 30-NN retained from PCA (truecell / R) | 0.477 / 0.482 | 0.477 / 0.481 |
 | t-SNE, 30-NN shared between the two tools | 0.890 | 0.886 |
 

@@ -51,7 +51,7 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
-from tutorials.bands import Band, enforce_bands, require_files, rounding
+from tutorials.bands import Band, compared, enforce_bands, require_files, rounding
 from tutorials.r_versions import check_r_versions
 
 
@@ -300,6 +300,10 @@ _CLIP = "A clip range is a formula of the number of cells, the same double on bo
 #: sctransform 0.4.3 and write the same model.
 BANDS = {
     "genes modelled by one tool only": Band(0, 0, "Every gene in five cells or more."),
+    "genes compared, fewest of the columns": compared(
+        12572, "Every gene modelled, in every column but theta"),
+    "genes with a finite theta in both": compared(
+        8724, "Every gene modelled but the 3,848 Poisson ones, whose theta is infinite"),
     "detection rate, largest difference": rounding("a share of the cells", "5.0e-16"),
     "gmean, largest difference": rounding("a geometric mean", "1.2e-12"),
     "log_umi, largest difference": rounding("log(10) for every gene", "1.6e-14"),
@@ -376,9 +380,11 @@ def report() -> dict[str, float]:
     print(f"  {'quantity':<20}{'spearman':>10}{'pearson':>10}"
           f"{'max|diff|':>12}{'note':>18}")
     print(f"  {'-' * 70}")
+    n_finite = {}
     for col in _MODEL_COLS:
         a, b = py[col].to_numpy(float), r[col].to_numpy(float)
         finite = np.isfinite(a) & np.isfinite(b)
+        n_finite[col] = int(finite.sum())
         note = ""
         if not finite.all():
             note = f"{(~finite).sum()} non-finite"
@@ -414,6 +420,9 @@ def report() -> dict[str, float]:
           "\n  sits in genes whose residual mean is ~1e-3 or smaller, where it is"
           "\n  numerical dust. Features are selected on residual_variance;"
           "\n  residual_mean only centres a query mapped with SCTransform.")
+
+    seen["genes with a finite theta in both"] = n_finite.pop("theta")
+    seen["genes compared, fewest of the columns"] = min(n_finite.values())
 
     # theta is Inf exactly for the genes v2 declares non-overdispersed, so the
     # *set* matters as much as the correlation over the rest.

@@ -24,9 +24,9 @@ other tutorials have to argue about whether a 2 % gap is RNG or a bug; this one
 mostly does not have that conversation. The other nine are floats compared at a
 relative tolerance: seven sums at 1e-6, and the two anchors that read a PCA
 (``pca_stdev_head`` and ``abs_PC_1_sum``), where truecell's ARPACK solver and
-Seurat's ``irlba`` could differ, at wider tolerances named explicitly in
+Seurat's ``irlba`` differ in the last digits, at tolerances named explicitly in
 :data:`FLOAT_TOLERANCES` rather than covered by a blanket rule. On pbmc3k all
-nine now agree to the six decimals written.
+nine agree to the six decimals written.
 
 That matters because the object layer is where a defect is quietest. A broken
 ``run_pca`` shows up in a plot. A broken ``JoinLayers`` returns a matrix of
@@ -370,14 +370,15 @@ def ident_anchor(idents) -> dict:
 #: Seurat's `RunPCA` uses `irlba`, so the two need not agree bit for bit.
 #: Neither is a property of the object model.
 #: Measured on pbmc3k against Seurat 5.5.1 and 6.0.1: stdevs and the summed
-#: absolute PC_1 (15682.743308 on both sides) agree to the six decimals written,
-#: so neither tolerance is used today.
+#: absolute PC_1 (15682.743308 on both sides) agree to the six decimals written.
+#: The tolerances leave the last of those decimals room to round the other way,
+#: and no more: two or three units of 1e-6 in a standard deviation, 16 in the sum.
 #: PCA fidelity is T-dr's subject, not this tutorial's; what is checked exactly
 #: here is that `fetch_data` returns *the object's own* embedding column, which
 #: `fetch.pc1_matches_embeddings` pins with no tolerance at all.
 FLOAT_TOLERANCES = {
-    "reductions.pca_stdev_head": 1e-3,
-    "fetch.abs_PC_1_sum": 5e-3,
+    "reductions.pca_stdev_head": 1e-6,
+    "fetch.abs_PC_1_sum": 1e-9,
 }
 
 #: Fields whose *contents* are compared but whose order is not. Seurat's own
