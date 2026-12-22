@@ -95,8 +95,9 @@ a.set_layer_data(layer, value, cell_names=None, feature_names=None) -> None
 a.cells(layer=None) / a.features(layer=None)
 a.variable_features                  # property
 a.default_layer                      # property
-a.key                                # property, e.g. "rna_"
-                                     # one per object: a reduction whose key is taken gets one from its name
+a.key                                # property, e.g. "rna_"; "" until stored without one:
+                                     # obj.assays["ADT"] = a makes it "adt_". One per object:
+                                     # a key an assay or reduction has already is changed, with a warning
 a.calc_n(stored_entries=None)        -> pd.DataFrame     # nCount / nFeature
 a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()

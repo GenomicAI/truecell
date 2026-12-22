@@ -75,9 +75,11 @@ class Assay(KeyMixin):
         var_features: Optional[list[str]] = None,
         meta_features: Optional[pd.DataFrame] = None,
         misc: Optional[dict] = None,
-        key: str = "rna_",
+        key: str = "",
     ) -> None:
-        self.key = key  # validated by KeyMixin setter
+        self._key = ""       # no key yet: storing the assay in an object gives it one
+        if key:
+            self.key = key   # validated by KeyMixin setter
 
         # Counts of another shape than `data` are an empty slot, not counts.
         if (counts is not None and data is not None and is_matrix_empty(counts)
@@ -504,7 +506,7 @@ def create_assay_object(
     min_features: int = 0,
     feature_names: Optional[list[str]] = None,
     cell_names: Optional[list[str]] = None,
-    key: str = "rna_",
+    key: str = "",
 ) -> Assay:
     """Create an Assay, optionally filtering by min_cells / min_features.
 
@@ -515,6 +517,8 @@ def create_assay_object(
     Give one of the two. Both raises, as in Seurat, since a v3 assay made from
     counts takes them as its ``data``: create it from ``counts``, then
     ``assay.set_assay_data("data", data)``.
+
+    Without a ``key`` the assay gets one from its name when it is stored in an object.
     """
     if counts is not None and data is not None:
         raise ValueError(

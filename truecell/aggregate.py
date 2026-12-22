@@ -571,7 +571,6 @@ def _to_truecell(seurat, agg_frames, groups, group_cols, project):
             counts=sp.csc_matrix(frame.to_numpy()),
             feature_names=list(frame.index),
             cell_names=list(frame.columns),
-            key=f"{name.lower()}_",
         )
     if seurat.active_assay in agg_frames:
         obj.active_assay = seurat.active_assay

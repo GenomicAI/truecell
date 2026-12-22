@@ -27,9 +27,9 @@ create_truecell_object(counts, assay="RNA", min_cells=0, min_features=0,
                      meta_data=None, use_v5=True, names_field=1,
                      names_delim="_") -> Truecell
 create_assay_object(counts=None, data=None, min_cells=0, min_features=0,
-                    feature_names=None, cell_names=None, key="rna_") -> Assay
+                    feature_names=None, cell_names=None, key="") -> Assay
 create_assay5_object(counts=None, data=None, min_cells=0, min_features=0,
-                     feature_names=None, cell_names=None, key="rna_") -> Assay5
+                     feature_names=None, cell_names=None, key="") -> Assay5
 log_truecell_command(object_, func_name, params=None, assay=None, reduction=None) -> TruecellCommand
 as_graph(x, cell_names=None, assay_used=None, weighted=True) -> Graph
 

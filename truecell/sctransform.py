@@ -1082,7 +1082,6 @@ def sctransform(
         layers={"counts": corrected, "data": _log1p_sparse(corrected)},
         feature_names=list(genes),
         cell_names=list(cell_names),
-        key=f"{new_assay_name.lower()}_",
         assay_orig=umi_assay_name,  # Seurat's SCTAssay(assay.orig = assay)
     )
     sct.set_layer_data("scale.data", sp.csc_matrix(resid), feature_names=scale_feats)

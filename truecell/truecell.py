@@ -10,6 +10,7 @@ import pandas as pd
 import scipy.sparse as sp
 from packaging.version import Version
 
+from ._keys import AssayDict
 from ._utils import (
     detached,
     frame_names,
@@ -94,7 +95,7 @@ class Truecell:
     """
 
     __slots__ = (
-        "assays",
+        "_assays",
         "meta_data",
         "active_assay",
         "_active_ident",
@@ -125,7 +126,7 @@ class Truecell:
         commands: Optional[list[TruecellCommand]] = None,
         tools: Optional[dict] = None,
     ) -> None:
-        self.assays = assays
+        self._assays = AssayDict(assays, reductions or {})
         self.meta_data = meta_data
         self.active_assay = active_assay
         self._active_ident = _as_idents(
@@ -140,6 +141,20 @@ class Truecell:
         self.version = version or _VERSION
         self.commands = commands or []
         self.tools = tools or {}
+
+    @property
+    def assays(self) -> dict[str, AnyAssay]:
+        """The assays by name. Each has its own key: see :class:`~truecell._keys.AssayDict`."""
+        assays = self._assays
+        if not isinstance(assays, AssayDict):      # from a copy
+            self._assays = assays = AssayDict(assays, self.reductions)
+        # The dict in use now, so that a key a reduction has is not given again.
+        assays.reductions = self.reductions
+        return assays
+
+    @assays.setter
+    def assays(self, assays: Mapping[str, AnyAssay]) -> None:
+        self._assays = AssayDict(assays, getattr(self, "reductions", {}))
 
     # ------------------------------------------------------------------
     # Cell / feature names
@@ -1226,8 +1241,6 @@ def create_truecell_object(
                    ``LANG``); an R session in a UTF-8 locale puts ``a`` before
                    ``A`` instead.
     """
-    key = f"{assay.lower()}_"
-
     # Each branch keeps its own narrowly-typed name and widens once, at the
     # end: the two classes hold their cells in differently-named slots, so a
     # single `assay_obj` reused across both branches has no type under which
@@ -1258,7 +1271,6 @@ def create_truecell_object(
             min_features=min_features,
             feature_names=feature_names,
             cell_names=cell_names,
-            key=key,
         )
         cells = v5._all_cell_names
         assay_obj = v5
@@ -1269,7 +1281,6 @@ def create_truecell_object(
             min_features=min_features,
             feature_names=feature_names,
             cell_names=cell_names,
-            key=key,
         )
         cells = v3._cell_names
         assay_obj = v3

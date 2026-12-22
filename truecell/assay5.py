@@ -219,7 +219,7 @@ class StdAssay(KeyMixin, ABC):
         assay_orig: Optional[str] = None,
         meta_data: Optional[pd.DataFrame] = None,
         misc: Optional[dict] = None,
-        key: str = "rna_",
+        key: str = "",
         default: int = 0,
         layer_features: Optional[dict[str, list[str]]] = None,
         layer_cells: Optional[dict[str, list[str]]] = None,
@@ -1178,7 +1178,7 @@ def create_assay5_object(
     min_features: int = 0,
     feature_names: Optional[list[str]] = None,
     cell_names: Optional[list[str]] = None,
-    key: str = "rna_",
+    key: str = "",
 ) -> Assay5:
     """Create an ``Assay5`` from ``counts``, ``data`` or both, as ``CreateAssay5Object``.
 
@@ -1187,6 +1187,9 @@ def create_assay5_object(
     values, as in Seurat, so one may keep a gene or cell the other lacks.
     ``feature_names`` and ``cell_names`` name both; two DataFrames may instead name
     their own genes. Cells that differ, or are in another order, raise.
+
+    Without a ``key`` the assay gets one when it is stored: ``obj.assays["ADT"] = assay``
+    gives ``adt_``, as in Seurat.
     """
     given = {name: m for name, m in (("counts", counts), ("data", data)) if m is not None}
     if not given:

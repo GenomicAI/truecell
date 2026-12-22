@@ -212,6 +212,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: an assay gets its own key when it is stored (#409).** One made without a
+  key was `rna_`, so after `obj.assays["ADT"] = assay` its features could not be read as
+  `adt_CD3`. It now has no key until it is stored, and then the one from its name,
+  `adt_`, as in Seurat. An assay whose key is taken is copied and gets one from its name,
+  with Seurat's warning, "Key 'rna_' taken, using 'hto_' instead". `create_assay_object`
+  and `create_assay5_object` have `key=""` where they had `key="rna_"`; a key you pass is
+  kept. `create_truecell_object(assay="my.RNA")` gives `myrna_`, where a v3 assay
+  stopped and a v5 one had a key that is not valid.
 - **The tutorials publish exact-search comparisons beside the default ones (#408).**
   Seurat's default neighbour search is approximate and truecell's is exact. With both
   exact, truecell's CCA and RPCA clusters on ifnb are Seurat 6.0.1's, cell for cell, and
@@ -221,9 +229,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   search inside `IntegrateData` exact too. The cell-cycle, JackStraw and sketch pages
   are measured again after #407, and `--report` holds them to it.
 - **BREAKING: each reduction has its own key, and so has a sketched assay (#406).**
-  `fetch_data("PC_1")`
-  finds a column by its key and read the first match, so of two reductions with one
-  key only the first could be read. As in Seurat, a reduction whose key is taken gets
+  `fetch_data("PC_1")` finds a column by its key and read the first match, so of two
+  reductions with one key only the first could be read. As in Seurat, a reduction whose key is taken gets
   one made from its name, with a warning: a second Harmony run stored as `h2` has the
   columns `h2_1`, `h2_2`. `project_data` gives `pca.full` the key `pcafull_` and
   `ref.umap` the key `refumap_`, which were `PC_` and `refUMAP_`, and `sketch_data`
