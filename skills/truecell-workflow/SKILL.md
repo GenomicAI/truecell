@@ -68,8 +68,7 @@ field (with a warning).
 ## Step 2 — QC
 
 ```python
-truecell.percentage_feature_set(obj, pattern=r"^MT-",   col_name="percent.mt")   # human
-truecell.percentage_feature_set(obj, pattern=r"^mt-",   col_name="percent.mt")   # mouse
+truecell.percentage_feature_set(obj, pattern=r"^MT-", col_name="percent.mt")   # mouse: r"^mt-"
 truecell.percentage_feature_set(obj, pattern=r"^RP[SL]", col_name="percent.rb")
 ```
 

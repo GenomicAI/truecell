@@ -84,11 +84,11 @@ a.cells(layer=None) / a.features(layer=None)
 a.variable_features                  # property
 a.default_layer                      # property
 a.key                                # property, e.g. "rna_"
-a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
+a.calc_n(stored_entries=None)        -> pd.DataFrame     # nCount / nFeature
 a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
-a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
+a.merge(y, add_cell_ids=None, cell_maps=None) -> Assay5  # union of features, 0 where one lacks it
 a.cast_assay(to_sparse=True)         -> Assay5
 a.rename_cells(new_names)            -> Assay5           # a list, or {old: new} for some cells
 ```

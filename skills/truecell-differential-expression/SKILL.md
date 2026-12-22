@@ -29,8 +29,10 @@ conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="cond
 identity first:
 
 ```python
-obj.meta_data["seurat_clusters_orig"] = obj.idents      # keep the clusters
-obj = obj.rename_idents(...)                            # or set from a metadata column
+obj.stash_ident("clusters")                    # keep the clusters, as a metadata column
+obj.idents = obj.meta_data["condition"]        # test another column
+obj.idents = obj.meta_data["clusters"]         # and back
+obj.rename_idents({"0": "T", "1": "Mono"})     # or give the clusters names
 ```
 
 ## Choosing `test_use`
@@ -219,7 +221,7 @@ avg = truecell.average_expression(obj, group_by="cell_type")     # genes x group
 **Test at the sample level** with DESeq2:
 
 ```python
-# obj.idents must hold the two conditions being compared
+obj.idents = obj.meta_data["condition"]        # the two conditions being compared
 de = truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
                          test_use="deseq2", sample_col="donor")
 ```

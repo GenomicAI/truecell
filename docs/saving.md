@@ -14,6 +14,8 @@ in R, and an `.h5ad` file, which other tools can read.
 ```python
 import pickle
 
+import truecell
+
 with open("pbmc.pkl", "wb") as f:
     pickle.dump(obj, f, protocol=pickle.HIGHEST_PROTOCOL)
 

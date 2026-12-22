@@ -17,8 +17,8 @@ Load the `truecell` skill first. Two distinct jobs:
 ```python
 import truecell
 
-obj = ref.merge(query)                       # or build one object holding both batches
-obj.meta_data["batch"] = ...                 # the batch column
+obj = ref.merge(query, add_cell_ids=["ref", "query"])   # or one object holding both batches
+obj.meta_data["batch"] = ["ref"] * len(ref) + ["query"] * len(query)
 
 truecell.normalize_data(obj)
 truecell.find_variable_features(obj)
@@ -81,7 +81,8 @@ anchors = truecell.find_integration_anchors(
 combined = truecell.integrate_data(anchors, new_assay="integrated", k_weight=100)
 # integrate_data returns a NEW object — rebind it
 
-# Or correct an existing embedding instead of the expression:
+# Or correct an existing embedding instead of the expression
+# (`obj` holds both datasets' cells, under the names obj_a and obj_b use):
 dr = truecell.integrate_embeddings(anchors, reduction=obj.reductions["pca"],
                                  new_reduction="integrated_dr")
 ```

@@ -289,10 +289,12 @@ python tutorials/run_scrna_pipeline.py --input data.h5ad --h5ad       # AnnData 
 from truecell import create_truecell_object
 
 pbmc = create_truecell_object(
-    counts,             # scipy.sparse CSC/CSR or numpy ndarray (genes × cells)
+    counts,               # scipy.sparse, numpy or a DataFrame (genes × cells)
+    feature_names=genes,  # a DataFrame names its own genes and cells
+    cell_names=cells,
     project="pbmc3k",
-    min_cells=3,        # filter genes present in fewer than N cells
-    min_features=200,   # filter cells with fewer than N detected genes
+    min_cells=3,          # filter genes present in fewer than N cells
+    min_features=200,     # filter cells with fewer than N detected genes
 )
 ```
 
@@ -341,24 +343,25 @@ from truecell import (
     find_markers, find_all_markers, find_conserved_markers, aggregate_expression,
 )
 
-markers = find_markers(pbmc, ident_1=1)
+markers = find_markers(pbmc, ident_1="1")          # an identity is a string
 all_markers = find_all_markers(pbmc, only_pos=True, logfc_threshold=0.25)
 
 # Any of Seurat's nine tests. `negbinom` and `poisson` are its two GLM families
 # and read the counts layer; prefer `negbinom` — holding the dispersion at 1
 # makes `poisson` anti-conservative on overdispersed UMI counts.
-markers = find_markers(pbmc, ident_1=1, test_use="poisson")
-markers = find_markers(pbmc, ident_1=1, test_use="LR", latent_vars=["percent.mt"])
+markers = find_markers(pbmc, ident_1="1", test_use="poisson")
+markers = find_markers(pbmc, ident_1="1", test_use="LR", latent_vars=["percent.mt"])
 
 # Markers up in cluster 1 across every condition (one combined p per gene).
-conserved = find_conserved_markers(pbmc, ident_1=1, grouping_var="condition")
+conserved = find_conserved_markers(pbmc, ident_1="1", grouping_var="condition")
 
 # Pseudobulk counts summed per (cell type × donor) — input for sample-level DE.
 pseudobulk = aggregate_expression(pbmc, group_by=["cell_type", "donor"])
 
 # Pseudobulk DESeq2 between two conditions, one summed profile per donor (needs
-# `pip install truecell[deseq2]`). pbmc.idents must hold the two conditions.
+# `pip install truecell[deseq2]`). The identities must be the two conditions.
 # Without sample_col every cell is a replicate, as in Seurat's FindMarkers.
+pbmc.idents = pbmc.meta_data["condition"]
 de = find_markers(pbmc, ident_1="stim", ident_2="ctrl",
                   test_use="deseq2", sample_col="donor")
 ```
