@@ -187,7 +187,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     one; it is the same image unless `image_resolution="hires"` was passed or
     the bundle has no low-resolution image.
 
-  The first two are listed as not yet fixed, the last three as kept. The
+  The first is listed as not yet fixed, the second is fixed below, and the last
+  three are listed as kept. The
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
@@ -1037,6 +1038,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number of genes, as Seurat's do; ties shared a rank. The I values are unchanged.
   Checked against Seurat 6.0.1 on two sections with a checkerboard gene
   (`tests/data/make_svf_ranking_reference.R`).
+- **BREAKING: `find_spatially_variable_features` defaults to the mark variogram, and
+  the mark variogram is now Seurat's (#282).** Seurat's `selection.method` resolves
+  to `"markvariogram"`; truecell's `method` defaulted to `"moransi"`. Pass
+  `method="moransi"` for the previous default. truecell's variogram was another
+  estimator, read at another distance: on 2,000 Xenium cells it shared 4 of Seurat's
+  top 10 genes (Spearman 0.77). It is now the translation-corrected curve of
+  `spatstat`'s `markvario` that Seurat reads, within 1.1e-11 there and 2e-9 on the
+  Visium mouse brain, with every gene at Seurat's rank. The full 36,602-cell slide
+  takes 3 s. Checked against Seurat 6.0.1
+  (`tests/data/make_markvariogram_reference.R`).
+  - `r_metric` is in the units of the coordinates, as `r.metric` is, not in
+    nearest-neighbour spacings. For cells five spacings apart, pass five times the
+    spacing. Beyond the largest distance the curve covers it warns and reads the
+    curve's end, where Seurat does so without a word.
+  - `bandwidth` is the standard deviation of the kernel, in the same units, and
+    defaults to R's rule. It was the half-width of a band, in spacings.
+  - `weights="knn"` without `method="moransi"` raises, so that a call written for
+    Moran's I does not get another statistic.
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as

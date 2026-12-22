@@ -145,6 +145,8 @@ svf = truecell.find_spatially_variable_features(
 top = svf.head(20)          # rank 1 is the most spatially structured
 ```
 
+**Name the method.** Left out, it is `"markvariogram"`, as in Seurat, not Moran's I.
+
 It reads `scale.data` by default, as Seurat does, so run `scale_data` over those
 features first, or pass `layer="data"` to rank log-normalized values. Moran's I
 is the same on both except where scaling clipped a value at 10.
@@ -160,10 +162,12 @@ between every pair of cells, row-standardised. It is O(n²). `weights="knn"` is 
 approximation trading that for O(nk); reach for it only when the slide is too
 large to wait on, and say which you used.
 
-`method="markvariogram"` is the alternative. Its `r_metric=5.0` is **in units of
-the median nearest-neighbour spacing** — the default means "five cells apart" —
-and `bandwidth` is the half-width of the band around it. Widen `bandwidth` on a
-sparse slide where the band catches too few pairs.
+`method="markvariogram"` gives Seurat's values and ranks, and is the faster of the two on
+a large slide; it has no p-value. Lower is more structured, and about 1 is none. Its
+`r_metric=5.0` is **in the units of the coordinates**, as Seurat's `r.metric` is: 5 µm on
+Xenium, 5 full-resolution pixels on Visium, closer than neighbours usually are, so the
+default compares each cell with those next to it. For a larger scale pass a distance, such
+as `5 * spacing`.
 
 Pass `features=` (the variable features are a good default) — running on a full
 panel is much slower and rarely tells you more.

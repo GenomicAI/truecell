@@ -1976,8 +1976,8 @@ de.head()   # p_val (DESeq2's Wald test) / avg_log2FC / pct.1 / pct.2 / p_val_ad
 | `FNN::get.knn` (nearest same-type) | `nearest_neighbor_distance(obj, group_by, reference)` |
 | *(hand-rolled neighbourhood counts)* | `local_neighborhood(obj, group_by, reference, k)` |
 | `BuildNicheAssay(obj, fov, group.by, niches.k)` | `build_niche_assay(obj, group_by, k, niches)` |
-| `FindSpatiallyVariableFeatures(obj, method="moransi")` | `find_spatially_variable_features(obj, k=10)` — Moran's I |
-| `FindSpatiallyVariableFeatures(obj, method="markvariogram", r.metric=5)` | `find_spatially_variable_features(obj, method="markvariogram", r_metric=5)` — `r_metric` is in cell spacings, not pixels |
+| `FindSpatiallyVariableFeatures(obj, method="moransi")` | `find_spatially_variable_features(obj, method="moransi")` |
+| `FindSpatiallyVariableFeatures(obj, method="markvariogram", r.metric=5)` | `find_spatially_variable_features(obj, r_metric=5)` — the default method in both |
 | *(hand-rolled Fisher + `p.adjust`)* | `composition_test(obj, group_by, split_by)` |
 | `GetImage(obj[["slice1"]])` | `obj.images["slice1"].get_image()` — the Visium H&E image |
 | `ScaleFactors(obj[["slice1"]])` | `obj.images["slice1"].scale_factors` |
@@ -2048,10 +2048,10 @@ how strongly their expression is organised in space. Both of R's methods are her
 from truecell import find_spatially_variable_features
 
 # Moran's I — is this gene autocorrelated at all? Comes with a p-value.
-svf = find_spatially_variable_features(obj, k=10)
+svf = find_spatially_variable_features(obj, method="moransi")
 svf.head()          # moransi, moransi_pval, moransi_padj, moransi_rank
 
-# Mark variogram — how much of the gene's variance has decayed by distance r?
+# Mark variogram, the default — how much of the gene's variance has decayed by distance r?
 mv = find_spatially_variable_features(obj, method="markvariogram", r_metric=5)
 mv.head()           # markvariogram, markvariogram_rank
 
@@ -2062,7 +2062,7 @@ Both return a table sorted so that **rank 1 is the most spatially variable**, an
 both also write their columns into the assay's feature metadata, the way
 `find_variable_features` does. They score one image, the assay's first unless `image=`
 names another, so call them once per section. On a large panel, pass `features=` to score only the
-variable genes — the mark variogram is the heavier of the two.
+variable genes.
 
 The two statistics ask different questions. Moran's I gives one number for the
 whole slide and a p-value with it; genes are ranked by its magnitude, as a negative I
@@ -2073,9 +2073,8 @@ structure** (two cells that far apart differ as much as any two cells picked at
 random) and **below 1 means they still resemble each other**. There is no p-value —
 the variogram has no closed-form null, and R does not offer one either.
 
-> **`r_metric` is not in R's units.** R passes `r.metric` straight through to
-> `spatstat` in raw coordinate units, so the same script answers differently on a
-> slide measured in pixels and one in microns. Here `r_metric` is measured in
-> nearest-neighbour spacings, so the default of 5 means *"five cells apart"* on any
-> slide. Widen `bandwidth=` (also in spacings) if the tissue is sparse and too few
-> cell pairs land near `r_metric` to average over.
+> **`r_metric` is in the units of the coordinates,** as Seurat's `r.metric` is, so the
+> same script reads a different distance on a slide measured in pixels and one in
+> microns. The default of 5 is closer than neighbouring cells or spots usually are, and
+> compares each with those next to it. To ask about cells further apart, pass the distance, such as
+> five times the spot spacing.

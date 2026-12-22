@@ -319,9 +319,9 @@ nearest_neighbor_distance(seurat, group_by, reference, target=None, image=None) 
 local_neighborhood(seurat, group_by, reference=None, k=10, image=None) -> pd.DataFrame
 build_niche_assay(seurat, group_by, image=None, k=20, niches=4, assay_name="niche",
                   cluster=True, seed=0)
-find_spatially_variable_features(seurat, features=None, method="moransi", k=10,
+find_spatially_variable_features(seurat, features=None, method="markvariogram", k=10,
                                  weights="inverse_square", assay=None, layer="scale.data",
-                                 image=None, r_metric=5.0, bandwidth=1.0) -> pd.DataFrame
+                                 image=None, r_metric=5.0, bandwidth=None) -> pd.DataFrame
 composition_test(seurat, group_by, split_by, reference=None, sample_col=None) -> pd.DataFrame
 ```
 

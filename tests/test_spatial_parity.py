@@ -137,7 +137,7 @@ def test_public_default_is_r_weights_not_knn():
     )
     obj.images = create_fovs(pd.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "cell": cells}))
 
-    got = find_spatially_variable_features(obj, layer="counts")["moransi"]
+    got = find_spatially_variable_features(obj, layer="counts", method="moransi")["moransi"]
     Z = counts - counts.mean(axis=1, keepdims=True)
     want = pd.Series(_naive_morans_i(Z, xy), index=feats)
     knn = _moransi_table(Z, xy, feats, k=10, weights="knn")["moransi"]

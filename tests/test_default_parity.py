@@ -347,7 +347,10 @@ def test_a_renamed_argument_has_its_default_compared(reference):
     compared = {m.key for m in mismatches}
     assert ("truecell.viz_dim_loadings", "n_features") in compared        # 15 against 30
     assert ("truecell.calc_perturb_sig", "labels") in compared            # "gene" against "guide_ID"
-    assert ("truecell.find_spatially_variable_features", "method") in compared
+    # Compared under its other name, and Seurat's since #282.
+    svf = "truecell.find_spatially_variable_features"
+    assert (svf, "method") not in compared
+    assert (svf, "selection.method") not in stats["not_ported"]
     assert ("truecell.load_visium", "filter.matrix") not in {k for k in stats["not_ported"]}
     # Mapped after review: a default required by truecell, one that differs, and two
     # colour scales Seurat writes as an `if (blend)` expression.

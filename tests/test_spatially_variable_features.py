@@ -99,7 +99,7 @@ def spatial_obj():
 
 
 def test_spatially_variable_ranks_structured_genes_first(spatial_obj):
-    res = find_spatially_variable_features(spatial_obj, layer="data", k=8)
+    res = find_spatially_variable_features(spatial_obj, layer="data", method="moransi", k=8)
 
     assert list(res.columns) == [
         "moransi", "moransi_pval", "moransi_padj", "moransi_rank",
@@ -117,7 +117,7 @@ def test_spatially_variable_ranks_structured_genes_first(spatial_obj):
 
 
 def test_results_written_to_feature_metadata(spatial_obj):
-    res = find_spatially_variable_features(spatial_obj, layer="data", k=8)
+    res = find_spatially_variable_features(spatial_obj, layer="data", method="moransi", k=8)
     meta = spatial_obj.assays["RNA"].meta_data
     for col in ("moransi", "moransi_pval", "moransi_padj", "moransi_rank"):
         assert col in meta.columns
@@ -126,14 +126,14 @@ def test_results_written_to_feature_metadata(spatial_obj):
 
 def test_features_argument_restricts_output(spatial_obj):
     res = find_spatially_variable_features(
-        spatial_obj, layer="data", features=["blob", "rand0"], k=8)
+        spatial_obj, layer="data", features=["blob", "rand0"], method="moransi", k=8)
     assert set(res.index) == {"blob", "rand0"}
     assert res.index[0] == "blob"          # the structured one ranks first
 
 
 def test_unknown_features_raise(spatial_obj):
     with pytest.raises(ValueError, match="None of the requested features"):
-        find_spatially_variable_features(spatial_obj, layer="data", features=["nope"], k=8)
+        find_spatially_variable_features(spatial_obj, layer="data", features=["nope"])
 
 
 def test_unsupported_method_raises(spatial_obj):
@@ -149,3 +149,10 @@ def test_object_without_coordinates_raises():
     )
     with pytest.raises(ValueError, match="no spatial"):
         find_spatially_variable_features(obj, layer="data")
+
+
+def test_moransi_weights_need_the_moransi_method(spatial_obj):
+    """The mark variogram is the default (#282): a call written for Moran's I that
+    names its weights but not its method must not get another statistic quietly."""
+    with pytest.raises(ValueError, match="method='moransi'"):
+        find_spatially_variable_features(spatial_obj, layer="data", weights="knn")

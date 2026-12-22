@@ -365,9 +365,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Not yet fixed (#281): truecell's 15 counts per direction, 15 most positive and 15 "
         "most negative, which is Seurat's balanced = TRUE; Seurat's default "
         "(balanced = FALSE) shows the 30 largest by magnitude.",
-    ("truecell.find_spatially_variable_features", "method"):
-        "Not yet fixed (#282): match.arg makes Seurat's default 'markvariogram', the first "
-        "choice; truecell defaults to 'moransi'.",
 }
 
 #: (function, argument) -> what a Seurat default written as an expression this
