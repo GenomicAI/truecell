@@ -648,6 +648,8 @@ class Truecell:
         ``nCount`` with another cell's counts and Moran's I with another cell's
         coordinates.
 
+        An image that none of the kept cells is on is dropped, as in Seurat.
+
         Identities are carried by cell name, keep their level order, and drop the
         levels no retained cell carries (``Idents(x, drop = TRUE)``).
 
@@ -711,7 +713,9 @@ class Truecell:
             kept = [c for c in cells if c in own]
             if kept:
                 new_reductions[name] = r.subset(cells=kept)
+        # An image none of the kept cells is on goes, as in R's subset.
         new_images = {name: img.subset(cells) for name, img in self.images.items()}
+        new_images = {name: img for name, img in new_images.items() if len(img.cells())}
 
         # Subset each cell×cell graph to the retained cells. Mirrors Seurat,
         # which subsets graphs rather than carrying the full-size matrix.

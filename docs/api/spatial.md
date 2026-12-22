@@ -12,10 +12,13 @@ and `Molecules` boundaries, or a `VisiumV2` holding the H&E image and its
     pitch is what settles which reading is right; the working is in
     [the Visium vignette](../tutorials/visium_vignette.md).
 
-`find_spatially_variable_features` computes Moran's I on R's inverse-square
-distance weights, not on a kNN graph. Those give different answers, and the kNN
-version was the bug. Like `FindSpatiallyVariableFeatures` on an object, it reads
-`scale.data` unless given `layer="data"`.
+`find_spatially_variable_features` ranks by the mark variogram unless given
+`method="moransi"`, as Seurat does, with `r_metric` in the units of the coordinates.
+It computes Moran's I on R's inverse-square distance weights, not on a kNN graph.
+Those give different answers, and the kNN version was the bug. Like
+`FindSpatiallyVariableFeatures` on an object, it reads
+`scale.data` unless given `layer="data"`, scores the assay's first image unless given
+`image=`, and ranks Moran's I by its magnitude.
 
 ## Loading
 

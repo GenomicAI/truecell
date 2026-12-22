@@ -1274,7 +1274,7 @@ obj = load_xenium("path/to/xenium/")
 normalize_data(obj)
 # ... cluster the cells and name them, in obj.meta_data["celltype"] ...
 build_niche_assay(obj, group_by="celltype", image="fov")
-find_spatially_variable_features(obj, layer="data", method="moransi")
+find_spatially_variable_features(obj, assay="Xenium", layer="data", method="moransi")
 ```
 
 → [Xenium](https://genomicai.github.io/truecell/tutorials/xenium_spatial_tutorial/) ·
