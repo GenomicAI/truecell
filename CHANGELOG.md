@@ -519,6 +519,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`fetch_data` reads v3 assays with an empty slot (#397).** After
+  `diet_truecell(layers="counts")` it stopped with "Layer 'data' is empty in this
+  assay"; the counts now stand for the empty `data`, as in truecell's other readers
+  and in Seurat, where a v3 `data` starts as the counts. And a gene only another v3
+  assay has, one without the layer asked for, is reported as not found, as Seurat
+  reports it. It stopped the whole call.
 - **BREAKING: `subset` drops an assay that has none of the cells kept (#396).** It
   stayed, with no cells, and the steps after stopped or warned from inside NumPy.
   It now goes, with Seurat's warning, "ADT assay doesn't leave any cells, so it is
