@@ -502,6 +502,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `aggregate_expression` and `average_expression` keep two groups apart when
+  their names come out the same (#395).** A level's `_` is written `-`, so `a_b` and `a-b`
+  are both named `a-b`. All their cells went into the last column of that name and the
+  first was 0, or NaN for the average. Each group now has its own column, as in Seurat.
+  With `return_object=True` such names stop with a message, as Seurat stops.
 - **BREAKING: p-values below 2.2e-308 are given, as in Seurat, instead of 0 (#403).**
   SciPy's normal, chi-squared and t tails stop at the smallest normal double; R's go on
   to about 5e-324. The `wilcox`, `t`, `LR`, `bimod` and `mast` tests, JackStraw's test

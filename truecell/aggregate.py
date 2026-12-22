@@ -90,7 +90,7 @@ def _groups(seurat, group_by: list[str]):
         # Seurat names this group "all" too, though the name is lost on the way out.
         warnings.warn("All grouping variables have 1 value only. Computing across all cells.",
                       UserWarning, stacklevel=3)
-        return pd.Series("all", index=kept_cells), ["all"], kept
+        return pd.Series(0, index=kept_cells), ["all"], kept
 
     codes = np.stack([pd.Categorical(text[col], categories=levels[col]).codes for col in kept],
                      axis=1)
@@ -105,8 +105,8 @@ def _groups(seurat, group_by: list[str]):
         warnings.warn(f"First group.by variable `{kept[0]}` starts with a number, appending "
                       "`g` to ensure valid variable names", UserWarning, stacklevel=3)
         names = [name if valid.match(name) else "g" + name for name in names]
-    name_of = dict(zip(combos, names))
-    labels = pd.Series([name_of[tuple(row)] for row in codes.tolist()], index=kept_cells)
+    number = {combo: i for i, combo in enumerate(combos)}
+    labels = pd.Series([number[tuple(row)] for row in codes.tolist()], index=kept_cells)
     return labels, names, kept
 
 
@@ -267,9 +267,9 @@ def _summed(seurat, name, layer, features, labels, groups, needed_by,
     # value is in none), and the groups they make, in Seurat's order.
     group_of = labels.to_dict()
     assay_labels = [group_of[c] for c in assay_cells if c in group_of]
-    held = set(assay_labels)
-    groups = [g for g in groups if g in held]
-    group_index = {g: j for j, g in enumerate(groups)}
+    held = sorted(set(assay_labels))
+    groups = [groups[g] for g in held]
+    group_index = {g: j for j, g in enumerate(held)}
     sizes = np.bincount([group_index[g] for g in assay_labels], minlength=len(groups))
 
     summed = np.zeros((len(feature_names), len(groups)))
@@ -521,6 +521,13 @@ def _to_truecell(seurat, agg_frames, groups, group_cols, project):
     """
     from .truecell import create_truecell_object
 
+    repeated = sorted({g for g in groups if groups.count(g) > 1})
+    if repeated:
+        raise ValueError(
+            f"More than one group is named {', '.join(map(repr, repeated))}, once '_' in a level "
+            "is written '-' and the levels are joined, and an object's cells need names of their "
+            "own. Rename the levels, or leave return_object=False."
+        )
     held = set().union(*(frame.columns for frame in agg_frames.values()))
     groups = [g for g in groups if g in held]
     fields = pd.DataFrame([g.split("_") for g in groups], index=groups,
