@@ -1100,3 +1100,15 @@ def test_too_few_ko_cells_are_labelled_np():
     guide = md["gene"].to_numpy() != "NT"
     assert (md.loc[guide, "mixscape_class"] == "NP").all()
     assert (md.loc[guide, "mixscape_class.global"] == "NP").all()
+
+
+@pytest.mark.parametrize("run", [run_mixscape, mixscape_lda])
+def test_a_de_assay_never_normalised_is_refused(run):
+    """Seurat hides the DE step's error and calls every cell non-perturbed (#181)."""
+    obj, _, _ = _screen_object()
+    calc_perturb_sig(obj)
+    before = list(obj.idents)
+    del obj.assays["RNA"].layers["data"]
+    with pytest.raises(ValueError, match=r"normalize_data\(obj, assay='RNA'\) first"):
+        run(obj)
+    assert list(obj.idents) == before

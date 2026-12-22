@@ -20,7 +20,7 @@ markers = truecell.find_markers(obj, ident_1="1", ident_2="3")
 # Every cluster against all others
 all_markers = truecell.find_all_markers(obj, only_pos=True, min_pct=0.25, logfc_threshold=0.25)
 
-# Up in cluster 1 in *every* condition (per-condition test, Fisher-combined p)
+# Up in cluster 1 in *every* condition (per-condition test, one combined p)
 conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="condition")
 ```
 
@@ -68,7 +68,19 @@ truecell.find_markers(merged, "0", "1", assay="SCT")
 SCTransform corrects each object's counts to *its own* median sequencing depth,
 so without this a fold change across the merge partly measures how deeply each
 batch was sequenced. It is a no-op on a single-model object, so it is safe to
-call unconditionally.
+call unconditionally. As in Seurat, `find_markers` raises "Object contains multiple
+models with unequal library sizes" when it was not run; `find_all_markers` returns an
+empty table and gives that reason in a warning per cluster. A **subset** of a prepared
+object raises too, because its medians moved: pass `recorrect_umi=False` to keep the
+prepared counts, as Seurat advises.
+
+## The `data` layer must exist
+
+`find_markers` raises "Layer 'data' is empty" on an object that was never normalised
+(it used to test the raw counts as if they were log values). Run `normalize_data`
+first. `layer="counts"` alone still needs `data`, for the fold change; to compare raw
+counts pass `layer="counts", fc_layer="counts"`. Any other layer you name must exist
+too, and split layers must be joined.
 
 ## An assay only some cells have
 
@@ -94,7 +106,9 @@ The strongest markers are the ones that tie, so this decides a "top N":
 
 `roc` returns a different frame — `myAUC`, `avg_diff`, `power`, `avg_log2FC`,
 `pct.1`, `pct.2`, sorted by `power`, **with no p-value**. Matching Seurat. Code
-that assumes `p_val` exists breaks on `roc`.
+that assumes `p_val` exists breaks on `roc`. Its `avg_diff` is the difference between
+the groups' `log(mean(expm1(x)) + 1)` in the layer tested, a natural log; use
+`avg_log2FC` for the fold change.
 
 `find_all_markers` adds `cluster` and `gene` columns and keeps rows with
 `p_val < return_thresh` (0.01). For `roc`, which has no p-value, it keeps `myAUC`
@@ -178,6 +192,20 @@ pb_obj = truecell.aggregate_expression(obj, group_by="cell_type", return_object=
 Sums counts per group. `return_object=True` gives a Truecell object with one cell
 per group instead of a matrix.
 
+Both functions group and name as Seurat 6.0.1 does. They read **every assay** unless
+`assays=` says otherwise, so an object with RNA and ADT gives a dict of two frames.
+Cells with a missing `group_by` value are left out, and a `group_by` column with one
+value is ignored. The groups follow the column's levels, an `_` in a value becomes
+`-`, and a name that does not start with a letter gets a `g`: clusters `0`, `1`, …
+come back as `g0`, `g1`, …, so look a cluster up as `avg["g3"]`, not `avg["3"]`.
+Each of these comes with Seurat's message as a warning. With `return_object=True`
+the `group_by` metadata columns hold those name fields (`g3`), as Seurat's do. A v5
+assay without the layer asked for (an ADT never normalised, under
+`average_expression`'s default `layer="data"`) gives zeros with Seurat's "No layers
+found" warning: normalise it, or pass `assays=`. Split layers (`counts.x`,
+`counts.y`) are summed together, as Seurat's are; split `data` layers stop
+`average_expression` (Seurat averages them on the log scale): `join_layers()` first.
+
 `average_expression` (Seurat's `AverageExpression`) is the **mean** counterpart —
 same grouping arguments, but the per-group *mean* of the `data` layer rather
 than the sum of `counts`. Use `aggregate_expression` for anything feeding a
@@ -222,9 +250,23 @@ test `counts` whatever `layer` says, as in Seurat.
 conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="condition")
 ```
 
-Runs the test separately within each level of `grouping_var` and combines the
-p-values with Fisher's method. Use it when a marker must hold in every
-condition/batch, not just on average across them.
+Runs the test separately within each level of `grouping_var`, keeps the genes that
+pass the filters in **every** level, and combines their p-values. Use it when a
+marker must hold in every condition/batch, not just on average across them.
+
+- `meta_method="minimump"` (Seurat's default) sorts by the column `minimump_p_val`.
+  It is small when *any* level is significant, so filter on `max_pval`, the worst
+  level's p-value, to ask for significance in all of them. `meta_method="sumlog"`
+  is Fisher's method, in `sumlog_p_val`. There is no `combined_p_val` column.
+- No rows, with a warning, means some level had no gene past `min_pct` and
+  `logfc_threshold`; the warning names it. Lower the thresholds or leave the level
+  out. Do not read it as an error.
+- With only one level that can be tested, it warns and returns that level's
+  `find_markers` table, prefixed, without `max_pval` or a combined p-value.
+
+As in Seurat, the level with
+the fewest cells is tested first and its columns come first, so read columns by
+name (`"<level>_p_val"`), not by position.
 
 ## Interpreting results honestly
 

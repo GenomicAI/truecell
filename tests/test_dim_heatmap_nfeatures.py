@@ -149,6 +149,14 @@ def test_a_list_of_names_per_pc(obj):
     _check(obj, fig, R[()]["features"], (["c2", "c4"], ["c9"]))
 
 
+def test_a_float_number_of_cells_is_a_number(obj):
+    """``cells=n / 2`` is a float in Python 3."""
+    by_int, by_float = (_panels(tc.dim_heatmap(obj, dims=1, cells=n))[0].images[0].get_array()
+                        for n in (10, 10.0))
+    assert by_int.shape[1] == 10
+    np.testing.assert_array_equal(by_float, by_int)
+
+
 def test_cells_it_cannot_read_are_refused(obj):
     with pytest.raises(TypeError, match="not one name"):
         tc.dim_heatmap(obj, dims=1, cells="c1")

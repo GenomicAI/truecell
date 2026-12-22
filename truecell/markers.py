@@ -196,6 +196,11 @@ def _roc_auc(x1: np.ndarray, x2: np.ndarray) -> tuple[float, float]:
     return float(auc), float(abs(2.0 * auc - 1.0))
 
 
+def _exp_mean(m: np.ndarray) -> np.ndarray:
+    """Seurat's ``ExpMean`` of each row: ``log(mean(exp(x) - 1) + 1)``."""
+    return np.log1p(np.expm1(m).mean(axis=1))
+
+
 def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
     """Logistic-regression likelihood-ratio test (Seurat's 'LR').
 
@@ -476,6 +481,7 @@ def find_markers(
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
     fc_layer: str = "data",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -507,6 +513,11 @@ def find_markers(
                       no recorded normalisation, such as one read from AnnData,
                       is treated as log-normalised, as Seurat treats an object
                       without the command.
+    recorrect_umi   : for an SCT assay with several models, whether to stop unless
+                      ``prep_sct_find_markers`` has put their counts on one depth
+                      (default). ``False`` tests the counts as they are; Seurat
+                      advises it for a subset of an object already prepared, whose
+                      medians have moved. It corrects nothing itself.
     test_use        : statistical test — 'wilcox' (default), 't', 'bimod'
                       (McDavid 2013 bimodal LRT), 'LR' (logistic-regression LRT),
                       'negbinom' (negative-binomial GLM Wald test on counts),
@@ -551,6 +562,19 @@ def find_markers(
     Seurat's order: by p_val, ties to the larger |pct.1 - pct.2|.
     For 'roc': columns myAUC, avg_diff, power, avg_log2FC, pct.1, pct.2, by
     power and then myAUC, both descending, with no p-value — matching Seurat.
+    ``avg_diff`` is Seurat's: the difference between the groups' natural
+    ``log(mean(expm1(x)) + 1)`` in the layer tested, whichever it is.
+
+    Raises
+    ------
+    ValueError
+        As Seurat stops, when the layer tested or ``fc_layer`` is missing or still
+        split. An object that was never normalised has no ``data`` layer: run
+        ``normalize_data`` first, or pass ``layer="counts", fc_layer="counts"``.
+        (An ``Assay`` made from counts is tested on them, since Seurat's
+        ``CreateAssayObject`` copies counts to data.) Also when an SCT assay holds
+        several models with unequal median depths, as after a merge: run
+        ``prep_sct_find_markers`` first, or see ``recorrect_umi``.
 
     Notes
     -----
@@ -625,6 +649,8 @@ def find_markers(
     # come from the tested layer, always un-logged with expm1: wrong for CLR
     # protein data, for counts, and NaN for scale.data.
     _check_fc_layer(seurat, assay_name, fc_layer, test_use)
+    _check_sct_depths(assay_obj, recorrect_umi)
+    _check_layers_present(assay_obj, assay_name, test_use, layer, fc_layer)
     fc_scaled = _is_scale_layer(fc_layer)
     fc_col = "avg_diff" if fc_scaled else "avg_log2FC"
     test_layer = "counts" if test_use in _COUNT_TESTS else layer
@@ -725,12 +751,13 @@ def find_markers(
             )
         aucs = np.empty(len(test_indices))
         powers = np.empty(len(test_indices))
-        avg_diff = np.empty(len(test_indices))
         for i in range(len(test_indices)):
             auc, power = _roc_auc(mat1[i, :], mat2[i, :])
             aucs[i] = auc
             powers[i] = power
-            avg_diff[i] = mat1[i, :].mean() - mat2[i, :].mean()
+        # Counts past 709 overflow expm1, and Inf - Inf is NaN, as in R.
+        with np.errstate(over="ignore", invalid="ignore"):
+            avg_diff = _exp_mean(mat1) - _exp_mean(mat2)
         roc_res = pd.DataFrame(
             {
                 "myAUC": aucs,
@@ -851,6 +878,7 @@ def find_all_markers(
     random_seed: int = 1,
     return_thresh: float = 1e-2,
     fc_layer: str = "data",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
@@ -874,6 +902,11 @@ def find_all_markers(
     was 3,036 rows against Seurat's 3,446 spread over one fewer cluster, and on
     the two clusters whose membership matched Seurat exactly the filtered table
     reproduces Seurat's gene set exactly (151 and 242 genes).
+
+    When the layer or the SCT models stop :func:`find_markers` (a missing ``data``
+    layer, a merge without ``prep_sct_find_markers``), no cluster is tested: the
+    table is empty and the warnings give the reason, as in Seurat.
+    ``recorrect_umi`` is as in :func:`find_markers`.
 
     A ``test_use`` truecell does not have stops before any cluster is tested.
     A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
@@ -907,9 +940,11 @@ def find_all_markers(
     # cluster. (Seurat's other tests go through FindMarkers and stop with
     # "subscript out of bounds"; truecell tests the layer's genes for them too.)
     assay_obj = seurat.assays[assay or seurat.active_assay]
-    tested = _get_expression_matrix(
-        assay_obj, "counts" if test_use in _COUNT_TESTS else layer)[1]
-    held = None if len(tested) == len(assay_obj.features()) else list(tested)
+    test_layer = "counts" if test_use in _COUNT_TESTS else layer or "data"
+    held = None
+    if _has_layer(assay_obj, test_layer):          # else find_markers says it is missing
+        tested = _get_expression_matrix(assay_obj, test_layer)[1]
+        held = None if len(tested) == len(assay_obj.features()) else list(tested)
     threshold = (0.0 if test_use == "wilcox" and _is_scale_layer(layer)
                  else logfc_threshold)
 
@@ -930,6 +965,7 @@ def find_all_markers(
                 max_cells_per_ident=max_cells_per_ident,
                 random_seed=random_seed,
                 fc_layer=fc_layer,
+                recorrect_umi=recorrect_umi,
             )
             if len(df) > 0:
                 df = df.copy()
@@ -981,6 +1017,40 @@ def _warn_not_tested(not_tested: list[tuple[str, str]], empty: bool) -> None:
             f"{message}", RuntimeWarning, stacklevel=3)
 
 
+def _minimump(p: np.ndarray) -> np.ndarray:
+    """Tippett's minimum p of each row, ``metap::minimump``: 1 - (1 - min)^k over
+    the row's k p-values, written so that a tiny minimum is not rounded away."""
+    k = (~np.isnan(p)).sum(axis=1)
+    smallest = np.where(np.isnan(p), np.inf, p).min(axis=1, initial=1.0)
+    with np.errstate(divide="ignore"):          # log1p(-1), where the answer is 1
+        return -np.expm1(k * np.log1p(-smallest))
+
+
+def _sumlog(p: np.ndarray) -> np.ndarray:
+    """Fisher's method on each row, ``metap::sumlog``: -2 * sum(log(p)) against a
+    chi-squared with 2k degrees of freedom. metap leaves zeros out, which would
+    rank a gene last for being too significant; here they give 0."""
+    from scipy.stats import chi2
+
+    k = (~np.isnan(p)).sum(axis=1)
+    with np.errstate(divide="ignore"):          # log(0), where the answer is 0
+        return chi2.sf(-2.0 * np.nansum(np.log(p), axis=1), 2 * k)
+
+
+# How find_conserved_markers combines the levels' p-values, by metap's names, which
+# Seurat puts in the column name.
+_META_METHODS = {"minimump": _minimump, "sumlog": _sumlog}
+
+
+def _combine_pvalues(p: np.ndarray, method: str) -> np.ndarray:
+    """Combine each row of ``p`` (genes × levels). As in Seurat and metap, a NaN is
+    left out, and a gene with fewer than two p-values gets NaN."""
+    enough = (~np.isnan(p)).sum(axis=1) >= 2
+    out = np.full(len(p), np.nan)
+    out[enough] = _META_METHODS[method](p[enough])
+    return out
+
+
 def find_conserved_markers(
     seurat,
     ident_1: Union[str, list[str]],
@@ -994,17 +1064,20 @@ def find_conserved_markers(
     logfc_threshold: float = 0.1,
     features: Optional[list[str]] = None,
     fc_layer: str = "data",
+    meta_method: str = "minimump",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
     Mirrors R's ``FindConservedMarkers(obj, ident.1, grouping.var = "stim")``:
     runs :func:`find_markers` for ``ident_1`` vs ``ident_2`` independently within
     each level of ``grouping_var``, keeps only genes detected as markers in
-    *every* level, and combines their per-level p-values with Fisher's method
-    (:func:`scipy.stats.combine_pvalues`).
+    *every* level tested, and combines their per-level p-values with
+    ``meta_method``.
 
     Every argument not listed below is forwarded verbatim to
-    :func:`find_markers`.
+    :func:`find_markers`, except that the layers and the SCT models
+    (``recorrect_umi``) are checked once, on the whole assay, as in Seurat.
 
     Parameters
     ----------
@@ -1012,19 +1085,50 @@ def find_conserved_markers(
     grouping_var : metadata column whose levels define the independent
                    comparisons (e.g. condition, batch, donor).
     ident_2      : cluster label(s) for group 2 (None = all other cells).
+    meta_method  : how the per-level p-values are combined, by the name of the
+                   function in R's metap package (Seurat's ``meta.method``).
+                   ``"minimump"``, Seurat's default, is Tippett's method:
+                   ``1 - (1 - p)**k`` for the smallest ``p`` of ``k`` levels. It is
+                   small when *any* level is significant, so read ``max_pval`` too.
+                   ``"sumlog"`` is Fisher's method. Not used by
+                   ``test_use="roc"``, which has no p-values.
 
     Returns
     -------
     DataFrame indexed by gene with, for each level ``g``, the columns
     ``{g}_p_val, {g}_avg_log2FC, {g}_pct.1, {g}_pct.2, {g}_p_val_adj`` (with
     ``{g}_avg_diff`` for ``fc_layer="scale.data"``) plus
-    ``max_pval`` (worst per-level p-value) and ``combined_p_val`` (Fisher-combined
-    across levels), sorted by ``combined_p_val``. Only genes that are markers in
-    all levels are returned.
+    ``max_pval`` (worst per-level p-value) and the combined p-value,
+    ``minimump_p_val`` or ``sumlog_p_val`` after ``meta_method``, by which the
+    rows are sorted. ``test_use="roc"`` has ``min_power``, the lowest per-level
+    power, instead of the last two, and is sorted by it, largest first. That is
+    truecell's addition: Seurat warns, and returns the per-level columns unsorted.
+
+    Only genes that are markers in all levels tested are returned. When no gene
+    passes the filters in one of them, nothing is conserved: the table has no
+    rows, and a warning names the level. A level that cannot be tested, such as one
+    without ``ident_1``, is skipped with a warning. When that leaves a single
+    level, its markers come back as :func:`find_markers` gives them, with a
+    warning and without the summary columns, as in Seurat. Cells with no value in
+    ``grouping_var`` are left out, with a warning.
+
+    As in Seurat, the levels are tested smallest first (fewest cells; ties in
+    the values' sorted order, or category order for a categorical), and their
+    columns come in that order. Genes with equal combined p-values keep their
+    order in the first level's markers.
+
+    metap itself has not been run against this function. Its two methods are
+    written from their definitions, and checked through Seurat 6.0.1's
+    ``FindConservedMarkers`` with the same formulas passed as ``meta.method``.
+    A p-value of exactly 0 gives a ``sumlog_p_val`` of 0; metap's own ``sumlog``
+    leaves zeros out.
     """
     _check_test_use(test_use)
-    from scipy.stats import combine_pvalues
-
+    if meta_method not in _META_METHODS:
+        raise ValueError(
+            f"Unsupported meta_method: {meta_method!r}. Use 'minimump' (Tippett's "
+            "minimum p, Seurat's default) or 'sumlog' (Fisher's method)."
+        )
     _check_fc_layer(seurat, assay, fc_layer, test_use)
     if grouping_var not in seurat.meta_data.columns:
         raise KeyError(
@@ -1034,8 +1138,41 @@ def find_conserved_markers(
 
     _cells_held(seurat, assay or seurat.active_assay)
     cells = seurat.cell_names()
-    group_of = seurat.meta_data.loc[cells, grouping_var].astype(str)
-    levels = sorted(group_of.unique())
+    raw_group = seurat.meta_data.loc[cells, grouping_var]
+    # A cell with no value is in no level. Seurat drops these cells too, but then
+    # pairs the values left with the wrong cells' identities.
+    has_value = raw_group.notna().to_numpy()
+    if not has_value.all():
+        warnings.warn(
+            f"Leaving out {int((~has_value).sum())} cells with no {grouping_var!r} value",
+            RuntimeWarning, stacklevel=2,
+        )
+        cells = [c for c, keep in zip(cells, has_value) if keep]
+        raw_group = raw_group[has_value]
+    group_of = raw_group.astype(str)
+    # Seurat's levels.split is names(sort(table(var))): the smallest level first,
+    # ties in the table's own order (factor levels, else sorted). R's sort is
+    # stable, and so is Python's.
+    present = set(group_of)
+    if isinstance(raw_group.dtype, pd.CategoricalDtype):
+        base = list(dict.fromkeys(
+            str(c) for c in raw_group.cat.categories if str(c) in present))
+    else:
+        # R's table() sorts the column's own values, so numbers go in number order.
+        values = list(dict.fromkeys(raw_group))
+        try:
+            values = sorted(values)
+        except TypeError:                       # mixed types have no order of their own
+            values = sorted(values, key=str)
+        base = list(dict.fromkeys(str(v) for v in values))
+    size = group_of.value_counts()
+    levels = sorted(base, key=lambda lv: int(size[lv]))
+
+    # Checked once, on the whole assay as Seurat does: a level's cells alone may
+    # hold a single SCT model, or other medians.
+    assay_obj = seurat.assays[assay or seurat.active_assay]
+    _check_sct_depths(assay_obj, recorrect_umi)
+    _check_layers_present(assay_obj, assay or seurat.active_assay, test_use, layer, fc_layer)
 
     per_level: dict[str, pd.DataFrame] = {}
     for level in levels:
@@ -1054,48 +1191,62 @@ def find_conserved_markers(
                 logfc_threshold=logfc_threshold,
                 features=features,
                 fc_layer=fc_layer,
+                recorrect_umi=False,
             )
         except ValueError as e:
             warnings.warn(
                 f"Skipping {grouping_var}={level!r}: {e}", RuntimeWarning, stacklevel=2
             )
             continue
-        if len(df) > 0:
-            per_level[level] = df
+        per_level[level] = df
 
     if not per_level:
         raise ValueError(
-            f"No level of {grouping_var!r} yielded markers for the requested comparison."
+            f"No level of {grouping_var!r} could be tested for the requested comparison."
+        )
+    empty = [level for level, df in per_level.items() if df.empty]
+    if empty:
+        warnings.warn(
+            f"No genes pass the filters in {grouping_var}="
+            f"{', '.join(repr(level) for level in empty)}, so no marker is conserved "
+            "in every level; returning an empty table",
+            RuntimeWarning, stacklevel=2,
         )
 
-    # Genes must be markers in every retained level.
-    common = set.intersection(*(set(df.index) for df in per_level.values()))
-
+    # Genes must be markers in every level tested. As Seurat's
+    # Reduce(intersect, ...), they keep the first level's order (its markers'
+    # order), so the stable sorts below leave tied genes in that order.
     used = list(per_level)
+    common = set.intersection(*(set(df.index) for df in per_level.values()))
+    genes = [g for g in per_level[used[0]].index if g in common]
+
     cols: dict[str, pd.Series] = {}
     for level in used:
-        df = per_level[level].loc[list(common)]
+        df = per_level[level].loc[genes]
         for c in df.columns:
             cols[f"{level}_{c}"] = df[c]
-    result = pd.DataFrame(cols, index=list(common))
+    result = pd.DataFrame(cols, index=genes)
+
+    if len(used) == 1:
+        # Nothing to combine: Seurat warns and returns the level's own table.
+        warnings.warn(
+            f"Only a single level of {grouping_var!r} was tested ({used[0]!r})",
+            RuntimeWarning, stacklevel=2,
+        )
+        return result
 
     if test_use == "roc":
         # ROC has no p-value; conservation is summarised by the min power.
         power_cols = [f"{level}_power" for level in used]
         result["min_power"] = result[power_cols].min(axis=1)
-        return result.sort_values("min_power", ascending=False)
+        return result.sort_values("min_power", ascending=False, kind="stable")
 
-    pval_cols = [f"{level}_p_val" for level in used]
-    result["max_pval"] = result[pval_cols].max(axis=1)
-    if len(used) == 1:
-        result["combined_p_val"] = result[pval_cols[0]]
-    else:
-        result["combined_p_val"] = [
-            combine_pvalues(result.loc[g, pval_cols].to_numpy(dtype=float),
-                            method="fisher").pvalue
-            for g in result.index
-        ]
-    return result.sort_values("combined_p_val")
+    # R's max() gives NA when a level's p-value is NA.
+    pvals = result[[f"{level}_p_val" for level in used]].to_numpy(dtype=float)
+    combined = f"{meta_method}_p_val"
+    result["max_pval"] = pvals.max(axis=1)
+    result[combined] = _combine_pvalues(pvals, meta_method)
+    return result.sort_values(combined, kind="stable")
 
 
 def _deseq2_pvalues(
@@ -1170,6 +1321,60 @@ def _deseq2_pvalues(
 # ------------------------------------------------------------------
 # Helper
 # ------------------------------------------------------------------
+
+def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str | None,
+                          fc_layer: str) -> None:
+    """Stop when the layer tested, or the fold change's, is missing or split.
+
+    :func:`_get_expression_layer` falls back to ``counts``, which would test raw
+    counts as if they were log values. Seurat finds the layer empty and stops.
+    """
+    from .assay5 import Assay5
+
+    tested = "counts" if test_use in _COUNT_TESTS else layer or "data"
+    for asked in dict.fromkeys((tested, fc_layer)):
+        name = "scale.data" if _is_scale_layer(asked) else asked
+        if _has_layer(assay_obj, name):
+            continue
+        if isinstance(assay_obj, Assay5):
+            if any(assay_obj._stem_of(key) == name for key in assay_obj.layers):
+                raise ValueError(
+                    f"{name} layers are not joined. Join them first: obj.assays[{assay_name!r}] "
+                    f"= obj.assays[{assay_name!r}].join_layers()."
+                )
+        elif name == "data" and _has_layer(assay_obj, "counts"):
+            continue              # CreateAssayObject starts `data` as a copy of counts
+        remedy = {
+            "data": " Run normalize_data() first. To compare the raw counts instead, "
+                    "pass layer='counts' and fc_layer='counts'. If the counts layer "
+                    "already holds log-normalised values, as an AnnData's X often does, "
+                    "store them as the data layer with set_layer_data('data', ...).",
+            "scale.data": " Run scale_data() first.",
+        }.get(name, "")
+        raise ValueError(f"Layer {name!r} is empty in assay {assay_name!r}.{remedy}")
+
+
+def _check_sct_depths(assay_obj, recorrect_umi: bool) -> None:
+    """Seurat's ``ValidateSCTFindMarkers``: an assay with several SCT models must
+    have every one's counts corrected to the lowest median depth among them."""
+    models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
+    if not recorrect_umi or len(models) <= 1:
+        return
+    stored = [model.get("median_umi") for model in models.values()]
+    if any(depth is None for depth in stored):
+        raise ValueError(
+            "SCT assay does not contain median UMI information. Run "
+            "`prep_sct_find_markers()` before running `find_markers()` or invoke "
+            "`find_markers(recorrect_umi=False)`."
+        )
+    lowest = min(float(np.median(model["cell_attributes"]["umi"])) for model in models.values())
+    if any(float(depth) != lowest for depth in stored):
+        raise ValueError(
+            "Object contains multiple models with unequal library sizes. Run "
+            "`prep_sct_find_markers()` before running `find_markers()`. (For a subset of "
+            "an object that was prepared, `recorrect_umi=False` keeps its counts.)"
+        )
+
 
 def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
     """The spellings a layer name can arrive as.

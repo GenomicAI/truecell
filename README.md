@@ -67,7 +67,7 @@ dimensionality reduction, clustering, and marker detection — entirely in Pytho
 - **Clustering** — `find_clusters` runs Seurat's own modularity optimiser (Louvain, Louvain with multilevel refinement, smart local moving), translated from its C++ with the same restarts and random stream, so the same graph gives Seurat's partition label for label; Leiden via leidenalg
 - **UMAP** — `run_umap` (via umap-learn; embeds a reduction or a precomputed graph)
 - **PC significance** — `jack_straw`, `score_jackstraw` (JackStraw permutation test)
-- **Differential expression** — `find_markers`, `find_all_markers` and `find_conserved_markers` (cross-condition, Fisher-combined), with **all nine** of Seurat's tests: `wilcox` (tie-corrected, the default), `t`, `bimod`, `LR`, `negbinom`, `poisson`, `mast` hurdle, `deseq2`, and `roc`. Eight of them — every p-value test — reproduce Seurat's top 50 genes exactly on PBMC 3k, and `roc` agrees within Seurat's own 3-dp AUC rounding. `deseq2` is Seurat's `DESeq2DETest`, every cell a replicate, and `sample_col` makes it a pseudobulk test. `poisson` and `negbinom` are Seurat's two `GLMDETest` families and both run on the **counts** layer — prefer `negbinom`, since fixing the dispersion at 1 makes `poisson` anti-conservative on overdispersed UMI counts
+- **Differential expression** — `find_markers`, `find_all_markers` and `find_conserved_markers` (cross-condition, with Seurat's combined p-value), with **all nine** of Seurat's tests: `wilcox` (tie-corrected, the default), `t`, `bimod`, `LR`, `negbinom`, `poisson`, `mast` hurdle, `deseq2`, and `roc`. Eight of them — every p-value test — reproduce Seurat's top 50 genes exactly on PBMC 3k, and `roc` agrees within Seurat's own 3-dp AUC rounding. `deseq2` is Seurat's `DESeq2DETest`, every cell a replicate, and `sample_col` makes it a pseudobulk test. `poisson` and `negbinom` are Seurat's two `GLMDETest` families and both run on the **counts** layer — prefer `negbinom`, since fixing the dispersion at 1 makes `poisson` anti-conservative on overdispersed UMI counts
 - **Pseudobulk** — `aggregate_expression` (sum counts per group → matrix or one-cell-per-group object), pseudobulk DESeq2 via `find_markers(test_use="deseq2", sample_col=...)`
 - **Plotting** — `dim_plot`, `feature_plot`, `vln_plot`, `dot_plot`, `elbow_plot`, `do_heatmap`, `dim_heatmap`, `feature_scatter`, `variable_feature_plot`, `ridge_plot`, `plot_perturb_score`, `mixscape_heatmap` (matplotlib/seaborn)
 - **AnnData interoperability** — `truecell.compat.anndata.as_anndata` and `from_anndata`, with spatial coordinates, FOVs and Visium images in the layout Scanpy and Squidpy read, plus recipes for SpatialData ([AnnData, Scanpy and SpatialData](https://genomicai.github.io/truecell/interop/))
@@ -76,7 +76,7 @@ dimensionality reduction, clustering, and marker detection — entirely in Pytho
 - **PBMC 3k tutorial** — end-to-end validated against the official Seurat tutorial
 - **PBMC 8k advanced tutorial** — larger dataset + T/NK subclustering workflow
 - **CITE-seq multimodal tutorial** — RNA + surface protein (ADT) with CLR normalization and WNN joint clustering
-- **Cell-hashing tutorial** — `hto_demux` + `multiseq_demux` demultiplexing, 99.81% call-concordant with R Seurat's `HTODemux`
+- **Cell-hashing tutorial** — `hto_demux` + `multiseq_demux` demultiplexing, 99.81% call-concordant with R Seurat's `HTODemux` and 100% with its `MULTIseqDemux`
 - **Mixscape tutorial** — pooled-CRISPR `calc_perturb_sig` + `run_mixscape` + `mixscape_lda`, the same call as R Seurat for all 20,729 cells of the THP-1 ECCITE-seq screen
 - **Integration tutorial** — `run_harmony` / `integrate_layers` on the ifnb IFN-β benchmark; batch mixing lands within 0.003 of Seurat's for all three methods (Harmony 0.991, CCA 0.992, RPCA 0.914). The first tutorial to catch real defects: four RPCA-path bugs, all fixed — a crash on unequal batch sizes, a 4× under-integration, `integrate_layers` silently running v4's `IntegrateData` algorithm behind the v5 `IntegrateEmbeddings` API, and sklearn's randomized SVD drifting `run_pca`'s trailing components (RPCA's batch mixing rose from 0.222 to 0.867 as the first two were fixed)
 - **Reference mapping tutorial** — `find_transfer_anchors` / `transfer_data` / `map_query` on the panc8 cross-technology benchmark; with exact neighbours for the anchors, as many anchors as R Seurat (2,654) and the same label for 2,393 of 2,394 query cells, both ~98.7% accurate against the held-out cell types; `map_query`'s corrected projection (`ref.pca`) within 7e-8 of Seurat 6.0.1's `MapQuery`
@@ -350,7 +350,7 @@ all_markers = find_all_markers(pbmc, only_pos=True, logfc_threshold=0.25)
 markers = find_markers(pbmc, ident_1=1, test_use="poisson")
 markers = find_markers(pbmc, ident_1=1, test_use="LR", latent_vars=["percent.mt"])
 
-# Markers up in cluster 1 across every condition (Fisher-combined p per gene).
+# Markers up in cluster 1 across every condition (one combined p per gene).
 conserved = find_conserved_markers(pbmc, ident_1=1, grouping_var="condition")
 
 # Pseudobulk counts summed per (cell type × donor) — input for sample-level DE.
