@@ -90,3 +90,50 @@ def test_rc_ties_g044_as_seurat_does_on_the_transfer_bundle():
     in_pair = meta["type"].isin(["Tc", "Mono"]).to_numpy()
     assert len(np.unique(g044[in_pair])) == 312
     assert len(np.unique(g044)) == 457
+
+
+# Fractional counts (ambient-corrected counts are not whole numbers). The first
+# cell's 11 values add to 0x1.799999999999ap+2 in R's colSums, which adds in
+# stored order; a pairwise sum (scipy's and numpy's) gives 0x1.7999999999999p+2.
+FRACTIONAL = np.array([[.1, .2, .3, .7, 1.1, .6, .4, .9, 1.3, .2, .1],
+                       [2.5, 0, .3, 1.7, .9, .1, 0, 3.3, .7, .6, 1.9],
+                       [0] * 11,
+                       [0, .4, 0, 0, 1.6, 0, 0, 0, .2, 0, 0]]).T
+
+# Seurat 6.0.1 (R 4.6.1 on aarch64, Matrix 1.7.5), scale.factor 1e4:
+#   m <- cbind(c(.1,.2,.3,.7,1.1,.6,.4,.9,1.3,.2,.1),
+#              c(2.5,0,.3,1.7,.9,.1,0,3.3,.7,.6,1.9), rep(0, 11),
+#              c(0,.4,0,0,1.6,0,0,0,.2,0,0))
+#   dimnames(m) <- list(paste0("g", 1:11), paste0("c", 1:4))
+#   o <- CreateSeuratObject(as(m, "dgCMatrix"))
+#   sprintf("%a", LayerData(NormalizeData(o, normalization.method = "RC"), "data")@x)
+SEURAT_RC_FRACTIONAL = [
+    "0x1.52fba9386822bp+7", "0x1.52fba9386822bp+8", "0x1.fc797dd49c34p+8",
+    "0x1.289c34115b1e5p+10", "0x1.d21a08ad8f2fcp+10", "0x1.fc797dd49c34p+9",
+    "0x1.52fba9386822bp+9", "0x1.7d5b1e5f7527p+10", "0x1.136c797dd49c3p+11",
+    "0x1.52fba9386822bp+8", "0x1.52fba9386822bp+7", "0x1.046aaaaaaaaabp+11",
+    "0x1.f3fffffffffffp+7", "0x1.622aaaaaaaaabp+10", "0x1.77p+9", "0x1.4d55555555555p+6",
+    "0x1.57bffffffffffp+11", "0x1.23aaaaaaaaaaap+9", "0x1.f3fffffffffffp+8",
+    "0x1.8bd5555555555p+10", "0x1.c68ba2e8ba2e9p+10", "0x1.c68ba2e8ba2e9p+12",
+    "0x1.c68ba2e8ba2e9p+9"]
+
+
+@pytest.mark.parametrize("form", ["csc", "csr", "dense", "dense_fortran", "lazy"])
+def test_rc_adds_fractional_totals_in_order_as_seurat_does(form, tmp_path):
+    from truecell.lazy import write_lazy_matrix
+    from truecell.preprocessing import _rc_normalize
+
+    counts = {
+        "csc": lambda: sp.csc_matrix(FRACTIONAL),
+        "csr": lambda: sp.csr_matrix(FRACTIONAL),
+        "dense": lambda: np.ascontiguousarray(FRACTIONAL),
+        "dense_fortran": lambda: np.asfortranarray(FRACTIONAL),
+        "lazy": lambda: write_lazy_matrix(sp.csc_matrix(FRACTIONAL), tmp_path / "store"),
+    }[form]()
+    ours = _rc_normalize(counts, 1e4)
+    ours = ours.toarray() if sp.issparse(ours) else np.asarray(ours)
+    genes, cells = np.nonzero(FRACTIONAL)
+    order = np.lexsort((genes, cells))                # column-major, as dgCMatrix stores
+    theirs = np.zeros(FRACTIONAL.shape)
+    theirs[genes[order], cells[order]] = [float.fromhex(h) for h in SEURAT_RC_FRACTIONAL]
+    np.testing.assert_array_equal(ours.view(np.int64), theirs.view(np.int64))

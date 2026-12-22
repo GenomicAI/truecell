@@ -290,28 +290,57 @@ def _clr_normalize(counts, margin: int = 1):
     return np.log1p(counts / geo)
 
 
+def _column_totals_in_order(csc) -> np.ndarray:
+    """Each column's stored values added one after another, top to bottom.
+
+    R's ``Matrix::colSums`` on a dgCMatrix adds a column's values in stored
+    order in a double. scipy's ``sum(axis=0)`` and numpy's ``sum`` reduce
+    pairwise, which rounds differently once the counts are not whole numbers.
+    ``np.bincount`` with weights accumulates in input order.
+    """
+    per_column = np.diff(csc.indptr)
+    return np.bincount(np.repeat(np.arange(csc.shape[1]), per_column),
+                       weights=csc.data, minlength=csc.shape[1])
+
+
+def _rc_sparse(counts, scale_factor: float):
+    """RelativeCounts on a sparse matrix, returned as float CSC."""
+    normed = sp.csc_matrix(counts, dtype=float, copy=True)
+    normed.sum_duplicates()
+    cell_totals = _column_totals_in_order(normed)
+    cell_totals[cell_totals == 0] = 1.0
+    per_value = np.repeat(cell_totals, np.diff(normed.indptr))
+    normed.data = normed.data / per_value * scale_factor
+    return normed
+
+
 def _rc_normalize(counts, scale_factor: float = 10000.0):
     """Relative counts: counts / total * scale_factor (no log).
 
     Mirrors Seurat's ``RelativeCounts``, operation for operation:
-    ``x@x / rep.int(colSums(x), diff(x@p)) * scale.factor`` -- each stored value
-    divided by its cell's total, then multiplied by the scale factor. Scaling by
-    ``scale_factor / total`` instead rounds differently in the last bit, which is
-    enough to make or break ties and so move rank-test p-values (#237).
+    ``x@x / rep.int(colSums(x), diff(x@p)) * scale.factor`` -- each cell's total
+    added in stored order, each stored value divided by it, then multiplied by
+    the scale factor. Scaling by ``scale_factor / total``, or a pairwise total,
+    rounds differently in the last bit, which is enough to make or break ties
+    and so move rank-test p-values (#237).
+
+    A dense matrix gives a dense result; Seurat converts it to a dgCMatrix
+    first, which leaves the values the same. An on-disk layer is streamed a
+    block of cells at a time (Seurat refuses RC on a BPCells matrix) and gives a
+    CSC matrix, as ``_log_normalize_lazy`` does.
     """
+    if is_lazy(counts):
+        blocks = [_rc_sparse(block, scale_factor)
+                  for _, _, block in counts.col_blocks(_CELL_BLOCK)]
+        if not blocks:
+            return sp.csc_matrix(counts.shape, dtype=float)
+        return sp.hstack(blocks, format="csc")
     if sp.issparse(counts):
-        normed = sp.csc_matrix(counts, dtype=float, copy=True)
-        normed.sum_duplicates()
-        cell_totals = np.asarray(normed.sum(axis=0)).ravel()
-        cell_totals[cell_totals == 0] = 1.0
-        per_value = np.repeat(cell_totals, np.diff(normed.indptr))
-        normed.data = normed.data / per_value * scale_factor
-        return normed
-    else:
-        counts = np.asarray(counts, dtype=float)
-        cell_totals = counts.sum(axis=0)
-        cell_totals[cell_totals == 0] = 1.0
-        return counts / cell_totals[np.newaxis, :] * scale_factor
+        return _rc_sparse(counts, scale_factor)
+    counts = np.asarray(counts, dtype=float)
+    cell_totals = _column_totals_in_order(sp.csc_matrix(counts))
+    cell_totals[cell_totals == 0] = 1.0
+    return counts / cell_totals[np.newaxis, :] * scale_factor
 
 
 # ------------------------------------------------------------------

@@ -296,17 +296,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **RC normalisation is Seurat's `RelativeCounts` bit for bit** (#237).
-  `normalize_data(normalization_method="RC")` on sparse counts multiplied each value
-  by `scale_factor / total`; Seurat 6.0.1 divides by the cell's total first, then
-  multiplies by `scale.factor`. The two round differently in the last bit (about a
-  third of the stored values on the transfer bundle, by at most 3.4e-16 relative), which
-  made or broke ties: G044 had 314 distinct values over the Tc and Mono cells where
-  Seurat has 312, and its Wilcoxon p-value was 0.72 % off. truecell now divides
-  first, and its RC `data` is identical to Seurat's on the transfer bundle and on
-  synthetic counts, at scale factors 1e4, 1e6 and 3.7, from CSC, CSR or dense
-  counts. RC Wilcoxon p-values on the transfer bundle now agree with Seurat's to
-  1e-11. LogNormalize and CLR are unchanged.
+- **RC normalisation is Seurat's `RelativeCounts` bit for bit** (#237). Seurat
+  6.0.1 adds each cell's counts in stored order (`Matrix::colSums`), divides each
+  value by that total, then multiplies by `scale.factor`. truecell differed in two
+  ways, each in the last bit:
+  - On sparse counts it multiplied by `scale_factor / total`. On the transfer
+    bundle about a third of the stored values differed, by at most 3.4e-16
+    relative, which made or broke ties: G044 had 314 distinct values over the Tc
+    and Mono cells where Seurat has 312, and its Wilcoxon p-value was 0.72 % off.
+  - The totals were summed pairwise (scipy's and numpy's `sum`), which rounds
+    differently from R once counts are not whole numbers, as after ambient-RNA
+    correction. This touched sparse, column-major dense and on-disk counts.
+  Now every input form adds in order and divides first. RC `data` is identical to
+  Seurat's (R 4.6.1 on aarch64) on the transfer bundle and on synthetic integer
+  and fractional counts, at scale factors 1e4, 1e6 and 3.7, from CSC, CSR, dense
+  and on-disk counts. An on-disk layer is now normalised a
+  block of cells at a time into a sparse matrix rather than read whole into a
+  dense one (Seurat refuses RC on a BPCells matrix). RC Wilcoxon p-values on the
+  transfer bundle agree with Seurat's to 1e-11. LogNormalize and CLR are unchanged.
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected
@@ -1356,11 +1363,11 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
     `FindAllMarkers` does through presto. With `logfc_threshold=1` that is
     Seurat's 162 rows, where truecell returned 28.
   - Every other call on log-normalised data at the default layer is unchanged.
-  The same runs found three differences left open: the negative-binomial
-  p-values differ from Seurat's `glm.nb` on rare genes (#235); Wilcoxon
-  p-values follow base R's `wilcox.test` where Seurat uses presto, up to 0.36 %
-  apart where values tie (#236); and RC normalisation rounds differently from
-  Seurat's, which moves tied Wilcoxon p-values by up to 0.72 % (#237).
+  The same runs found three differences: the negative-binomial p-values differ
+  from Seurat's `glm.nb` on rare genes (#235); Wilcoxon p-values follow base
+  R's `wilcox.test` where Seurat uses presto, up to 0.36 % apart where values
+  tie (#236); and RC normalisation rounded differently from Seurat's, which
+  moved tied Wilcoxon p-values by up to 0.72 % (#237, since fixed: see above).
   `max_cells_per_ident` still subsamples before the fold change and the
   percentages, where Seurat subsamples only for the test (#177).
 
