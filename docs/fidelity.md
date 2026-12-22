@@ -148,7 +148,6 @@ the issue is fixed. The comparison is with Seurat 6.0.1.
 
 | Where | What differs | Issue |
 |---|---|---|
-| `integrate_layers(method="harmony")` | Runs when there is only one batch, where Seurat stops | [#175](https://github.com/GenomicAI/truecell/issues/175) |
 | `find_markers`, `find_all_markers`, `find_conserved_markers` | A group of one or two cells is tested. Seurat stops, or leaves the cluster out | [#178](https://github.com/GenomicAI/truecell/issues/178) |
 | `find_markers(max_cells_per_ident=)` | The fold change and `pct.1` / `pct.2` come from the sampled cells. Seurat samples for the test only | [#177](https://github.com/GenomicAI/truecell/issues/177) |
 | `fetch_data` | One feature that does not exist raises `KeyError`. Seurat warns and leaves it out | [#255](https://github.com/GenomicAI/truecell/issues/255) |

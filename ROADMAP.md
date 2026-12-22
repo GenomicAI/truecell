@@ -98,8 +98,8 @@ name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, c
 
 ### M0 leftovers
 
-- **Seurat 5.6 and 6.0 fixes with no recorded result:** `IntegrateLayers` on fewer
-  than two layers (#175), `PercentageFeatureSet`'s layer fix,
+- **Seurat 5.6 and 6.0 fixes with no recorded result:** `PercentageFeatureSet`'s
+  layer fix,
   `FindSpatiallyVariableFeatures`'s `nfeatures`, SCT `variable.features.rv.th`,
   `GetResidual` with several models, the SCT query variance floor, and per-feature
   `RunMarkVario`.
