@@ -10,6 +10,7 @@ and, for the niches, py_niches.csv and r_niches.csv, which the same two write.
 """
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -27,8 +28,8 @@ HOW = ("Run `python tutorials/generate_spatial_plots.py` and then "
 
 #: The published numbers, as ranges this script fails outside of.
 BANDS = {
-    **anchor_bands(41, "Counts are compared exactly, distances to 1e-6 and p-values to 1e-4, "
-                   "relative."),
+    **anchor_bands(41, "Counts are compared exactly, distances and log2 ratios to 1e-6, "
+                   "relative, and log10 of the p-values to 1e-6."),
     "odds ratios, largest relative difference": Band(
         0, 1e-3, "truecell gives the sample odds ratio, and R's fisher.test the conditional "
         "maximum-likelihood one, which nearly meet at these counts: 3.9e-5 on both Seurats.",
@@ -48,7 +49,14 @@ BANDS = {
 
 
 def rel(a, b):
-    return abs(a - b) / max(1.0, abs(b))
+    """The difference as a share of R's number. It has no floor: against 1, a small number
+    would have an absolute tolerance, and OPC's p of 3e-33 could be 9e-7."""
+    return 0.0 if a == b else abs(a - b) / abs(b) if b else math.inf
+
+
+def log10_gap(p, q):
+    """How many decades apart two p-values are, however small."""
+    return 0.0 if p == q else abs(math.log10(p / q)) if p > 0 and q > 0 else math.inf
 
 
 def report(need_niches: bool = False) -> dict[str, float]:
@@ -61,8 +69,8 @@ def report(need_niches: bool = False) -> dict[str, float]:
     r = json.loads((FIG / "r_reference.json").read_text())
     rows = []
 
-    def check(name, a, b, tol=1e-6, exact=False):
-        ok = (a == b) if exact else (rel(float(a), float(b)) <= tol)
+    def check(name, a, b, exact=False, gap=rel):
+        ok = (a == b) if exact else (gap(float(a), float(b)) <= 1e-6)
         rows.append((name, a, b, "MATCH" if ok else "DIFF"))
 
     check("n_cells_raw", py["n_cells_raw"], r["n_cells_raw"], exact=True)
@@ -78,14 +86,14 @@ def report(need_niches: bool = False) -> dict[str, float]:
           r["focal_local_density_mean"])
     check("region_ymed", py["region_ymed"], r["region_ymed"])
     check("composition_chisq_p", py["composition_chisq_p"],
-          r["composition_chisq_p"], tol=1e-4)
+          r["composition_chisq_p"], gap=log10_gap)
     for g in sorted(py["composition"]):
         check(f"comp[{g}].log2_ratio", py["composition"][g]["log2_ratio"],
               r["composition"][g]["log2_ratio"])
         check(f"comp[{g}].p", py["composition"][g]["p"],
-              r["composition"][g]["p"], tol=1e-4)
+              r["composition"][g]["p"], gap=log10_gap)
         check(f"comp[{g}].padj", py["composition"][g]["padj"],
-              r["composition"][g]["padj"], tol=1e-4)
+              r["composition"][g]["padj"], gap=log10_gap)
 
     w = max(len(n) for n, *_ in rows)
     print(f"{'anchor':<{w}}  {'truecell':>16}  {'R Seurat':>16}  verdict")
@@ -112,7 +120,11 @@ def report(need_niches: bool = False) -> dict[str, float]:
         a, b = (pd.read_csv(FIG / f, index_col=0, float_precision="round_trip")
                 for f in ("py_niches.csv", "r_niches.csv"))
         both = a.index.intersection(b.index)
-        a, b = a.loc[both], b.loc[both, a.columns]
+        # a cell type in one table only is a column of NaN in the other, and differs everywhere
+        types = a.columns.union(b.columns)
+        if one := sorted(a.columns.symmetric_difference(b.columns)):
+            print(f"Niches: only one tool's table has {', '.join(one)}")
+        a, b = a.loc[both].reindex(columns=types), b.loc[both].reindex(columns=types)
         same = int((a.drop(columns="niches") == b.drop(columns="niches")).all(axis=1).sum())
         ari = adjusted_rand_score(a["niches"], b["niches"])
         print(f"Niches: neighbourhood counts identical in {same:,} of {len(a):,} cells; "

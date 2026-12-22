@@ -265,6 +265,12 @@ and 0.93 (`BANDS` in `ifnb_integration_tutorial.py`). Harmony has the same two a
 there its own seed picks: at 1, 3, 5 and 9 of its seeds 0-10 the embedding gives the other
 one at every clustering seed (0.76-0.78). `run_harmony`'s default, 0, is not one of them.
 
+**What these ranges let through.** Clusters do not show every wrong setting. RPCA with
+`k_score=10` or `sd_weight=5` scores 0.944-0.948 at the best seed and passes;
+[the anchor tutorial](anchors_vignette.md), which compares the anchors themselves, catches
+both. Harmony with `sigma=0.3` in place of 0.1 passes too, at 0.974, and nothing else in the
+series compares Harmony with Seurat's.
+
 **RPCA took four bugs to get here, in two rounds.** The first two were caught
 by an earlier pass of this tutorial and are described in
 [the anchor-internals vignette](anchors_vignette.md): a crash on unequal batch
