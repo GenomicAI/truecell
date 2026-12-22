@@ -256,7 +256,7 @@ a `predicted.id` from the same reference label set — the concordance is a plai
 `celltype`. All computed from Seurat's `predicted.id` in the verify script's
 `r_calls.csv`.
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at e93151e, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 95f68c4, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|

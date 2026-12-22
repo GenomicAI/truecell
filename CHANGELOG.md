@@ -71,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `stash_ident` work in place.
   - `docs/api/io.md` said the dataset loaders return a `Truecell` object. They return
     matrices and names, or a folder; a table says which.
+  - The object-model reference said the integration functions need split layers.
+    `integrate_layers` gives the same result on joined ones.
   - The differential-expression skill says what `max_cells_per_ident` changes besides
     the p-values, and that groups of one or two cells are tested.
   - Counts of public names, generics, modules and tests are gone from the texts, and

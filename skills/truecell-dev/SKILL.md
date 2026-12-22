@@ -215,7 +215,7 @@ The second is **opt-in rather than skip-when-missing**, so a skip always means
 nobody asked, never that it passed. Run it before cutting a release — a green
 unit suite says nothing about whether the tutorials still work end to end.
 
-The `tutorials` CI job covers **part of the PBMC 3k slice** (11 of its 13 tests,
+The `tutorials` CI job covers **part of the PBMC 3k slice** (12 of its 14 tests,
 dataset cached, a skip counts as a failure). `lazy_bpcells` and `pbmc3k_de` are
 held out for runtime, so out-of-core and the DE tutorial are verified *only* by
 the command above. Everything needing one of the other eight datasets — ~200 MB
