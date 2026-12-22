@@ -186,11 +186,9 @@ js = truecell.jack_straw(obj, dims=20, num_replicate=100)   # permutation test
 scores = truecell.score_jackstraw(obj, dims=20)               # default 5, Seurat's 1:5
 ```
 
-On PBMC 3k Seurat keeps **14 PCs** and truecell, at its default seed, 13. JackStraw's
-cutoff moves with the seed in both tools. Seurat looks deterministic only because it
-seeds each replicate from its loop index; with those seeds offset, Seurat lands on
-10–16 PCs with mode 15, and truecell has the same spread over 60 seeds. Treat
-|Δ| ≤ 5 as agreement, not as a discrepancy to chase.
+On PBMC 3k both tools keep **14 PCs**: truecell's default `seed=0` makes the
+permutations Seurat makes. Do not read the number as exact. With other seeds Seurat
+lands on 10–16 PCs with mode 15, and truecell has the same spread over 60 seeds.
 
 Being generous with PCs costs little; being stingy loses rare populations.
 10 PCs is the PBMC 3k tutorial's answer, not a universal one.

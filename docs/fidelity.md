@@ -287,17 +287,21 @@ truecell's p-values are Seurat's with the first left out. Seurat's own `negbinom
 can differ for a gene that some batch does not express: rounding lets R keep the repeated
 column. With `["tech", "dataset"]` there, `negbinom` moved for 11 of 149 genes, 8 times at most.
 
-**Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
-draws control genes at random: per-cell phase calls come out 96.0 % concordant,
-the rate two NumPy seeds agree with each other, and the continuous scores
-correlate at Pearson ≥ 0.997. JackStraw permutes.
-Differences here get proved distribution-against-distribution over matched seeds,
-never from a single pair — single-run pairs were actively misleading on the
-sketch composition.
+**Where Seurat draws with R's `sample()`, truecell draws the same.** The control
+genes of `add_module_score` and `cell_cycle_scoring`, JackStraw's permutations, the
+cells of `max_cells_per_ident`, and the sketch of `leverage_score` and `sketch_data`
+come from R's generator, seeded as Seurat seeds it (#407). Until then they were
+NumPy's and this page called what followed a difference in RNG: cell-cycle phases
+agreed for 96.0 % of cells, and now agree for all. Seurat 5.5.1 drew the leverage
+sketch in another order than 6.0.1, so its sketched scores and cells differ from
+truecell's as they do from 6.0.1's.
 
-SCTransform is the exception that follows R's generator: it draws its step-1
-cells and genes as R's `sample()` does after Seurat's `set.seed(1448145)`
-(#263). The cells are always R's. **The genes are not, on many data sets.** They
+UMAP, t-SNE and Harmony take their random numbers from their own libraries. There,
+differences get proved distribution-against-distribution over matched seeds, never
+from a single pair.
+
+SCTransform draws its step-1 cells and genes as R's `sample()` does after Seurat's
+`set.seed(1448145)` (#263). The cells are always R's. **The genes are not, on many data sets.** They
 are weighted by a density that comes out of an FFT, and R's FFT rounds
 differently from NumPy's, so genes whose weights agree to the last bits can
 change places. Measured on one Mac against Seurat 6.0.1:

@@ -506,7 +506,7 @@ def prep(obj, n_hvg=N_HVG, n_pcs=N_PCS, out_dir=None):
 
 
 def run_jackstraw(obj, dims=JS_DIMS, num_replicate=JS_REPLICATES,
-                  prop_freq=JS_PROP_FREQ, seed=42):
+                  prop_freq=JS_PROP_FREQ, seed=0):
     """The permutation test, then the per-PC aggregation. Returns (js, scores)."""
     js = jack_straw(obj, reduction="pca", dims=dims,
                     num_replicate=num_replicate, prop_freq=prop_freq, seed=seed)
@@ -751,7 +751,7 @@ def run_full(data_dir=None, verbose=True, seed=42,
         print("  HVG list written to figures_dimreduc/ for the R reference")
 
     t1 = time.time()
-    js, scores = run_jackstraw(obj, num_replicate=num_replicate, seed=seed)
+    js, scores = run_jackstraw(obj, num_replicate=num_replicate)
     if verbose:
         print(f"  JackStraw: {num_replicate} replicates x {JS_DIMS} dims "
               f"({time.time() - t1:.1f}s)")

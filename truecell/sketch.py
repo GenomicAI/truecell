@@ -64,6 +64,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
+from ._r_random import RRandom
 from ._utils import ident_name, ident_names
 from .dimreduc import DimReduc
 from .reduction import _default_features, _get_scaled_data, _layer_feature_names
@@ -133,8 +134,19 @@ def leverage_score(
     if n_cells < nsketch * 1.5:
         scores = _leverage_exact(A)
     else:
-        rng = np.random.default_rng(seed)
-        scores = _leverage_sketched(A, nsketch, ndims or n_cells, eps, rng)
+        try:
+            scores = _leverage_sketched(A, nsketch, ndims or n_cells, eps, seed)
+        except np.linalg.LinAlgError:
+            # Seurat's second try: without the genes that do not vary.
+            varies = np.flatnonzero(_row_ranges(A) > 0)
+            if len(varies) == A.shape[0]:
+                raise
+            warnings.warn(
+                f"leverage_score: {A.shape[0] - len(varies)} of the {A.shape[0]} genes do "
+                "not vary among the cells and are left out.",
+                stacklevel=2,
+            )
+            scores = _leverage_sketched(A[varies, :], nsketch, ndims or n_cells, eps, seed)
 
     if var_name is not None:
         obj.meta_data[var_name] = scores
@@ -205,11 +217,8 @@ def sketch_data(
         )
 
     k = min(ncells, n)
-    total = float(scores.sum())
-    probs = scores / total if total > 0 else np.full(n, 1.0 / n)
-
-    rng = np.random.default_rng(seed + 1)
-    idx = np.sort(rng.choice(n, size=k, replace=False, p=probs))
+    probs = scores if scores.sum() > 0 else np.ones(n)
+    idx = np.arange(n) if n < ncells else np.sort(RRandom(seed).sample_prob(probs, k))
     cell_names = obj.cell_names()
     cells = [cell_names[i] for i in idx]
 
@@ -516,25 +525,38 @@ def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | No
             _get_scaled_data(assay_obj, features, layer, "leverage_score", assay), dtype=float)
 
     idx, _ = _select_features(stored, features, layer, action="score")
+    # In the assay's order, each once, whatever order they were given in. Seurat
+    # reads them so, and the sketched scores depend on it: the projection draws one
+    # row of numbers per gene.
+    place = {name: i for i, name in enumerate(assay_obj.features())}
+    idx = sorted(set(idx), key=lambda i: place[stored[i]])
     if sp.issparse(mat):
         return sp.csr_matrix(mat)[idx, :].astype(float)
     return np.asarray(mat, dtype=float)[idx, :]
 
 
-def _count_sketch(n: int, nsketch: int, rng: np.random.Generator) -> sp.csr_matrix:
+def _row_ranges(A) -> np.ndarray:
+    """How far apart each gene's lowest and highest values are."""
+    low, high = (np.asarray(f(axis=1).todense() if sp.issparse(A) else f(axis=1)).ravel()
+                 for f in (A.min, A.max))
+    return high - low
+
+
+def _count_sketch(n: int, nsketch: int, seed: int) -> sp.csr_matrix:
     """A CountSketch subspace embedding — an ``nsketch × n`` sparse sign matrix.
 
     Each of the ``n`` columns has exactly one non-zero, a random ``±1`` in a random
     row, so ``S @ A`` hashes the cells into ``nsketch`` signed buckets in a single
-    pass over the data's non-zeros. Mirrors Seurat's ``CountSketch``.
+    pass over the data's non-zeros. Mirrors Seurat's ``CountSketch``, draws included.
     """
-    rows = rng.integers(0, nsketch, size=n)
-    signs = rng.choice(np.array([-1.0, 1.0]), size=n)
+    rng = RRandom(seed)
+    rows = rng.indices(nsketch, n)
+    signs = np.array([-1.0, 1.0])[rng.indices(2, n)]
     cols = np.arange(n)
     return sp.csr_matrix((signs, (rows, cols)), shape=(nsketch, n))
 
 
-def _jl_embed(nrow: int, ncol: int, eps: float, rng: np.random.Generator) -> np.ndarray:
+def _jl_embed(nrow: int, ncol: int, eps: float, seed: int) -> np.ndarray:
     """Seurat's ``JLEmbed`` — Li's sparse Johnson–Lindenstrauss projection.
 
     ``eps`` first *replaces* the requested width with the JL bound
@@ -548,7 +570,8 @@ def _jl_embed(nrow: int, ncol: int, eps: float, rng: np.random.Generator) -> np.
     ncol = int(np.floor(4.0 * np.log(ncol) / ((eps ** 2) / 2.0 - (eps ** 3) / 3.0)))
     s = int(np.ceil(np.sqrt(ncol)))
     probs = [1.0 / (2 * s), 1.0 - 1.0 / s, 1.0 / (2 * s)]
-    return rng.choice(np.array([-1.0, 0.0, 1.0]), size=(nrow, ncol), p=probs)
+    drawn = RRandom(seed).choices(probs, nrow * ncol) - 1.0
+    return drawn.reshape((nrow, ncol), order="F")
 
 
 def _leverage_exact(A) -> np.ndarray:
@@ -579,7 +602,7 @@ def _leverage_exact(A) -> np.ndarray:
 
 
 def _leverage_sketched(A, nsketch: int, ndims: int, eps: float,
-                       rng: np.random.Generator) -> np.ndarray:
+                       seed: int) -> np.ndarray:
     """Leverage via CountSketch → QR → JL, Seurat's large-data branch.
 
     ``S A ᵀ`` is a small subspace embedding of the cells-by-features matrix, so its
@@ -603,7 +626,7 @@ def _leverage_sketched(A, nsketch: int, ndims: int, eps: float,
             f"{n_cells} cells. Sketching needs many more cells than features."
         )
     if nsketch < 1.1 * n_features:
-        bumped = int(np.ceil(1.1 * n_features))
+        bumped = int(1.1 * n_features)
         warnings.warn(
             f"nsketch ({nsketch}) is too close to the number of features "
             f"({n_features}); raising it to {bumped}.",
@@ -613,14 +636,15 @@ def _leverage_sketched(A, nsketch: int, ndims: int, eps: float,
     nsketch = min(nsketch, ndims)
 
     At = A.T                                            # (cells × features)
-    sa = _count_sketch(At.shape[0], nsketch, rng) @ At  # (nsketch × features)
+    sa = _count_sketch(At.shape[0], nsketch, seed) @ At  # (nsketch × features)
     sa = np.asarray(sa.todense() if sp.issparse(sa) else sa, dtype=float)
 
     # mode="r" returns the R factor alone; asarray pins that for the type checker,
-    # which types np.linalg.qr by its multi-mode signature.
+    # which types np.linalg.qr by its multi-mode signature. LAPACK gives R the signs R's own
+    # `qr` does, and they matter: each multiplies one row of the projection below.
     r = np.asarray(np.linalg.qr(sa, mode="r"))
 
-    jl = _jl_embed(r.shape[1], ndims, eps, rng)
+    jl = _jl_embed(r.shape[1], ndims, eps, seed)
     # solve_triangular(R, JL) is R⁻¹ @ JL without ever forming the inverse.
     from scipy.linalg import solve_triangular
 

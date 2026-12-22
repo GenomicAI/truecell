@@ -12,6 +12,7 @@ import pandas as pd
 import scipy.sparse as sp
 from scipy.stats import mannwhitneyu
 
+from ._r_random import RRandom
 from ._utils import (
     group_order,
     ident_labels,
@@ -700,7 +701,7 @@ def find_markers(
                       Ignored by the other tests.
     max_cells_per_ident : test on at most this many cells of each group, drawn at
                       random with ``random_seed`` (Seurat's
-                      ``max.cells.per.ident``; R draws other cells). Only the
+                      ``max.cells.per.ident``, and the cells it draws). Only the
                       p-values, and for 'roc' ``myAUC``, ``avg_diff`` and
                       ``power``, come from the cells drawn. The fold change, the
                       percentages and the ``min_pct`` and ``logfc_threshold``
@@ -888,13 +889,13 @@ def find_markers(
     # change, the percentages and the filters above are the whole groups' (#177).
     sampled = False
     if max_cells_per_ident is not None:
-        rng = np.random.default_rng(random_seed)
+        rng = RRandom(random_seed)      # Seurat's draw, so the same cells
         if len(cells_1) > max_cells_per_ident:
-            drawn = rng.choice(len(cells_1), max_cells_per_ident, replace=False)
+            drawn = rng.sample(len(cells_1), max_cells_per_ident)
             cells_1, idx_1 = [cells_1[i] for i in drawn], [idx_1[i] for i in drawn]
             sampled = True
         if len(cells_2) > max_cells_per_ident:
-            drawn = rng.choice(len(cells_2), max_cells_per_ident, replace=False)
+            drawn = rng.sample(len(cells_2), max_cells_per_ident)
             cells_2, idx_2 = [cells_2[i] for i in drawn], [idx_2[i] for i in drawn]
             sampled = True
     n1, n2 = len(cells_1), len(cells_2)

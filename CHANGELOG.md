@@ -212,6 +212,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: truecell draws the cells and genes Seurat draws (#407).** Where Seurat
+  calls R's `sample()` after a `set.seed`, truecell used NumPy's generator, and its
+  results differed by the luck of the draw. It now uses R's generator with Seurat's
+  seeds, as `sctransform` already did.
+  - `add_module_score` and `cell_cycle_scoring`: the same control genes, from the same
+    expression bins, and in every part of a split layer. On the THP-1 tutorial all
+    20,729 cells have Seurat's phase; it was 96.0 %.
+  - `jack_straw`: the same permutations. `seed` is now an offset, 0 by default, because
+    Seurat seeds replicate `i` with `i`. On PBMC 3k both tools keep 14 PCs; truecell
+    kept 13.
+  - `leverage_score` on many cells and `sketch_data`: the same projection and the same
+    cells as Seurat 6.0.1, all 2,000 of the ifnb tutorial's sketch. 5.5.1 drew in
+    another order, so it gives other scores and cells.
+  - `find_markers` and `find_all_markers` with `max_cells_per_ident`: the same cells.
+  - `leverage_score` scores the genes in the assay's order, as Seurat does, whatever
+    the order of `features`. With a gene that does not vary it leaves such genes out
+    and warns; it stopped with `LinAlgError: singular matrix`.
 - **BREAKING: `run_umap(graph=)` lays out the graph as Seurat's `RunUMAP.Graph`
   does (#274).** The graph is laid out as given, where truecell laid out
   `max(G, Gᵀ)`, so an asymmetric graph such as `RNA_nn` gives another layout; a
