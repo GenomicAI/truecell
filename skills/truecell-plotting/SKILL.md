@@ -48,7 +48,7 @@ matplotlib.use("Agg")
 | `SpatialDimPlot` | `spatial_dim_plot` | Visium spots over the H&E, by identity |
 | `SpatialFeaturePlot` | `spatial_feature_plot` | Visium spots over the H&E, by expression |
 | `PlotPerturbScore` | `plot_perturb_score` | Mixscape perturbation-score densities |
-| `MixscapeHeatmap` | `mixscape_heatmap` | Mixscape DE genes, cells ordered by KO probability |
+| `MixscapeHeatmap` | `mixscape_heatmap` | Mixscape DE genes, each class one block ordered by KO probability |
 
 ## Shared arguments
 

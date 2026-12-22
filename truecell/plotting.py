@@ -1817,12 +1817,13 @@ def do_heatmap(
                categorical column is ordered by its categories, as R orders a factor's levels.
     layer    : which data layer to use (default: "scale.data")
     label    : annotate cluster boundaries with group names
-    cells    : restrict to these cells *and* show them in this exact order,
-               rather than the default group-sorted order. Mirrors R's ``cells``
-               argument; :func:`mixscape_heatmap` uses it to order cells by
-               knockout probability. Every one must be in ``layer``. By default
-               the assay's cells are drawn, as in R: after a merge, an assay may
-               hold only some of the object's cells.
+    cells    : restrict to these cells. They are sorted by group, stably, as
+               Seurat's ``DoHeatmap`` sorts them: each group is one block, and
+               within it the cells keep the order given. :func:`mixscape_heatmap`
+               passes them by knockout probability, so each class is ordered by
+               probability inside its block. Every one must be in ``layer``. By
+               default the assay's cells are drawn, as in R: after a merge, an
+               assay may hold only some of the object's cells.
     disp_min, disp_max : the values are clipped to these, and the colour scale
                spans what is left, as in Seurat. ``disp_max`` defaults to 2.5 for
                ``scale.data`` and 6 for any other layer, Seurat's defaults. With
@@ -1878,15 +1879,17 @@ def do_heatmap(
                 f"Assay {assay_name!r} has cells the object does not: "
                 f"{strangers[:5]}. Create the assay with the object's cell_names."
             )
-        # Stable, as R's sort of the groups is: within a group, the cells keep
-        # their order in the assay.
-        order = np.argsort([unique.index(groups[at[c]]) for c in shown], kind="stable")
-        shown = [shown[i] for i in order]
     else:
         shown = list(cells)
         missing = [c for c in shown if c not in at]
         if missing:
             raise KeyError(f"Cells not in object: {missing[:5]}")
+    # DoHeatmap orders the cells by `names(sort(group.use))`, and R's sort of a
+    # factor is stable: each group is one block, and within it the cells keep
+    # their order, the assay's or the one given in `cells` (#292). It is the same
+    # order every call; nothing is drawn at random.
+    order = np.argsort([unique.index(groups[at[c]]) for c in shown], kind="stable")
+    shown = [shown[i] for i in order]
     absent = [c for c in shown if c not in column]
     if absent:
         # R stops here too, with "subscript out of bounds".
@@ -1938,27 +1941,21 @@ def do_heatmap(
     )
     axes[1].set_xticks([])
 
-    # Cluster boundary lines + labels inside the colour bar row.
-    # Walk contiguous runs rather than whole groups: with the default sort each
-    # group is one run, but an explicit `cells` order (e.g. by knockout
-    # probability) interleaves them, and a run-based pass labels both correctly.
+    # Cluster boundary lines + labels inside the colour bar row; the cells are
+    # sorted by group, so each group is one run.
     if label:
         boundaries = [0] + [
             i for i in range(1, len(sorted_groups))
             if sorted_groups[i] != sorted_groups[i - 1]
         ] + [len(sorted_groups)]
-        # Interleaved orders produce many short runs; label only the ones wide
-        # enough to read, so the colour bar does not fill with overlapping text.
-        min_run = 0 if cells is None else max(1, len(sorted_groups) // 50)
         for start, end in zip(boundaries[:-1], boundaries[1:]):
             # Separator lines in both the colour bar and the heatmap
             axes[0].axvline(start - 0.5, color="white", linewidth=1.2)
             axes[1].axvline(start - 0.5, color="white", linewidth=0.8)
-            if end - start >= min_run:
-                # Labels sit inside axes[0] (the colour bar) — y=0.5 centres vertically
-                axes[0].text((start + end) / 2, 0.5, sorted_groups[start],
-                             ha="center", va="center",
-                             fontsize=_fs("tiny"), color="white", fontweight="bold")
+            # Labels sit inside axes[0] (the colour bar) — y=0.5 centres vertically
+            axes[0].text((start + end) / 2, 0.5, sorted_groups[start],
+                         ha="center", va="center",
+                         fontsize=_fs("tiny"), color="white", fontweight="bold")
 
     plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01, label="Expression")
     axes[1].set_xlabel("Cells (sorted by cluster)")
@@ -2906,10 +2903,11 @@ def mixscape_heatmap(
     Mirrors ``MixscapeHeatmap(object, ident.1 = "NT", ident.2 = "IFNGR2 KO",
     balanced = TRUE, max.genes = 20)``. Where :func:`plot_perturb_score` shows the
     one-dimensional score mixscape split on, this shows the genes underneath it:
-    the DE genes between the two classes, with every cell ordered left-to-right by
-    its knockout posterior. Read together with the class colour bar, a clean
-    screen shows the expression block turning on in step with the probability —
-    the escapers at the low-probability end still looking like control.
+    the DE genes between the two classes, each class one block, as
+    :func:`do_heatmap` sorts the cells by group, and its cells ordered
+    left-to-right by their knockout posterior within it. A clean screen shows the
+    expression block turning on in step with the probability, the escapers at the
+    low-probability end of a class still looking like control.
 
     ``ident_1`` / ``ident_2`` are ``mixscape_class`` levels (e.g. ``"NT"``,
     ``"IFNGR2 KO"``, ``"IFNGR2 NP"``), which :func:`run_mixscape` also leaves as
@@ -2922,8 +2920,9 @@ def mixscape_heatmap(
                        fold change; otherwise only up-regulated ones.
     max_genes        : cap on DE genes per direction.
     max_cells_group  : downsample each class to this many cells.
-    order_by_prob    : order cells by ``<mixscape_class>_p_<type>``, highest first.
-                       If False, cells are shuffled (as R does).
+    order_by_prob    : order each class's cells by ``<mixscape_class>_p_<type>``,
+                       highest first. If False, they are shuffled within each
+                       class (as R does).
     mixscape_class   : metadata column of mixscape classifications; also names the
                        posterior column read for the ordering.
     prtb_type        : perturbation label used by :func:`run_mixscape` (``"KO"``).

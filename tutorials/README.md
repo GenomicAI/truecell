@@ -1888,8 +1888,8 @@ would have had without mixscape at all. For a screen spanning several cell types
 `split_by="celltype"` facets it.
 
 `mixscape_heatmap` (Seurat's `MixscapeHeatmap`) then shows the genes underneath
-that score — the DE genes between two classes, with every cell ordered by its
-knockout probability:
+that score — the DE genes between two classes, each class one block of cells
+ordered by their knockout probability:
 
 ```python
 fig = mixscape_heatmap(obj, ident_1="NT", ident_2="IFNGR2 KO",

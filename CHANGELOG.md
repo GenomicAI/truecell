@@ -333,6 +333,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `do_heatmap(cells=)` sorts the cells by group, as `DoHeatmap`
+  does (#292).** It drew them in the order given, so cells alternating between
+  two groups drew as one-cell runs, and `mixscape_heatmap`, which passes the
+  cells by knockout probability, could interleave its classes. Seurat orders them
+  by `names(sort(group.use))`, a stable sort: each group is one block, the cells
+  inside it in the order given, the same order every call (checked in Seurat
+  6.0.1). `do_heatmap` now does the same, and labels every block; it labelled only
+  runs wider than a fiftieth of the cells. `mixscape_heatmap` shows each class as
+  one block ordered by probability, as `MixscapeHeatmap` does. Calls without
+  `cells` are unchanged, and so is the Mixscape tutorial's heatmap, pixel for
+  pixel.
+
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected
