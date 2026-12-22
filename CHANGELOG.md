@@ -375,8 +375,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     stops as well.
   - `find_all_markers` returns an empty table and warns with the reason for each
     cluster; `find_conserved_markers` raises. Both take `recorrect_umi`.
-  - `run_mixscape` raises too when its DE assay was never normalised. Seurat's hides
-    the error and finds no genes.
+  - `run_mixscape` and `mixscape_lda` raise too when their DE assay was never
+    normalised or is split. Seurat's `RunMixscape` hides the error, finds no genes and
+    calls every cell non-perturbed.
 - **BREAKING: the ROC test's `avg_diff` is Seurat's (#180).** With `test_use="roc"`
   it was the difference of the groups' mean log values. Seurat 6.0.1's `MarkerTest`
   takes the difference of `ExpMean`, `log(mean(expm1(x)) + 1)`, whichever layer is

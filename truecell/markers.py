@@ -1338,7 +1338,10 @@ def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str 
             continue
         if isinstance(assay_obj, Assay5):
             if any(assay_obj._stem_of(key) == name for key in assay_obj.layers):
-                raise ValueError(f"{name} layers are not joined. Please run join_layers().")
+                raise ValueError(
+                    f"{name} layers are not joined. Join them first: obj.assays[{assay_name!r}] "
+                    f"= obj.assays[{assay_name!r}].join_layers()."
+                )
         elif name == "data" and _has_layer(assay_obj, "counts"):
             continue              # CreateAssayObject starts `data` as a copy of counts
         remedy = {
