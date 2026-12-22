@@ -313,6 +313,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `projected=False`, Seurat's `projected`, to draw the projected loadings
     (#281).
 
+- **BREAKING: `dim_heatmap` draws the genes `DimHeatmap` draws (#301).** It drew
+  the 10 highest- and 10 lowest-loading genes of every PC, whatever `balanced`
+  said, most positive at the top, and had no `nfeatures`. It now takes Seurat's
+  `nfeatures=30` and draws `top_features`' genes (Seurat's `TopFeatures`): 15 from
+  each end by default, the most negative at the top and the most positive at
+  the bottom, as `DimHeatmap` lays them out, so the default heatmap gains 10 rows
+  and is turned upside down. `balanced=False` now picks the genes too, the
+  `nfeatures` largest by magnitude. Seurat 6.0.1 draws only two genes there: it
+  reads `TopFeatures`' unbalanced vector as the balanced pair, `[[2]]` and
+  `[[1]]`. truecell draws them all, in the balanced order, and does not copy
+  that. Genes, their order and the cells equal Seurat 6.0.1's on synthetic data;
+  on PBMC 3k (`cells=500`) PCs 1 and 2 draw R's genes in R's order. New
+  arguments:
+  - `cells` also takes a list of cell names, drawn in that order in every
+    panel, or one such list per PC, as Seurat's `cells` does;
+  - `projected=False`, Seurat's `projected`, to rank the genes by the projected
+    loadings (#301).
+
 ### Fixed
 
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**

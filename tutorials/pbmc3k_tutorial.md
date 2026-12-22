@@ -1034,7 +1034,7 @@ fig = ridge_plot(
 | `FeatureScatter(pbmc, feature1, feature2)` | `feature_scatter(pbmc, feature1, feature2)` | same |
 | `VariableFeaturePlot(pbmc)` | `variable_feature_plot(pbmc)` | same |
 | `VizDimLoadings(pbmc, dims, reduction)` | `viz_dim_loadings(pbmc, dims, reduction)` | same |
-| `DimHeatmap(pbmc, dims, cells, balanced)` | `dim_heatmap(pbmc, dims, cells, balanced)` | not the same: truecell draws 20 genes per PC (10 from each end) and has no `nfeatures`; Seurat draws 30, and `balanced` picks genes as well as cells (#301) |
+| `DimHeatmap(pbmc, dims, cells, balanced)` | `dim_heatmap(pbmc, dims, cells, balanced)` | same, `nfeatures` too; with `balanced=False` truecell draws all `nfeatures` genes, where Seurat 6.0.1 draws two |
 | `DoHeatmap(pbmc, features)` | `do_heatmap(pbmc, features)` | same |
 | `RidgePlot(pbmc, features, ncol)` | `ridge_plot(pbmc, features, ncol)` | same |
 

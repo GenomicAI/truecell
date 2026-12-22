@@ -1633,62 +1633,101 @@ def dim_heatmap(
     obj,
     reduction: str = "pca",
     dims: Union[int, list[int]] = 1,
-    cells: int | None = None,
+    cells: int | list | None = None,
     balanced: bool = True,
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
+    nfeatures: int = 30,
+    projected: bool = False,
 ) -> "Figure":
-    """Heatmap of gene loadings for selected principal components.
+    """Heatmap of the top loading genes of each PC against its cells' scaled data.
 
-    Shows cells in order of their score, highest on the left, against the top
-    loading genes for each PC — mirrors R's ``DimHeatmap(pbmc, dims = 1:6)``.
+    Mirrors R's ``DimHeatmap(pbmc, dims = 1:6)``. The genes are
+    ``TopFeatures(reduction, dim, nfeatures, projected, balanced)``, the most
+    negative loading at the top and the most positive at the bottom, as Seurat
+    draws them. The cells are ``TopCells``': balanced, highest score on the left;
+    unbalanced, lowest score on the left.
+
+    Seurat 6.0.1 draws only two genes with ``balanced = FALSE``: DimHeatmap reads
+    the unbalanced ``TopFeatures`` vector as the balanced pair, taking its
+    ``[[2]]`` and ``[[1]]``, its first two genes. truecell draws all
+    ``nfeatures`` genes, ordered as when balanced, most negative at the top.
 
     Parameters
     ----------
-    dims     : PC index (1-based int) or list of indices
-    cells    : how many cells to show per PC, picked the way DimHeatmap picks
-               them. ``None`` (the default) shows every cell, as Seurat does; the
-               PBMC 3k vignette passes 500.
-    balanced : if True, take equal numbers from both extremes of the PC score
+    dims      : PC index (1-based int) or list of indices
+    cells     : the cells to show. A number picks that many per PC the way
+                DimHeatmap picks them; ``None`` (the default) shows every cell, as
+                Seurat does, and the PBMC 3k vignette passes 500. A list of cell
+                names shows those cells, in that order, in every panel; a list of
+                such lists, one per PC, as Seurat's ``cells`` list, shows each
+                panel its own.
+    balanced  : take as many genes, and cells, from each end of the loading and
+                the score, ``round(n / 2)``; otherwise the largest by magnitude.
+    nfeatures : how many genes per PC, Seurat's ``nfeatures = 30``. Balanced, the
+                15 most positive and 15 most negative.
+    projected : rank the genes by the projected loadings, as Seurat's
+                ``projected = TRUE``; the heatmap still draws ``scale.data``.
+
     """
     import scipy.sparse as sp
+
+    from .object_helpers import top_features
     plt = _mpl()
 
     if isinstance(dims, int):
         dims = [dims]
     dr = obj.reductions[reduction]
     emb = dr.cell_embeddings
-    loadings = dr.feature_loadings
+    loadings = np.asarray(dr.loadings(projected=projected))
+    feat_names = dr.features(projected=projected)
+    if loadings.size == 0 or not feat_names:
+        raise ValueError(f"The reduction {reduction!r} has no "
+                         f"{'projected ' if projected else ''}loadings.")
     dims_0 = _pc_columns(dims, emb.shape[1], "dim_heatmap")
-    feat_names = dr._feature_names if hasattr(dr, "_feature_names") else []
 
-    n_top = 10
     assay_obj = _get_assay_obj(obj, None)
     mat, scaled_feats = _resolve_layer(assay_obj, "scale.data")
     scaled_row = {g: i for i, g in enumerate(scaled_feats)}
 
-    # DimHeatmap's cells, highest score on the left, found in the layer by name
-    # as Seurat's TopCells and FetchData find them. A reduction need not hold
-    # the layer's cells in the layer's order: one run on an assay that only
-    # some cells have holds fewer.
+    # DimHeatmap's cells, found in the layer by name as Seurat's TopCells and
+    # FetchData find them. A reduction need not hold the layer's cells in the
+    # layer's order: one run on an assay that only some cells have holds fewer.
     column_of = {c: i for i, c in enumerate(_layer_cell_names(assay_obj, mat))}
     row_cells = dr.cells()
-    n_cells = emb.shape[0] if cells is None else cells
+    by_number = False
+    if cells is None or isinstance(cells, (int, np.integer)):
+        by_number = True
+        n_cells = emb.shape[0] if cells is None else int(cells)
+        named = [[row_cells[i] for i in _dim_heatmap_cells(emb[:, d0], n_cells, balanced)]
+                 for d0 in dims_0]
+    elif isinstance(cells, str):
+        raise TypeError("cells takes a number of cells or a list of cell names, not "
+                        "one name; pass [name].")
+    else:
+        cells = list(cells)
+        if cells and all(isinstance(c, str) for c in cells):
+            named = [cells] * len(dims)
+        elif len(cells) == len(dims) and all(
+                not isinstance(c, str) and hasattr(c, "__iter__") for c in cells):
+            named = [list(c) for c in cells]
+        else:
+            raise TypeError(f"cells takes a number, a list of cell names, or one list "
+                            f"of names per PC ({len(dims)} here).")
     picked = []
-    for d0 in dims_0:
-        names = [row_cells[i] for i in _dim_heatmap_cells(emb[:, d0], n_cells, balanced)]
+    for names in named:
         lacking = [c for c in names if c not in column_of]
         if lacking:
+            whose = f"reduction {reduction!r} ranks" if by_number else "named"
             raise ValueError(
-                f"dim_heatmap: {len(lacking)} of the cells reduction {reduction!r} "
-                f"ranks are not in the default assay's 'scale.data' layer, e.g. "
-                f"{lacking[:3]}."
+                f"dim_heatmap: {len(lacking)} of the cells {whose} are not in the "
+                f"default assay's 'scale.data' layer, e.g. {lacking[:3]}."
             )
         picked.append([column_of[c] for c in names])
 
     nrow, nc = _subplot_grid(len(dims), ncol)
     if figsize is None:
-        figsize = (nc * 5, nrow * 5)
+        figsize = (nc * 5, nrow * max(5, nfeatures * 0.17))
 
     fig, axes = plt.subplots(nrow, nc, figsize=figsize, squeeze=False)
     axes_flat = axes.flatten()
@@ -1696,29 +1735,24 @@ def dim_heatmap(
     for plot_i, (dim, d0) in enumerate(zip(dims, dims_0)):
         ax = axes_flat[plot_i]
         scores = emb[:, d0]
-        col_loads = loadings[:, d0]
 
         # `n_half` is where the high end meets the low end, for the separator below.
         sel_cells = picked[plot_i]
-        n_half = round(min(n_cells, len(scores)) / 2)
+        n_half = round(min(n_cells, len(scores)) / 2) if by_number else 0
 
-        # Select top-loading genes
-        top_genes_idx = np.concatenate([
-            np.argsort(col_loads)[::-1][:n_top],
-            np.argsort(col_loads)[:n_top]
-        ])
-        top_genes_idx = np.unique(top_genes_idx)
-        top_genes_idx = top_genes_idx[np.argsort(col_loads[top_genes_idx])[::-1]]
+        # TopFeatures' genes, top row first. DimHeatmap's factor levels are the
+        # positive genes then the negative ones reversed, the first at the bottom,
+        # so from the top: the negative genes, then the positive ones reversed.
+        # Unbalanced, TopFeatures' ascending order reads the same way.
+        top = top_features(dr, dim=int(dim), nfeatures=nfeatures, projected=projected,
+                           balanced=balanced)
+        genes = top["negative"] + top["positive"][::-1] if isinstance(top, dict) else top
 
         # Build expression matrix: top genes × selected cells. A gene's row is its
         # place in scale.data's own feature list, which is narrower than the assay's.
         rows = []
         gene_labels = []
-        for gi in top_genes_idx:
-            if gi < len(feat_names):
-                gname = feat_names[gi]
-            else:
-                continue
+        for gname in genes:
             if gname in scaled_row:
                 row = mat[scaled_row[gname], :]
                 row = np.asarray(row.todense()).flatten() if sp.issparse(row) else np.asarray(row).flatten()
@@ -1737,7 +1771,7 @@ def dim_heatmap(
         ax.set_yticks(range(len(gene_labels)))
         ax.set_yticklabels(gene_labels, fontsize=_fs("tiny"))
         ax.set_xticks([])
-        if balanced:
+        if balanced and by_number:
             ax.axvline(n_half - 0.5, color="white", linewidth=1.5)
         ax.set_title(f"PC {dim}", fontsize=_fs("title"))
         plt.colorbar(im, ax=ax, shrink=0.6, label="Scaled expr.")
