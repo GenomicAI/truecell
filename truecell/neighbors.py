@@ -128,6 +128,9 @@ def find_neighbors(
     compute_snn : build the SNN graph. Defaults to ``not return_neighbor``,
                   as in Seurat, which cannot do both.
     prune_snn   : edges with Jaccard index below this are pruned (Seurat default 1/15)
+    seed        : has no effect. The neighbour search is exact, so every seed
+                  gives the same graphs; Seurat's ``FindNeighbors`` takes no
+                  seed. Kept so that calls passing it still run.
 
     Notes
     -----
@@ -210,6 +213,8 @@ def _build_knn(
 
     Matches Seurat, whose ``k.param`` neighbourhood includes the cell itself
     (column 0, at distance 0), i.e. k total entries / k-1 other cells.
+    The search is exact, so ``seed`` is unused; it is kept for the callers
+    whose own ``seed`` has no effect either (#214).
     """
     from sklearn.neighbors import NearestNeighbors
 
