@@ -81,9 +81,10 @@ Everything caches to `~/.truecell_data/` (~770 MB for the full set).
 ```python
 from truecell.compat.anndata import as_anndata, from_anndata
 as_anndata(seurat, assay=None, spatial_key="spatial", fov_key="fov")
-from_anndata(adata, assay="RNA", spatial_key="spatial", fov_key="fov",
+from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov",
              image_resolution="lowres", names_field=1, names_delim="_") -> Truecell
 #   identities from obs["ident"] (as_anndata writes it), else from the cell names
+#   assay=None: the name as_anndata wrote, else "RNA"
 ```
 
 Space goes both ways in Scanpy's layout: `obsm["spatial"]` (x, y per cell),
@@ -241,21 +242,25 @@ run_harmony(seurat, group_by, reduction="pca", dims=None, reduction_name="harmon
 integrate_layers(seurat, method="harmony", orig_reduction="pca", new_reduction=None,
                  group_by=None, assay=None, **kwargs) -> None
 find_integration_anchors(objects, anchor_features=2000, reduction="cca", dims=30,
-                         k_anchor=5, k_filter=200, k_score=30, reference=0,
+                         k_anchor=5, k_filter=200, k_score=30, reference=None,
                          layer="scale.data", seed=42, scale=True) -> IntegrationAnchors
 select_integration_features(objects, nfeatures=2000, assay=None,
                             fvf_nfeatures=2000) -> list[str]
 integrate_data(anchors, new_assay="integrated", k_weight=100, sd_weight=1.0,
-               add_cell_ids=None, seed=42)            # returns a NEW object
+               add_cell_ids=None, seed=42, sample_tree=None,
+               preserve_order=False)                  # returns a NEW object
 integrate_embeddings(anchors, reduction, new_reduction="integrated_dr",
-                     dims_to_integrate=None, k_weight=100, sd_weight=1.0) -> DimReduc
+                     dims_to_integrate=None, k_weight=100, sd_weight=1.0,
+                     sample_tree=None, preserve_order=False) -> DimReduc
 find_transfer_anchors(reference, query, anchor_features=None, reduction="pcaproject",
                       dims=30, k_anchor=5, k_filter=None, k_score=30, layer=None,
                       seed=42, scale=True, l2_norm=True,
-                      max_features=200) -> TransferAnchors
+                      max_features=200, normalization_method="LogNormalize",
+                      reference_reduction=None,
+                      recompute_residuals=True) -> TransferAnchors
 transfer_data(anchors, refdata, k_weight=50, sd_weight=1.0,
               refdata_features=None, l2_norm=False) -> pd.DataFrame
-map_query(anchors, refdata=None, reference_reduction="pca", reduction_model="umap",
+map_query(anchors, refdata=None, reference_reduction=None, reduction_model="umap",
           reduction_name="ref.umap", reduction_key="refUMAP_", k_weight=50,
           sd_weight=1.0, refdata_features=None, layer=None, new_reduction_name=None,
           projectumap_args=None)

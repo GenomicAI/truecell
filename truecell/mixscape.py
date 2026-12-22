@@ -980,6 +980,7 @@ def _scale_rows(mat, scale_max: float = 10.0) -> np.ndarray:
     with np.errstate(divide="ignore", invalid="ignore"):
         out = (mat - mat.mean(axis=1, keepdims=True)) / mat.std(axis=1, ddof=1, keepdims=True)
     out[~np.isfinite(out)] = 0.0
+    out[mat.max(axis=1) == mat.min(axis=1)] = 0.0        # its SD can round to 1e-16
     return np.minimum(out, scale_max)
 
 
@@ -1253,7 +1254,7 @@ def _lda_guide_block(sig, de_rows, nt_idx, gene_local, npcs, scale_max, seed):
     ref = X[:, ref_cols]
     mu = ref.mean(axis=1, keepdims=True)
     sd = ref.std(axis=1, ddof=1, keepdims=True)
-    sd[sd == 0] = 1.0
+    sd[(sd == 0).ravel() | (ref.max(axis=1) == ref.min(axis=1))] = 1.0
     scaled = (X - mu) / sd
     if scale_max is not None:
         scaled = np.minimum(scaled, scale_max)

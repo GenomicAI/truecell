@@ -91,7 +91,7 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 385 Seurat arguments, many of which exist under another
+same-named parameter for 378 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
@@ -288,8 +288,8 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   `integrate_data(...)`, with the `IntegrationAnchors` result container. Anchors
   are mutual nearest neighbours in a shared CCA (SVD of the cross-covariance
   `AᵀB`) or reciprocal-PCA space, scored by neighbourhood consistency and
-  filtered against the raw expression space; `integrate_data` corrects each
-  query onto the reference with a Gaussian-weighted sum of anchor correction
+  filtered against the raw expression space; `integrate_data` corrects one
+  dataset of a pair onto the other with a Gaussian-weighted sum of anchor correction
   vectors and returns a merged object carrying an active `"integrated"` assay.
   Verified (`tests/test_integration.py`) to cluster by cell type, not batch.
 - **Anchor features (#174):** `find_integration_anchors` used only the anchor
@@ -298,8 +298,11 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   and `scale=False` runs each pair on the features both objects scaled. Both
   match Seurat 6.0.1's anchors on three batches with different variable
   features, for v5 and v3 assays (`tests/test_integration_anchors_vs_seurat.py`).
-  Reciprocal PCA still computes each object's PCA itself, where Seurat uses
-  each object's own `pca` (#230).
+- **Reciprocal PCA (#230):** `reduction="rpca"` projects with each object's own
+  `pca`, as Seurat does, and `integrate_layers(method="rpca")` runs one per batch
+  on the anchor features, as `RPCAIntegration` does. Both match Seurat 6.0.1's
+  anchors and scores (`tests/test_rpca_anchors_vs_seurat.py`), and for two batches, or
+  three with a `reference`, the `IntegrateLayers` embedding, whichever batch is first.
 - **RPCA (found in T6, `integration_vignette.md`):** the `reduction="rpca"` path had
   two real defects the synthetic tests missed, **both now fixed** — a crash on
   unequal batch sizes (fixed in #41) and a 4× under-integration (batch-mix 0.222 →
@@ -314,9 +317,11 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   2. `integrate_data(anchors, new_assay, k_weight, sd_weight)` → corrected `"integrated"` assay on merged object
   3. CCA: `numpy.linalg.svd` on the cross-covariance; RPCA: reciprocal PCA
      projections, MNN via `sklearn.neighbors`
-- **Note:** *reference-based* — anchors link each dataset to `reference=0`, and
-  every other dataset is corrected onto it (one of Seurat's supported modes).
-  A full guide-tree over all pairwise anchors is a later refinement.
+- **Order (#350):** by default anchors link every pair of datasets, and the datasets are
+  combined along Seurat's guide tree (`BuildSampleTree`), the smaller of a pair onto the
+  larger; `sample_tree` and `preserve_order` override it. `reference=` anchors every
+  other dataset to one and corrects them onto it, Seurat's other mode. Seurat's several
+  references at once are not offered. Checked in `tests/test_guide_tree_vs_seurat.py`.
 - **Reuse:** the same `IntegrationAnchors` object is what v0.3.0's reference
   mapping (`FindTransferAnchors` / `TransferData`) is built to consume.
 
@@ -353,6 +358,13 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   reference's means and SDs, L2 normalisation comes after the projection, the
   anchor filter is off by default, and `cca` takes `dims` before normalising
   (`tests/test_transfer_vs_seurat.py`).
+  #225 added `reference_reduction` (the reference's stored PCA) and
+  `normalization_method="SCT"` with `recompute_residuals`
+  (`tests/test_transfer_reduction_vs_seurat.py`). For a query without an `nCount`
+  column Seurat takes the anchor features' counts as a cell's depth; truecell takes
+  all of its counts. Not offered: `lsiproject`,
+  `rpca`, `cca` with `"SCT"`, `project.query`; set `active_assay` in place of
+  `reference.assay` / `query.assay`.
 - **R:** `FindTransferAnchors(reference, query, dims = 1:30)`
 - **Dep:** CCA/RPCA anchors from v0.2.0 (`truecell/anchors.py`)
 
@@ -835,7 +847,8 @@ variogram has no closed-form null, and R does not offer one either.
   inverse of `sketch_data`. Scales every full-dataset cell's `data` with the
   *sketch's* means and SDs and projects it through the sketch's PCA loadings
   (`full.reductions["pca.full"]`), as `ProjectCellEmbeddings` does (#205).
-  Optional `refdata` (`{new_col: sketch_col}` or a column name) carries the
+  Either `data` may be split into layers (#231).
+  Optional `refdata` (`{new_col: sketch_col}`, a column name or a list of them) carries the
   sketch's labels to the full data by a weighted k-nearest-neighbour vote in the
   projected PCA, with the sketch's cells as the reference (Seurat's
   `TransferSketchLabels`; the anchor route of the first version was replaced).
@@ -1575,13 +1588,13 @@ regime. Don't "simplify" them.
     float32. All four were invisible to `find_clusters`, whose igraph
     conversion takes the strict upper triangle and discarded exactly the
     entries that were missing. `GroupSingletons` is ported alongside them.
-    The guide tree (`BuildSampleTree`, three or more datasets) remains out of
-    scope. **Reversed for the Frontiers revision (2026-09-12):** `find_clusters`
+    The guide tree (`BuildSampleTree`, three or more datasets) was left out of
+    scope until #350 ported it. **Reversed for the Frontiers revision (2026-09-12):** `find_clusters`
     now runs a faithful port of `RunModularityClusteringCpp` by default, because a
     port is judged by returning what Seurat returns. On Seurat's own RPCA graph it
     gives Seurat's 16 clusters exactly, the CD14 Mono batch split included, and
-    `ARI(py,R)` for RPCA rose from 0.774 to 0.942 (0.9457 on Seurat 5.5.1 and
-    0.9486 on 6.0.1 on 21 Dec 2026). `optimizer="igraph"` keeps the
+    `ARI(py,R)` for RPCA rose from 0.774 to 0.942 (0.9419 on Seurat 5.5.1 and
+    0.9484 on 6.0.1 on 22 Dec 2026). `optimizer="igraph"` keeps the
     single pass.
 - **Expect bugs, and read a mismatch as a bug report.** Wave 1 went T7, T9 and T8
   clean, while **T6 found the first two defects**, **T-dr the next two**,

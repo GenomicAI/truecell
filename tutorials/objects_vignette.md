@@ -14,7 +14,7 @@ the Truecell equivalent and both outputs are shown side by side.
 | Seurat | Truecell |
 |---|---|
 | `Cells(obj)` / `Features(obj)` | `cells(obj)` / `features(obj)` |
-| `Layers(obj)` / `LayerData(obj, "data")` | `layers(obj)` / `layer_data(assay, "data")` |
+| `Layers(obj)` / `LayerData(obj, "data")` | `layers(obj)` / `layer_data(obj, "data")` |
 | `obj[["RNA"]] <- split(obj[["RNA"]], f = batch)` | `assay.split_layers(batch)` |
 | `JoinLayers(obj)` | `assay.join_layers()` |
 | `DefaultAssay(obj)` / `Key(obj[["RNA"]])` | `default_assay(obj)` / `key(assay)` |

@@ -13,6 +13,8 @@ suppressPackageStartupMessages({
   library(Seurat)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 stopifnot(requireNamespace("arrow", quietly = TRUE),
           requireNamespace("hdf5r", quietly = TRUE))
 
@@ -68,8 +70,7 @@ no_data <- describe(quiet(AverageExpression(o, group.by = c("celltype", "donor")
                                             return.seurat = TRUE, verbose = FALSE)),
                     c("celltype", "donor"))
 
-write_json(list(seurat = as.character(packageVersion("Seurat")),
-                seurat_object = as.character(packageVersion("SeuratObject")),
+write_json(list(versions = r_versions(),
                 data_frames = data_frames, loaders = loaders, pseudobulk = pseudobulk,
                 average_without_data = no_data),
            file.path(here, "orig_ident_sources_r_reference.json"),

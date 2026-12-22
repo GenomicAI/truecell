@@ -202,7 +202,7 @@ def test_set_assay_data_on_a_v3_assay():
 def test_set_loadings(obj):
     reduction = obj.reductions["pca"]
     doubled = g.loadings(reduction) * 2
-    g.set_loadings(reduction, doubled)
+    g.set_loadings(reduction, doubled, projected=False)
     np.testing.assert_array_equal(g.loadings(reduction), doubled)
 
 

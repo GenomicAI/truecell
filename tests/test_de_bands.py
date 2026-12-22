@@ -16,6 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import tutorials.pbmc3k_de_tutorial as de  # noqa: E402
+from tests._r_outputs import record_r_versions
 from tutorials.bands import check_bands  # noqa: E402
 
 
@@ -27,15 +28,17 @@ def _clean_table() -> pd.DataFrame:
     again once `compare` read R's values from the hex tables: the fold-change
     bound went from 6.22e-15, R's 15-digit CSV, to 1.78e-15. The Wilcoxon
     p-values were re-measured on 22 Dec 2026, once truecell computed the test as
-    presto does (#236): 6.27e-14 in log10 against both Seurat versions.
+    presto does (#236): 6.27e-14 in log10 against both Seurat versions; and the
+    negbinom and poisson ones once truecell started and stopped those fits as R
+    does (#235): 5.40e-10 and 1.44e-11, Spearman above 5 % 0.99999999.
     """
     rows = {
         "wilcox":   (50, 1.000000, 1.78e-15, np.nan),
         "t":        (50, 1.000000, 1.78e-15, np.nan),
         "bimod":    (50, 1.000000, 1.78e-15, np.nan),
         "LR":       (50, 1.000000, 1.78e-15, np.nan),
-        "negbinom": (50, 0.999999, 1.78e-15, np.nan),
-        "poisson":  (50, 0.999999, 1.78e-15, np.nan),
+        "negbinom": (50, 0.9999999948, 1.78e-15, np.nan),
+        "poisson":  (50, 0.9999999920, 1.78e-15, np.nan),
         "roc":      (np.nan, np.nan, 1.78e-15, 5.0e-4),
         "mast":     (50, 0.999285, 1.78e-15, np.nan),
         "deseq2":   (50, 0.999999, 1.78e-15, np.nan),
@@ -46,6 +49,8 @@ def _clean_table() -> pd.DataFrame:
          for k, v in rows.items()]).set_index("test")
     table["p_max_log10_ratio"] = np.nan
     table.loc["wilcox", "p_max_log10_ratio"] = 6.27e-14
+    table.loc["negbinom", "p_max_log10_ratio"] = 5.40e-10
+    table.loc["poisson", "p_max_log10_ratio"] = 1.44e-11
     return table
 
 
@@ -85,6 +90,16 @@ def test_a_wilcoxon_p_value_off_by_wilcox_tests_margin_fails():
     table = _clean_table()
     table.loc["wilcox", "p_max_log10_ratio"] = np.log10(1.0063)
     assert _holds(table) == ["wilcox max |log10 p ratio|"]
+
+
+def test_negbinom_and_poisson_gaps_from_before_235_fail():
+    """Before #235 truecell maximised the negative binomial likelihood fully,
+    5.4e-3 decades from Seurat on PBMC 3k at most, and fitted the Poisson GLM
+    through statsmodels, 0.062 decades; both bands must refuse those."""
+    table = _clean_table()
+    table.loc["negbinom", "p_max_log10_ratio"] = 5.4e-3
+    table.loc["poisson", "p_max_log10_ratio"] = 0.062
+    assert _holds(table) == ["negbinom max |log10 p ratio|", "poisson max |log10 p ratio|"]
 
 
 def test_a_single_dropped_gene_fails_the_parity_band():
@@ -225,6 +240,7 @@ def test_report_concordance_refuses_a_stale_r_run(tmp_path, monkeypatch):
         _marker_csv(tmp_path / f"py_{test}.csv", [0.500, 0.400], [0.300, 0.200])
         _marker_csv(tmp_path / f"r_{test.lower()}.csv", [0.500, 0.400], [0.300, 0.200])
     _marker_csv(tmp_path / "r_mast.csv", [0.500, 0.470], [0.300, 0.200])
+    record_r_versions(tmp_path)
 
     with pytest.raises(StaleReferenceError, match="not computed on the current"):
         de.report_concordance()
@@ -242,6 +258,7 @@ def test_report_concordance_accepts_a_reference_within_r_s_rounding(tmp_path,
     for test in de.TEST_MAP:
         _marker_csv(tmp_path / f"py_{test}.csv", [0.50049, 0.4], [0.3, 0.2])
         _marker_csv(tmp_path / f"r_{test.lower()}.csv", [0.500, 0.4], [0.3, 0.2])
+    record_r_versions(tmp_path)
 
     table = de.report_concordance()
     assert list(table.index) == list(de.TEST_MAP)

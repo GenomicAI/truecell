@@ -51,6 +51,7 @@ from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.markers import find_all_markers
 from truecell.plotting import _get_expression
+from tutorials.r_versions import check_r_versions
 
 
 # Markers shown in the vignette's FeaturePlots — these define the fine subsets
@@ -297,12 +298,15 @@ def report():
     from scipy.stats import pearsonr, spearmanr
 
     need = ["py_sct_model.csv", "r_sct_model.csv",
+            "py_variable_features.txt", "r_variable_features.txt",
             "py_anchors.json", "r_anchors.json"]
     missing = [f for f in need if not (FIGURES / f).exists()]
     if missing:
         print(f"  missing {missing} — run the tutorial and then "
               f"`Rscript tutorials/pbmc3k_sctransform_verify.R`")
         return
+
+    check_r_versions(FIGURES, [f for f in need if f.startswith("r_")])
 
     # `keep_default_na=False` because gene symbols include literal "NA"-like
     # tokens that pandas would otherwise read as missing.
@@ -350,11 +354,11 @@ def report():
         pe_ = pearsonr(a[finite], b[finite]).statistic
         print(f"  {col:<20}{sp_:>10.4f}{pe_:>10.4f}{max_diff:>12.3e}{note:>18}")
 
-    print("\n  residual_mean is the one column that does not track by rank, and"
-          "\n  it is the one nothing downstream reads — Seurat records it but"
-          "\n  selects features on residual_variance. Pearson ~0.99 says the"
-          "\n  large values agree; the rank disagreement sits in genes whose"
-          "\n  residual mean is ~1e-3 or smaller, where it is numerical dust.")
+    print("\n  residual_mean is the one column that does not track by rank."
+          "\n  Pearson ~0.99 says the large values agree; the rank disagreement"
+          "\n  sits in genes whose residual mean is ~1e-3 or smaller, where it is"
+          "\n  numerical dust. Features are selected on residual_variance;"
+          "\n  residual_mean only centres a query mapped with SCTransform.")
 
     # theta is Inf exactly for the genes v2 declares non-overdispersed, so the
     # *set* matters as much as the correlation over the rest.

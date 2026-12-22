@@ -80,7 +80,9 @@ def run_pca(
     """Compute PCA on scaled data.
 
     Mirrors R's RunPCA(pbmc, features = VariableFeatures(object = pbmc)).
-    Stores a DimReduc in seurat.reductions[reduction_name].
+    Stores a DimReduc in seurat.reductions[reduction_name], with the total variance
+    of the features in ``misc["total.variance"]``, as Seurat does:
+    ``stdev ** 2 / misc["total.variance"]`` is each PC's share.
 
     The reduction covers the cells of the layer it runs on, as Seurat's does.
     After a merge, an assay that only some cells have gives a reduction over
@@ -126,6 +128,9 @@ def run_pca(
     # features × cells — so the denominator counts cells.
     stdev = d / np.sqrt(max(1, data_t.shape[0] - 1))
 
+    # sum(RowVar(object)): what a PC's variance is a share of, over every feature.
+    total_variance = float(data_t.var(axis=0, ddof=1).sum()) if data_t.shape[0] > 1 else 0.0
+
     cells = _layer_cell_names(assay_obj, layer)
 
     dr = DimReduc(
@@ -133,6 +138,7 @@ def run_pca(
         feature_loadings=loadings,
         assay_used=assay_name,
         stdev=stdev,
+        misc={"total.variance": total_variance},
         key=reduction_key,
         cell_names=cells,
         feature_names=used,

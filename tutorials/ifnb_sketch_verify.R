@@ -54,6 +54,8 @@ HERE <- if (length(.script)) dirname(normalizePath(.script)) else getwd()
 FIG  <- file.path(HERE, "figures_sketch")
 DATA <- Sys.getenv("IFNB_DATA", path.expand("~/.truecell_data/ifnb"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 
 # Mirror the Python constants (ifnb_sketch_tutorial.py).
 NSKETCH_EXACT    <- 10000L
@@ -258,4 +260,5 @@ try({
          width = 7.5, height = 4.5, dpi = 150)
 }, silent = FALSE)
 
+write_r_versions(FIG, c("irlba", "RANN", "uwot"))
 cat("\nDONE — wrote references + figures to", FIG, "\n")

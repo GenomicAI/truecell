@@ -52,6 +52,8 @@ truecell_data/
 tutorials/output/
 
 # Regenerable tutorial intermediates (kept out of the repo; figures are committed)
+tutorials/figures*/r_versions.json
+!tutorials/figures_spatial/r_versions.json
 tutorials/figures_hashing/r_calls.csv
 tutorials/figures_mixscape/r_calls.csv
 tutorials/figures_mixscape/hvg_features.txt

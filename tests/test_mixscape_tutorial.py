@@ -25,6 +25,7 @@ matplotlib.use("Agg")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import tutorials.thp1_mixscape_tutorial as tut  # noqa: E402
+from tests._r_outputs import record_r_versions
 from tutorials.thp1_mixscape_tutorial import (  # noqa: E402
     call_concordance,
     perturbation_table,
@@ -222,6 +223,7 @@ def test_report_concordance_reads_r_calls(screen, tmp_path):
     })
     path = tmp_path / "r_calls.csv"
     r.to_csv(path, index=False)
+    record_r_versions(tmp_path)
     agree = tut.report_concordance(obj, r_calls_path=path, verbose=False)
     assert agree["R_mixscape_global"] == pytest.approx(1.0)
     assert agree["R_mixscape_class"] == pytest.approx(1.0)

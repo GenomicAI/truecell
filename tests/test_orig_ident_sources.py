@@ -35,7 +35,7 @@ def _describe(obj, columns=()):
 
 
 def test_the_reference_is_seurat_6():
-    assert R["seurat"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 # --- a DataFrame as counts --------------------------------------------------

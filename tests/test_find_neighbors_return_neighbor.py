@@ -6,8 +6,8 @@ at all; what it has is `return.neighbor`, which stores the raw KNN — indices a
 distances — as a `Neighbor` instead of building graphs. The distances were
 already being computed and thrown away.
 
-The reference in ``data/find_neighbors_r_reference.json`` is a live Seurat 5.5.1
-run on pbmc3k with ``nn.method = "rann"`` (exact, matching sklearn; the default
+The reference in ``data/find_neighbors_r_reference.json`` is a live Seurat 6.0.1
+run (``data/make_find_neighbors_r_reference.R``) on pbmc3k with ``nn.method = "rann"`` (exact, matching sklearn; the default
 ``annoy`` is approximate and would not be a fair reference). It carries R's own
 PCA embedding so the comparison isolates the neighbour search from truecell's
 PCA. On the full 2,700 cells every one of the 54,000 indices matched and the

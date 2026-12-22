@@ -43,9 +43,10 @@ variable features    2,913 of 3,000 shared (97.1%); 98 of the
 ===================  ==========================================
 
 ``residual_mean`` is the one column that does not track by rank (Spearman 0.71,
-Pearson 0.99) and the one nothing downstream reads — Seurat records it but
-selects features on ``residual_variance``. The disagreement sits in genes whose
-residual mean is ~1e-3 or smaller.
+Pearson 0.99). The disagreement sits in genes whose residual mean is ~1e-3 or
+smaller. Features are selected on ``residual_variance``, as in Seurat; what reads
+``residual_mean`` is SCTransform reference mapping, which centres the query's
+residuals on it (``find_transfer_anchors(normalization_method="SCT")``).
 
 Those numbers are **reproduced by the tutorial**, not measured by hand:
 ``python tutorials/pbmc3k_sctransform_tutorial.py --report`` after running
@@ -66,7 +67,14 @@ from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
 from ._layers import in_order
-from .assay5 import Assay5, missing_layer_message, read_joined, split_parts
+from .assay5 import (
+    DROPPED_SCT_MODELS,
+    Assay5,
+    _is_sct_assay,
+    missing_layer_message,
+    read_joined,
+    split_parts,
+)
 from .preprocessing import _latent_design, _regress_out
 
 _SQRT2PI = np.sqrt(2.0 * np.pi)
@@ -540,7 +548,7 @@ def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
     if named:
         return named.pop()
     orig = getattr(assay_obj, "assay_orig", None)
-    if models and orig and str(orig) != name:
+    if _is_sct_assay(assay_obj) and orig and str(orig) != name:
         return str(orig)
     if name == "SCT" and "RNA" in assays:
         return "RNA"
@@ -879,7 +887,8 @@ def sctransform(
     sct.misc["SCTModel.list"] = {
         "model1": {
             "feature_attributes": pd.DataFrame(
-                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r},
+                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r,
+                 "residual_mean": res_mean},
                 index=list(genes),
             ),
             "cell_attributes": pd.DataFrame(
@@ -891,9 +900,13 @@ def sctransform(
             "median_umi": float(np.median(total_umi)),
             "umi_assay": umi_assay_name,
             # Seurat's `clips$sct` and `arguments$min_variance`, as fitted: what
-            # a gene outside scale.data needs to get its residuals later.
+            # a gene outside scale.data needs to get its residuals later, and,
+            # with the rule the floor came from (`min_variance_original`), which
+            # Seurat applies afresh to a query, what
+            # find_transfer_anchors(normalization_method="SCT") gives a query.
             "clip_range": (float(clip_lo), float(clip_hi)),
             "min_variance": float(min_var),
+            "min_variance_original": "umi_median" if vst_flavor == "v2" else float(min_var),
         }
     }
 
@@ -911,7 +924,7 @@ def _raw_for_residuals(obj, assay) -> tuple[Any, str, set[str]] | None:
     and the genes it has counts of; None when the residuals of another gene cannot be
     computed from it.
     """
-    models = list(assay.misc["SCTModel.list"].values())
+    models = list((assay.misc.get("SCTModel.list") or {}).values())
     names = {m.get("umi_assay") for m in models}
     name = names.pop() if len(names) == 1 else None
     raw = obj.assays.get(name)
@@ -1091,6 +1104,11 @@ def prep_sct_find_markers(
     -------
     ``seurat``, with the SCT assay's ``counts`` and ``data`` layers replaced.
 
+    Raises
+    ------
+    KeyError : the object lacks the assay with the raw counts, or `from_anndata` had to
+        drop one of the models.
+
     Notes
     -----
     **Scale factor.** The target depth is ``log10(median(umi))`` — the median on
@@ -1105,6 +1123,15 @@ def prep_sct_find_markers(
     # from this one (diet_truecell, subset) may hold the same model dicts.
     models = {name: dict(model) for name, model in
               (getattr(sct, "misc", {}).get("SCTModel.list") or {}).items()}
+
+    dropped = (getattr(sct, "misc", None) or {}).get(DROPPED_SCT_MODELS)
+    if dropped:
+        raise KeyError(
+            f"assay {assay!r} lost SCT model(s) when it was read from a file: "
+            + "; ".join(f"{name!r}: {why}" for name, why in dropped.items())
+            + ". Its counts cannot be put on one scale without them. Run sctransform() "
+              "again from the raw counts."
+        )
 
     if len(models) <= 1:
         if verbose:

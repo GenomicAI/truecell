@@ -71,7 +71,8 @@ CHANGES = {
     "set_key": _set_everywhere(generics.set_key, "mine_"),
     "set_default_assay": _set_everywhere(generics.set_default_assay, "HTO"),
     "set_loadings": lambda o: generics.set_loadings(
-        o.reductions["pca"], np.ones_like(o.reductions["pca"].feature_loadings)),
+        o.reductions["pca"], np.ones_like(o.reductions["pca"].feature_loadings),
+        projected=False),
     "hto_demux": lambda o: tc.hto_demux(o, assay="HTO", positive_quantile=0.5),
     "multiseq_demux": lambda o: tc.multiseq_demux(o, assay="HTO", quantile=0.3),
     "calc_perturb_sig": lambda o: tc.calc_perturb_sig(o, labels="guide", num_neighbors=9, ndims=4),

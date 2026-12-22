@@ -45,7 +45,7 @@ with `avg_log2FC` agreeing to 1.8e-15.
 | `"t"` | Student's t on log-normalized data | A parametric cross-check on `wilcox`. |
 | `"bimod"` | McDavid 2013 bimodal likelihood-ratio test | Genes that are bimodal rather than shifted — on/off rather than up/down. |
 | `"LR"` | Logistic-regression LRT | You need covariates: pass `latent_vars=["percent.mt"]`. |
-| `"negbinom"` | Negative-binomial GLM Wald test **on counts** | UMI counts directly, no normalization assumption. Slow. |
+| `"negbinom"` | Negative-binomial GLM Wald test **on counts**, fitted as `MASS::glm.nb` fits it, including where it stops short on rare genes | UMI counts directly, no normalization assumption. Slow. |
 | `"poisson"` | Poisson GLM Wald test **on counts** | Counts, when speed matters more than calibration. Anti-conservative on overdispersed UMIs — prefer `negbinom`. |
 | `"mast"` | MAST two-part hurdle LRT | The hurdle model — detection and magnitude tested jointly. Supports `latent_vars`. |
 | `"deseq2"` | DESeq2 as Seurat runs it, on counts | Reproducing a Seurat DESeq2 result (every cell a replicate), or sample-level inference with `sample_col=`. Needs `pip install truecell[deseq2]`. |
@@ -243,6 +243,12 @@ follow from DESeq2 itself:
 `avg_log2FC` is Seurat's fold change on `fc_layer` (`data`) for every test, `deseq2`
 included, not DESeq2's own `log2FoldChange`. `negbinom`, `poisson` and `deseq2`
 test `counts` whatever `layer` says, as in Seurat.
+
+`negbinom` and `poisson` keep a row for every gene. Seurat's `GLMDETest` drops a
+gene detected in fewer than 3 cells in **both** groups, or with no variance, or
+whose `glm.nb` fit stops with an error; truecell gives those `p_val = 1`. A real
+fit can also give 1 (equal group means), so filtering on `p_val < 1` is close to
+Seurat's gene set but not exactly it.
 
 ## Conserved markers
 

@@ -12,7 +12,7 @@ from packaging.version import Version
 
 from ._utils import detached, frame_names, names_from_mapping
 from .assay import Assay, create_assay_object
-from .assay5 import Assay5, create_assay5_object, stop_if_empty
+from .assay5 import Assay5, _is_sct_assay, create_assay5_object, stop_if_empty
 from .command import TruecellCommand
 from .dimreduc import DimReduc
 from .graph import Graph
@@ -265,8 +265,10 @@ class Truecell:
     ) -> "Truecell":
         """Add per-cell metadata, as Seurat's ``AddMetaData``.
 
-        A Series, dict or DataFrame is matched to the cells by name; a cell it
-        does not name gets a missing value, as in Seurat. One that names no
+        A Series, dict or DataFrame is matched to the cells by name. A cell it
+        does not name keeps its value in a column the object already has, and gets
+        a missing value in a new one, as in Seurat. (Seurat blanks those cells when
+        the new values are a factor; here they are kept too.) One that names no
         cell at all raises, as Seurat stops ("No cell overlap between new meta
         data and Seurat object"): it added a column of missing values. A list
         or array is added by position, one entry per cell.
@@ -283,14 +285,14 @@ class Truecell:
         if isinstance(metadata, pd.Series):
             if col_name is None:
                 col_name = metadata.name or "metadata"
-            self.meta_data[col_name] = metadata.reindex(self.meta_data.index)
+            _set_named_cells(self.meta_data, col_name, metadata)
         elif isinstance(metadata, dict):
             if col_name is None:
                 col_name = "metadata"
-            self.meta_data[col_name] = pd.Series(metadata).reindex(self.meta_data.index)
+            _set_named_cells(self.meta_data, col_name, pd.Series(metadata))
         elif isinstance(metadata, pd.DataFrame):
             for col in metadata.columns:
-                self.meta_data[col] = metadata[col].reindex(self.meta_data.index)
+                _set_named_cells(self.meta_data, col, metadata[col])
         elif isinstance(metadata, (np.ndarray, list, tuple, pd.Index)):
             # R's `AddMetaData` documents "a vector, list, or data.frame", and a
             # bare vector with `col.name` is how the vignettes use it. Positional
@@ -832,7 +834,7 @@ class Truecell:
                     f"Rebuild one side so both match — the `use_v5=` argument "
                     f"to `create_truecell_object` chooses the class."
                 )
-            if rest and all(getattr(a, "misc", {}).get("SCTModel.list") for a in [base, *rest]):
+            if rest and all(_is_sct_assay(a) for a in [base, *rest]):
                 from .sctransform import _sct_assays_to_merge
 
                 base, *rest = _sct_assays_to_merge([all_objects[i] for i in holders], aname)
@@ -1137,15 +1139,46 @@ def _add_supplied_meta(base_meta: pd.DataFrame, meta_data: pd.DataFrame) -> None
             f"{list(meta_data.index[:3])}). Index meta_data by cell name.",
             UserWarning, stacklevel=3)
         return
-    supplied = meta_data.reindex(base_meta.index)
-    for col in supplied.columns:
-        if col in base_meta.columns and not named.all():
-            # `[[<-` writes the named cells into the existing column.
-            values = base_meta[col].astype(object)
-            values[named] = supplied[col].astype(object).to_numpy()[named]
-            base_meta[col] = values.infer_objects()
-        else:
-            base_meta[col] = supplied[col].values
+    for col in meta_data.columns:
+        _set_named_cells(base_meta, col, meta_data[col])
+
+
+def _set_named_cells(meta: pd.DataFrame, col, supplied: pd.Series) -> None:
+    """Write ``supplied`` into a metadata column by cell name, as ``[[<-`` does.
+
+    A cell it does not name keeps the value an existing column has. Two
+    categoricals give a categorical: the column's levels, then any new ones.
+    Numbers and text together give text, and truth values among numbers give 1
+    and 0, as in R.
+    """
+    named = meta.index.isin(supplied.index)
+    if col not in meta.columns or named.all():
+        meta[col] = supplied.reindex(meta.index)
+        return
+    held = meta[col]
+    # Only the named cells: over all of them an integer would become a float, to
+    # hold the missing values of the others.
+    new = supplied.reindex(meta.index[named]).astype(object)
+    values = held.astype(object)
+    text, new_text = (any(isinstance(v, str) for v in s) for s in (values, new))
+    if text != new_text:
+        from .aggregate import _r_string
+
+        values, new = (s.map(lambda v: v if pd.isna(v) else _r_string(v)) for s in (values, new))
+    elif not text:
+        truth = [all(isinstance(v, (bool, np.bool_)) for v in s if not pd.isna(v))
+                 for s in (values, new)]
+        if truth[0] != truth[1]:
+            values, new = (s.map(lambda v: int(v) if isinstance(v, (bool, np.bool_)) else v)
+                           for s in (values, new))
+    values[named] = new.to_numpy()
+    if isinstance(held.dtype, pd.CategoricalDtype) and isinstance(
+            supplied.dtype, pd.CategoricalDtype):
+        levels = held.cat.categories
+        levels = list(levels) + [x for x in supplied.cat.categories if x not in levels]
+        meta[col] = pd.Categorical(values, categories=levels, ordered=held.cat.ordered)
+    else:
+        meta[col] = values.infer_objects()
 
 
 def _r_strsplit(string: str, pattern: str) -> list[str]:

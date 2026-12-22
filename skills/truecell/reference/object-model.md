@@ -78,7 +78,7 @@ this assay"), as Seurat 6.0.1's `FetchData` stops.
 ```python
 a = obj.get_assay()                  # active assay
 a.layers_list(pattern=None)          -> list[str]        # Layers()
-a.layer_data(layer=None, cells=None, features=None)      # LayerData()
+a.layer_data(layer=None, cells=None, features=None)      # LayerData(); None reads `data`
 a.set_layer_data(layer, value, cell_names=None, feature_names=None) -> None
 a.cells(layer=None) / a.features(layer=None)
 a.variable_features                  # property
@@ -124,12 +124,16 @@ dr = obj.reductions["pca"]
 truecell.generics.embeddings(dr)              # cells × components
 truecell.generics.loadings(dr, projected=False)   # features × components
 truecell.generics.stdev(dr)                   # per-component standard deviation
-truecell.generics.features(dr, projected=False)   # the features it was computed on
+truecell.generics.features(dr, projected=False)   # the features those loadings are for
 truecell.generics.key(dr)                     # "PC_", "umap_", …
 ```
 
 A reduction records the features it **actually used**, not the ones requested —
 those two diverged once and it was a defect.
+
+`projected=None` takes the projected loadings when the reduction has them, and is
+the default of `features` but not of `loadings`, as in Seurat. Without loadings
+(UMAP, t-SNE) `loadings` is 0×0.
 
 ## Graph
 
@@ -154,7 +158,8 @@ containers. The registered pairs that matter:
 |---|---|
 | `cells` | `Assay`, `StdAssay`, `DimReduc`, `Graph`, `Neighbor`, `SpatialImage`, `Truecell` |
 | `features` | `Assay`(`layer=`), `StdAssay`(`layer=`), `DimReduc`(`projected=`), `Truecell`(`assay=`) |
-| `layer_data` | `Assay`(`layer="data"`), `StdAssay`(`layer=None`, `cells=`, `features=`) |
+| `layer_data` | `Assay`, `StdAssay`(`layer=None`, `cells=`, `features=`), `Truecell`(also `assay=`) |
+| `get_assay_data` | `Assay`, `StdAssay`(`layer=None`), `Truecell`(also `assay=`) |
 | `layers` | `StdAssay`(`pattern=`), `Truecell`(`assay=`, `pattern=`) |
 | `split_layers` / `join_layers` | `StdAssay` |
 | `variable_features` | `Assay`, `StdAssay`, `Truecell`(`assay=`) |
@@ -172,7 +177,7 @@ containers. The registered pairs that matter:
 from truecell.compat.anndata import as_anndata, from_anndata
 
 adata = as_anndata(obj, assay=None)          # needs pip install truecell[anndata]
-obj   = from_anndata(adata, assay="RNA", spatial_key="spatial", fov_key="fov")
+obj   = from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov")
 ```
 
 **Orientation flips.** truecell/Seurat store features × cells; AnnData stores
@@ -184,11 +189,21 @@ from the first image that places it (NaN if none does); `obs["fov"]` names that 
 what Squidpy reads, and `from_anndata` rebuilds the same images from it, including a
 file `scanpy.read_visium` wrote. Cell polygons and molecules have nowhere to go in
 AnnData and stay behind; a segmentation-only image is written at its centroids.
-Pass `assay=` on the way back — `from_anndata` does not read it from `uns`.
+The assay gets its old name back, or `RNA` in a file from elsewhere; `assay=` sets it.
 
 **Identities travel in `obs["ident"]`**, and `from_anndata` takes that column out of
 `meta_data`. Without it, identities (and a missing `orig.ident`) come from the cell
 names, as in `create_truecell_object`.
+
+**The PCA and variable features travel under Scanpy's names**: `obsm["X_pca"]`,
+`varm["PCs"]` (zeros for genes the PCA did not use), `uns["pca"]["variance"]` (SDs
+squared), `var["highly_variable"]` and `var["highly_variable_rank"]`. Keys, assay names,
+exact SDs, layer names, the command log and SCT models are in `uns["truecell"]`. `X` comes
+back as the layer it was. Changed since, it is the layer it now equals, or one named `X`,
+with a warning (keep the counts with `adata.layers["counts"] = adata.X.copy()` first). In a
+Scanpy file it is `counts`, or `data` when `layers["counts"]` holds something else. The object's other assays, a `scale.data` narrower than the assay,
+`neighbors`, and a reduction's `misc` stay behind. `pickle` keeps the whole object: see
+[Saving and loading](https://genomicai.github.io/truecell/saving/).
 
 ## Subsetting
 

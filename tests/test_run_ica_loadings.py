@@ -64,7 +64,7 @@ def _scaled():
 
 
 def test_the_reference_is_seurat_6():
-    assert _r()["seurat"] == "6.0.1"
+    assert _r()["versions"]["Seurat"] == "6.0.1"
 
 
 @pytest.mark.parametrize("use_v5", [True, False])

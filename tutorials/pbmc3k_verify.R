@@ -39,6 +39,8 @@ FIG  <- file.path(HERE, "figures")
 DATA <- Sys.getenv("PBMC3K_DATA",
                    path.expand("~/.truecell_data/pbmc3k/filtered_gene_bc_matrices/hg19"))
 dir.create(FIG, recursive = TRUE, showWarnings = FALSE)
+source(file.path(HERE, "r_versions.R"))
+begin_r_outputs(FIG)
 if (!file.exists(file.path(DATA, "matrix.mtx")))
   stop("PBMC 3k data not found at ", DATA,
        "\nRun `python tutorials/pbmc3k_tutorial.py` first.")
@@ -226,3 +228,5 @@ p <- RidgePlot(pbmc, features = c("LYZ", "NKG7", "MS4A1", "CD8A"), ncol = 2) &
   theme(plot.title = element_text(size = 11))
 ggsave(file.path(FIG, "r_12_ridge_plot.png"), p, width = 11, height = 8, dpi = 150, bg = "white")
 cat("wrote", file.path(FIG, "r_12_ridge_plot.png"), "\n")
+
+write_r_versions(FIG, c("irlba", "RANN", "uwot", "presto"))

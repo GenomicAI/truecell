@@ -42,6 +42,7 @@ from tutorials.pbmc3k_de_tutorial import (  # noqa: E402
     compare,
     shared_groups,
 )
+from tutorials.r_versions import check_r_versions
 
 _AFTER = "#48a9a6"
 _BEFORE = "#c1666b"
@@ -186,6 +187,7 @@ def main(data_dir=None):
     if not r_wilcox.exists():
         raise SystemExit("figures_de/r_wilcox.csv missing — run "
                          "`Rscript tutorials/pbmc3k_de_verify.R` first.")
+    check_r_versions(FIGURES, [f"r_{test.lower()}.csv" for test in TEST_MAP])
 
     obj = build(data_dir)
     groups = shared_groups(obj)

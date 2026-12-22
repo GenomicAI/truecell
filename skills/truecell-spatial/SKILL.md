@@ -210,7 +210,7 @@ Use `image_*` for imaging-based platforms (Xenium/CosMx/MERSCOPE) and
 from truecell.compat.anndata import as_anndata, from_anndata
 
 adata = as_anndata(obj)                     # obsm["spatial"], obs["fov"], uns["spatial"]
-obj = from_anndata(adata, assay="Xenium")   # images rebuilt, a VisiumV2 included
+obj = from_anndata(adata)                   # images rebuilt, a VisiumV2 included
 ```
 
 `as_anndata` writes space in Scanpy's layout. `obsm["spatial"]` holds each cell's point,
@@ -227,7 +227,7 @@ the recipes, checked through zarr.
 
 | Symptom | Cause |
 |---|---|
-| `from_anndata` gives an `RNA` assay on a Xenium file | Pass `assay=`; it is not read from `uns`. |
+| `from_anndata` gives an `RNA` assay on a Xenium file | `as_anndata` did not write the file, so it has no assay name. Pass `assay=`. |
 | `obj.images` empty after loading | Wrong path level — point at the directory holding the matrix and `spatial/`, not one above. |
 | Plot is mirrored vertically | `flip_y`; toggle it. |
 | `find_spatially_variable_features` never returns | `weights="inverse_square"` is O(n²) over all cells. Restrict `features=`, or use `weights="knn"` and note the approximation. |

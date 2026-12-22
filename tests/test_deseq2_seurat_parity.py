@@ -1,4 +1,4 @@
-"""find_markers(test_use="deseq2") against Seurat 5.5.1's FindMarkers(test.use = "DESeq2").
+"""find_markers(test_use="deseq2") against Seurat 6.0.1's FindMarkers(test.use = "DESeq2").
 
 `tests/data/r_deseq2_reference.json` is written by
 `tests/data/make_deseq2_reference.R`. It holds a synthetic negative-binomial count
@@ -56,7 +56,7 @@ def seurat():
 
 def test_the_reference_is_seurats_own_test():
     assert REF["by_hand_matches_seurat"] is True
-    assert (REF["seurat"], REF["deseq2"]) == ("5.5.1", "1.52.0")
+    assert (REF["versions"]["Seurat"], REF["versions"]["DESeq2"]) == ("6.0.1", "1.52.0")
 
 
 def test_local_trend_is_the_regression_deseq2_fits():

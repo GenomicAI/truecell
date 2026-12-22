@@ -23,7 +23,7 @@ MILESTONES = {"M1", "M2", "M3", "M4", "M5", "M6"}
 
 def test_the_reference_is_the_seurat_the_port_targets():
     exports, parity = sp.load()
-    assert exports["seurat"] == parity["seurat"] == "6.0.1"
+    assert exports["versions"]["Seurat"] == parity["seurat"] == "6.0.1"
 
 
 def test_every_export_is_classified_and_every_claim_holds():

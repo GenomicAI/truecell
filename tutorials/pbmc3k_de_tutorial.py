@@ -41,34 +41,26 @@ tests now, 683 and 480 cells, except where a passage says otherwise.
    estimator *and* a different statistic. It read HLA-DRA at 5.5e-128 against
    R's 1.1e-321. The first fix called statsmodels' ``NegativeBinomial``, whose
    BFGS fit failed on some genes, and on different ones in different statsmodels
-   versions: 49/50 on the top 50 under 0.15.0. truecell now fits glm.nb's
-   estimator itself (``truecell/_glm_nb.py``). Above 5 % detection the p-values
-   agree to a median below 1e-9 decades, and no gene lands on the other side of
-   ``p_val_adj`` = 0.05; the same bits come out under statsmodels 0.14.6 and 0.15.0.
+   versions: 49/50 on the top 50 under 0.15.0. truecell then fitted glm.nb's
+   estimator itself, to the likelihood's maximum, which on rare genes is not
+   where glm.nb stops (#235: 1e8-fold apart on the transfer bundle, 1.3 % here).
+   ``truecell/_glm_nb.py`` now starts and stops where glm.nb does, so every
+   p-value is Seurat's to 1.2e-9 relative.
 
 Added later: ``poisson``
 ------------------------
 The ninth test, and the other half of Seurat's ``GLMDETest`` — ``glm(family =
 "poisson")`` on the counts layer, Wald p-value off the group coefficient. It
 lands at **50/50 on the top 50**, ``avg_log2FC`` exact to 1.8e-15 (0 against
-Seurat 6.0.1), p-value
-Spearman **0.9999989** on genes detected above 5 %, and **zero** disagreements
-on which genes clear ``p_val_adj < 0.05``.
+Seurat 6.0.1), and every p-value Seurat's to 3.3e-11 relative (#235).
 
-**The residual is R's, and this is the third time that has been true here.**
-truecell's p-values sit within ~6 significant figures of Seurat's rather than
-being bit-identical, and the gap grows with significance (median |Δlog10 p|
-1.8e-6 below ``-log10 p = 2``, rising to 1.1e-4 above 150) — the signature of
-tail amplification, not of a wrong statistic. At z ≈ 37 a shift of 0.005 in z
-moves p by 20 %. Chasing it down on the earlier partition of 692 and 515 cells:
-on GPX1, R's default ``glm.control(epsilon = 1e-8)`` stops at **iteration 5**
-with z = 37.002168 and p = 1.0568e-299, while ``epsilon = 1e-14`` takes **6** and
-gives z = 36.997126, p = 1.27368e-299 — which is truecell's answer, matching R's
-own converged coefficient to **14 significant figures**. Re-running the top 200
-genes at both tolerances closed 9/10 of the median gap (5.9e-5 → 6.6e-6) and
-57/58 of the worst case (8.1e-2 → 1.4e-3). truecell is the more converged of the
-two, so no "fix" was applied; see the Visium tutorial for the first instance of a
-difference being Seurat's.
+Until #235 the fit was statsmodels' GLM, which iterates further than R's
+``glm.control(epsilon = 1e-8)`` lets ``glm`` go: on GPX1 (on the earlier
+partition of 692 and 515 cells) R stops at iteration 5 with z = 37.002168 where
+a tighter tolerance gives z = 36.997126, and at z ≈ 37 that moves p by 20 %.
+Seurat's answer is the one at iteration 5, so truecell's own
+IRLS (``truecell/_glm_nb.py``) starts from the same means, ``y + 0.1``, applies the
+same deviance test, and stops there too.
 
 **Divergence on the gene set, and it is exact.** R returns 11,357 genes to
 truecell's 13,714. All **2,357** of the difference fail Seurat's
@@ -76,7 +68,8 @@ truecell's 13,714. All **2,357** of the difference fail Seurat's
 sentinel p-value of 2 and deletes the rows; 446 of those are not expressed at
 all. truecell returns them with ``p_val = 1`` instead — no evidence rather than
 no row — which keeps the frame's gene set the same across every ``test_use``.
-Verified gene-by-gene, not assumed: the two sets coincide exactly.
+Verified gene-by-gene, not assumed: the two sets coincide exactly. (Before #235
+only the 446 unexpressed genes got 1; the rest were fitted anyway.)
 
 Changed later: ``deseq2``
 -------------------------
@@ -139,6 +132,7 @@ if str(_ROOT) not in sys.path:
 from tutorials.bands import (
     Band, check_bands, check_shared_groups, render_verdicts,
 )
+from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_de"
 IDENT_1, IDENT_2 = "0", "1"
@@ -195,15 +189,14 @@ BANDS: dict[str, Band] = {
          "Identical likelihood-ratio test; measured 1.0 to nine decimal places."),
         ("LR", 0.9999,
          "Identical logistic-regression LRT; measured 1.0 to nine decimal places."),
-        ("negbinom", 0.9999,
-         "truecell fits glm.nb's own estimator, theta and coefficients by "
-         "maximum likelihood: 0.9999996. It read 0.9217, against a floor of "
-         "0.88, while it ran statsmodels' BFGS fit."),
-        ("poisson", 0.9999,
-         "Identical Poisson GLM Wald test; measured 0.9999989. The residual is "
-         "R's glm.control(epsilon = 1e-8) stopping an iteration early, not a "
-         "difference in the statistic — see the convergence note in the module "
-         "docstring."),
+        ("negbinom", 0.999999,
+         "truecell starts and stops the fit where glm.nb does (#235): "
+         "0.99999999. It read 0.9999996 while truecell maximised the "
+         "likelihood fully, and 0.9217 while it ran statsmodels' BFGS fit."),
+        ("poisson", 0.999999,
+         "The same starting means and stopping rule as R's glm (#235): "
+         "0.99999999. It read "
+         "0.9999989 while statsmodels' GLM, started and stopped by other rules, fitted it."),
         ("mast", 0.99,
          "truecell's hurdle model is hand-rolled rather than a call to the MAST "
          "package, so this is the closest a reimplementation gets: 0.9993."),
@@ -215,6 +208,18 @@ BANDS: dict[str, Band] = {
         "p-value is Seurat's to the last digits: 6.3e-14 in log10, 1.4e-13 "
         "relative, against both 5.5.1 and 6.0.1. It was 0.63 % relative while "
         "truecell followed base R's wilcox.test.", fmt=".2e"),
+    "negbinom max |log10 p ratio|": Band(
+        0, 1e-7,
+        "Stopped where glm.nb stops (#235): 5.4e-10 in log10 (1.2e-9 "
+        "relative) at most, against both 5.5.1 and 6.0.1. The rest is "
+        "rounding, largest on genes whose theta is large, where its score "
+        "nearly cancels. It was 5.4e-3 (1.3 %, SCGB3A1) while "
+        "truecell maximised the likelihood fully.", fmt=".2e"),
+    "poisson max |log10 p ratio|": Band(
+        0, 1e-8,
+        "Started and stopped as R's glm is (#235): 1.4e-11 "
+        "in log10. statsmodels' GLM, started and stopped by other rules, was 0.062 decades "
+        "away (15 %, NPC2).", fmt=".2e"),
     "max |dlog2FC| (parity tests)": Band(
         0, LOG2FC_TOLERANCE,
         "avg_log2FC is arithmetic on the shared matrix with no statistics in "
@@ -465,6 +470,8 @@ def report_concordance():
             f"Missing R output for: {', '.join(missing)}\n"
             "Run: Rscript tutorials/pbmc3k_de_verify.R"
         )
+    read = [f"r_{t.lower()}{end}.csv" for t in TEST_MAP for end in ("", "_exact")]
+    check_r_versions(FIGURES, [f for f in read if (FIGURES / f).exists()])
     rows = []
     for test in TEST_MAP:
         # `float_precision="round_trip"` because pandas' default CSV *reader* is
@@ -507,9 +514,10 @@ def measure_bands(table: pd.DataFrame) -> dict[str, float]:
         if f"{test} rho>5%" in BANDS:
             measured[f"{test} rho>5%"] = table.loc[test].get(
                 "p_spearman_expressed", float("nan"))
-    if "wilcox max |log10 p ratio|" in BANDS and "wilcox" in table.index:
-        measured["wilcox max |log10 p ratio|"] = table.loc["wilcox"].get(
-            "p_max_log10_ratio", float("nan"))
+    for test in ("wilcox", "negbinom", "poisson"):
+        if f"{test} max |log10 p ratio|" in BANDS and test in table.index:
+            measured[f"{test} max |log10 p ratio|"] = table.loc[test].get(
+                "p_max_log10_ratio", float("nan"))
     # One band over every test: all of them report Seurat's fold change, deseq2
     # included. It was excluded by name while it reported a pseudobulk one.
     measured["max |dlog2FC| (parity tests)"] = float(

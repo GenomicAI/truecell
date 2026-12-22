@@ -81,7 +81,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `LoadVizgen` | `load_merscope` |  |
 | `LoadXenium` | `load_xenium` |  |
 | `Loadings` | `DimReduc.loadings` |  |
-| `Loadings<-` | `DimReduc.loadings` |  |
+| `Loadings<-` | `DimReduc.set_loadings` |  |
 | `LogNormalize` | `normalize_data` | normalization_method="LogNormalize" |
 | `LogSeuratCommand` | `log_truecell_command` |  |
 | `MULTIseqDemux` | `multiseq_demux` |  |

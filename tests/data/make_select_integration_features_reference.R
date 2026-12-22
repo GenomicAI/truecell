@@ -1,4 +1,4 @@
-# Writes tests/data/r_select_integration_features.json: Seurat 5.5.1's
+# Writes tests/data/r_select_integration_features.json: Seurat's
 # SelectIntegrationFeatures on hand-built variable-feature lists.
 #
 #   Rscript tests/data/make_select_integration_features_reference.R \
@@ -14,6 +14,8 @@ suppressPackageStartupMessages({
   library(SeuratObject)
   library(jsonlite)
 })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 
 out_path <- commandArgs(trailingOnly = TRUE)[1]
 if (is.na(out_path)) stop("usage: Rscript make_select_integration_features_reference.R <out.json>")
@@ -37,7 +39,7 @@ objects <- Map(make_object, features, variable)
 select <- function(objs, n) SelectIntegrationFeatures(object.list = objs, nfeatures = n, verbose = FALSE)
 
 ref <- list(
-  seurat = as.character(packageVersion("Seurat")),
+  versions = r_versions(),
   collate = Sys.getlocale("LC_COLLATE"),
   features = lapply(features, I),
   variable_features = lapply(variable, I),

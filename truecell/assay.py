@@ -486,7 +486,17 @@ def create_assay_object(
     The thresholds apply to ``counts`` only: with ``data`` alone every cell and
     gene is kept, with a warning, as Seurat's ``CreateAssayObject(data=)`` does.
     (``create_assay5_object`` filters ``data`` too, as ``CreateAssay5Object``.)
+
+    Give one of the two. Both raises, as in Seurat, since a v3 assay made from
+    counts takes them as its ``data``: create it from ``counts``, then
+    ``assay.set_assay_data("data", data)``.
     """
+    if counts is not None and data is not None:
+        raise ValueError(
+            "Either 'counts' or 'data' must be missing; both cannot be provided. Create "
+            "the assay from counts, then assay.set_assay_data('data', data), or use "
+            "create_assay5_object, which holds both."
+        )
     matrix = counts if counts is not None else data
 
     if matrix is None:

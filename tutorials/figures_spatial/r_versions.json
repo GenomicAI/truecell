@@ -1,0 +1,13 @@
+{
+  "versions": {
+    "R": "4.6.1",
+    "Seurat": "6.0.1",
+    "SeuratObject": "5.4.0",
+    "sctransform": "0.4.3",
+    "irlba": "2.3.7",
+    "uwot": "0.2.5"
+  },
+  "files": {
+    "r_reference.json": "7c268e062c81bd945b3b4d26bf75ec54"
+  }
+}

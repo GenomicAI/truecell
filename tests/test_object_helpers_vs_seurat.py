@@ -68,7 +68,7 @@ def neighbor():
 
 
 def test_reference_is_from_seurat_6_0_1():
-    assert R["seurat"] == "6.0.1"
+    assert R["versions"]["Seurat"] == "6.0.1"
 
 
 def _pieces(result):

@@ -11,6 +11,8 @@
 # the tissue too, and whether Read10X on the folder gives the same matrix as
 # Read10X_h5.
 suppressPackageStartupMessages({ library(Seurat); library(jsonlite) })
+source(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))),
+                 "..", "..", "tutorials", "r_versions.R"))
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 1) stop("usage: Rscript make_visium_h5_reference.R <out.json>")
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))))
@@ -26,7 +28,7 @@ read <- function(...) {
 h5 <- Read10X_h5(file.path(bundle, "filtered_feature_bc_matrix.h5"))
 folder <- Read10X(file.path(bundle, "filtered_feature_bc_matrix"))
 out <- list(
-  seurat_version = as.character(packageVersion("Seurat")),
+  versions = r_versions("hdf5r"),
   default = read(),
   unfiltered = read(filter.matrix = FALSE),
   raw_default = read(filename = "raw_feature_bc_matrix.h5"),
@@ -34,4 +36,4 @@ out <- list(
   folder_equals_h5 = identical(dimnames(h5), dimnames(folder)) && all(h5 == folder)
 )
 writeLines(toJSON(out, auto_unbox = TRUE, digits = 22), args[1])
-cat(sprintf("wrote %s: Seurat %s\n", args[1], out$seurat_version))
+cat(sprintf("wrote %s: Seurat %s\n", args[1], out$versions$Seurat))
