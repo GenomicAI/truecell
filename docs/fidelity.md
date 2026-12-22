@@ -70,7 +70,7 @@ p-values differed by up to 6.4e-5 relative in 560 genes, none crossing 0.05.)
 | Row order of the `t` and `bimod` tables | Order only (147 and 1,026 rows); values as above | Probably near-ties: the rows that moved have p-values that agree across versions only to about 1e-12 (not isolated). |
 | CCA anchors (ifnb) | 2,860 → 2,859 (2,856 shared); mean score 0.52562 → 0.52521 | 5.6.0 rewrote the anchor-scoring code (the runs used one thread, so it is not threading) |
 | RPCA anchor scores | Same 654 anchors; mean score 0.57151 → 0.57155 | Same |
-| R's clusters on ifnb | ARI between the two Seurat versions 0.97–0.99 | Probably the new nearest-neighbour backend (not isolated). The truecell-against-R table moves in the third or fourth digit (CCA partition ARI 0.9128 on 5.5.1, 0.9065 on 6.0.1). |
+| R's clusters on ifnb | ARI between the two Seurat versions 0.97–0.99 | Probably the new nearest-neighbour backend (not isolated). The truecell-against-R table moves in the third or fourth digit (CCA partition ARI 0.9145 on 5.5.1, 0.9088 on 6.0.1). |
 | R's t-SNE layout | Different layout; the two versions share 0.911 of each cell's 30 nearest neighbours | Probably the flipped PCA signs it starts from (not isolated). Comparison is by shared neighbours, so nothing fails. |
 | `MixscapeLDA` guide assignment (THP-1) | 2 of 20,729 cells assigned differently | Not isolated. truecell matches 6.0.1 on every cell. |
 | Reference-mapping scores (panc8) | 2,654 anchors on both versions (counts compared, not the pairs), no label changed, largest score move 0.004; `MapQuery`'s `ref.pca` moved by up to 0.08 (2 of 2,394 cells get a different 30-neighbour set) | Anchor scoring |
@@ -118,7 +118,7 @@ found in the same area:
 |---|---|
 | [Anchor internals](tutorials/anchors_vignette.md) | **18** — CCA standardizing instead of L2-normalizing, randomized SVD drifting reciprocal-PCA's trailing PCs, `integrate_layers` silently running v4's algorithm behind the v5 name, a symmetrized KNN graph, a missing SNN diagonal; and **1 found by a review** (#174): `find_integration_anchors` used only the anchor features every object had already scaled, where Seurat scales them all |
 | [The object model](tutorials/objects_vignette.md) | **11** — a split/join round trip that silently misordered columns, `FetchData` returning sparse objects instead of numbers, an inert command log |
-| [Batch integration](tutorials/integration_vignette.md) | **8** — a crash on unequal batch sizes, and a 4× under-integration: RPCA's batch mixing 0.222 → 0.867 → 0.991, on truecell's clusters before `find_clusters` ran Seurat's optimiser (0.914 now; Seurat 0.916–0.917) |
+| [Batch integration](tutorials/integration_vignette.md) | **8** — a crash on unequal batch sizes, and a 4× under-integration: RPCA's batch mixing 0.222 → 0.867 → 0.991, on truecell's clusters before `find_clusters` ran Seurat's optimiser (0.915 now; Seurat 0.916–0.917) |
 | [Out of core](tutorials/lazy_vignette.md) | **7** — five functions that densified the whole store, so going on disk *raised* peak memory 4.6× |
 | [Spatial statistics](tutorials/svf_vignette.md) | **3** — Moran's I on a kNN graph instead of R's inverse-square weights, centroids with no radius, unclosed polygons |
 | [Dim-reduction extras](tutorials/dimreduc_vignette.md) | **3** — a too-tight JackStraw null, the wrong aggregation test, and a null refit with a different PCA estimator |
@@ -215,7 +215,9 @@ PBMC 3k, PBMC 8k and object-model verify scripts build their graphs with
 `nn.method = "rann"`, and the anchor and reference-mapping ones find their anchors
 with it. The CITE-seq, integration, SCTransform, Xenium and sketch ones do not, so
 their R neighbour graphs are approximate (the sketch script switches only
-`ProjectData`'s neighbour search to `rann`). Skipping it once cost one script a
+`ProjectData`'s neighbour search to `rann`; the integration script makes all of them
+exact with `IFNB_EXACT_NN=1`, and its CCA and RPCA clusters are then truecell's on
+Seurat 6.0.1). Skipping it once cost one script a
 false negative of 182 SNN edges. One step cannot be switched: `TransferData` calls
 `FindWeights` without passing `nn.method`, so Seurat 6.0.1 always finds each
 query cell's nearest anchors with annoy. That is the most likely reason 1 of the

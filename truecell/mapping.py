@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import copy
 import warnings
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
@@ -45,9 +46,12 @@ from .transfer import (
     TransferAnchors,
     _data_feature_names,
     _data_rows,
+    _embeddings_by_cell,
     _named,
     _project_with_stats,
+    _projection_loadings,
     _refuse_sct,
+    _row_mean_sd,
     _transfer,
     _transfer_weights,
 )
@@ -122,9 +126,11 @@ def project_umap(
     loadings) and a UMAP reduction (``umap_reduction``) fitted with a returnable
     model — i.e. ``run_umap(reference, dims=...)``, which stashes the ``umap-learn`` model
     in ``reduction.misc["umap_model"]``. When the query is projected (no
-    ``query_reduction``), an SCTransform reference or query is refused, as
-    Seurat's ``FindTransferAnchors`` refuses either without
-    ``normalization.method = "SCT"``.
+    ``query_reduction``), an SCTransform reference or query is refused: this
+    projects log-normalised ``data``. Map those with
+    ``find_transfer_anchors(normalization_method="SCT",
+    reference_reduction="pca")`` and :func:`map_query`, which stores the
+    ``ref.pca`` this function can place.
     A ``query_reduction`` is placed whatever the normalisation, as Seurat's
     ``ProjectUMAP`` places one.
 
@@ -238,7 +244,7 @@ def project_umap(
 def map_query(
     anchors: TransferAnchors,
     refdata: str | np.ndarray | list | pd.Series | None = None,
-    reference_reduction: str = "pca",
+    reference_reduction: str | None = None,
     reduction_model: str | None = "umap",
     reduction_name: str = "ref.umap",
     reduction_key: str = "refUMAP_",
@@ -281,22 +287,20 @@ def map_query(
 
     The results are written to the query object (the anchors' ``query``)
     once all three steps have run, so a call that fails leaves the query as
-    it was. Step 2 projects the query's active assay, so an SCTransform assay
-    made active after the anchors were found is refused there, as
-    :func:`~truecell.find_transfer_anchors` refuses it.
+    it was. For anchors found without ``reference_reduction``, step 2 projects
+    the query's active assay, and refuses an SCTransform assay made active
+    after the anchors were found.
 
-    Seurat finds the anchors of ``MapQuery`` in the reference's own PCA
-    (``FindTransferAnchors(reference.reduction = "pca")``), while
-    :func:`~truecell.find_transfer_anchors` computes the reference PCA again
-    from the reference's ``data``. The two are the same, up to the sign of each
-    component, when ``reference_reduction`` was run on the anchor features with
-    the default scaling, and the anchors were found with ``scale=True`` on
-    features the query has. When they are not, the anchors and weights come
-    from another space than the one ``ref.pca`` is corrected in, so ``ref.pca``
-    is not Seurat's; a warning says so. truecell has no ``reference_reduction``
-    for :func:`~truecell.find_transfer_anchors` yet, so a query that lacks some
-    of the reference PCA's genes cannot give Seurat's ``ref.pca``: the anchors
-    come from a PCA on the genes the two share.
+    Find the anchors with ``find_transfer_anchors(reference_reduction="pca")``,
+    as Seurat's ``MapQuery`` requires: the anchors, their weights and the
+    correction then all come from the reference's stored PCA, also when the
+    query lacks some of its genes, and with ``normalization_method="SCT"``.
+    Anchors found without it come from a PCA computed for them. That is the
+    stored one, up to the sign of each component, when ``reference_reduction``
+    was run on the anchor features with the default scaling, and the anchors
+    were found with ``scale=True`` on features the query has. Otherwise
+    ``ref.pca`` is not Seurat's, and a warning says so. With ``"SCT"`` such
+    anchors are an error.
 
     Parameters
     ----------
@@ -307,7 +311,9 @@ def map_query(
                           ``features × reference-cells`` matrix to impute. Pass
                           ``None`` to skip transfer.
     reference_reduction : reference reduction to correct the query in and to
-                          search its neighbours in (default ``"pca"``).
+                          search its neighbours in. Default: the one the
+                          anchors were found in, else ``"pca"``. Another than
+                          the anchors' own is an error.
     reduction_model     : reference reduction holding the fitted UMAP model, or
                           ``None`` to skip the UMAP.
     reduction_name      : storage key for the UMAP projection in
@@ -363,8 +369,27 @@ def map_query(
             "Seurat's MapQuery stores them.",
             stacklevel=2,
         )
+    own = anchors.reference_reduction
+    if own is not None and reference_reduction not in (None, own):
+        raise ValueError(
+            f"The anchors were found in the reference's {own!r}, not in "
+            f"{reference_reduction!r}, so the query cannot be corrected there with "
+            f"them. Leave reference_reduction out, or find the anchors with "
+            f"reference_reduction={reference_reduction!r}."
+        )
+    if anchors.normalization_method == "SCT" and own is None:
+        raise ValueError(
+            "map_query needs SCTransform anchors found in the reference's own PCA: "
+            "find_transfer_anchors(normalization_method='SCT', "
+            "reference_reduction='pca'). Seurat's MapQuery stops here too. "
+            "transfer_data takes these anchors."
+        )
+    reference_reduction = reference_reduction or own or "pca"
     model = _umap_model(reference, reduction_model) if reduction_model else None
-    if anchors.reduction == "pcaproject":
+    if own is not None:
+        space = own
+        ref_emb, dims = np.asarray(anchors.reference_embedding), list(anchors.dim_indices)
+    elif anchors.reduction == "pcaproject":
         space = reference_reduction
         ref_emb, dims = _anchor_dims_in(anchors, reference_reduction)
     else:
@@ -458,15 +483,18 @@ def _umap_model(reference, umap_reduction: str):
     return model
 
 
-def _umap_cells(reference, umap_reduction: str, model) -> list[str]:
-    """The cells the UMAP model was trained on, in its row order."""
+def _umap_cells(reference, umap_reduction: str, model, role: str = "reference") -> list[str]:
+    """The cells the UMAP model was trained on, in its row order.
+
+    ``role`` is what the caller's user knows ``reference`` as, for the message.
+    """
     umap_cells = list(reference.reductions[umap_reduction].cells())
     n_train = int(np.asarray(model.embedding_).shape[0])
     if len(umap_cells) != n_train:
         raise ValueError(
             f"The UMAP model in {umap_reduction!r} was trained on {n_train} "
-            f"cells, but the reduction holds {len(umap_cells)}: the reference "
-            "was subset after run_umap. Run run_umap(reference, dims=...) again."
+            f"cells, but the reduction holds {len(umap_cells)}: the {role} "
+            f"was subset after run_umap. Run run_umap({role}, dims=...) again."
         )
     return umap_cells
 
@@ -476,31 +504,20 @@ def _trained_k(model) -> int:
     return int(getattr(model, "_n_neighbors", None) or model.n_neighbors)
 
 
-def _embeddings_by_cell(obj, reduction: str, cells) -> np.ndarray:
-    """A reduction's embeddings with its rows in the order of ``cells``."""
-    dr = obj.reductions[reduction]
-    emb = np.asarray(dr.cell_embeddings)
-    have = list(dr.cells())
-    cells = list(cells)
-    if have == cells:
-        return emb
-    pos = {c: i for i, c in enumerate(have)}
-    missing = [c for c in cells if c not in pos]
-    if missing:
-        raise ValueError(
-            f"The {reduction!r} reduction has no row for {len(missing)} of the "
-            f"object's cells: {_named(missing)}."
+def _checked_dims(dims, n_components: int, reduction: str,
+                  role: str = "reference") -> list[int]:
+    if not isinstance(dims, Iterable):
+        hint = (f"; the first {dims} are range({dims})"
+                if isinstance(dims, (int, np.integer)) else "")
+        raise TypeError(
+            f"dims must be a list or range of 0-based dimensions, not {dims}{hint}."
         )
-    return emb[[pos[c] for c in cells]]
-
-
-def _checked_dims(dims, n_components: int, reduction: str) -> list[int]:
     dims = [int(d) for d in dims]
     if not dims:
         raise ValueError("dims is empty.")
     if min(dims) < 0 or max(dims) >= n_components:
         raise ValueError(
-            f"dims must be 0-based dimensions of the reference's {reduction!r}, "
+            f"dims must be 0-based dimensions of the {role}'s {reduction!r}, "
             f"which has {n_components}."
         )
     return dims
@@ -612,6 +629,7 @@ def _place_from_neighbours(
     umap_reduction: str,
     hint: str,
     stacklevel: int,
+    role: str = "reference",
 ) -> np.ndarray:
     """Place cells with a UMAP model from given neighbours (``RunUMAP``'s ``uwot-predict``).
 
@@ -624,7 +642,7 @@ def _place_from_neighbours(
     trained_k = _trained_k(model)
     if k != trained_k:
         warnings.warn(
-            f"Cells are placed from their {k} nearest reference cells, but the "
+            f"Cells are placed from their {k} nearest {role} cells, but the "
             f"UMAP model in {umap_reduction!r} was trained with {trained_k} "
             f"neighbours. Seurat warns about this too and places from {k}; "
             f"{hint}.",
@@ -664,35 +682,6 @@ def _store_umap(query, coords, reduction_name, reduction_key, misc) -> DimReduc:
     return projected
 
 
-def _row_mean_sd(mat, scale: bool) -> tuple[np.ndarray, np.ndarray]:
-    """Per-row mean and SD (n − 1), as Seurat's ``RowMeanSparse`` / ``RowVarSparse``.
-
-    Sparse input stays sparse: the sum of squared deviations is taken over the
-    stored values plus ``mean²`` for every implicit zero. An SD that is 0 or
-    undefined becomes 1, and with ``scale`` off every SD is 1.
-    """
-    n = mat.shape[1]
-    if sp.issparse(mat):
-        csr = sp.csr_matrix(mat, dtype=np.float64, copy=True)
-        csr.sum_duplicates()
-        mean = np.asarray(csr.sum(axis=1)).ravel() / n
-        nnz = np.diff(csr.indptr)
-        rows = np.repeat(np.arange(csr.shape[0]), nnz)
-        dev = csr.data - mean[rows]
-        ss = np.bincount(rows, weights=dev ** 2, minlength=csr.shape[0])
-        ss = ss + (n - nnz) * mean ** 2
-    else:
-        dense = np.asarray(mat, dtype=np.float64)
-        mean = dense.mean(axis=1)
-        ss = ((dense - mean[:, None]) ** 2).sum(axis=1)
-    if not scale:
-        return mean, np.ones_like(mean)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        sd = np.sqrt(ss / (n - 1)) if n > 1 else np.full_like(mean, np.nan)
-    sd = np.where(np.isfinite(sd) & (sd > 0), sd, 1.0)
-    return mean, sd
-
-
 def _project_with_reference_stats(
     query,
     reference,
@@ -715,38 +704,16 @@ def _project_with_reference_stats(
     """
     _refuse_sct(reference, "reference", "Projecting a query")
     _refuse_sct(query, "query", "Projecting a query")
-    ref_pca = reference.reductions[reduction]
-    ref_feats = list(ref_pca.features())
-    loadings = np.asarray(ref_pca.feature_loadings)  # (n_ref_feats × n_pcs)
-    if loadings.ndim != 2 or loadings.shape[0] != len(ref_feats) or not ref_feats:
-        raise ValueError(
-            f"Reference reduction {reduction!r} carries no feature loadings; it "
-            "cannot project a query. Use run_pca(reference)."
-        )
+    features, loadings, _, _ = _projection_loadings(
+        reference, reduction,
+        set(_data_feature_names(reference, "reference"))
+        & set(_data_feature_names(query, "query")),
+        "the 'data' layer of the query (or the reference)", stacklevel + 1,
+    )
     if dims is not None:
         loadings = loadings[:, list(dims)]
-
-    in_ref = _data_feature_names(reference, "reference")
-    in_query = _data_feature_names(query, "query")
-    keep = [i for i, f in enumerate(ref_feats) if f in in_ref and f in in_query]
-    if not keep:
-        raise ValueError(
-            f"The query shares none of the {len(ref_feats)} genes of the "
-            f"reference's {reduction!r} in its 'data' layer."
-        )
-    if len(keep) < len(ref_feats):
-        kept = set(keep)
-        missing = [f for i, f in enumerate(ref_feats) if i not in kept]
-        warnings.warn(
-            f"{len(missing)} of the {len(ref_feats)} genes of the reference's "
-            f"{reduction!r} are not in the 'data' layer of the query (or the "
-            f"reference) and are left out of the query's projection: "
-            f"{_named(missing)}.",
-            stacklevel=stacklevel,
-        )
-    features = [ref_feats[i] for i in keep]
     mean, sd = _row_mean_sd(_data_rows(reference, features), scale)
-    return _project_with_stats(query, features, mean, sd, loadings[keep])
+    return _project_with_stats(query, features, mean, sd, loadings)
 
 
 def _anchor_dims_in(
@@ -786,13 +753,16 @@ def _integrate_embeddings(
     over the anchors' dimensions, and ``W`` the anchor weights ``TransferData``
     uses (``MapQuery`` hands ``IntegrateEmbeddings`` that same matrix). Called
     from :func:`map_query` only; its warnings point at map_query's caller.
+    Anchors found in a stored reduction already hold ``Q``.
     """
-    reference, query = anchors.reference, anchors.query
-    _check_anchor_space(anchors, ref_emb, reference_reduction, stacklevel=4)
-    query_emb = _project_with_reference_stats(
-        query, reference, reference_reduction, dims=dims, scale=anchors.scale,
-        stacklevel=4,
-    )
+    if anchors.reference_reduction is not None:
+        query_emb = np.asarray(anchors.query_embedding)
+    else:
+        _check_anchor_space(anchors, ref_emb, reference_reduction, stacklevel=4)
+        query_emb = _project_with_reference_stats(
+            anchors.query, anchors.reference, reference_reduction, dims=dims,
+            scale=anchors.scale, stacklevel=4,
+        )
     cell1 = anchors.anchors["cell1"].to_numpy(dtype=int)
     cell2 = anchors.anchors["cell2"].to_numpy(dtype=int)
     # weights: (n_query × n_anchor)
@@ -806,7 +776,8 @@ def _check_anchor_space(
     """Warn when the anchors' reference PCA is not ``reduction``, up to sign.
 
     Seurat's ``MapQuery`` finds its anchors in the reference's own PCA;
-    :func:`~truecell.find_transfer_anchors` computes one. They agree when the
+    :func:`~truecell.find_transfer_anchors` computes one unless it is given
+    ``reference_reduction``. They agree when the
     reduction was run on the anchor features with the default scaling, and the
     anchors were found with ``scale=True`` on features the query has.
     """
@@ -837,9 +808,7 @@ def _check_anchor_space(
         f"The anchors were found in a reference PCA that is not the reference's "
         f"{reduction!r}{why}. ref.pca is corrected in {reduction!r} with those "
         "anchors and their weights, so it is not what Seurat's MapQuery gives: "
-        "MapQuery finds the anchors in the reference's own PCA. They agree when "
-        f"{reduction!r} was run on the anchor features with scale_data's "
-        "defaults, and the anchors are found with scale=True on features the "
-        "query has.",
+        "MapQuery finds the anchors in the reference's own PCA. Find them with "
+        f"find_transfer_anchors(reference_reduction={reduction!r}).",
         stacklevel=stacklevel,
     )

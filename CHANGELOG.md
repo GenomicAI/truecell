@@ -67,6 +67,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `misc["total.variance"]`, as Seurat 6.0.1's `RunPCA` does
   (`tests/data/make_pca_total_variance_reference.R`), so
   `stdev ** 2 / misc["total.variance"]` is each PC's share. (#195)
+- **`find_transfer_anchors(reference_reduction=)` and `normalization_method="SCT"`,
+  Seurat's `reference.reduction` and `normalization.method`** (#225).
+  - `reference_reduction="pca"` keeps the PCA the reference has and projects the query
+    through its loadings, in place of a PCA computed for the anchors. `map_query` then
+    corrects in the space the anchors were found in, as `MapQuery` requires, also for a
+    query that lacks some of the PCA's genes. Those are left out with a warning, where
+    Seurat says nothing.
+  - `normalization_method="SCT"` maps onto a `sctransform` reference: the query's
+    residuals are computed from its raw counts under the reference's model.
+    A query without an `nCount` column has each cell's counts summed over all genes;
+    Seurat sums only the anchor features, so its anchors differ slightly there.
+    `recompute_residuals=False` keeps an SCTransform query's own. Two SCTransform assays
+    switch the default to `"SCT"` with a warning, as in Seurat; they were refused.
+    An SCTransform assay that lost its models when it was read from a file is refused.
+  - `map_query(reference_reduction=)` now defaults to the reduction the anchors were found
+    in, or `"pca"`. SCTransform anchors found without one are refused, as in Seurat.
+  - The model `sctransform` stores gains `residual_mean`, its clip range and its variance
+    floor. A reference normalised by an older truecell needs `sctransform` again to be
+    mapped onto with `"SCT"`; results of `sctransform` are unchanged.
+  - Anchors are the same as Seurat 6.0.1's, and scores, projections, transferred labels
+    and `ref.pca` agree to 1e-7, in eight runs on the transfer bundle, the SCT ones given
+    R's model parameters (`tests/test_transfer_reduction_vs_seurat.py`).
+  - Refused with a message: `reduction="lsiproject"` or `"rpca"`, `reduction="cca"` with
+    `"SCT"` or `reference_reduction`. `reference.assay` and `query.assay` are the objects'
+    `active_assay`.
 - **Seurat's object helpers** (M1): `split_object` (`SplitObject`),
   `cells_by_identities` (`CellsByIdentities`), `regroup_idents` (`RegroupIdents`),
   `top_features`, `top_cells` and `top_neighbors` (`TopFeatures`, `TopCells`,
@@ -267,9 +292,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 385
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 382
   Seurat arguments truecell has no parameter for, under any name, are listed by
-  function in `tests/data/seurat_arguments_not_ported.json`, 30 with a reason.
+  function in `tests/data/seurat_arguments_not_ported.json`, 32 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
   release that adds an argument shows up. It fails as well on a listed
   argument truecell has since ported, until `--write-not-ported` removes its
@@ -720,6 +745,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counts still runs as before, since Seurat's `CreateAssayObject` copies counts to
   `data`. `find_markers` (#181) and `average_expression` / `aggregate_expression`
   (#212) were fixed before this.
+- **`project_data` takes split `data` layers, and says what is wrong with its input**
+  (#231). Results for calls that worked before are unchanged.
+  - The full object's `data`, the sketch's, or both may be split into layers
+    (`data.<batch>`), which it refused. Each layer of the full object is projected with
+    the means and SDs over all of the sketch's cells, as `ProjectCellEmbeddings` does.
+    On the transfer bundle the projection and labels are Seurat 6.0.1's, which are the
+    same split or not. Layers that together lack some cells (Seurat stops there too), or
+    hold some twice, are refused, and so is a single `data` layer that lacks some cells,
+    which ended in an `IndexError`; one with its cells in another order than the
+    object's gave each projection to the wrong cell. A gene missing from one layer is left out with the
+    warning a gene missing from the full object gives, where Seurat stops.
+  - `refdata` takes a list of sketch columns, each written under its own name. It raised
+    `unhashable type: 'list'`. Seurat's help describes such a list, but 6.0.1 stops on
+    one without names. Labels given in place of a column name are refused with a message
+    that says what to pass.
+  - `dims=30` is refused with a message that suggests `range(30)`, in `project_umap` too;
+    it raised `'int' object is not iterable`. `sd_weight` must be a positive number: 0
+    divided by zero.
+  - Errors and warnings name the full object and the sketch, the arguments the caller
+    passed, where they said query, reference and reference mapping.
+- **BREAKING: `find_integration_anchors(reduction="rpca")` projects with each object's
+  own `pca`, as Seurat 6.0.1 does** (#230). It ran a PCA of its own on the anchor
+  features, whatever `pca` the objects had. On the planted batches in
+  `tests/data/integration`, each with a 20-component PCA on its own variable features,
+  Seurat finds 405 anchors with exact neighbours, and truecell found 13 of them. It now
+  finds all 405, with the same scores.
+  - Each object is multiplied into the other's PCA on the anchor features in both sets
+    of loadings, and each cell's length is taken over every component before the first
+    `dims` are used, as `ReciprocalProject` does.
+  - An object without a `pca` is now an error that names it, as are a `pca` with fewer
+    components than `dims` and an object with no more cells than `dims`. Seurat stops on
+    each too. Run `scale_data` and `run_pca` on every object first; with
+    `features=` the anchor features and `n_pcs=dims`, the anchors are the ones truecell
+    gave before.
+  - `integrate_layers(method="rpca")` runs that PCA on each batch itself, as
+    `RPCAIntegration` does, so this does not change its results. It now stops where a
+    batch has too few cells, or there are too few anchor features, for `dims`, and says
+    to pass a smaller `dims`; it used fewer dimensions without saying so.
+  - `tests/test_rpca_anchors_vs_seurat.py` compares anchors and scores with Seurat 6.0.1
+    for five kinds of `pca`, with `scale` on and off, and the `IntegrateLayers`
+    embedding. The anchors tutorial runs the PCA its R side already ran; its numbers
+    are the same against Seurat 5.5.1 and 6.0.1.
+- **BREAKING: integration treats a reference that is not the first object as Seurat
+  6.0.1 does** (#230). `integrate_layers` corrects the smaller batches onto the largest,
+  and `find_integration_anchors` takes a `reference`; when an object came before the
+  reference in the list, its anchors were listed from the reference's side. Seurat lists
+  each pair from the first object's side, and a cell with more than `k_weight` anchors
+  keeps the first ones listed.
+  - With the smaller of two planted batches first, 35 cells of the rpca embedding were
+    up to 0.09 from Seurat's, with the same anchors; now none is. The same holds with
+    `method="cca"`, with three batches and Seurat's `reference`, and in `integrate_data`.
+  - The anchor filter (`reduction="cca"`, `k_filter`) also has a direction, and ran from
+    the reference's side; it now runs from the first object's, so some anchors change.
+  - On ifnb, whose smaller batch is first, 2,737 of the 13,999 cells of the CCA embedding
+    and 920 of the RPCA one move, by up to 0.12. The integration tutorial's CCA and RPCA
+    rows are measured again against Seurat 5.5.1 and 6.0.1. With exact neighbours in
+    Seurat 6.0.1 (`IFNB_EXACT_NN=1` for the verify script) both rows are ARI 1.0000.
+  - `method="cca"` keeps a gene that one batch does not express, as Seurat nearly
+    always does. In the joint `scale.data` such a gene is constant in that batch, and
+    Seurat drops it only if its computed variance is exactly 0; rounding mostly leaves
+    about 1e-33 (all 215 such genes on ifnb are kept). Which ones truecell kept depended
+    on numpy's rounding. ifnb is unchanged. In a small batch Seurat may still drop one
+    that truecell keeps, as the last digits of its value decide.
+  - A gene with one value above 0 in every cell now scales to 0 in
+    `find_transfer_anchors`, `map_query` and Mixscape. Rounding could scale it to ±1.
+  - Not changed: for three or more batches Seurat's default merges along a guide tree;
+    truecell corrects each onto the largest, as Seurat does given that `reference`.
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's
@@ -1761,9 +1853,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     rpca. The warning about features some batch has not scaled (cca only now)
     says to scale the object on them, and every warning from inside points at
     the caller's line (passing `scale=True` there is an error, as in R).
-  - Not changed: with `reduction="rpca"`, truecell computes each object's PCA
-    on the anchor features itself, where Seurat projects with each object's
-    own `pca` (#230).
 
   `tests/test_integration_anchors_vs_seurat.py` compares the anchors on three
   planted batches that each scaled only their own 100 variable features (58 of

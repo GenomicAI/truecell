@@ -43,9 +43,10 @@ variable features    2,913 of 3,000 shared (97.1%); 98 of the
 ===================  ==========================================
 
 ``residual_mean`` is the one column that does not track by rank (Spearman 0.71,
-Pearson 0.99) and the one nothing downstream reads — Seurat records it but
-selects features on ``residual_variance``. The disagreement sits in genes whose
-residual mean is ~1e-3 or smaller.
+Pearson 0.99). The disagreement sits in genes whose residual mean is ~1e-3 or
+smaller. Features are selected on ``residual_variance``, as in Seurat; what reads
+``residual_mean`` is SCTransform reference mapping, which centres the query's
+residuals on it (``find_transfer_anchors(normalization_method="SCT")``).
 
 Those numbers are **reproduced by the tutorial**, not measured by hand:
 ``python tutorials/pbmc3k_sctransform_tutorial.py --report`` after running
@@ -886,7 +887,8 @@ def sctransform(
     sct.misc["SCTModel.list"] = {
         "model1": {
             "feature_attributes": pd.DataFrame(
-                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r},
+                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r,
+                 "residual_mean": res_mean},
                 index=list(genes),
             ),
             "cell_attributes": pd.DataFrame(
@@ -898,9 +900,13 @@ def sctransform(
             "median_umi": float(np.median(total_umi)),
             "umi_assay": umi_assay_name,
             # Seurat's `clips$sct` and `arguments$min_variance`, as fitted: what
-            # a gene outside scale.data needs to get its residuals later.
+            # a gene outside scale.data needs to get its residuals later, and,
+            # with the rule the floor came from (`min_variance_original`), which
+            # Seurat applies afresh to a query, what
+            # find_transfer_anchors(normalization_method="SCT") gives a query.
             "clip_range": (float(clip_lo), float(clip_hi)),
             "min_variance": float(min_var),
+            "min_variance_original": "umi_median" if vst_flavor == "v2" else float(min_var),
         }
     }
 

@@ -185,3 +185,29 @@ def test_without_scaling_each_pair_uses_the_features_both_batches_scaled(batches
                                               scale=False)
     assert w[0].filename == __file__
     assert len(anchors.anchor_features) == 150
+
+
+def test_a_reference_that_is_not_first(batches):
+    """With batch c as the reference, the query is the first object of each pair.
+
+    The anchors are Seurat's, in Seurat's order, which `integrate_data` depends on:
+    a cell keeps the first `k_weight` of its anchors. The rows were ordered from the
+    reference's side whichever came first, and the filter ran in its direction.
+    """
+    run = R["reference_last"]
+    anchors = tc.find_integration_anchors(
+        batches, anchor_features=150, dims=run["dims"], k_filter=run["k_filter"], reference=2)
+    ours = anchors.anchors
+    for d in (0, 1):
+        theirs = [row for row in zip(run["dataset2"], run["cell1"], run["cell2"]) if row[0] == d]
+        rows = ours[ours["dataset2"] == d]
+        assert list(zip(rows["dataset2"], rows["cell1"], rows["cell2"])) == theirs
+    np.testing.assert_allclose(ours["score"], run["score"], atol=1e-7)
+
+    merged = tc.integrate_data(anchors, k_weight=run["k_weight"])
+    names = merged.cell_names()
+    order = [names.index(c) for o in batches for c in o.cell_names()]
+    assay = merged.assays["integrated"]
+    rows = [assay.features().index(f) for f in run["features"]]
+    np.testing.assert_allclose(np.asarray(assay.data)[np.ix_(rows, order)],
+                               run["integrated"], atol=1e-7)

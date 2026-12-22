@@ -157,8 +157,9 @@ predictions <- TransferData(
 from truecell.transfer import find_transfer_anchors, transfer_data
 
 anchors = find_transfer_anchors(
-    reference, query, anchor_features=hvg,
-    reduction="pcaproject", dims=30, k_anchor=5)
+    reference, query, reference_reduction="pca",
+    reduction="pcaproject", anchor_features=hvg,
+    dims=30, k_anchor=5)
 
 predictions = transfer_data(anchors, refdata="celltype",
                             k_weight=50)
@@ -171,10 +172,10 @@ predictions = transfer_data(anchors, refdata="celltype",
 Both calls use Seurat's defaults: no anchor filter (`k.filter = NA`), and
 weights on the query's projection before L2 normalisation. The R side searches
 for neighbours exactly (`nn.method = "rann"`), as truecell does, in place of the
-approximate default (annoy). It also passes the reference PCA it has just
-computed (`reference.reduction = "pca"`), which is the PCA `FindTransferAnchors`
-would compute itself, and the reference's variable features, which are the
-default anyway. Both tools find **2,654** anchors and transfer with high
+approximate default (annoy). Both also pass the reference PCA just computed
+(`reference.reduction = "pca"`, `reference_reduction="pca"`), as `MapQuery`
+needs; it is the PCA `FindTransferAnchors` would compute itself here. They pass
+the reference's variable features too, which are the default anyway. Both tools find **2,654** anchors and transfer with high
 confidence: mean `prediction.score.max` 0.988 (truecell) and 0.989 (Seurat).
 
 ---
@@ -228,7 +229,7 @@ technologies. The corrected projection is stored as `ref.pca`, and the
 reference's UMAP model places it as `ref.umap`, from each cell's nearest
 reference cells in `ref.pca`'s dimensions: by cosine distance, as many as the
 model was trained with (30 here), as Seurat's `MapQuery` searches them. On panc8, with exact neighbours
-on the R side, `ref.pca` matches Seurat 6.0.1's to 7e-8 (values reach 84), the
+on the R side, `ref.pca` matches Seurat 6.0.1's to 1.1e-7 (values reach 84), the
 correction moves single PCA coordinates by up to 23 units, and every query cell is placed
 from the same 30 reference cells as in Seurat 6.0.1. Seurat 5.5.1's own `ref.pca`
 differs from 6.0.1's by 8e-2, so against 5.5.1 the gap is 8e-2 and 2,392 of the

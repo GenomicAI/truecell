@@ -319,10 +319,11 @@ ranks at Spearman 0.9986 rather than 1, which moves 87 of the 3,000 variable
 features (98 of the top 100 still agree); `vst` samples its 2,000 step-1 genes at
 random, so R does not reproduce *itself* across seeds here either. And
 `residual_mean` is the one column that does not track by rank — Spearman 0.71
-against Pearson 0.99. It is also the one column nothing downstream reads: Seurat
-records it but selects features on `residual_variance`. The rank disagreement
-sits entirely in genes whose residual mean is ~1e-3 or smaller, which is
-numerical dust on residuals that range to ±52.
+against Pearson 0.99. The rank disagreement sits entirely in genes whose residual
+mean is ~1e-3 or smaller, which is numerical dust on residuals that range to ±52.
+Features are selected on `residual_variance`. `residual_mean` is read only when
+a query is mapped onto this object
+(`find_transfer_anchors(normalization_method="SCT")`), to centre its residuals.
 
 > **The ±1 cluster gap this section used to describe is closed.** It read "13
 > against R's 12" for a long time, attributed to the RNG and to the different
