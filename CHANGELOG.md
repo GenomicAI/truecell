@@ -201,8 +201,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 392
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 388
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 387
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
