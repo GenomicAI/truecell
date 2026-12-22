@@ -20,6 +20,7 @@ from truecell.anchors import _pair_weight_embedding
 from truecell.spatial.centroids import create_centroids
 from truecell.spatial.fov import FOV
 from truecell.spatial.segmentation import create_segmentation
+from truecell.spatial.visium import VisiumV2
 
 
 def _counts(n_genes, n_cells, seed):
@@ -350,3 +351,34 @@ def test_dense_layers_are_zero_where_an_assay_lacks_a_gene():
         [7.0, 7.0, 0.0, 0.0],
         [7.0, 7.0, 9.0, 9.0],
         [0.0, 0.0, 9.0, 9.0]])
+
+
+def test_renaming_or_subsetting_a_fov_keeps_its_default_boundary():
+    """Seurat's RenameCells, subset and merge leave DefaultBoundary alone (#249).
+
+    SeuratObject 5.4.0 on a FOV of centroids and a segmentation, with
+    ``DefaultBoundary(fov) <- "segmentation"``: ``DefaultBoundary`` of
+    ``RenameCells(fov, ...)``, ``subset(fov, cells = ...)`` and of the image in
+    ``merge(a, b, add.cell.ids = c("x", "y"))`` is "segmentation" each time.
+    """
+    genes = [f"g{i}" for i in range(10)]
+    a, b = _obj(genes, [f"c{i}" for i in range(6)]), _obj(genes, [f"d{i}" for i in range(4)])
+    points = pd.DataFrame({"x": np.arange(6.0), "y": np.arange(6.0), "cell": a.cell_names()})
+    ring = pd.concat([points.assign(x=points.x + dx, y=points.y + dy)
+                      for dx, dy in ((0, 0), (0.4, 0), (0.4, 0.4))], ignore_index=True)
+    fov = FOV(boundaries={"centroids": create_centroids(points),
+                          "segmentation": create_segmentation(ring)})
+    fov.set_default_boundary("segmentation")
+    renamed = fov.rename_cells([f"x_c{i}" for i in range(6)])
+    assert renamed.default_boundary() == "segmentation"
+    assert fov.crop((0.0, 2.0), (0.0, 2.0)).default_boundary() == "segmentation"
+    assert fov.subset(["c0", "c1"]).default_boundary() == "segmentation"
+    a.images["fov"] = fov
+    assert a.merge(b, add_cell_ids=["x", "y"]).images["fov"].default_boundary() == "segmentation"
+    assert a.merge(a).images["fov"].default_boundary() == "segmentation"
+    # A VisiumV2 wraps the FOV it is built from, and has no methods of its own in R.
+    visium = VisiumV2.from_fov(fov)
+    assert visium.default_boundary() == "segmentation"
+    assert visium.rename_cells([f"x_c{i}" for i in range(6)]).default_boundary() == "segmentation"
+    assert visium.subset(["c0", "c1"]).default_boundary() == "segmentation"
+    assert visium.crop((0.0, 2.0), (0.0, 2.0)).default_boundary() == "segmentation"

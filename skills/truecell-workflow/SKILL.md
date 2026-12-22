@@ -146,6 +146,7 @@ truecell.find_markers(merged, "0", "1", assay="SCT")
 ```
 
 It is a no-op on a single-model object, so it is safe to call unconditionally.
+Without it `find_markers` raises, as Seurat's does.
 Bit-exact to Seurat's `PrepSCTFindMarkers`.
 
 For protein (ADT) or hashtag assays use CLR, not LogNormalize — see

@@ -941,7 +941,40 @@ def _set_quantile(cutoff, values: np.ndarray) -> float | None:
         if expressed.size == 0:
             return None
         return float(np.percentile(expressed, int(cutoff[1:])))
-    return float(cutoff)
+    cutoff = float(cutoff)
+    return None if np.isnan(cutoff) else cutoff          # R's NA cutoff clips nothing
+
+
+def _clip_to_cutoffs(values, min_cutoff, max_cutoff) -> np.ndarray:
+    """Values clipped to Seurat's ``min.cutoff`` / ``max.cutoff``, the lower one first.
+
+    Quantiles are taken over ``values``. A value the cutoffs leave infinite
+    becomes NaN, which has no place on the colour scale.
+    """
+    values = np.asarray(values, dtype=float)
+    finite = values[np.isfinite(values)]
+    lo = None if min_cutoff is None else _set_quantile(min_cutoff, finite)
+    hi = None if max_cutoff is None else _set_quantile(max_cutoff, finite)
+    if lo is not None:
+        if hi is None and finite.size:
+            # Seurat then clips to the maximum, so a lower cutoff above every
+            # value leaves the maximum, not the cutoff.
+            lo = min(lo, float(finite.max()))
+        values = np.maximum(values, lo)
+    if hi is not None:
+        values = np.minimum(values, hi)
+    return np.where(np.isfinite(values), values, np.nan)
+
+
+def _colour_limits(lo: float, hi: float) -> tuple[float, float]:
+    """The scale's limits, widened when they are equal so that the value is drawn in
+    the middle colour, where ggplot draws a value on a scale with no range."""
+    return (lo, hi) if hi > lo else (lo - 1.0, lo + 1.0)
+
+
+def _cmap_with_na(cmap):
+    """The colormap, with ggplot's ``na.value`` (grey50) for a NaN."""
+    return _mpl().get_cmap(cmap).with_extremes(bad="#7F7F7F")
 
 
 def feature_plot(
@@ -1373,7 +1406,7 @@ def feature_scatter(
 def variable_feature_plot(
     obj,
     assay: Optional[str] = None,
-    log: bool = True,
+    log: bool | None = None,
     label: bool = True,
     n_label: int = 10,
     figsize: tuple = (9, 5),
@@ -1386,7 +1419,9 @@ def variable_feature_plot(
 
     Parameters
     ----------
-    log     : use log10 axes
+    log     : draw the x axis (the average expression) on a log10 scale; the y
+              axis stays linear, as in Seurat. ``None`` (default) takes Seurat's
+              choice: log for vst and SCT statistics, linear for mvp and disp.
     label   : annotate the top *n_label* HVGs by name
     n_label : number of top HVGs to label
     raster  : draw the points as a raster layer instead of vector paths.
@@ -1406,32 +1441,38 @@ def variable_feature_plot(
     top_labeled = assay_obj.variable_features[:n_label]
     is_hvg = np.array([f in hvg_set for f in feat_names])
 
-    # Prefer the statistics find_variable_features stored, whichever method
-    # ran. `VariableFeaturePlot` picks its y axis off the column names the same
-    # way: `variance.standardized` for vst, `mvp.dispersion` for the dispersion
-    # methods -- and the axis label is the only thing on the figure that says
-    # which one you are looking at.
+    # Prefer the statistics find_variable_features (or sctransform) stored,
+    # whichever method ran. `VariableFeaturePlot` picks its axes off the HVFInfo
+    # columns the same way: `variance.standardized` for vst, the raw
+    # `mvp.dispersion` (not the scaled one the cutoff tests) for mvp and disp,
+    # `residual_variance` against `gmean` for SCT -- and the axis label is the
+    # only thing on the figure that says which one you are looking at. Seurat
+    # draws every value as it is, the most variable genes included (#211).
     md = getattr(assay_obj, "meta_data", None)
     stored = set(md.columns) if md is not None else set()
-    use_std_var = {"mean", "variance.standardized"} <= stored
-    use_mvp = not use_std_var and {"mvp.mean", "mvp.dispersion"} <= stored
+    use_sct = {"gmean", "residual_variance"} <= stored
+    use_std_var = not use_sct and {"mean", "variance.standardized"} <= stored
+    use_mvp = not (use_sct or use_std_var) and {"mvp.mean", "mvp.dispersion"} <= stored
 
-    if md is not None and use_std_var:
+    x_label = "Average Expression"
+    if md is not None and use_sct:
+        means = md["gmean"].values
+        y_vals = md["residual_variance"].values
+        x_label = "Geometric Mean of Expression"
+        y_label = "Residual Variance"
+    elif md is not None and use_std_var:
         means = md["mean"].values
         y_vals = md["variance.standardized"].values
         y_label = "Standardized Variance"
-        # clip extreme standardized values for readability
-        y_vals = np.clip(y_vals, 0, np.percentile(y_vals[y_vals > 0], 99.5))
-        log = False  # standardized variance on linear scale matches R
     elif md is not None and use_mvp:
-        # Seurat plots columns 1 and 2 of the mvp HVFInfo -- the mean and the
-        # *raw* dispersion, not the scaled one that the cutoff tests -- and
-        # leaves `log` off, both axes already being logarithms.
+        # Both columns are already logarithms (Seurat's ExpMean and
+        # LogVMR), so Seurat's NULL leaves the axis linear.
         means = md["mvp.mean"].values
         y_vals = md["mvp.dispersion"].values
         y_label = "Dispersion"
-        log = False
     else:
+        # Nothing stored: Seurat stops here. truecell draws the variance of the
+        # data layer instead, with the log x axis it has always had by default.
         mat = _get_data_matrix(assay_obj)
         if sp.issparse(mat):
             means = np.array(mat.mean(axis=1)).flatten()
@@ -1441,7 +1482,11 @@ def variable_feature_plot(
             means = d.mean(axis=1)
             sq_means = (d ** 2).mean(axis=1)
         y_vals = sq_means - means ** 2
-        y_label = "Dispersion (log)" if log else "Dispersion"
+        y_label = "Dispersion"
+    if log is None:
+        # Seurat: `log %||% any(c("variance.standardized", "residual_variance")
+        # %in% colnames(hvf.info))`.
+        log = not use_mvp
 
     rast = _should_raster(raster, len(feat_names))
     fig, ax = plt.subplots(figsize=figsize)
@@ -1471,12 +1516,10 @@ def variable_feature_plot(
                 ax.annotate(gene, xy, fontsize=_fs("tiny"), xytext=(3, 3),
                             textcoords="offset points", color="#333333")
 
-    if log and not use_std_var:
+    if log:
+        # `scale_x_log10()`: the x axis only.
         ax.set_xscale("log")
-        ax.set_yscale("log")
-        ax.set_xlabel("Average Expression (log)")
-    else:
-        ax.set_xlabel("Average Expression")
+    ax.set_xlabel(x_label)
 
     ax.set_ylabel(y_label)
     ax.set_title(f"Highly Variable Features  ({len(hvg_set):,} selected)",
@@ -1696,7 +1739,7 @@ def dim_heatmap(
     column_of = {c: i for i, c in enumerate(_layer_cell_names(assay_obj, mat))}
     row_cells = dr.cells()
     by_number = False
-    if cells is None or isinstance(cells, (int, np.integer)):
+    if cells is None or isinstance(cells, (int, float, np.integer, np.floating)):
         by_number = True
         n_cells = emb.shape[0] if cells is None else int(cells)
         named = [[row_cells[i] for i in _dim_heatmap_cells(emb[:, d0], n_cells, balanced)]
@@ -2402,12 +2445,32 @@ def image_feature_plot(
     flip_y: bool = True,
     figsize: Optional[tuple] = None,
     raster: Optional[bool] = None,
+    min_cutoff: float | str | None = None,
+    max_cutoff: float | str | None = None,
 ) -> "Figure":
     """Plot cell centroids in physical space, coloured by a feature's expression.
 
-    Matplotlib equivalent of Seurat's ``ImageFeaturePlot``. One panel per image.
-    raster   : draw the points as a raster layer instead of vector paths.
-               ``None`` (default) rasterises above 100,000 points.
+    Matplotlib equivalent of Seurat's ``ImageFeaturePlot``. One panel per image,
+    each with its own colour scale, as in Seurat (``scale = "feature"``): it spans
+    the values of that image's cells once clipped to the cutoffs, so the same
+    colour can mean different values in two panels.
+
+    A cell whose value is NaN is left out, with Seurat's warning. An image whose
+    cells all have one value, once clipped, gets Seurat's "All cells have the same
+    value" warning; as in Seurat it is drawn in the bottom colour when that value
+    is 0 and in the middle one otherwise. An infinite value no cutoff clips is
+    drawn dark grey and left out of the scale.
+
+    Parameters
+    ----------
+    raster     : draw the points as a raster layer instead of vector paths.
+                 ``None`` (default) rasterises above 100,000 points.
+    min_cutoff : values below this are drawn in the bottom colour. A number, or a
+                 quantile such as ``"q05"``, taken over every cell of the object
+                 that expresses the feature (values above zero). Default: the
+                 feature's minimum, not 0.
+    max_cutoff : values above this are drawn in the top colour; a number or a
+                 quantile. Default: the feature's maximum.
     """
     plt = _mpl()
     coords = obj.get_tissue_coordinates(image)
@@ -2415,32 +2478,55 @@ def image_feature_plot(
         raise ValueError("Object has no spatial coordinates to plot.")
 
     expr = _get_expression(obj, feature, assay, layer)
-    expr_by_cell = dict(zip(obj.cell_names(), expr))
-    coords = coords.assign(val=coords["cell"].map(expr_by_cell).astype(float))
+    # Seurat's ImageFeaturePlot (#278): the cutoffs come from every cell of the
+    # object, the limits of the scale from the clipped values of each image.
+    expr = np.asarray(expr, dtype=float)
+    missing = np.isnan(expr)
+    if missing.all():
+        raise ValueError(f"No cells left to plot: {feature!r} is missing in every cell.")
+    if missing.any():
+        warnings.warn(f"Removing {int(missing.sum())} cells missing data for vars requested",
+                      UserWarning, stacklevel=2)
+    clipped = _clip_to_cutoffs(expr, min_cutoff, max_cutoff)
+    drawn = {c: v for c, v, m in zip(obj.cell_names(), clipped, missing) if not m}
 
     images = list(dict.fromkeys(coords["image"]))
+    coords = coords[coords["cell"].isin(drawn)]
+    coords = coords.assign(val=coords["cell"].map(drawn).astype(float))
     nrow, ncol = _subplot_grid(len(images), ncol)
     if figsize is None:
         figsize = (5 * ncol, 4.5 * nrow)
     fig, axes = plt.subplots(nrow, ncol, figsize=figsize, squeeze=False)
     axes_flat = axes.ravel()
-    vmax = float(np.nanmax(coords["val"])) if len(coords) else 1.0
+    colours = _cmap_with_na(cmap)
 
-    sc = None
     for ax, img in zip(axes_flat, images):
         d = coords[coords["image"] == img]
-        sc = ax.scatter(d["x"], d["y"], s=size, c=d["val"], cmap=cmap,
-                        vmin=0, vmax=vmax, linewidths=0,
+        values = d["val"].to_numpy(dtype=float)
+        finite = values[np.isfinite(values)]
+        lo, hi = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 0.0)
+        vmin, vmax = _colour_limits(lo, hi)
+        if finite.size and lo == hi:
+            warnings.warn(f"All cells have the same value ({lo:.15g}) of \u201c{feature}\u201d",
+                          UserWarning, stacklevel=2)
+            if lo == 0:
+                # Seurat gives a constant 0 a scale of its first colour alone, and
+                # here, unlike in FeaturePlot, nothing replaces it. (Where another
+                # cell of the image is missing, Seurat counts the NA as a second
+                # value: no warning, and the middle colour. That is not copied.)
+                vmin, vmax = 0.0, 1.0
+        sc = ax.scatter(d["x"], d["y"], s=size, c=values, cmap=colours,
+                        vmin=vmin, vmax=vmax, linewidths=0, plotnonfinite=True,
                         rasterized=_should_raster(raster, len(coords)))
         ax.set_title(str(img), fontsize=_fs("label"), fontweight="bold")
         ax.set_aspect("equal")
         ax.axis("off")
         if flip_y:
             ax.invert_yaxis()
+        if finite.size:
+            fig.colorbar(sc, ax=[ax], shrink=0.5, label=feature)
     for ax in axes_flat[len(images):]:
         ax.axis("off")
-    if sc is not None:
-        fig.colorbar(sc, ax=axes_flat.tolist(), shrink=0.5, label=feature)
     return fig
 
 
@@ -2642,36 +2728,69 @@ def spatial_feature_plot(
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
     raster: Optional[bool] = None,
+    min_cutoff: float | str | None = None,
+    max_cutoff: float | str | None = None,
 ) -> "Figure":
     """Plot spots on the tissue image, coloured by a feature's expression.
 
     Matplotlib equivalent of Seurat's ``SpatialFeaturePlot``. Behaves exactly
     like :func:`spatial_dim_plot` — same tissue background, same true-to-scale
     spots, same fallback when no image is stored — but colours the spots by a
-    continuous value on a shared scale across panels.
-    raster   : draw the points as a raster layer instead of vector paths.
-               ``None`` (default) rasterises above 100,000 points.
+    continuous value.
+
+    As in Seurat (``keep.scale = "feature"``), the values are clipped to the
+    cutoffs, and each panel's colour scale runs from the lowest value of its own
+    spots to the highest value of all the spots drawn.
+
+    A panel whose spots all have the highest value, such as one of a feature with a
+    single value, 0 included, is drawn in the middle colour, as in Seurat. A spot
+    whose value is NaN, or infinite with no cutoff to clip it, is drawn dark grey
+    and left out of the scale.
+
+    Parameters
+    ----------
+    raster     : draw the points as a raster layer instead of vector paths.
+                 ``None`` (default) rasterises above 100,000 points.
+    min_cutoff : values below this are drawn in the bottom colour. A number, or a
+                 quantile such as ``"q05"``, taken over the spots drawn that express
+                 the feature (values above zero). Default: the feature's minimum,
+                 not 0.
+    max_cutoff : values above this are drawn in the top colour; a number or a
+                 quantile. Default: the feature's maximum.
     """
     plt = _mpl()
     fovs = _resolve_fovs(obj, image)
 
     expr = _get_expression(obj, feature, assay, layer)
-    expr_by_cell = dict(zip(obj.cell_names(), expr))
+    expr_by_cell = dict(zip(obj.cell_names(), np.asarray(expr, dtype=float)))
 
     panels = {}
     for name, fov in fovs.items():
         coords, radius, img = _spatial_panel(fov, resolution)
-        coords = coords.assign(val=[expr_by_cell.get(c, np.nan) for c in coords.index])
-        coords = coords[coords["val"].notna()]
+        coords = coords[coords.index.isin(expr_by_cell)]
         if not coords.empty:
             panels[name] = (coords, radius, img)
     if not panels:
         raise ValueError("No spots left to plot: the images share no cells with the object.")
 
-    vals = np.concatenate([c["val"].to_numpy(dtype=float) for c, _, _ in panels.values()])
-    vmax = float(np.nanmax(vals)) if vals.size else 1.0
-    if not np.isfinite(vmax) or vmax <= 0:
-        vmax = 1.0
+    # Seurat's SpatialPlot (#278): cutoffs, and the top of the scale, from every spot
+    # drawn; the bottom of the scale from each panel.
+    spots = list(dict.fromkeys(c for coords, _, _ in panels.values() for c in coords.index))
+    values = np.array([expr_by_cell[c] for c in spots])
+    clipped = _clip_to_cutoffs(values, min_cutoff, max_cutoff)
+    clipped_by_cell = dict(zip(spots, clipped))
+    finite = clipped[np.isfinite(clipped)]
+    top = float(finite.max()) if finite.size else 0.0
+    before = values[np.isfinite(values)]
+    if finite.size and finite.min() == top and before.size and before.min() < before.max():
+        # Seurat says nothing here, but one colour for a feature that varies should
+        # not go unexplained.
+        warnings.warn(
+            f"spatial_feature_plot: min_cutoff={min_cutoff!r} and max_cutoff={max_cutoff!r} "
+            f"clip every value of {feature!r} to {top:.3g}, so all spots have one colour.",
+            UserWarning, stacklevel=2,
+        )
+    colours = _cmap_with_na(cmap)
 
     nrow, ncol = _subplot_grid(len(panels), ncol)
     if figsize is None:
@@ -2679,20 +2798,22 @@ def spatial_feature_plot(
     fig, axes = plt.subplots(nrow, ncol, figsize=figsize, squeeze=False)
     axes_flat = axes.ravel()
 
-    mappable = None
     for ax, (name, (coords, radius, img)) in zip(axes_flat, panels.items()):
         if img is not None:
             ax.imshow(img, alpha=image_alpha)
-        v = coords["val"].to_numpy(dtype=float)
+        v = np.array([clipped_by_cell[c] for c in coords.index])
+        in_scale = v[np.isfinite(v)]
+        vmin, vmax = _colour_limits(float(in_scale.min()) if in_scale.size else top, top)
         coll = _spot_collection(ax, coords, radius, pt_size_factor)
         if coll is None:
-            mappable = ax.scatter(coords["x"], coords["y"], s=size, c=v, cmap=cmap,
+            mappable = ax.scatter(coords["x"], coords["y"], s=size, c=v, cmap=colours,
                                   rasterized=_should_raster(raster, len(coords)),
-                                  vmin=0, vmax=vmax, alpha=alpha, linewidths=0)
+                                  vmin=vmin, vmax=vmax, alpha=alpha, linewidths=0,
+                                  plotnonfinite=True)
         else:
             coll.set_array(v)
-            coll.set_cmap(cmap)
-            coll.set_clim(0, vmax)
+            coll.set_cmap(colours)
+            coll.set_clim(vmin, vmax)
             coll.set_alpha(alpha)
             ax.add_collection(coll)
             mappable = coll
@@ -2700,11 +2821,11 @@ def spatial_feature_plot(
         ax.set_title(str(name), fontsize=_fs("label"), fontweight="bold")
         ax.set_aspect("equal")
         ax.axis("off")
+        if in_scale.size:
+            fig.colorbar(mappable, ax=[ax], shrink=0.5, label=feature)
     for ax in axes_flat[len(panels):]:
         ax.axis("off")
 
-    if mappable is not None:
-        fig.colorbar(mappable, ax=axes_flat.tolist(), shrink=0.5, label=feature)
     return fig
 
 

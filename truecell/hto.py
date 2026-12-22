@@ -96,7 +96,9 @@ def hto_demux(
     assay             : the hashtag assay to demultiplex (default ``"HTO"``).
     positive_quantile : quantile of each tag's fitted background at which the
                         positive cutoff is set (Seurat default 0.99).
-    init              : number of clusters; default ``n_hashtags + 1``.
+    init              : number of clusters; default ``n_hashtags + 1``. Used
+                        as given, as in Seurat: it must fit the cells (see
+                        Raises).
     nstarts           : ``kmeans`` only — restarts (``n_init``). Seurat uses 100;
                         10 is a faster, usually-equivalent default. Ignored by
                         ``clara``.
@@ -140,6 +142,12 @@ def hto_demux(
         binomial can be fitted to it. Seurat stops there too, in fitdistrplus.
         It can happen with ``normalize=False`` when the ``data`` layer is not 0
         where the counts are.
+    ValueError
+        When ``init`` asks for more clusters than the cells allow, as Seurat
+        stops: ``clara`` needs at least ``init + 1`` cells; ``kmeans`` needs at
+        least ``init`` distinct cells and, for ``init > 1``, more than ``init``
+        cells. Also when a hashtag's background cluster holds a single cell,
+        too few to fit (Seurat stops in fitdistrplus); a smaller ``init`` avoids it.
     """
     if kfunc not in ("kmeans", "clara"):
         raise NotImplementedError(
@@ -260,23 +268,42 @@ def _cluster_cells(
     where they draw slightly different boundaries.
     """
     n_htos, n_cells = data.shape
-    ncenters = init if init is not None else n_htos + 1
-    ncenters = int(min(ncenters, n_cells))
-    if ncenters < 2:
-        raise ValueError("Too few cells to cluster for HTODemux.")
+    # No silent cap at the number of cells: R clusters with exactly ``init``
+    # centres and stops when the cells cannot supply them (#247).
+    ncenters = int(init) if init is not None else n_htos + 1
+    if ncenters < 1:
+        raise ValueError(f"init must be at least 1; got {init}.")
 
     if kfunc == "clara":
         from ._clara import clara
 
         # R: clara(x = t(GetAssayData(object, assay)), k = ncenters,
         #          samples = nsamples), leaving sampsize at its default.
-        # clara needs k <= n - 1, which is tighter than k <= n above.
+        # cluster::clara stops unless 1 <= k <= n - 1.
         if ncenters > n_cells - 1:
             raise ValueError(
+                f"The number of cluster should be at least 1 and at most n-1: "
                 f"clara needs at least {ncenters + 1} cells to find {ncenters} "
                 f"clusters; got {n_cells}."
             )
         return clara(data.T, k=ncenters, samples=nsamples), ncenters
+
+    # R: kmeans(x = t(data), centers = ncenters, nstart = nstarts). With
+    # nstart >= 2 (Seurat passes 100) it draws the starting centres from the
+    # distinct cells and stops when there are too few; Hartigan-Wong then
+    # stops unless k < n (k = 1 runs, through MacQueen).
+    n_distinct = int(np.unique(data.T, axis=0).shape[0])
+    if ncenters > n_distinct:
+        raise ValueError(
+            f"more cluster centers than distinct data points: init={ncenters} "
+            f"but the hashtag data have {n_distinct} distinct cells."
+        )
+    if ncenters > 1 and ncenters >= n_cells:
+        raise ValueError(
+            f"number of cluster centres must lie between 1 and nrow(x): kmeans "
+            f"needs more than {ncenters} cells to find {ncenters} clusters; "
+            f"got {n_cells}."
+        )
 
     from sklearn.cluster import KMeans
 
@@ -328,6 +355,16 @@ def _positive_cutoff(values_use: np.ndarray, positive_quantile: float,
     """
     from scipy.stats import nbinom
 
+    if values_use.size < 2:
+        # fitdistrplus::fitdist stops on fewer than 2 values, and so does
+        # Seurat's HTODemux; one cell is no background to fit (#247).
+        raise ValueError(
+            f"data must be a numeric vector of length greater than 1: the "
+            f"background cluster for hashtag {hashtag!r} has "
+            f"{values_use.size} cell(s), too few to fit a negative binomial "
+            f"(Seurat's HTODemux stops there too, in fitdistrplus). Use a "
+            f"smaller init."
+        )
     fit = _fit_nbinom(values_use)
     if fit is None:
         raise ValueError(

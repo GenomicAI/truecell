@@ -8,7 +8,11 @@ is built and ``multiseq_demux`` is asked to recover it. The Seurat metadata
 columns (``MULTI_ID`` / ``MULTI_classification``), the identity, and the
 singlet / doublet / negative accuracy are checked against ground truth, for both
 the single-pass and ``autothresh`` paths. Network-free and deterministic.
+
+Two more panels carry the calls Seurat 6.0.1's ``MULTIseqDemux`` makes on them,
+which ``multiseq_demux`` has to repeat cell for cell.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -19,7 +23,12 @@ import scipy.sparse as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from truecell.multiseq import multiseq_demux  # noqa: E402
+from truecell.multiseq import (  # noqa: E402
+    _bkde,
+    _classify_cells,
+    _local_maxima,
+    multiseq_demux,
+)
 from truecell.preprocessing import normalize_data  # noqa: E402
 from truecell.truecell import create_truecell_object  # noqa: E402
 
@@ -78,7 +87,11 @@ def test_writes_multi_metadata_columns():
     multiseq_demux(obj)
     for col in ("MULTI_ID", "MULTI_classification"):
         assert col in obj.meta_data.columns
-    assert list(obj.meta_data["MULTI_ID"]) == list(obj.meta_data["MULTI_classification"])
+    # the two differ on doublets only, where the classification names the barcodes
+    ids = obj.meta_data["MULTI_ID"].to_numpy()
+    named = obj.meta_data["MULTI_classification"].to_numpy()
+    assert set(ids[ids != named]) == {"Doublet"}
+    assert "Doublet" not in named
 
 
 def test_multi_id_domain():
@@ -204,3 +217,105 @@ def test_requires_two_barcodes():
     )
     with pytest.raises(ValueError):
         multiseq_demux(obj)
+
+
+# ----------------------------------------------------------------------
+# the same calls as Seurat (#204)
+# ----------------------------------------------------------------------
+
+# Seurat 6.0.1, written by tests/data/make_multiseq_r_reference.R.
+_REF = json.loads(
+    (Path(__file__).parent / "data" / "multiseq_r_reference.json").read_text()
+)["panels"]
+
+
+def _panel_object(name):
+    ref = _REF[name]
+    counts = np.asarray(ref["counts"], dtype=float)
+    cells = [f"c{i}" for i in range(counts.shape[1])]
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(counts), assay="HTO",
+        feature_names=ref["tags"], cell_names=cells,
+        meta_data=pd.DataFrame(index=cells),
+    )
+    return obj, ref
+
+
+@pytest.mark.parametrize("name", ["distinct", "ties"])
+def test_every_call_is_seurats(name):
+    obj, ref = _panel_object(name)
+    multiseq_demux(obj)
+    assert list(obj.meta_data["MULTI_ID"]) == ref["multi_id"]
+
+
+@pytest.mark.parametrize("name", ["distinct", "ties"])
+def test_every_autothresh_call_is_seurats(name):
+    obj, ref = _panel_object(name)
+    multiseq_demux(obj, autothresh=True)
+    assert list(obj.meta_data["MULTI_ID"]) == ref["auto_multi_id"]
+
+
+def test_doublets_are_named_as_seurat_names_them():
+    obj, ref = _panel_object("distinct")
+    multiseq_demux(obj)
+    assert list(obj.meta_data["MULTI_classification"]) == ref["multi_classification"]
+    assert sum("_" in c for c in ref["multi_classification"]) == 7
+
+
+@pytest.mark.parametrize("autothresh", [False, True])
+def test_a_doublet_is_named_by_its_own_two_highest_barcodes(autothresh):
+    # Seurat reads these names by position, which slips after a cell whose
+    # second-highest value is shared, and after autoThresh has dropped negatives.
+    obj, ref = _panel_object("ties")
+    multiseq_demux(obj, autothresh=autothresh)
+    data = obj.assays["HTO"].layers["counts"].toarray()
+    clr = np.log1p(data / np.exp(np.log1p(data).mean(axis=1, keepdims=True)))
+    ids = obj.meta_data["MULTI_ID"].to_numpy()
+    named = obj.meta_data["MULTI_classification"].to_numpy()
+    assert (ids == "Doublet").any()
+    for j in np.flatnonzero(ids == "Doublet"):
+        first, second = np.argsort(-clr[:, j], kind="stable")[:2]
+        assert named[j] == "_".join(sorted([ref["tags"][first], ref["tags"][second]]))
+    if not autothresh:
+        assert list(named) != ref["multi_classification"]
+
+
+def test_bkde_is_kernsmooths():
+    # KernSmooth::bkde(x, kernel = "normal") at points 1, 60, 100, 201, 300 and 401.
+    x = np.array([0.1, 0.3, 0.35, 0.6, 1.2, 4, 4.1, 5.5])
+    grid, dens = _bkde(x)
+    at = [0, 59, 99, 200, 299, 400]
+    np.testing.assert_allclose(grid[at], [
+        -6.402577760999935, -3.6878173215049541, -1.8473017693049671,
+        2.7999999999999998, 7.3552759916949677, 12.002577760999934], rtol=1e-12)
+    np.testing.assert_allclose(dens[at], [
+        7.2481198217805992e-06, 0.0062323227376487808, 0.055360532502645027,
+        0.11153016281089292, 0.023797934258018391, 7.2481198218354836e-06], rtol=1e-9)
+
+
+@pytest.mark.parametrize("y, peaks", [
+    ([1, 1, 2, 1], [2]), ([1, 1, 0, 2], [3]), ([3, 1, 2, 2, 1, 5], [0, 2, 5]),
+    ([0, 1, 0], [1]), ([2, 2, 2], []),
+])
+def test_local_maxima_are_seurats(y, peaks):
+    # Seurat:::LocalMaxima, less one for zero-based indices.
+    assert _local_maxima(np.array(y, dtype=float)).tolist() == peaks
+
+
+def test_the_background_is_the_tallest_low_peak_not_the_leftmost():
+    # Peaks at 0, 10 and 25, the one at 10 the tallest: at q = 0.5 the cutoff is
+    # 17.5, not 12.5. Seurat:::ClassifyCells(d, 0.5) calls the 300 cells at 25 A
+    # and leaves the 10 at 15 Negative.
+    data = np.vstack([np.repeat([0.0, 10, 15, 25], [100, 590, 10, 300]), np.ones(1000)])
+    calls, _ = _classify_cells(data, ["A", "B"], 0.5)
+    assert list(calls) == ["Negative"] * 700 + ["A"] * 300
+
+
+def test_a_cell_on_the_threshold_is_positive():
+    # At q = 1 the cutoff is the positive mode itself, where 10 and 20 cells sit.
+    # Seurat:::ClassifyCells(d, 1) calls 10 B, 10 Doublet and 30 Negative.
+    data = np.zeros((2, 50))
+    data[0, 40:] = 5
+    data[1, 30:] = 5
+    calls, _ = _classify_cells(data, ["A", "B"], 1.0)
+    assert list(calls) == ["Negative"] * 30 + ["B"] * 10 + ["Doublet"] * 10
