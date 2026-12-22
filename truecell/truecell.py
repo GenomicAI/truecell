@@ -10,9 +10,9 @@ import pandas as pd
 import scipy.sparse as sp
 from packaging.version import Version
 
-from ._utils import detached, names_from_mapping
+from ._utils import detached, frame_names, names_from_mapping
 from .assay import Assay, create_assay_object
-from .assay5 import Assay5, create_assay5_object
+from .assay5 import Assay5, _is_sct_assay, create_assay5_object, stop_if_empty
 from .command import TruecellCommand
 from .dimreduc import DimReduc
 from .graph import Graph
@@ -265,8 +265,10 @@ class Truecell:
     ) -> "Truecell":
         """Add per-cell metadata, as Seurat's ``AddMetaData``.
 
-        A Series, dict or DataFrame is matched to the cells by name; a cell it
-        does not name gets a missing value, as in Seurat. One that names no
+        A Series, dict or DataFrame is matched to the cells by name. A cell it
+        does not name keeps its value in a column the object already has, and gets
+        a missing value in a new one, as in Seurat. (Seurat blanks those cells when
+        the new values are a factor; here they are kept too.) One that names no
         cell at all raises, as Seurat stops ("No cell overlap between new meta
         data and Seurat object"): it added a column of missing values. A list
         or array is added by position, one entry per cell.
@@ -283,14 +285,14 @@ class Truecell:
         if isinstance(metadata, pd.Series):
             if col_name is None:
                 col_name = metadata.name or "metadata"
-            self.meta_data[col_name] = metadata.reindex(self.meta_data.index)
+            _set_named_cells(self.meta_data, col_name, metadata)
         elif isinstance(metadata, dict):
             if col_name is None:
                 col_name = "metadata"
-            self.meta_data[col_name] = pd.Series(metadata).reindex(self.meta_data.index)
+            _set_named_cells(self.meta_data, col_name, pd.Series(metadata))
         elif isinstance(metadata, pd.DataFrame):
             for col in metadata.columns:
-                self.meta_data[col] = metadata[col].reindex(self.meta_data.index)
+                _set_named_cells(self.meta_data, col, metadata[col])
         elif isinstance(metadata, (np.ndarray, list, tuple, pd.Index)):
             # R's `AddMetaData` documents "a vector, list, or data.frame", and a
             # bare vector with `col.name` is how the vignettes use it. Positional
@@ -365,10 +367,16 @@ class Truecell:
         v5 layer may hold its own (#304). A cell the layer lacks gets NaN, as
         Seurat's ``FetchData`` gives it ``NA``.
         """
-        from .assay5 import Assay5
+        from .assay5 import Assay5, read_joined, split_parts
 
         layer = layer or self._fetch_layer(assay)
-        own = (assay.cells(layer) if isinstance(assay, Assay5) else assay.cells())
+        joined = None
+        if split_parts(assay, layer):
+            joined, held_features, own = read_joined(assay, layer, "fetch_data", features=[feature])
+            if not held_features:
+                raise KeyError(f"Feature {feature!r} is not in layer {layer!r}.")
+        else:
+            own = assay.cells(layer) if isinstance(assay, Assay5) else assay.cells()
         held = set(own)
         have = [c for c in cells if c in held]
         if not have:
@@ -382,7 +390,11 @@ class Truecell:
                 f"{self.active_assay!r} holds {len(own)} of the object's "
                 f"{len(self.meta_data)} cells, none of the {len(cells)} asked for."
             )
-        mat = assay.layer_data(layer=layer, features=[feature], cells=have)
+        if joined is not None:
+            column = {c: i for i, c in enumerate(own)}
+            mat = joined[:, [column[c] for c in have]]
+        else:
+            mat = assay.layer_data(layer=layer, features=[feature], cells=have)
         # `np.asarray` on a sparse matrix yields a 0-d *object* array
         # wrapping it rather than its contents, so the values have to be
         # taken out explicitly. Getting this wrong is silent: the frame
@@ -410,13 +422,15 @@ class Truecell:
         be first, i.e. ``counts``, so a fetched gene came back as raw integers
         and nothing said so.
 
-        When there is no ``data`` layer, R falls back to ``counts`` and warns.
+        When there is no ``data`` layer, whole or split, R falls back to ``counts`` and warns.
         The warning is the point: the fallback is easy to miss otherwise.
         """
+        from .assay5 import split_parts
+
         available = assay.layers_list() if hasattr(assay, "layers_list") else ["data"]
-        if "data" in available:
+        if "data" in available or split_parts(assay, "data"):
             return "data"
-        if "counts" in available:
+        if "counts" in available or split_parts(assay, "counts"):
             warnings.warn(
                 "data layer is not found and counts layer is used",
                 UserWarning, stacklevel=3,
@@ -648,6 +662,8 @@ class Truecell:
         ``nCount`` with another cell's counts and Moran's I with another cell's
         coordinates.
 
+        An image that none of the kept cells is on is dropped, as in Seurat.
+
         Identities are carried by cell name, keep their level order, and drop the
         levels no retained cell carries (``Idents(x, drop = TRUE)``).
 
@@ -711,7 +727,9 @@ class Truecell:
             kept = [c for c in cells if c in own]
             if kept:
                 new_reductions[name] = r.subset(cells=kept)
+        # An image none of the kept cells is on goes, as in R's subset.
         new_images = {name: img.subset(cells) for name, img in self.images.items()}
+        new_images = {name: img for name, img in new_images.items() if len(img.cells())}
 
         # Subset each cell×cell graph to the retained cells. Mirrors Seurat,
         # which subsets graphs rather than carrying the full-size matrix.
@@ -752,7 +770,12 @@ class Truecell:
         Every assay any object has is kept, over the cells of the objects that
         have it, and each assay keeps the union of its features (0 where an
         object lacks one); see :meth:`Assay5.merge`, which also says which
-        layers, variable features and feature metadata are kept. Images are
+        layers, variable features and feature metadata are kept. An SCTransform
+        assay's ``scale.data`` keeps the genes any object scaled, if every object's
+        model fitted them; an object that did not scale one gets its residuals
+        from its model and raw counts, as in Seurat. Those are not regressed on
+        ``vars_to_regress``, while the ones ``sctransform`` stored are; run
+        ``sctransform`` on the merged object if that matters. Images are
         kept; one whose name is taken gets the object's project name added
         (``"fov.B"``), as Seurat names it. Reductions and graphs are dropped,
         as Seurat's ``merge.dr = FALSE`` default drops them. The identities
@@ -811,6 +834,11 @@ class Truecell:
                     f"Rebuild one side so both match — the `use_v5=` argument "
                     f"to `create_truecell_object` chooses the class."
                 )
+            if rest and all(_is_sct_assay(a) for a in [base, *rest]):
+                from .sctransform import _sct_assays_to_merge
+
+                base, *rest = _sct_assays_to_merge([all_objects[i] for i in holders], aname)
+
             # `rest` is now all `type(base)`, which only the check above makes
             # true. mypy cannot carry that fact through a list, and filtering
             # the list to prove it would read as a silent drop.
@@ -955,7 +983,8 @@ def create_truecell_object(
 
     Parameters
     ----------
-    counts       : sparse or dense matrix (features × cells)
+    counts       : sparse or dense matrix (features × cells), or a pandas
+                   DataFrame with genes as rows
     assay        : assay name (default "RNA")
     min_cells    : min cells a feature must be detected in to be kept, counted
                    over the cells ``min_features`` keeps: cells are filtered
@@ -966,11 +995,24 @@ def create_truecell_object(
                    greater than zero, so a zero stored in a sparse matrix or
                    a negative entry is not detected; for counts on disk (a
                    ``LazyMatrix``, a BPCells matrix in R), stored entries, as
-                   BPCells counts them
+                   BPCells counts them. Thresholds that leave no gene or no
+                   cell raise a ``ValueError``, as Seurat stops. One gene or
+                   one cell left is kept, where Seurat 6.0.1 fails
     project      : project name
-    feature_names: optional list of feature (gene) names
-    cell_names   : optional list of cell barcodes
-    meta_data    : optional per-cell metadata DataFrame
+    feature_names: optional list of feature (gene) names; a DataFrame's index
+                   when not given
+    cell_names   : optional list of cell barcodes; a DataFrame's columns when
+                   not given. An index or columns that pandas numbered itself
+                   are not names
+    meta_data    : optional per-cell metadata DataFrame, matched to the cells by
+                   its index. A cell it does not name gets a missing value in a
+                   new column and keeps its value in one the object already has
+                   (``orig.ident``, ``nCount_RNA``), as in Seurat. One that
+                   names no cell is left out with a warning. Seurat does that
+                   too, except that a data frame of two or more columns and as
+                   many rows as cells is added by position without a word;
+                   truecell never matches by position here, as the values could
+                   go to the wrong cells
     use_v5       : if True, create Assay5 (v5); else Assay (v3). Counts on
                    disk (a ``LazyMatrix``) always give an Assay5, with a
                    ``UserWarning`` when ``use_v5=False``, as Seurat builds a
@@ -1003,6 +1045,7 @@ def create_truecell_object(
     # both reads are valid.
     assay_obj: AnyAssay
     from .lazy import is_lazy
+    feature_names, cell_names = frame_names(counts, feature_names, cell_names)
     on_disk = is_lazy(counts)
     if on_disk and not use_v5:
         # `CreateSeuratObject.default` builds a v5 assay for any counts that
@@ -1041,6 +1084,10 @@ def create_truecell_object(
         )
         cells = v3._cell_names
         assay_obj = v3
+        # CreateAssayObject returns an empty v3 assay, and CreateSeuratObject
+        # then stops on it.
+        stop_if_empty((len(v3.features()), len(cells)), np.shape(counts),
+                      min_cells, min_features)
 
     # Build metadata. Both assay classes define `calc_n`, so the
     # `hasattr(assay_obj, "calc_n")` fallback that used to stand here was
@@ -1062,10 +1109,7 @@ def create_truecell_object(
     base_meta.insert(0, "orig.ident", idents.copy())
 
     if meta_data is not None:
-        # Align user-supplied metadata to filtered cells
-        supplied = meta_data.reindex(cells)
-        for col in supplied.columns:
-            base_meta[col] = supplied[col].values
+        _add_supplied_meta(base_meta, meta_data)
 
     # The identities stay those from the names even when meta_data brings its
     # own orig.ident column, as in Seurat (AddMetaData runs after Idents<-).
@@ -1079,6 +1123,62 @@ def create_truecell_object(
         project_name=project,
     )
     return obj
+
+
+def _add_supplied_meta(base_meta: pd.DataFrame, meta_data: pd.DataFrame) -> None:
+    """Add ``create_truecell_object``'s ``meta_data`` to ``base_meta``, by cell name."""
+    if not len(meta_data.columns):
+        return
+    named = base_meta.index.isin(meta_data.index)
+    if not named.any():
+        warnings.warn(
+            f"No cell overlap between new meta data and the object, so "
+            f"{', '.join(map(repr, meta_data.columns[:5]))}"
+            f"{', ...' if len(meta_data.columns) > 5 else ''} not added: none of the "
+            f"{len(meta_data)} index entries is a cell name (e.g. "
+            f"{list(meta_data.index[:3])}). Index meta_data by cell name.",
+            UserWarning, stacklevel=3)
+        return
+    for col in meta_data.columns:
+        _set_named_cells(base_meta, col, meta_data[col])
+
+
+def _set_named_cells(meta: pd.DataFrame, col, supplied: pd.Series) -> None:
+    """Write ``supplied`` into a metadata column by cell name, as ``[[<-`` does.
+
+    A cell it does not name keeps the value an existing column has. Two
+    categoricals give a categorical: the column's levels, then any new ones.
+    Numbers and text together give text, and truth values among numbers give 1
+    and 0, as in R.
+    """
+    named = meta.index.isin(supplied.index)
+    if col not in meta.columns or named.all():
+        meta[col] = supplied.reindex(meta.index)
+        return
+    held = meta[col]
+    # Only the named cells: over all of them an integer would become a float, to
+    # hold the missing values of the others.
+    new = supplied.reindex(meta.index[named]).astype(object)
+    values = held.astype(object)
+    text, new_text = (any(isinstance(v, str) for v in s) for s in (values, new))
+    if text != new_text:
+        from .aggregate import _r_string
+
+        values, new = (s.map(lambda v: v if pd.isna(v) else _r_string(v)) for s in (values, new))
+    elif not text:
+        truth = [all(isinstance(v, (bool, np.bool_)) for v in s if not pd.isna(v))
+                 for s in (values, new)]
+        if truth[0] != truth[1]:
+            values, new = (s.map(lambda v: int(v) if isinstance(v, (bool, np.bool_)) else v)
+                           for s in (values, new))
+    values[named] = new.to_numpy()
+    if isinstance(held.dtype, pd.CategoricalDtype) and isinstance(
+            supplied.dtype, pd.CategoricalDtype):
+        levels = held.cat.categories
+        levels = list(levels) + [x for x in supplied.cat.categories if x not in levels]
+        meta[col] = pd.Categorical(values, categories=levels, ordered=held.cat.ordered)
+    else:
+        meta[col] = values.infer_objects()
 
 
 def _r_strsplit(string: str, pattern: str) -> list[str]:

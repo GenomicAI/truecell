@@ -9,9 +9,6 @@
   "truecell.average_expression": {
     "add.ident": null
   },
-  "truecell.build_niche_assay": {
-    "cluster.name": null
-  },
   "truecell.create_assay5_object": {
     "csum": null,
     "fsum": null
@@ -31,8 +28,6 @@
     "disp.min": null,
     "fast": null,
     "legend.position": null,
-    "nfeatures": "Not ported: truecell always shows the 10 highest- and 10 lowest-loading genes, 20 in all; Seurat's default nfeatures = 30 shows 15 of each.",
-    "projected": null,
     "raster": null,
     "slot": null
   },
@@ -203,14 +198,11 @@
     "mapping.score.k": null,
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
-    "normalization.method": null,
     "npcs": null,
     "project.query": null,
-    "query.assay": null,
-    "recompute.residuals": null,
-    "reference.assay": null,
-    "reference.neighbors": null,
-    "reference.reduction": null
+    "query.assay": "truecell reads the query's active assay; set active_assay instead.",
+    "reference.assay": "truecell reads the reference's active assay; set active_assay instead.",
+    "reference.neighbors": null
   },
   "truecell.find_variable_features": {
     "clip.max": null,
@@ -272,13 +264,9 @@
     "features": null,
     "features.to.integrate": null,
     "normalization.method": null,
-    "preserve.order": null,
-    "sample.tree": null,
     "weight.reduction": null
   },
   "truecell.integrate_embeddings": {
-    "preserve.order": null,
-    "sample.tree": null,
     "weight.reduction": null
   },
   "truecell.integrate_layers": {
@@ -365,8 +353,7 @@
   "truecell.run_ica": {
     "ica.function": null,
     "ndims.print": "Only prints or plots; changes nothing computed.",
-    "nfeatures.print": "Only prints or plots; changes nothing computed.",
-    "rev.ica": null
+    "nfeatures.print": "Only prints or plots; changes nothing computed."
   },
   "truecell.run_mixscape": {
     "fine.mode": null,
@@ -398,7 +385,6 @@
     "learning.rate": null,
     "local.connectivity": null,
     "metric.kwds": null,
-    "n.epochs": null,
     "negative.sample.rate": null,
     "nn.name": null,
     "reduction.model": null,

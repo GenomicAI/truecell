@@ -61,15 +61,48 @@ def test_vst_uses_data_with_seurats_warning(data_only):
 @pytest.mark.parametrize("read", [
     lambda o: o.fetch_data(["g1"], layer="counts"),
     lambda o: o.assays["RNA"].layer_data("counts", cells=CELLS[:2]),
-    lambda o: tc.percentage_feature_set(o, "^g1"),
-    # Seurat's NormalizeData empties `data` here without a word.
-    tc.normalize_data,
 ])
 def test_reading_the_missing_counts_is_an_error(data_only, read):
-    before = data_only.assays["RNA"].data.copy()
     with pytest.raises(KeyError, match="'counts' is empty in this assay"):
         read(data_only)
+
+
+@pytest.mark.parametrize("call", [
+    # Seurat's NormalizeData empties `data` here without a word.
+    pytest.param(tc.normalize_data, id="normalize_data"),
+    pytest.param(lambda o: tc.percentage_feature_set(o, "^g1"), id="percentage_feature_set"),
+    pytest.param(lambda o: tc.scale_data(o, layer="counts"), id="scale_data"),
+    pytest.param(lambda o: tc.find_markers(o, "a", "b", layer="counts"), id="find_markers"),
+    *[pytest.param(lambda o, t=t: tc.find_markers(o, "a", "b", test_use=t), id=t)
+      for t in ("negbinom", "poisson", "deseq2")],
+    pytest.param(lambda o: tc.add_module_score(o, [GENES[:3]], layer="counts", nbin=4, ctrl=3),
+                 id="add_module_score"),
+    pytest.param(lambda o: tc.leverage_score(o, features=GENES, layer="counts"), id="leverage_score"),
+    pytest.param(lambda o: tc.hto_demux(o, assay="RNA"), id="hto_demux"),
+    pytest.param(lambda o: tc.multiseq_demux(o, assay="RNA"), id="multiseq_demux"),
+    pytest.param(lambda o: tc.glm_pca(o, features=GENES, n_components=2), id="glm_pca"),
+])
+def test_functions_that_need_counts_name_the_missing_layer(data_only, call):
+    """leverage_score raised an IndexError once the empty slot was 0 x 0."""
+    data_only.idents = pd.Categorical(["a", "b"] * 40)
+    before = data_only.assays["RNA"].data.copy()
+    with pytest.raises(ValueError, match=r"needs the 'counts' layer|Layer 'counts' is empty in assay 'RNA'"):
+        call(data_only)
     assert (data_only.assays["RNA"].data != before).nnz == 0
+
+
+def test_prep_sct_find_markers_names_the_missing_counts():
+    halves = [_object(False), _object(False).rename_cells(add_cell_id="b").subset(
+        cells=[f"b_{c}" for c in CELLS[:50]])]
+    halves[1].assays["RNA"].counts = halves[1].assays["RNA"].counts * 3
+    for half in halves:
+        tc.sctransform(half, n_features=20, min_cells=1)
+    merged = halves[0].merge(halves[1])
+    rna = merged.assays["RNA"]
+    merged.assays["RNA"] = tc.create_assay_object(
+        data=rna.data, feature_names=rna.features(), cell_names=rna.cells())
+    with pytest.raises(ValueError, match="'RNA' has no counts layer"):
+        tc.prep_sct_find_markers(merged)
 
 
 def test_other_functions_say_so(data_only):

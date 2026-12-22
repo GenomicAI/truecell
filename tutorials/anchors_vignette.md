@@ -239,8 +239,8 @@ deterministic, and six times faster than a dense SVD on data this shape.
 | RPCA cell-type recovery (full ifnb) | 0.677 | **0.922** (Seurat: 0.736) |
 
 Both clustering rows were measured while `find_clusters` ran igraph's single
-Louvain pass. With Seurat's own optimiser they read 0.9144 and 0.7283 today
-(truecell at cb68821, 21 Dec 2026), beside Seurat 5.5.1's 0.9173 and 0.7288 and
+Louvain pass. With Seurat's own optimiser they read 0.9152 and 0.7369 today
+(truecell with #230, 22 Dec 2026), beside Seurat 5.5.1's 0.9173 and 0.7288 and
 Seurat 6.0.1's 0.9162 and 0.7302 ([tutorial 8](integration_vignette.md)).
 
 Reference-half cells — the ones `IntegrateEmbeddings` copies through
@@ -252,7 +252,7 @@ rather than copies will show noise there.
 agreement with R (`ARI(py,R)`) stayed at 0.774 with the embedding matching to
 30/30 dims, and clustering **Seurat's own** RPCA embedding through truecell gave
 truecell's numbers, not Seurat's. `find_clusters` now runs Seurat's optimiser,
-and `ARI(py,R)` is 0.9457 on Seurat 5.5.1 and 0.9486 on 6.0.1 (21 Dec 2026): see
+and `ARI(py,R)` is 0.9419 on Seurat 5.5.1 and 0.9484 on 6.0.1 (22 Dec 2026): see
 [the clustering section of the integration vignette](integration_vignette.md#the-clustering-divergence-and-why-it-was-closed).
 
 ---
@@ -292,13 +292,12 @@ never trips sklearn's randomized solver, which needs `max(shape) > 500`; the
 `stdev` formula guard needed *un*-centred scale.data, because the two
 candidate formulas agree exactly once every gene's mean is zero).
 
-Not addressed here:
+Two gaps were left open here and have since closed. For three or more datasets
+Seurat works out an order to combine them in (`BuildSampleTree`), where truecell
+corrected each onto one reference; it now follows Seurat's order (#350). The two
+datasets here are not affected.
 
-- **The guide tree.** truecell integrates reference-to-query; Seurat builds a
-  `BuildSampleTree` merge order for three or more datasets. Two-dataset
-  integration is unaffected.
-
-Seurat's modularity search was on this list until the Frontiers revision. The
+The other was Seurat's modularity search. The
 graphs agreed, and the difference was that Seurat runs 10 restarts of its own
 optimiser where truecell ran one igraph pass. truecell's shallower optimum
 scored better against ifnb's annotations, so the search was left alone. It has

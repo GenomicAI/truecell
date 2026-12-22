@@ -833,12 +833,176 @@ def test_the_projection_clips_above_only():
                                np.minimum(z, 10).T @ loadings, atol=1e-9)
 
 
+def _split(obj, by=2):
+    assay = obj.get_assay().split_layers([f"b{i % by}" for i in range(len(obj))], layer="data")
+    obj.assays[obj.active_assay] = assay
+    return assay
+
+
+def test_split_layers_that_do_not_hold_each_cell_once_are_refused():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    whole = obj.get_assay().layer_data("data")
+    assay = _split(obj, by=3)
+    del assay.layers["data.b2"]
+    with pytest.raises(ValueError, match=r"The full object's 'data' is split into data\.b0, "
+                       r"data\.b1, which lack 60 of its cells"):
+        project_data(obj, sk, project_umap=False)
+    assay._add_layer("data.all", whole, feature_names=assay.features(),
+                     cell_names=obj.cell_names())
+    with pytest.raises(ValueError, match="hold some of its cells more than once"):
+        project_data(obj, sk, project_umap=False)
+
+
+def _relayer_data(obj, cells):
+    """Store ``data`` again for ``cells`` only, in that order."""
+    assay = obj.get_assay()
+    at = [obj.cell_names().index(c) for c in cells]
+    assay._add_layer("data", assay.layer_data("data")[:, at],
+                     feature_names=assay.features(), cell_names=cells)
+
+
+@pytest.mark.parametrize("role", ["full object", "sketch"])
+def test_a_data_layer_that_lacks_cells_is_refused(role):
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    target = obj if role == "full object" else sk
+    _relayer_data(target, target.cell_names()[7:])
+    with pytest.raises(ValueError, match=f"The {role}'s 'data' layer lacks 7 of its cells"):
+        project_data(obj, sk, project_umap=False)
+
+
+def test_a_data_layer_in_another_cell_order_projects_each_cell_as_itself():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    project_data(obj, sk, project_umap=False)
+    expected = obj.reductions["pca.full"].cell_embeddings.copy()
+    _relayer_data(obj, obj.cell_names()[::-1])
+    project_data(obj, sk, project_umap=False)
+    np.testing.assert_allclose(obj.reductions["pca.full"].cell_embeddings, expected, atol=1e-10)
+
+
+def test_a_gene_one_split_layer_lacks_is_left_out_with_a_warning():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    gone = next(iter(sk.reductions["pca"].features()))
+    kept = [f for f in obj.get_assay().features() if f != gone]
+    part = obj.subset(features=kept)
+    assay = _split(obj)
+    cells = assay.cells(layer="data.b1")
+    lacking = assay.layer_data("data.b1", features=kept)
+    assay._drop_layer("data.b1")
+    assay._add_layer("data.b1", lacking, feature_names=kept, cell_names=cells)
+    with pytest.warns(UserWarning, match=f"^1 of the .* genes of the sketch's 'pca' are not in "
+                      f"the 'data' of the full object .*: {gone}\\.$"):
+        project_data(obj, sk, project_umap=False)
+    with pytest.warns(UserWarning, match="1 of the"):
+        project_data(part, sk, project_umap=False)
+    np.testing.assert_allclose(obj.reductions["pca.full"].cell_embeddings,
+                               part.reductions["pca.full"].cell_embeddings, atol=1e-12)
+
+
+def test_dims_as_a_number_is_refused():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    with pytest.raises(TypeError, match=r"dims must be a list or range of 0-based dimensions, "
+                       r"not 5; the first 5 are range\(5\)\."):
+        project_data(obj, sk, dims=5, project_umap=False)
+
+
+def test_refdata_takes_a_list_of_columns():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    sk.meta_data["half"] = ["x", "y"] * (len(sk) // 2)
+    project_data(obj, sk, refdata=["celltype", "half"], project_umap=False)
+    got = obj.meta_data[["celltype", "celltype.score", "half", "half.score"]].copy()
+    project_data(obj, sk, refdata={"celltype": "celltype", "half": "half"}, project_umap=False)
+    pd.testing.assert_frame_equal(got, obj.meta_data[list(got.columns)])
+    with pytest.raises(KeyError, match="refdata column 'nope' not found in the sketch"):
+        project_data(obj, sk, refdata=["celltype", "nope"], project_umap=False)
+    labels = sk.meta_data["celltype"]
+    for raw in (labels, labels.to_numpy(), {"new": list(labels)}):
+        with pytest.raises(TypeError, match="refdata must be the name of a column in the sketch"):
+            project_data(obj, sk, refdata=raw, project_umap=False)
+
+
+@pytest.mark.parametrize("sd_weight", [0, -1.0, float("nan"), float("inf"), "1", True])
+def test_sd_weight_must_be_positive(sd_weight):
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    with pytest.raises(ValueError, match="sd_weight must be a positive number, not"):
+        project_data(obj, sk, refdata="celltype", sd_weight=sd_weight, project_umap=False)
+
+
+def test_projected_loadings_do_not_change_the_projection():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    project_data(obj, sk, project_umap=False)
+    want = obj.reductions["pca.full"]
+    pca = sk.reductions["pca"]
+    genes = [f"EXTRA{i}" for i in range(3)] + pca.features()   # as project_dim leaves it
+    pca.set_loadings(np.ones((len(genes), pca.cell_embeddings.shape[1])), feature_names=genes)
+    project_data(obj, sk, project_umap=False)
+    np.testing.assert_array_equal(obj.reductions["pca.full"].cell_embeddings,
+                                  want.cell_embeddings)
+    assert obj.reductions["pca.full"].features() == want.features()
+
+
+def test_project_data_speaks_of_the_sketch_and_the_full_object():
+    """Its checks are shared with the mapping functions, whose messages say query,
+    reference and reference mapping."""
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj, umap=True, n_neighbors=30)
+
+    def said(full=obj, sketch=sk, **kwargs):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                project_data(full, sketch, **kwargs)
+            except (ValueError, KeyError, TypeError) as err:
+                return str(err)
+        return " ".join(str(w.message) for w in caught if "n_jobs" not in str(w.message))
+
+    def without(source, change):
+        copy = source.subset(cells=source.cell_names())
+        change(copy)
+        return copy
+
+    genes = list(sk.reductions["pca"].features())
+    others = [f for f in obj.get_assay().features() if f not in genes]
+
+    def no_data(o):
+        o.get_assay().layers.pop("data")
+
+    shorter = sk.subset(cells=sk.cell_names()[:60])
+    messages = {
+        "dimensions of the sketch's 'pca'": said(dims=[99]),
+        "the full object has none; run normalize_data()": said(full=without(obj, no_data)),
+        "the sketch has none; run normalize_data()": said(sketch=without(sk, no_data)),
+        "Use run_pca(sketch)": said(sketch=without(
+            sk, lambda o: o.reductions["pca"].set_loadings(
+                np.empty((0, 10)), projected=False))),
+        "genes of the sketch's 'pca' are not in": said(
+            full=obj.subset(features=genes[1:] + others)),
+        "The full object shares none of": said(full=obj.subset(features=others)),
+        "the sketch was subset after run_umap. Run run_umap(sketch": said(sketch=shorter),
+        "from their 20 nearest sketch cells": said(k_weight=20),
+    }
+    for expected, message in messages.items():
+        assert expected in message, message
+        assert not any(word in message.lower() for word in
+                       ("query", "reference", "mapping")), message
+
+
 def test_a_failing_project_data_leaves_the_full_object_as_it_was():
     obj, _ = _normalised_only()
     sk = _analysed_sketch(obj, umap=True)
     calls = [
         (lambda: project_data(obj, sk, refdata="no_such_column"), KeyError),
         (lambda: project_data(obj, sk, dims=[0, 99]), ValueError),
+        (lambda: project_data(obj, sk, dims=10), TypeError),
+        (lambda: project_data(obj, sk, refdata=["celltype", "no_such_column"]), KeyError),
+        (lambda: project_data(obj, sk, refdata="celltype", sd_weight=0), ValueError),
         (lambda: project_data(obj, sk, k_weight=0), ValueError),
         (lambda: project_data(obj, sk, k_weight=2.5), ValueError),
         (lambda: project_data(obj, sk, k_weight=1), ValueError),

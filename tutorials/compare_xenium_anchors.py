@@ -6,11 +6,15 @@ outside its band.
 Reads both JSONs from tutorials/figures_spatial/:
   * anchors.json      — written by generate_spatial_plots.py
   * r_reference.json  — written by xenium_spatial_verify.R
+and, for the niches, py_niches.csv and r_niches.csv, which the same two write.
 """
 import argparse
 import json
 import sys
 from pathlib import Path
+
+import pandas as pd
+from sklearn.metrics import adjusted_rand_score
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

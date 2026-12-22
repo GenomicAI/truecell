@@ -4,6 +4,7 @@
 # Runs the same pipeline as generate_spatial_plots.py on the public 10x
 # mouse-brain Xenium subset and writes, into tutorials/figures_spatial/:
 #   * r_reference.json  — deterministic anchors (compared by compare_xenium_anchors.py)
+#   * r_niches.csv      — each cell's neighbourhood counts and niche (not committed)
 #   * r_*.png           — R-side figures for the side-by-side tables
 #
 # Data: reads the same cache the Python tutorial downloads to. Run
@@ -122,13 +123,15 @@ chisq_p <- suppressWarnings(chisq.test(tab)$p.value)
 cat(sprintf("composition_test region (chi2 p=%.3g):\n", chisq_p))
 print(comp[, c("group","log2_ratio","odds_ratio","padj","enriched_in")], row.names = FALSE)
 
-# ---- 8. Niches (knn composition + kmeans; mirrors build_niche_assay) --------
-knn20 <- FNN::get.knn(xy, k = 20)$nn.index
-ctypes_sorted <- sort(unique(obj$cell_type))
-comp_mat <- sapply(ctypes_sorted, function(t)
-  rowMeans(matrix(obj$cell_type[knn20] == t, nrow = nrow(xy))))
+# ---- 8. Niches: Seurat's own BuildNicheAssay -------------------------------
+obj[["fov"]] <- CreateFOV(data.frame(x = obj$x, y = obj$y, cell = colnames(obj)),
+                          type = "centroids", assay = "Xenium")
 set.seed(0)
-obj$niches <- paste0("niche_", kmeans(comp_mat, centers = 6, nstart = 10)$cluster)
+obj <- BuildNicheAssay(obj, fov = "fov", group.by = "cell_type",
+                       niches.k = 6, neighbors.k = 20)
+DefaultAssay(obj) <- "Xenium"                  # BuildNicheAssay left it at "niche"
+write.csv(data.frame(as.matrix(t(obj[["niche"]]@counts)), niches = obj$niches),
+          file.path(FIG, "r_niches.csv"))      # per cell, for compare_xenium_anchors.py
 cat(sprintf("niches: %d\n", length(unique(obj$niches))))
 
 # ============================ FIGURES (manual ggplot) =======================
@@ -136,7 +139,7 @@ cat(sprintf("niches: %d\n", length(unique(obj$niches))))
 theme_sp <- theme_void() + theme(legend.position = "right",
                                  plot.title = element_text(size = 10, face = "bold"))
 df <- data.frame(x = obj$x, y = obj$y, cell_type = obj$cell_type,
-                 cluster = factor(obj$seurat_clusters), niches = obj$niches,
+                 cluster = factor(obj$seurat_clusters), niches = factor(obj$niches),
                  region = obj$region, Slc17a7 = as.numeric(GetAssayData(
                    obj, assay = "Xenium", layer = "data")["Slc17a7", ]))
 sp_plot <- function(colvar, title, discrete = TRUE) {

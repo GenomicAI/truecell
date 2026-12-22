@@ -42,7 +42,7 @@ def test_load_merscope(tmp_path):
     obj = load_merscope(tmp_path)
 
     assert obj.active_assay == "Vizgen"
-    assert obj.project_name == "MERSCOPE"
+    assert obj.project_name == "SeuratProject"
     assert set(obj.feature_names()) == {"Gad1", "Slc17a7", "Sox9"}  # blanks dropped
     assert obj.cell_names() == cells
     # One image, under the name LoadVizgen's `fov` argument gives it, every cell placed.

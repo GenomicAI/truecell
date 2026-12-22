@@ -223,6 +223,16 @@ def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:
     return [mapping.get(c, c) for c in old_names]
 
 
+def new_cell_names(old_names: list[str], new_names) -> list:
+    """One new name for each of ``old_names``, from a list or a ``{old: new}`` mapping."""
+    if isinstance(new_names, Mapping):
+        return names_from_mapping(old_names, new_names)
+    if len(new_names) != len(old_names):
+        raise ValueError(f"new_names has {len(new_names)} names for {len(old_names)} cells; "
+                         "it must match the number of cells.")
+    return list(new_names)
+
+
 def validate_cell_names(names) -> list[str]:
     names = list(names)
     if not unique_names(names):
@@ -235,6 +245,29 @@ def validate_feature_names(names) -> list[str]:
     if not unique_names(names):
         raise ValueError("Feature names must be unique.")
     return names
+
+
+def frame_names(matrix, feature_names, cell_names):
+    """The names to give a matrix's rows and columns: the ones passed, or else a
+    pandas DataFrame's own index and columns, as ``CreateSeuratObject`` reads a
+    data frame's.
+
+    An axis pandas numbered itself (a ``RangeIndex`` from 0) has no names, so it
+    stays ``None`` and gets the generated ones.
+    """
+    import pandas as pd
+
+    def labels(axis):
+        if isinstance(axis, pd.RangeIndex) and axis.start == 0 and axis.step == 1:
+            return None
+        return [str(name) for name in axis]
+
+    if isinstance(matrix, pd.DataFrame):
+        if feature_names is None:
+            feature_names = labels(matrix.index)
+        if cell_names is None:
+            cell_names = labels(matrix.columns)
+    return feature_names, cell_names
 
 
 def sanitize_feature_names(names) -> list[str]:

@@ -16,7 +16,7 @@ ROOTS <- c("Seurat", "SeuratObject", "sctransform",
            "BPCells", "DESeq2", "FNN", "MASS", "MAST", "Matrix", "RANN", "RcppAnnoy", "Rfast2",
            "Rtsne", "SeuratData", "arrow", "data.table", "digest", "ggplot2", "harmony", "hdf5r",
            "ica", "irlba", "jsonlite", "locfit", "mixtools", "patchwork", "presto", "scales",
-           "sp", "uwot")
+           "sp", "spatstat.explore", "uwot")
 
 fields <- c("Repository", "RemoteType", "RemoteHost", "RemoteUsername", "RemoteRepo",
             "RemoteRef", "RemoteSha", "RemoteSubdir")
