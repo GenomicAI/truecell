@@ -300,6 +300,40 @@ def sanitize_feature_names(names) -> list[str]:
     return names
 
 
+def ident_name(value) -> str:
+    """An identity's name: the text R's ``as.character`` makes of ``value``.
+
+    Identities are text in Seurat, and a number stands for its name wherever one
+    is asked for, never for a position: ``1``, ``1.0`` and ``np.int64(1)`` are
+    all ``"1"``.
+    """
+    if isinstance(value, (float, np.floating)):
+        return f"{float(value):.15g}"
+    return str(value)
+
+
+def ident_names(values) -> list[str]:
+    """The names of one identity, or of several in a list, array or the like."""
+    if pd.api.types.is_list_like(values):
+        return [ident_name(v) for v in values]
+    return [ident_name(values)]
+
+
+def ident_labels(idents) -> np.ndarray:
+    """Each cell's identity by name, ``None`` for a cell that has none."""
+    factor = idents if isinstance(idents, pd.Categorical) else pd.Categorical(idents)
+    # Code -1 is a cell with no identity; it indexes the trailing None.
+    return np.array([*ident_names(factor.categories), None], dtype=object)[factor.codes]
+
+
+def unknown_idents_message(names: list[str], known) -> str | None:
+    """Seurat's error for the ``names`` not in ``known``; ``None`` if all are."""
+    unknown = [n for n in dict.fromkeys(names) if n not in known]
+    if not unknown:
+        return None
+    return "Cannot find the following identities in the object: " + ", ".join(unknown)
+
+
 def ident_sort_key(label) -> tuple:
     """Sort key for group labels: numbers first, in numeric order, then names.
 

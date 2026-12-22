@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from ._utils import ident_labels, ident_name, ident_names
+
 if TYPE_CHECKING:
     from .dimreduc import DimReduc
     from .neighbor import Neighbor
@@ -66,7 +68,7 @@ def split_object(obj: Truecell, split_by: str = "ident") -> dict[str, Truecell]:
 
 def cells_by_identities(
     obj: Truecell,
-    idents: list[str] | None = None,
+    idents: str | float | list[Any] | None = None,
     cells: list[str] | None = None,
     return_null: bool = False,
 ) -> dict[str, list[str]] | None:
@@ -76,8 +78,8 @@ def cells_by_identities(
     ----------
     obj         : the object.
     idents      : identity classes to report, in the order to report them; default
-                  every level, in level order. Names that are not levels are
-                  dropped.
+                  every level, in level order. A number stands for its name
+                  (``1`` for ``"1"``), and names that are not levels are dropped.
     cells       : cells to consider, in the order to list them; default every cell,
                   in object order. Names the object does not have are dropped.
     return_null : return ``None`` rather than raise when none of ``cells`` exist.
@@ -96,14 +98,14 @@ def cells_by_identities(
         if return_null:
             return None
         raise ValueError("Cannot find cells provided")
-    levels = [str(x) for x in obj.idents.categories]
-    wanted = levels if idents is None else [i for i in dict.fromkeys(idents) if i in levels]
+    levels = ident_names(obj.idents.categories)
+    wanted = (levels if idents is None
+              else [i for i in dict.fromkeys(ident_names(idents)) if i in levels])
     if not wanted:
         raise ValueError("None of the provided identity class levels were found")
-    by_cell = dict(zip(all_cells, np.asarray(obj.idents, dtype=object)))
-    result = {i: [c for c in chosen if _is_present(by_cell[c]) and str(by_cell[c]) == i]
-              for i in wanted}
-    missing = [c for c in chosen if not _is_present(by_cell[c])]
+    by_cell = dict(zip(all_cells, ident_labels(obj.idents)))
+    result = {i: [c for c in chosen if by_cell[c] == i] for i in wanted}
+    missing = [c for c in chosen if by_cell[c] is None]
     if missing:
         result["NA"] = missing
     return result
@@ -144,8 +146,8 @@ def regroup_idents(obj: Truecell, metadata: str) -> Truecell:
     categorical = isinstance(column.dtype, pd.CategoricalDtype)
     numeric = not categorical and pd.api.types.is_numeric_dtype(column.dtype)
     values = column.to_numpy(dtype=object)
-    current = np.array([str(x) for x in np.asarray(obj.idents, dtype=object)], dtype=object)
-    levels = [str(x) for x in obj.idents.categories]
+    current = ident_labels(obj.idents)
+    levels = ident_names(obj.idents.categories)
 
     for ident in list(levels):
         members = current == ident
@@ -164,7 +166,7 @@ def regroup_idents(obj: Truecell, metadata: str) -> Truecell:
                              f"'{metadata}' metadata column.")
         counts = [sum(1 for v in present if v == level) for level in order]
         winner = order[int(np.argmax(counts))]
-        label = _r_number(winner) if numeric else str(winner)
+        label = ident_name(winner)
         current[members] = label
         remaining = set(current)
         levels = [lv for lv in dict.fromkeys([label, *levels]) if lv in remaining]
@@ -424,15 +426,8 @@ def _is_present(value) -> bool:
     return not (value is None or (isinstance(value, float) and np.isnan(value)) or value is pd.NA)
 
 
-def _r_number(value) -> str:
-    """A number as R's ``as.character`` writes it: 15 significant digits, no ``.0``."""
-    return f"{float(value):.15g}"
-
-
 def _as_r_text(column: pd.Series) -> list[str | None]:
     """Values as R's ``as.character`` gives them, ``None`` for a missing one."""
-    numeric = (pd.api.types.is_numeric_dtype(column.dtype)
-               and not pd.api.types.is_bool_dtype(column.dtype))
     out: list[str | None] = []
     for v in column.to_numpy(dtype=object):
         if not _is_present(v):
@@ -440,5 +435,5 @@ def _as_r_text(column: pd.Series) -> list[str | None]:
         elif isinstance(v, (bool, np.bool_)):
             out.append("TRUE" if v else "FALSE")
         else:
-            out.append(_r_number(v) if numeric else str(v))
+            out.append(ident_name(v))
     return out

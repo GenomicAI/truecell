@@ -54,7 +54,10 @@ len(obj)      # number of cells
 obj[key]      # assay by name
 ```
 
-`obj.idents` is a property — the active identity, a pandas Series over cells.
+`obj.idents` is a property — the active identity, a `pd.Categorical` over cells whose
+levels are text, as in Seurat. Wherever an identity is asked for, a number stands for
+its name: `idents=[0, 3]` is `idents=["0", "3"]`. To compare by hand, use the text:
+`obj.idents == "0"`.
 `obj.default_assay` is a property too.
 
 `fetch_data` accepts metadata columns, feature names, and reduction columns

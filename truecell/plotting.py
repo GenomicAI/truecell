@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from ._layers import in_order
-from ._utils import ident_sort_key
+from ._utils import ident_labels, ident_names, ident_sort_key
 
 if TYPE_CHECKING:
     # Annotation-only, so matplotlib stays an optional runtime dependency: the
@@ -3065,8 +3065,8 @@ def plot_perturb_score(
 
 def mixscape_heatmap(
     obj,
-    ident_1: str,
-    ident_2: Optional[str] = None,
+    ident_1: str | float | list,
+    ident_2: str | float | list | None = None,
     balanced: bool = True,
     logfc_threshold: float = 0.25,
     assay: str = "RNA",
@@ -3098,7 +3098,9 @@ def mixscape_heatmap(
 
     Parameters
     ----------
-    ident_1, ident_2 : the two classes to contrast (``ident_2=None`` → all others).
+    ident_1, ident_2 : the two classes to contrast (``ident_2=None`` → all others),
+                       by name; a number stands for its name, as in
+                       :func:`find_markers`.
     balanced         : take up to ``max_genes`` genes from *each* direction of the
                        fold change; otherwise only up-regulated ones.
     max_genes        : cap on DE genes per direction.
@@ -3127,13 +3129,15 @@ def mixscape_heatmap(
 
     # find_markers resolves ident_1/ident_2 against the active identity, so drive
     # the DE off the mixscape classes — restored afterwards.
+    names_1 = ident_names(ident_1)
+    names_2 = None if ident_2 is None else ident_names(ident_2)
     saved_ident = pd.Categorical(list(obj.idents))
-    obj.idents = list(obj.meta_data[mixscape_class].astype(str))
+    obj.idents = obj.meta_data[mixscape_class]
     try:
         markers = find_markers(
             obj,
-            ident_1=ident_1,
-            ident_2=ident_2,
+            ident_1=names_1,
+            ident_2=names_2,
             assay=assay,
             test_use=test_use,
             only_pos=False,
@@ -3158,11 +3162,12 @@ def mixscape_heatmap(
             f"|{fc_name}| > {logfc_threshold}; nothing to plot."
         )
 
-    idents = [ident_1] + ([ident_2] if ident_2 is not None else [])
-    klass = obj.meta_data[mixscape_class].astype(str)
-    if ident_2 is None:
-        keep = list(obj.meta_data.index[klass == ident_1])
-        keep += list(obj.meta_data.index[klass != ident_1])
+    idents = names_1 + (names_2 or [])
+    klass = pd.Series(ident_labels(obj.meta_data[mixscape_class]), index=obj.meta_data.index)
+    in_1 = klass.isin(names_1)
+    if names_2 is None:
+        keep = list(obj.meta_data.index[in_1])
+        keep += list(obj.meta_data.index[~in_1])
     else:
         keep = list(obj.meta_data.index[klass.isin(idents)])
     if not keep:

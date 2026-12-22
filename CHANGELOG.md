@@ -466,6 +466,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: a number names an identity, as in Seurat 6.0.1 (#359).**
+  `find_markers(obj, ident_1=1)` stopped with "'int' object is not iterable". Python
+  and NumPy numbers, alone or in lists, now stand for the name R gives them: `1` and
+  `1.0` are `"1"`. No Seurat function that takes identities reads one as a position.
+  - This holds for `find_markers`, `find_conserved_markers`, `subset`, `which_cells`,
+    `cells_by_identities`, `rename_idents`, `set_ident` and `mixscape_heatmap`.
+    `rename_idents({1: "B"})` renamed nothing, and `set_ident(cells, 1)` made a second
+    identity beside `"1"`. A single name in `cells_by_identities` was read letter by
+    letter.
+  - `obj.idents` holds text, as Seurat's factor does. Assigning a column of numbers gave
+    numbers; code that compares `obj.idents` with a number should use its text.
+  - `find_markers` stops on an identity no cell has, and names it. In a list it was left
+    out without a word. `find_conserved_markers` does too, and skips a level that lacks
+    any of the identities, where it tested the level with the rest.
+  - `rename_idents` warns about an identity the object does not have, and raises
+    `KeyError` when it has none of them.
+  - `find_all_markers` has no cluster `"nan"` for cells without an identity, and
+    `rename_idents` leaves them without one.
+  - `transfer_data`, `map_query` and `project_data` name a label `1.0` as `"1"`.
 - **BREAKING: an object keeps its PCA, variable features, layers and names through
   AnnData** (#195), in memory and through an `.h5ad`. Scanpy's names are used where it
   has one, so a file laid out by Scanpy loads the same way. Files from truecell 2.2

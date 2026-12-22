@@ -46,6 +46,7 @@ import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
 from ._sparse import as_dense
+from ._utils import ident_names
 from .anchors import (
     _anchor_weights,
     _cca,
@@ -1214,13 +1215,13 @@ def _transfer_labels(
     # TransferData's classes are `unique(refdata)`: the order in which the labels
     # first appear among the reference cells, not alphabetical. The order sets
     # the score columns and which class wins a tie (`which.max` takes the first).
-    classes = list(dict.fromkeys(str(x) for x in labels))
+    classes = list(dict.fromkeys(ident_names(labels)))
     class_index = {c: i for i, c in enumerate(classes)}
 
     # One-hot the anchor reference cells' labels: (n_anchor × n_classes).
     anchor_labels = labels[ref_cell1]
     onehot = np.zeros((len(anchor_labels), len(classes)))
-    onehot[np.arange(len(anchor_labels)), [class_index[str(x)] for x in anchor_labels]] = 1.0
+    onehot[np.arange(len(anchor_labels)), [class_index[x] for x in ident_names(anchor_labels)]] = 1.0
 
     scores = weights @ onehot  # (n_query × n_classes), rows sum to 1
     predicted = [classes[i] for i in scores.argmax(axis=1)]

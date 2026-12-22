@@ -64,6 +64,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
+from ._utils import ident_name, ident_names
 from .dimreduc import DimReduc
 from .reduction import _default_features, _get_scaled_data, _layer_feature_names
 
@@ -855,7 +856,7 @@ def _vote(sketch, columns, weights, neighbours) -> dict:
     out: dict = {}
     n = weights.shape[0]
     for out_col, src_col in columns:
-        labels = sketch_meta.loc[sketch.cell_names(), src_col].to_numpy().astype(str)
+        labels = ident_names(sketch_meta.loc[sketch.cell_names(), src_col])
         classes = sorted(set(labels))
         index = {c: i for i, c in enumerate(classes)}
         code = np.array([index[x] for x in labels])
@@ -876,7 +877,7 @@ def _vote(sketch, columns, weights, neighbours) -> dict:
             # The vote ran on the labels as strings, so each is mapped back to
             # its category: integer or boolean categories would not match a
             # string and come back NaN.
-            category = {str(c): c for c in source.cat.categories}
+            category = {ident_name(c): c for c in source.cat.categories}
             predicted = pd.Categorical([category[x] for x in predicted],
                                        categories=source.cat.categories,
                                        ordered=source.cat.ordered)
