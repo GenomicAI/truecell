@@ -60,3 +60,14 @@ def test_names_that_differ_are_as_before():
     sums = tc.aggregate_expression(obj, group_by="group")
     assert list(sums.columns) == ["z", "b"]
     np.testing.assert_array_equal(sums["z"], counts[:, LABELS == "z"].sum(axis=1))
+
+
+def test_no_normalization_leaves_the_sums_in_data():
+    """The object had no ``data`` layer at all (#401)."""
+    obj, _ = _object()
+    obj.meta_data["group"] = np.where(LABELS == "z", "z", "b")
+    bulk = tc.aggregate_expression(
+        obj, group_by=["group", "half"], return_object=True, normalization_method=None)
+    layers = bulk.assays["RNA"].layers
+    np.testing.assert_array_equal(layers["data"].toarray(), layers["counts"].toarray())
+    assert layers["data"] is not layers["counts"]

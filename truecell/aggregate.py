@@ -51,7 +51,8 @@ def _groups(seurat, group_by: list[str]):
       not start with a letter (or a ``.`` and a non-digit) gets a ``"g"`` in front,
       each with Seurat's message.
 
-    Returns each kept cell's group (a Series indexed by cell), the groups in
+    Returns each kept cell's group (a Series of positions in the groups, indexed by
+    cell), the groups in
     Seurat's order and the grouping columns kept.
     """
     cells = seurat.cell_names()
@@ -334,7 +335,8 @@ def aggregate_expression(
                     assays are requested.
     normalization_method : how to fill the returned object's ``data`` layer when
                     ``return_object=True``. ``"LogNormalize"`` (Seurat's default)
-                    or ``None`` to leave ``data`` as the raw sums.
+                    or ``None`` to leave ``data`` as the raw sums. (Seurat
+                    6.0.1 log-normalizes when given ``NULL`` too.)
     scale_factor  : the scale factor for that normalization (Seurat: 10000).
 
     Notes
@@ -394,9 +396,11 @@ def aggregate_expression(
 
     if return_object:
         obj = _to_truecell(seurat, agg_frames, groups, group_cols, "Aggregate")
-        if normalization_method is not None:
-            from .preprocessing import normalize_data
-            for name in assay_names:
+        from .preprocessing import _set_layer, normalize_data
+        for name in assay_names:
+            if normalization_method is None:
+                _set_layer(obj.assays[name], "data", obj.assays[name].layer_data("counts").copy())
+            else:
                 normalize_data(obj, assay=name,
                                normalization_method=normalization_method,
                                scale_factor=scale_factor)

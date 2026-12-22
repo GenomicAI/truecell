@@ -502,6 +502,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`aggregate_expression(return_object=True, normalization_method=None)` returns a `data`
+  layer (#401).** It holds the raw sums, as documented. The object had none, so
+  `find_markers` on it stopped.
 - **BREAKING: `aggregate_expression` and `average_expression` keep two groups apart when
   their names come out the same (#395).** A level's `_` is written `-`, so `a_b` and `a-b`
   are both named `a-b`. All their cells went into the last column of that name and the
