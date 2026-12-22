@@ -333,7 +333,7 @@ def test_rpca_and_cca_find_different_anchors():
     objs = _pair()
     for obj in objs:
         scale_data(obj)
-        run_pca(obj, n_pcs=10)
+        run_pca(obj, n_pcs=10, features=obj.feature_names())
     cca = find_integration_anchors(objs, reduction="cca", dims=10)
     rpca = find_integration_anchors(objs, reduction="rpca", dims=10)
     cca_pairs = set(zip(cca.anchors["cell1"], cca.anchors["cell2"]))
