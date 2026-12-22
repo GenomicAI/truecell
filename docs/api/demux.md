@@ -8,8 +8,8 @@ Seurat's `HTODemux` — CLR, cluster into `k = n_hashtags + 1`, per-hashtag
 negative-binomial background threshold, then singlet / doublet / negative.
 `multiseq_demux` is the MULTI-seq alternative, a Gaussian-KDE quantile threshold
 per barcode. Against Seurat's own calls on the same input, `hto_demux` is
-99.81 % call-concordant with `HTODemux` (77 of 39,842 barcodes differ) and
-`multiseq_demux` 94.67 % with `MULTIseqDemux`.
+99.81 % call-concordant with `HTODemux` (77 of 39,842 barcodes differ), and
+`multiseq_demux` gives the same call as `MULTIseqDemux` for every barcode.
 
 **Mixscape** separates real CRISPR knockouts from escapers. `calc_perturb_sig`
 subtracts each cell's nearest non-targeting controls; `run_mixscape` then fits

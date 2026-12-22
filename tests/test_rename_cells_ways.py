@@ -141,6 +141,24 @@ def test_the_generic_renames_assays_and_images(make):
     assert part.cells() == CELLS
 
 
+@pytest.mark.parametrize("make", [
+    lambda: _object().assays["RNA"], lambda: _object(use_v5=False).assays["RNA"],
+    lambda: _full(True).reductions["pca"], _centroids, _segmentation, _fov, _visium,
+], ids=["Assay5", "Assay", "DimReduc", "Centroids", "Segmentation", "FOV", "VisiumV2"])
+def test_a_mapping_renames_a_part_of_an_object(make):
+    """The dict's keys were taken as the new names, so a full mapping renamed nothing."""
+    part = make()
+    old = list(part.cells())
+    every = generics.rename_cells(part, {c: f"new_{c}" for c in old})
+    assert every.cells() == [f"new_{c}" for c in old]
+    some = generics.rename_cells(part, {old[1]: "x"})
+    assert some.cells() == [old[0], "x", *old[2:]]
+    with pytest.raises(ValueError, match="not present"):
+        generics.rename_cells(part, {"no_such_cell": "x"})
+    with pytest.raises(ValueError, match="number of cells"):
+        generics.rename_cells(part, ["x"])
+
+
 @pytest.mark.parametrize("new,want", [
     (["a", "a", "b", "a"], ["a", "a.1", "b", "a.2"]),
     (["a", "a.1", "a", "b"], ["a", "a.1", "a.2", "b"]),

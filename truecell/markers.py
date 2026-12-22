@@ -179,6 +179,47 @@ def _dense_rows(m, rows: np.ndarray) -> np.ndarray:
     return np.asarray(m)[rows, :].astype(float, copy=False)
 
 
+def _presto_wilcox_pvalue(x1: np.ndarray, x2: np.ndarray) -> float:
+    """Two-sided Wilcoxon rank-sum p-value as presto computes it.
+
+    Seurat 6.0.1's default test runs through ``presto::wilcoxauc`` when presto
+    is installed (otherwise limma, then base R's ``wilcox.test``). presto uses
+    the normal approximation with a continuity correction and a tie correction,
+    as ``wilcox.test(exact = FALSE)`` does, with two differences (#236):
+
+    * it ranks the values as C++ ``float``, so two doubles that round to the
+      same single-precision value tie;
+    * its tie list leaves out the group of tied values at the top of the
+      ranking, so those ties do not shrink the variance. Ranks are still
+      averaged over that group.
+
+    Checked against presto 1.0.0 on the transfer bundle: log-normalised, RC,
+    CLR, count and scale.data layers agree to 5e-12 (``wilcox.test`` is up to
+    0.36 % away on log-normalised data, 5e-5 on counts).
+    """
+    from scipy.special import ndtr
+    from scipy.stats import rankdata
+
+    n1, n2 = len(x1), len(x2)
+    values = np.concatenate([x1, x2]).astype(np.float32)
+    ranks = rankdata(values)
+    ustat = ranks[:n1].sum() - n1 * (n1 + 1) / 2
+    ties = np.unique(values, return_counts=True)[1][:-1].astype(float)
+    n = n1 + n2
+    n1n2 = n1 * n2
+    # The textbook normal approximation: the variance of U with ties is
+    # n1*n2/12 * ((N + 1) - sum(t^3 - t) / (N*(N - 1))). It is factored this way
+    # so that it rounds as presto's result does.
+    z = ustat - 0.5 * n1n2
+    z = z - np.sign(z) * 0.5
+    rhs = (n ** 3 - n - np.sum(ties ** 3 - ties)) * (1 / (12 * (n ** 2 - n)))
+    sigma = np.sqrt(n1n2 * rhs)
+    if not sigma > 0:
+        return 1.0
+    p = 2 * ndtr(-abs(z / sigma))
+    return float(p) if np.isfinite(p) else 1.0
+
+
 def _roc_auc(x1: np.ndarray, x2: np.ndarray) -> tuple[float, float]:
     """Return (AUC, power) for classifying group 1 vs group 2 by expression.
 
@@ -194,6 +235,11 @@ def _roc_auc(x1: np.ndarray, x2: np.ndarray) -> tuple[float, float]:
     except ValueError:
         auc = 0.5
     return float(auc), float(abs(2.0 * auc - 1.0))
+
+
+def _exp_mean(m: np.ndarray) -> np.ndarray:
+    """Seurat's ``ExpMean`` of each row: ``log(mean(exp(x) - 1) + 1)``."""
+    return np.log1p(np.expm1(m).mean(axis=1))
 
 
 def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
@@ -476,6 +522,7 @@ def find_markers(
     max_cells_per_ident: Optional[int] = None,
     random_seed: int = 1,
     fc_layer: str = "data",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -507,6 +554,11 @@ def find_markers(
                       no recorded normalisation, such as one read from AnnData,
                       is treated as log-normalised, as Seurat treats an object
                       without the command.
+    recorrect_umi   : for an SCT assay with several models, whether to stop unless
+                      ``prep_sct_find_markers`` has put their counts on one depth
+                      (default). ``False`` tests the counts as they are; Seurat
+                      advises it for a subset of an object already prepared, whose
+                      medians have moved. It corrects nothing itself.
     test_use        : statistical test — 'wilcox' (default), 't', 'bimod'
                       (McDavid 2013 bimodal LRT), 'LR' (logistic-regression LRT),
                       'negbinom' (negative-binomial GLM Wald test on counts),
@@ -551,6 +603,19 @@ def find_markers(
     Seurat's order: by p_val, ties to the larger |pct.1 - pct.2|.
     For 'roc': columns myAUC, avg_diff, power, avg_log2FC, pct.1, pct.2, by
     power and then myAUC, both descending, with no p-value — matching Seurat.
+    ``avg_diff`` is Seurat's: the difference between the groups' natural
+    ``log(mean(expm1(x)) + 1)`` in the layer tested, whichever it is.
+
+    Raises
+    ------
+    ValueError
+        As Seurat stops, when the layer tested or ``fc_layer`` is missing or still
+        split. An object that was never normalised has no ``data`` layer: run
+        ``normalize_data`` first, or pass ``layer="counts", fc_layer="counts"``.
+        (An ``Assay`` made from counts is tested on them, since Seurat's
+        ``CreateAssayObject`` copies counts to data.) Also when an SCT assay holds
+        several models with unequal median depths, as after a merge: run
+        ``prep_sct_find_markers`` first, or see ``recorrect_umi``.
 
     Notes
     -----
@@ -625,11 +690,13 @@ def find_markers(
     # come from the tested layer, always un-logged with expm1: wrong for CLR
     # protein data, for counts, and NaN for scale.data.
     _check_fc_layer(seurat, assay_name, fc_layer, test_use)
+    _check_sct_depths(assay_obj, recorrect_umi)
+    _check_layers_present(assay_obj, assay_name, test_use, layer, fc_layer)
     fc_scaled = _is_scale_layer(fc_layer)
     fc_col = "avg_diff" if fc_scaled else "avg_log2FC"
     test_layer = "counts" if test_use in _COUNT_TESTS else layer
-    data, feature_names, data_cells = _get_expression_layer(assay_obj, test_layer)
-    fc_data, fc_features, fc_cells = _get_expression_layer(assay_obj, fc_layer)
+    data, feature_names, data_cells = _get_expression_layer(assay_obj, test_layer, "find_markers")
+    fc_data, fc_features, fc_cells = _get_expression_layer(assay_obj, fc_layer, "find_markers")
     # Each layer finds the groups' cells by name: the two need not hold the same
     # cells, or hold them in the same order.
     tested = "counts layer" if test_layer == "counts" else "layer tested"
@@ -725,12 +792,13 @@ def find_markers(
             )
         aucs = np.empty(len(test_indices))
         powers = np.empty(len(test_indices))
-        avg_diff = np.empty(len(test_indices))
         for i in range(len(test_indices)):
             auc, power = _roc_auc(mat1[i, :], mat2[i, :])
             aucs[i] = auc
             powers[i] = power
-            avg_diff[i] = mat1[i, :].mean() - mat2[i, :].mean()
+        # Counts past 709 overflow expm1, and Inf - Inf is NaN, as in R.
+        with np.errstate(over="ignore", invalid="ignore"):
+            avg_diff = _exp_mean(mat1) - _exp_mean(mat2)
         roc_res = pd.DataFrame(
             {
                 "myAUC": aucs,
@@ -763,19 +831,7 @@ def find_markers(
             if x1.sum() == 0 and x2.sum() == 0:
                 p_vals[i] = 1.0
             else:
-                # mannwhitneyu (asymptotic) applies the tie correction and
-                # continuity correction that base-R wilcox.test / presto use —
-                # essential for scRNA data, which is dominated by zero ties.
-                # scipy.stats.ranksums does NOT correct for ties.
-                try:
-                    _, p = mannwhitneyu(
-                        x1, x2, alternative="two-sided",
-                        use_continuity=True, method="asymptotic",
-                    )
-                except ValueError:
-                    # Raised only when every value in both groups is identical.
-                    p = 1.0
-                p_vals[i] = p if not np.isnan(p) else 1.0
+                p_vals[i] = _presto_wilcox_pvalue(x1, x2)
     elif test_use == "t":
         from scipy.stats import ttest_ind
         for i in range(len(test_indices)):
@@ -851,6 +907,7 @@ def find_all_markers(
     random_seed: int = 1,
     return_thresh: float = 1e-2,
     fc_layer: str = "data",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
@@ -874,6 +931,11 @@ def find_all_markers(
     was 3,036 rows against Seurat's 3,446 spread over one fewer cluster, and on
     the two clusters whose membership matched Seurat exactly the filtered table
     reproduces Seurat's gene set exactly (151 and 242 genes).
+
+    When the layer or the SCT models stop :func:`find_markers` (a missing ``data``
+    layer, a merge without ``prep_sct_find_markers``), no cluster is tested: the
+    table is empty and the warnings give the reason, as in Seurat.
+    ``recorrect_umi`` is as in :func:`find_markers`.
 
     A ``test_use`` truecell does not have stops before any cluster is tested.
     A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
@@ -907,9 +969,11 @@ def find_all_markers(
     # cluster. (Seurat's other tests go through FindMarkers and stop with
     # "subscript out of bounds"; truecell tests the layer's genes for them too.)
     assay_obj = seurat.assays[assay or seurat.active_assay]
-    tested = _get_expression_matrix(
-        assay_obj, "counts" if test_use in _COUNT_TESTS else layer)[1]
-    held = None if len(tested) == len(assay_obj.features()) else list(tested)
+    test_layer = "counts" if test_use in _COUNT_TESTS else layer or "data"
+    held = None
+    if _has_layer(assay_obj, test_layer):          # else find_markers says it is missing
+        tested = _get_expression_matrix(assay_obj, test_layer, "find_all_markers")[1]
+        held = None if len(tested) == len(assay_obj.features()) else list(tested)
     threshold = (0.0 if test_use == "wilcox" and _is_scale_layer(layer)
                  else logfc_threshold)
 
@@ -930,6 +994,7 @@ def find_all_markers(
                 max_cells_per_ident=max_cells_per_ident,
                 random_seed=random_seed,
                 fc_layer=fc_layer,
+                recorrect_umi=recorrect_umi,
             )
             if len(df) > 0:
                 df = df.copy()
@@ -1029,6 +1094,7 @@ def find_conserved_markers(
     features: Optional[list[str]] = None,
     fc_layer: str = "data",
     meta_method: str = "minimump",
+    recorrect_umi: bool = True,
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
@@ -1039,7 +1105,8 @@ def find_conserved_markers(
     ``meta_method``.
 
     Every argument not listed below is forwarded verbatim to
-    :func:`find_markers`.
+    :func:`find_markers`, except that the layers and the SCT models
+    (``recorrect_umi``) are checked once, on the whole assay, as in Seurat.
 
     Parameters
     ----------
@@ -1130,6 +1197,12 @@ def find_conserved_markers(
     size = group_of.value_counts()
     levels = sorted(base, key=lambda lv: int(size[lv]))
 
+    # Checked once, on the whole assay as Seurat does: a level's cells alone may
+    # hold a single SCT model, or other medians.
+    assay_obj = seurat.assays[assay or seurat.active_assay]
+    _check_sct_depths(assay_obj, recorrect_umi)
+    _check_layers_present(assay_obj, assay or seurat.active_assay, test_use, layer, fc_layer)
+
     per_level: dict[str, pd.DataFrame] = {}
     for level in levels:
         level_cells = [c for c, g in zip(cells, group_of) if g == level]
@@ -1147,6 +1220,7 @@ def find_conserved_markers(
                 logfc_threshold=logfc_threshold,
                 features=features,
                 fc_layer=fc_layer,
+                recorrect_umi=False,
             )
         except ValueError as e:
             warnings.warn(
@@ -1277,14 +1351,67 @@ def _deseq2_pvalues(
 # Helper
 # ------------------------------------------------------------------
 
+def _check_layers_present(assay_obj, assay_name: str, test_use: str, layer: str | None,
+                          fc_layer: str) -> None:
+    """Stop when the layer tested, or the fold change's, is missing or split.
+
+    Raw counts are not to be tested as if they were log values. Seurat finds the
+    layer empty and stops.
+    """
+    from .assay5 import Assay5
+
+    tested = "counts" if test_use in _COUNT_TESTS else layer or "data"
+    for asked in dict.fromkeys((tested, fc_layer)):
+        name = "scale.data" if _is_scale_layer(asked) else asked
+        if _has_layer(assay_obj, name):
+            continue
+        if isinstance(assay_obj, Assay5):
+            if any(assay_obj._stem_of(key) == name for key in assay_obj.layers):
+                raise ValueError(
+                    f"{name} layers are not joined. Join them first: obj.assays[{assay_name!r}] "
+                    f"= obj.assays[{assay_name!r}].join_layers()."
+                )
+        elif name == "data" and _has_layer(assay_obj, "counts"):
+            continue              # CreateAssayObject starts `data` as a copy of counts
+        remedy = {
+            "data": f" Run normalize_data(obj, assay={assay_name!r}) first. To compare the raw counts instead, "
+                    "pass layer='counts' and fc_layer='counts'. If the counts layer "
+                    "already holds log-normalised values, as an AnnData's X often does, "
+                    "store them as the data layer with set_layer_data('data', ...).",
+            "scale.data": f" Run scale_data(obj, assay={assay_name!r}) first.",
+        }.get(name, "")
+        raise ValueError(f"Layer {name!r} is empty in assay {assay_name!r}.{remedy}")
+
+
+def _check_sct_depths(assay_obj, recorrect_umi: bool) -> None:
+    """Seurat's ``ValidateSCTFindMarkers``: an assay with several SCT models must
+    have every one's counts corrected to the lowest median depth among them."""
+    models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
+    if not recorrect_umi or len(models) <= 1:
+        return
+    stored = [model.get("median_umi") for model in models.values()]
+    if any(depth is None for depth in stored):
+        raise ValueError(
+            "SCT assay does not contain median UMI information. Run "
+            "`prep_sct_find_markers()` before running `find_markers()` or invoke "
+            "`find_markers(recorrect_umi=False)`."
+        )
+    lowest = min(float(np.median(model["cell_attributes"]["umi"])) for model in models.values())
+    if any(float(depth) != lowest for depth in stored):
+        raise ValueError(
+            "Object contains multiple models with unequal library sizes. Run "
+            "`prep_sct_find_markers()` before running `find_markers()`. (For a subset of "
+            "an object that was prepared, `recorrect_umi=False` keeps its counts.)"
+        )
+
+
 def _layer_aliases(layer: Optional[str]) -> tuple[str, ...]:
     """The spellings a layer name can arrive as.
 
     Seurat's layer is ``scale.data`` and the Python API argument is
     ``scale_data``; both reach here, and the Assay5 layer dict is keyed with the
-    dotted form. Matching only one spelling means the other misses the dict and
-    falls through to the ``data`` fallback below — silently, with the right
-    shape, which is the whole problem.
+    dotted form. Matching only one spelling means the other misses the dict, and
+    a layer that is there is reported missing.
     """
     if layer is None:
         return ()
@@ -1334,8 +1461,9 @@ def _columns_of(cells: list[str], layer_cells: list[str], what: str) -> list[int
     return [at[c] for c in cells]
 
 
-def _get_expression_matrix(assay_obj, layer: Optional[str]):
-    """Return (matrix features×cells, feature_names) using best available layer.
+def _get_expression_matrix(assay_obj, layer: Optional[str], needed_by: str = "This call",
+                           assay: str | None = None):
+    """Return (matrix features×cells, feature_names) of one layer.
 
     The names returned are the **layer's own**, not the assay's. Only
     ``scale.data`` holds a subset — ``scale_data()`` defaults to the variable
@@ -1345,35 +1473,25 @@ def _get_expression_matrix(assay_obj, layer: Optional[str]):
     one, reachable through ``find_markers(layer=...)`` and the two aggregation
     functions.
     """
-    mat, feature_names, _ = _get_expression_layer(assay_obj, layer)
+    mat, feature_names, _ = _get_expression_layer(assay_obj, layer, needed_by, assay)
     return mat, feature_names
 
 
-def _get_expression_layer(assay_obj, layer: str | None):
+def _get_expression_layer(assay_obj, layer: str | None, needed_by: str = "This call",
+                          assay: str | None = None):
     """:func:`_get_expression_matrix`, plus the layer's own cell names.
 
     For callers that find columns by cell. An object's ``cell_names()`` name its
     metadata rows, which is not the same list as a layer's columns once the two
     have drifted apart, and a column found by position in one then reads another
     cell in the other.
-    """
-    from .assay5 import Assay5
 
-    if isinstance(assay_obj, Assay5):
-        for key in (*_layer_aliases(layer), "data", "counts"):
-            if key in assay_obj.layers:
-                features = assay_obj._layer_features.get(key, assay_obj._all_feature_names)
-                cells = assay_obj._layer_cells.get(key, assay_obj._all_cell_names)
-                return assay_obj.layers[key], list(features), list(cells)
-        raise ValueError("No expression data layer found in Assay5.")
-    feature_names = assay_obj._feature_names
-    cell_names = list(assay_obj._cell_names)
-    from ._sparse import is_matrix_empty
-    if layer == "counts":
-        return assay_obj.counts, feature_names, cell_names
-    if layer in ("scale_data", "scale.data"):
-        return assay_obj.scale_data, assay_obj.features("scale_data"), cell_names
-    # Prefer log-normalized data
-    if not is_matrix_empty(assay_obj.data):
-        return assay_obj.data, feature_names, cell_names
-    return assay_obj.counts, feature_names, cell_names
+    A missing layer raises, naming ``needed_by``: this used to read ``data``, then
+    ``counts``, in its place (#289).
+    """
+    from ._layers import layer_names
+    from .assay5 import read_layer
+
+    name, mat = read_layer(assay_obj, layer, needed_by, assay)
+    features, cells = layer_names(assay_obj, name)
+    return mat, features, cells

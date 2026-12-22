@@ -1,0 +1,609 @@
+{
+  "seurat": "6.0.1",
+  "seurat_object": "5.4.0",
+  "filters": [
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 0,
+      "what": "object",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"]
+      }
+    },
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 0,
+      "what": "assay_counts",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 0,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 2,
+      "min_features": 2,
+      "what": "object",
+      "error": null,
+      "genes": ["g1", "g2", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "1"],
+        "nFeature_RNA": ["2", "2", "3", "1"]
+      }
+    },
+    {
+      "version": "v5",
+      "min_cells": 2,
+      "min_features": 2,
+      "what": "assay_counts",
+      "error": null,
+      "genes": ["g1", "g2", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 2,
+      "min_features": 2,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 9,
+      "min_features": 0,
+      "what": "object",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 9,
+      "min_features": 0,
+      "what": "assay_counts",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 9,
+      "min_features": 0,
+      "what": "assay_data",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 9,
+      "what": "object",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 9,
+      "what": "assay_counts",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 9,
+      "what": "assay_data",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 9,
+      "min_features": 9,
+      "what": "object",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 9,
+      "min_features": 9,
+      "what": "assay_counts",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 9,
+      "min_features": 9,
+      "what": "assay_data",
+      "error": "invalid class \"LogMap\" object: Rownames must be supplied",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 4,
+      "min_features": 0,
+      "what": "object",
+      "error": "incorrect number of dimensions",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 4,
+      "min_features": 0,
+      "what": "assay_counts",
+      "error": "incorrect number of dimensions",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 4,
+      "min_features": 0,
+      "what": "assay_data",
+      "error": "incorrect number of dimensions",
+      "warnings": []
+    },
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 3,
+      "what": "object",
+      "error": "no applicable method for 'as.sparse' applied to an object of class \"c('double', 'numeric')\"",
+      "warnings": ["Data is of class numeric. Coercing to dgCMatrix."]
+    },
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 3,
+      "what": "assay_counts",
+      "error": "no applicable method for 'as.sparse' applied to an object of class \"c('double', 'numeric')\"",
+      "warnings": ["Data is of class numeric. Coercing to dgCMatrix."]
+    },
+    {
+      "version": "v5",
+      "min_cells": 0,
+      "min_features": 3,
+      "what": "assay_data",
+      "error": "no applicable method for 'as.sparse' applied to an object of class \"c('double', 'numeric')\"",
+      "warnings": ["Data is of class numeric. Coercing to dgCMatrix."]
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 0,
+      "what": "object",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"]
+      }
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 0,
+      "what": "assay_counts",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 0,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 2,
+      "min_features": 2,
+      "what": "object",
+      "error": null,
+      "genes": ["g1", "g2", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "1"],
+        "nFeature_RNA": ["2", "2", "3", "1"]
+      }
+    },
+    {
+      "version": "v3",
+      "min_cells": 2,
+      "min_features": 2,
+      "what": "assay_counts",
+      "error": null,
+      "genes": ["g1", "g2", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 2,
+      "min_features": 2,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["No filtering performed if passing to data rather than counts"]
+    },
+    {
+      "version": "v3",
+      "min_cells": 9,
+      "min_features": 0,
+      "what": "object",
+      "error": "`features` must be a character vector, not `NULL`.",
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 9,
+      "min_features": 0,
+      "what": "assay_counts",
+      "error": null,
+      "genes": [],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 9,
+      "min_features": 0,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["No filtering performed if passing to data rather than counts"]
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 9,
+      "what": "object",
+      "error": "`cells` must be a character vector, not `NULL`.",
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 9,
+      "what": "assay_counts",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": [],
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 9,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["No filtering performed if passing to data rather than counts"]
+    },
+    {
+      "version": "v3",
+      "min_cells": 9,
+      "min_features": 9,
+      "what": "object",
+      "error": null,
+      "genes": [],
+      "cells": [],
+      "warnings": [],
+      "meta": {
+        "orig.ident": []
+      }
+    },
+    {
+      "version": "v3",
+      "min_cells": 9,
+      "min_features": 9,
+      "what": "assay_counts",
+      "error": null,
+      "genes": [],
+      "cells": [],
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 9,
+      "min_features": 9,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["No filtering performed if passing to data rather than counts"]
+    },
+    {
+      "version": "v3",
+      "min_cells": 4,
+      "min_features": 0,
+      "what": "object",
+      "error": "invalid class \"Assay\" object: 1: invalid object for slot \"counts\" in class \"Assay\": got class \"numeric\", should be or extend class \"AnyMatrix\"\ninvalid class \"Assay\" object: 2: invalid object for slot \"data\" in class \"Assay\": got class \"numeric\", should be or extend class \"AnyMatrix\"",
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 4,
+      "min_features": 0,
+      "what": "assay_counts",
+      "error": "invalid class \"Assay\" object: 1: invalid object for slot \"counts\" in class \"Assay\": got class \"numeric\", should be or extend class \"AnyMatrix\"\ninvalid class \"Assay\" object: 2: invalid object for slot \"data\" in class \"Assay\": got class \"numeric\", should be or extend class \"AnyMatrix\"",
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 4,
+      "min_features": 0,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["No filtering performed if passing to data rather than counts"]
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 3,
+      "what": "object",
+      "error": "invalid class \"Assay\" object: 1: invalid object for slot \"counts\" in class \"Assay\": got class \"numeric\", should be or extend class \"AnyMatrix\"\ninvalid class \"Assay\" object: 2: invalid object for slot \"data\" in class \"Assay\": got class \"numeric\", should be or extend class \"AnyMatrix\"",
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 3,
+      "what": "assay_counts",
+      "error": "invalid class \"Assay\" object: 1: invalid object for slot \"counts\" in class \"Assay\": got class \"numeric\", should be or extend class \"AnyMatrix\"\ninvalid class \"Assay\" object: 2: invalid object for slot \"data\" in class \"Assay\": got class \"numeric\", should be or extend class \"AnyMatrix\"",
+      "warnings": []
+    },
+    {
+      "version": "v3",
+      "min_cells": 0,
+      "min_features": 3,
+      "what": "assay_data",
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["No filtering performed if passing to data rather than counts"]
+    }
+  ],
+  "meta_data": {
+    "full": {
+      "input": {
+        "index": ["c1", "c2", "c3", "c4"],
+        "columns": {
+          "a": ["1", "2", "3", "4"],
+          "b": ["a", "b", "c", "d"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"],
+        "a": ["1", "2", "3", "4"],
+        "b": ["a", "b", "c", "d"]
+      }
+    },
+    "reordered": {
+      "input": {
+        "index": ["c4", "c3", "c2", "c1"],
+        "columns": {
+          "a": ["4", "3", "2", "1"],
+          "b": ["d", "c", "b", "a"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"],
+        "a": ["1", "2", "3", "4"],
+        "b": ["a", "b", "c", "d"]
+      }
+    },
+    "partial": {
+      "input": {
+        "index": ["c1", "c3"],
+        "columns": {
+          "a": ["1", "3"],
+          "b": ["p", "q"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"],
+        "a": ["1", null, "3", null],
+        "b": ["p", null, "q", null]
+      }
+    },
+    "extra_rows": {
+      "input": {
+        "index": ["c1", "c2", "c3", "c4", "c5", "c6"],
+        "columns": {
+          "a": ["1", "2", "3", "4", "5", "6"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"],
+        "a": ["1", "2", "3", "4"]
+      }
+    },
+    "partial_over_existing": {
+      "input": {
+        "index": ["c1", "c3"],
+        "columns": {
+          "orig.ident": ["p", "q"],
+          "nCount_RNA": ["70", "90"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["p", "SeuratProject", "q", "SeuratProject"],
+        "nCount_RNA": ["70", "2", "90", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"]
+      }
+    },
+    "none_one_column": {
+      "input": {
+        "index": ["x1", "x2", "x3", "x4"],
+        "columns": {
+          "a": ["1", "2", "3", "4"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["No cell overlap between new meta data and Seurat object"],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"]
+      }
+    },
+    "none_orig_ident": {
+      "input": {
+        "index": ["x1", "x2", "x3", "x4"],
+        "columns": {
+          "orig.ident": ["a", "b", "c", "d"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["No cell overlap between new meta data and Seurat object"],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"]
+      }
+    },
+    "none_two_columns_other_length": {
+      "input": {
+        "index": ["x1", "x2", "x3"],
+        "columns": {
+          "a": ["1", "2", "3"],
+          "b": ["a", "b", "c"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": ["Cannot add more or less meta data without cell names"],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"]
+      }
+    },
+    "none_two_columns_same_length": {
+      "input": {
+        "index": ["x1", "x2", "x3", "x4"],
+        "columns": {
+          "a": ["1", "2", "3", "4"],
+          "b": ["a", "b", "c", "d"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"],
+        "a": ["1", "2", "3", "4"],
+        "b": ["a", "b", "c", "d"]
+      }
+    },
+    "no_columns": {
+      "input": {
+        "index": ["x1", "x2", "x3", "x4"],
+        "columns": {}
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c1", "c2", "c3", "c4"],
+      "warnings": [],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject", "SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["3", "2", "5", "2"],
+        "nFeature_RNA": ["2", "2", "3", "2"]
+      }
+    },
+    "only_a_filtered_cell": {
+      "input": {
+        "index": ["c1"],
+        "columns": {
+          "a": ["1"]
+        }
+      },
+      "error": null,
+      "genes": ["g1", "g2", "g3", "g4"],
+      "cells": ["c3", "c5"],
+      "warnings": ["No cell overlap between new meta data and Seurat object"],
+      "meta": {
+        "orig.ident": ["SeuratProject", "SeuratProject"],
+        "nCount_RNA": ["5", "4"],
+        "nFeature_RNA": ["3", "4"]
+      }
+    }
+  }
+}

@@ -56,10 +56,12 @@ def test_avg_log2fc_matches_seurat_formula(small_seurat):
 
 
 def test_wilcox_uses_tie_corrected_mannwhitney(small_seurat):
-    """Seurat's wilcox test (presto / base-R wilcox.test) tie-corrects the
-    rank-sum statistic. scipy.stats.ranksums does not, so marker p-values must
-    match scipy.stats.mannwhitneyu (asymptotic, continuity-corrected), and must
-    differ from the un-tie-corrected ranksums on this zero-heavy data."""
+    """Seurat's wilcox test (presto) tie-corrects the rank-sum statistic.
+    scipy.stats.ranksums does not, so marker p-values must match
+    scipy.stats.mannwhitneyu (asymptotic, continuity-corrected) wherever presto
+    and it agree -- no tie at the top value, whose group presto's correction
+    leaves out (#236) -- and must differ from the un-tie-corrected ranksums on
+    this zero-heavy data."""
     from scipy.stats import mannwhitneyu, ranksums
 
     normalize_data(small_seurat)
@@ -81,9 +83,12 @@ def test_wilcox_uses_tie_corrected_mannwhitney(small_seurat):
         x1, x2 = dense[gi, a_idx], dense[gi, b_idx]
         if x1.sum() == 0 and x2.sum() == 0:
             continue
+        both = np.concatenate([x1, x2]).astype(np.float32)
+        top_tied = np.count_nonzero(both == both.max()) > 1
         _, p_mwu = mannwhitneyu(x1, x2, alternative="two-sided",
                                 use_continuity=True, method="asymptotic")
-        assert np.isclose(res.loc[gene, "p_val"], p_mwu, atol=1e-9), gene
+        if not top_tied:
+            assert np.isclose(res.loc[gene, "p_val"], p_mwu, atol=1e-9), gene
         _, p_rs = ranksums(x1, x2)
         if not np.isclose(p_mwu, p_rs, atol=1e-6):
             saw_difference = True

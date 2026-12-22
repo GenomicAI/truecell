@@ -13,7 +13,7 @@ from typing import Optional, Union
 
 from ._utils import slim_copy
 from .assay import Assay
-from .assay5 import StdAssay
+from .assay5 import StdAssay, split_parts
 
 __all__ = ["diet_truecell"]
 
@@ -50,7 +50,8 @@ def _resolve_layers(
     A bare name or list applies to **every** assay; a dict names them
     individually. Names that an assay does not have are dropped rather than
     raising, so ``layers="scale.data"`` is usable across a mixed set of assays
-    where only some carry one — R resolves the same way.
+    where only some carry one — R resolves the same way. The name of a split layer
+    (``counts``) keeps every part of it, as there.
     """
     if layers is None:
         return {a: list(objects[a].layers) if isinstance(objects[a], StdAssay)
@@ -68,6 +69,7 @@ def _resolve_layers(
         want = [want] if isinstance(want, str) else list(want)
         have = (list(objects[assay].layers) if isinstance(objects[assay], StdAssay)
                 else _v3_layers(objects[assay]))
+        want += [part for n in want for part in split_parts(objects[assay], n)]
         kept = [n for n in have if n in want]
         if kept:
             out[assay] = kept

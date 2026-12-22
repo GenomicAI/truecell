@@ -48,7 +48,7 @@ matplotlib.use("Agg")
 | `SpatialDimPlot` | `spatial_dim_plot` | Visium spots over the H&E, by identity |
 | `SpatialFeaturePlot` | `spatial_feature_plot` | Visium spots over the H&E, by expression |
 | `PlotPerturbScore` | `plot_perturb_score` | Mixscape perturbation-score densities |
-| `MixscapeHeatmap` | `mixscape_heatmap` | Mixscape DE genes, cells ordered by KO probability |
+| `MixscapeHeatmap` | `mixscape_heatmap` | Mixscape DE genes, each class one block ordered by KO probability |
 
 ## Shared arguments
 
@@ -84,6 +84,7 @@ fig = truecell.variable_feature_plot(obj, n_label=10, repel=True)
 fig = truecell.elbow_plot(obj, ndims=50)
 fig = truecell.viz_dim_loadings(obj, dims=[1, 2])   # 30 genes by |loading|; balanced=True: 15 per end
 fig = truecell.dim_heatmap(obj, dims=list(range(1, 10)), cells=500, balanced=True)   # PCs 1-9
+# dim_heatmap: nfeatures=30 genes per PC, most negative loading at the top, as DimHeatmap
 
 # Markers
 top = markers.groupby("cluster").head(10)
@@ -93,7 +94,9 @@ fig = truecell.do_heatmap(obj, list(top["gene"]), layer="scale.data")
 `do_heatmap` and `dim_heatmap` need `scale.data` and stop with a `ValueError`
 when it is missing (run `scale_data` with those features first), as Seurat's
 `DoHeatmap` does. Any plot given a `layer=` the assay lacks stops the same way;
-with no `layer=`, plots read `data`, or `counts` with a warning.
+with no `layer=`, plots read `data` and stop without it, except `vln_plot`,
+`dot_plot` and `image_feature_plot`, which warn and read `scale.data` or `counts`,
+as Seurat's do.
 
 `min_cutoff` / `max_cutoff` on `feature_plot` accept a number **or** a quantile
 string, `"q"` and one or two digits (`"q05"`, `"q95"`, `"q99"`) — the usual fix when one
