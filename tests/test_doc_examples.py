@@ -30,20 +30,19 @@ import sys
 import textwrap
 import types
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 import pandas as pd
 import pytest
 import scipy.io as sio
 import scipy.sparse as sp
+from test_api_page_examples import ROOT
 
 import truecell
 from truecell import generics
-
-from test_api_page_examples import ROOT
 
 BUNDLES = ROOT / "tests" / "data" / "loaders"
 TOUR = ROOT / "tutorials" / "truecell_guided_tour.ipynb"
@@ -457,7 +456,7 @@ def workplace(tmp_path, monkeypatch):
     (tmp_path / "path" / "to").mkdir(parents=True)
     shutil.copytree(BUNDLES / "xenium_csv", tmp_path / "path" / "to" / "xenium")
 
-    import truecell.datasets as datasets
+    from truecell import datasets
     monkeypatch.setattr(datasets, "pbmc3k", lambda: (counts, genes, cells))
     monkeypatch.setattr(datasets, "xenium_mouse_brain", lambda: section)
     monkeypatch.setattr(datasets, "visium_mouse_brain", lambda: section)
@@ -519,7 +518,7 @@ def run_page(page: str, spec: Page, not_run: list | None = None) -> None:
                 bind_the_calls(node, here)
                 continue
             missing -= _assigned(node)
-            statement = compile(ast.Module([node], []), str(ROOT / page), "exec")
+            statement = compile(ast.Module([node], []), f"<{page}>", "exec")
             said = lines[node.end_lineno - first_line].partition("#")[2]
             if "AttributeError" in said:
                 with pytest.raises(AttributeError):
@@ -612,13 +611,14 @@ def test_the_guided_tour_runs_on_pbmc3k(monkeypatch):
     display = types.ModuleType("IPython.display")
     display.display = lambda figure: None
     ipython = types.ModuleType("IPython")
-    ipython.get_ipython = lambda: None                 # matplotlib asks whether a shell is running
+    ipython.get_ipython = lambda: None      # matplotlib asks both when it opens a figure
+    ipython.version_info = (9, 0, 0)
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     monkeypatch.setitem(sys.modules, "IPython.display", display)
     names: Names = {}
     with warnings.catch_warnings():
         for tree in _tour_cells():
-            exec(compile(tree, str(TOUR), "exec"), names)  # noqa: S102
+            exec(compile(tree, "<guided tour>", "exec"), names)  # noqa: S102
 
 
 def test_the_notebook_is_what_its_script_builds():
@@ -653,7 +653,7 @@ def test_each_method_in_the_object_model_has_the_code_s_parameters(owner, _recei
     assert len(defaults) == sum(p.default is not inspect.Parameter.empty for p in real)
     for written_default, p in zip(reversed(defaults), reversed(real)):
         assert written_default == getattr(p.default, "__name__", None) and "np." in written_default \
-            or eval(written_default, {"np": np}) == p.default  # noqa: S307 - our own page
+            or eval(written_default, {"np": np}) == p.default
 
 
 def test_the_skills_name_every_function_that_returns_a_new_object():
