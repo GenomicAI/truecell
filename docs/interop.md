@@ -33,7 +33,10 @@ The conversion transposes for you, so don't transpose again by hand.
 | the image each cell was placed from | `obs["fov"]` |
 | a `VisiumV2`'s tissue image and scale factors | `uns["spatial"][image]` |
 
-`from_anndata` reverses the table, with `X` as the counts layer. Pass the assay name
+`from_anndata` reverses the table, with `X` as the counts layer. If `X` holds
+log-normalised values instead, as after Scanpy's `log1p`, store them as `data` before
+`find_markers`, which stops without a `data` layer:
+`rna = obj.assays["RNA"]; rna.set_layer_data("data", rna.layers["counts"])`. Pass the assay name
 on the way back, because it is not read from `uns`.
 
 An AnnData layer is as wide as `var`, so a layer with fewer features than the assay

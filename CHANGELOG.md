@@ -201,7 +201,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 390
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 388
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -356,8 +356,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `projected=False`, Seurat's `projected`, to draw the projected loadings
     (#281).
 
+- **BREAKING: `dim_heatmap` draws the genes `DimHeatmap` draws (#301).** It drew
+  the 10 highest- and 10 lowest-loading genes of every PC, whatever `balanced`
+  said, most positive at the top, and had no `nfeatures`. It now takes Seurat's
+  `nfeatures=30` and draws `top_features`' genes (Seurat's `TopFeatures`): 15 from
+  each end by default, the most negative at the top and the most positive at
+  the bottom, as `DimHeatmap` lays them out, so the default heatmap gains 10 rows
+  and is turned upside down. `balanced=False` now picks the genes too, the
+  `nfeatures` largest by magnitude. Seurat 6.0.1 draws only two genes there: it
+  reads `TopFeatures`' unbalanced vector as the balanced pair, `[[2]]` and
+  `[[1]]`. truecell draws them all, in the balanced order, and does not copy
+  that. Genes, their order and the cells equal Seurat 6.0.1's on synthetic data;
+  on PBMC 3k (`cells=500`) PCs 1 and 2 draw R's genes in R's order. New
+  arguments:
+  - `cells` also takes a list of cell names, drawn in that order in every
+    panel, or one such list per PC, as Seurat's `cells` does;
+  - `projected=False`, Seurat's `projected`, to rank the genes by the projected
+    loadings (#301).
+
 ### Fixed
 
+- **BREAKING: `do_heatmap(cells=)` sorts the cells by group, as `DoHeatmap`
+  does (#292).** It drew them in the order given, so cells alternating between
+  two groups drew as one-cell runs, and `mixscape_heatmap`, which passes the
+  cells by knockout probability, could interleave its classes. Seurat orders them
+  by `names(sort(group.use))`, a stable sort: each group is one block, the cells
+  inside it in the order given, the same order every call (checked in Seurat
+  6.0.1). `do_heatmap` now does the same, and labels every block; it labelled only
+  runs wider than a fiftieth of the cells. `mixscape_heatmap` shows each class as
+  one block ordered by probability, as `MixscapeHeatmap` does. Calls without
+  `cells` are unchanged, and so is the Mixscape tutorial's heatmap, pixel for
+  pixel.
+- **BREAKING: `find_markers` stops on data it should not test, as Seurat does (#181).**
+  Both cases gave a full marker table without a word. Checked against Seurat 6.0.1.
+  - A layer that is missing was replaced by another: on an object never normalised,
+    raw counts were tested as if they were log values. It now raises "Layer 'data' is
+    empty". The same goes for a missing `counts` or `scale.data`, and layers that are
+    still split raise "data layers are not joined". `layer="counts"` needs `data` too,
+    for the fold change, unless `fc_layer="counts"`. An object read by `from_anndata`
+    from a file whose log-normalised values are in `X` only is stopped too: store them
+    as `data` first (`docs/interop.md`). An `Assay` made from counts is
+    still tested on them, since Seurat's `CreateAssayObject` copies counts to data.
+  - On an SCT assay with several models of unequal median depth, as after a merge, it
+    raises Seurat's "Object contains multiple models with unequal library sizes" until
+    `prep_sct_find_markers` has run. The new `recorrect_umi=False`, Seurat's argument,
+    skips the check; Seurat advises it for a subset of a prepared object, which
+    stops as well.
+  - `find_all_markers` returns an empty table and warns with the reason for each
+    cluster; `find_conserved_markers` raises. Both take `recorrect_umi`.
+  - `run_mixscape` and `mixscape_lda` raise too when their DE assay was never
+    normalised or is split. Seurat's `RunMixscape` hides the error, finds no genes and
+    calls every cell non-perturbed.
+- **BREAKING: the ROC test's `avg_diff` is Seurat's (#180).** With `test_use="roc"`
+  it was the difference of the groups' mean log values. Seurat 6.0.1's `MarkerTest`
+  takes the difference of `ExpMean`, `log(mean(expm1(x)) + 1)`, whichever layer is
+  tested. On PBMC 3k the old value was up to 0.98 away and had the opposite sign for
+  675 of 13,714 genes. It now agrees with Seurat to 1e-9 on log-normalised, CLR and
+  `scale.data` layers. `myAUC`, `power`, `avg_log2FC` and the row order do not change.
 - **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
   combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's
   `FindConservedMarkers`.
@@ -446,6 +501,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     fitted it. Six cells with `init=4` or `5` now stop with either `kfunc`.
   - `init=1` runs, every cell then being the background, where truecell refused
     it ("Too few cells to cluster"). Six cells give six negatives, as in R.
+- **BREAKING: `multiseq_demux` follows Seurat's `MULTIseqDemux` rule for rule**
+  (#204). On the 39,842 barcodes of the hashing tutorial 2,125
+  calls differed (94.67 % agreement); now none does, against Seurat 5.5.1 and
+  6.0.1, nor with `autothresh=True` against 6.0.1. The docs blamed scipy's density
+  against R's `density()`, which Seurat does not call. Now, as in Seurat:
+  - The positive mode is the rightmost peak of a barcode's density, and the
+    background the tallest peak in the lower half of the span between the leftmost
+    and the rightmost. truecell took the two tallest peaks; with only the other
+    rules followed, 2,077 of the calls still differ.
+  - The density is `KernSmooth::bkde`'s, ported, not scipy's `gaussian_kde`.
+  - It is read between a barcode's 0.1 % and 99.9 % quantiles, not its minimum and
+    maximum, where a few outlying cells would be the rightmost peak.
+  - A cell exactly on a threshold is positive.
+  - One case has no stable answer in either tool: a cell far above all the others
+    leaves a stretch of zero density, where rounding noise can pass for the rightmost
+    peak. Calls can then differ from Seurat's, and Seurat's own change when its
+    cells are reordered.
+  - `MULTI_classification` names a doublet by its two highest barcodes
+    (`"BatchA_BatchD"`). It was a copy of `MULTI_ID`. Seurat gives some doublets
+    a wrong name: after a cell whose second-highest value is shared by several
+    barcodes, the second barcode is another cell's, and with `autoThresh` the names
+    are read from a matrix that has lost its negatives, so they are another cell's
+    or missing. That is 48 of the tutorial's 2,223 doublets, in the tutorial's cell
+    order, and 4,628 of 4,789 with `autoThresh`. truecell names each doublet by its
+    own.
 - **BREAKING: `variable_feature_plot` honours `log` and draws the most variable
   genes at their own value, as Seurat's `VariableFeaturePlot`** (#211). It set a
   linear x axis for vst and mvp statistics whatever `log` said, and cut the
@@ -464,6 +544,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - With no statistics stored, where Seurat stops, truecell still draws the
     variance of the data layer, on a log x axis by default as before, but now on
     a linear y axis labelled "Dispersion".
+
+- **BREAKING: `do_heatmap`'s group bar and width follow the cells drawn, as in
+  `DoHeatmap` (#293).** Its colours ran over the values of all the object's
+  cells. Seurat makes the groups a factor of the drawn cells' values: a
+  categorical column keeps every category, so its colours run over all of them,
+  a category with no cell in the object included; any other column is coloured
+  over the values drawn. Drawing only the cells of `v` and `w` from a character
+  column of `u`, `v` and `w` now colours them `#F8766D` and `#00BFC4`, as Seurat
+  6.0.1 does, not `#00BA38` and `#619CFF`. A group with no cell drawn is not
+  labelled. Seurat labels one only when more than 400 cells are drawn, over the
+  blank gap its group separator leaves, and not with fewer, where the label's
+  position is not a number; truecell does not copy that. The default width is
+  `max(10, cells drawn / 200)` inches; it counted the object's cells, so 50
+  cells of a 100,000-cell object made a 500-inch figure. `palette=` gives each group
+  one colour: a longer one is cut to the groups and a shorter one filled up with the
+  default colours, as Seurat does with `group.colors`.
 
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an

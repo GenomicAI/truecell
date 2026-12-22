@@ -55,7 +55,7 @@ truecell's side was run again at d68daee, after the fixes for #302–#311, again
 | 3 | [CBMC CITE-seq — Multimodal](multimodal_citeseq.md) | 8,600 CBMCs · RNA + 13 surface proteins | Multi-assay objects · CLR normalization · Protein feature plots · RNA-protein comparison · WNN joint clustering. **Compared per protein and per cell**. Settled the long-open progenitor question — it was a labelling difference, not a WNN one | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | CLR to **4.9e-15**; WNN modality weights Pearson **0.9902** over 8,617 shared barcodes; cell-type labels **99.58 %**; 21 v 21 WNN and 16 v 16 RNA clusters | Advanced |
 | 4 | [PBMC 3k — SCTransform](sctransform_vignette.md) | 3,000 PBMCs · 10x Genomics (2016) | Regularized NB normalization · Pearson residuals · `vars.to.regress` · 30-PC workflow · SCT-vs-LogNormalize. The **fitted model is compared per gene** against Seurat's `SCTModel` feature attributes | `detection_rate`/`gmean` to 5.0e-16 · 1.2e-12; intercept and theta **Spearman 1.0000**; the 3,848 non-overdispersed genes the same set; residual variance 0.9986; 2,913/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | `detection_rate`/`gmean` to 5.0e-16 · 1.2e-12; intercept and theta **Spearman 1.0000**; the 3,848 non-overdispersed genes the same set; residual variance 0.9986; 2,913/3,000 variable features; clusters 12 v 12 (SCT) and 11 v 11 (LogNormalize) | Advanced |
 | 5 | [Xenium — Spatial (R vs Python)](xenium_spatial_tutorial.md) | 36,602 cells · 10x Xenium mouse brain (CTX+HP) | `load_xenium` · `ImageDimPlot`/`ImageFeaturePlot` · nearest-neighbour distance · local density · `BuildNicheAssay` · `composition_test` | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters / niches 19 / 6 v 20 / 6 (stochastic) | every deterministic anchor to **8 s.f.** (largest relative diff among them 3.6e-14); clusters / niches 19 / 6 v 20 / 6 (stochastic) | Spatial |
-| 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` 94.67 % | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` 94.67 % | Advanced |
+| 6 | [Cell Hashing — Demultiplexing](hashing_vignette.md) | 39,842 cells · 8 HTOs · GSE108313 (human+mouse) | Hashtag assay · CLR (margin 1) · `HTODemux` ↔ `hto_demux` · `MULTIseqDemux` ↔ `multiseq_demux` · cross-species doublet ground truth | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | `HTODemux` **99.81 %** call-concordant (77 cells differ); `MULTIseqDemux` **100 %** | Advanced |
 | 7 | [Mixscape — Pooled CRISPR Screen](mixscape_vignette.md) | 20,729 cells · 25 guides + NT · GSE153056 (THP-1 ECCITE-seq) | Perturbation signature (`CalcPerturbSig`) · KO-vs-escaper mixture (`RunMixscape`) · guide-separating LDA (`MixscapeLDA`) · `PlotPerturbScore` / `MixscapeHeatmap` | Mixscape calls **100 %** per cell; LDA 99.99 % (2 cells, where Seurat 5.5.1 and 6.0.1 themselves differ); KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Mixscape calls **100 %** per cell; LDA **100 %**; KO / NP / NT 5,106 / 13,237 / 2,386 in both tools | Advanced |
 | 8 | [Batch Integration — Harmony/CCA/RPCA](integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | Batch correction (`RunHarmony` ↔ `run_harmony`) · CCA/RPCA anchors (`IntegrateLayers` ↔ `integrate_layers`) · silhouette + cluster-ARI scoring — **caught eight bugs, all fixed** (a crash, an under-integration, and — found chasing what looked like the remaining implementation gap — `IntegrateLayers` silently running the v4 algorithm, a randomized-SVD PC drift in `run_pca`, and four in the neighbour graphs). The last gap standing was the clustering search, not a defect: Seurat's deeper modularity search splits CD14 Mono on batch, and now that `find_clusters` runs Seurat's own optimiser RPCA's clusters include that split | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.990, CCA **0.992** / 0.991, RPCA **0.914** / 0.917; cluster ARI with Seurat 0.9755 · 0.9128 · 0.9457 (Harmony · CCA · RPCA) | batch mixing truecell / Seurat, within 0.003 for all three: Harmony **0.991** / 0.991, CCA **0.992** / 0.991, RPCA **0.914** / 0.916; cluster ARI with Seurat 0.9744 · 0.9065 · 0.9486 (Harmony · CCA · RPCA) | Advanced |
 | 9 | [Reference Mapping — Label Transfer](refmap_vignette.md) | 4,679 cells · celseq2→smartseq2 · panc8 (Baron 2016) | Cross-technology annotation transfer (`FindTransferAnchors` ↔ `find_transfer_anchors`) · `TransferData` ↔ `transfer_data` · `MapQuery`/`ProjectUMAP` ↔ `map_query`/`project_umap`, with exact neighbours | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within 8e-2, 2,392 of 2,394 cells placed from the same 30 reference cells (the gap is Seurat 5.5.1 against 6.0.1) | 2,654 anchors on each side; **2,393 of 2,394** labels the same; accuracy vs ground truth 98.71 % / 98.75 %; `ref.pca` within **7e-8**, **2,394 of 2,394** cells placed from the same 30 reference cells | Advanced |
@@ -543,21 +543,22 @@ python tutorials/generate_hashing_plots.py    # Truecell figures → figures_has
 
 **Accuracy vs R** (call-for-call on identical input, 39,842 cells).
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026;
+run again with the MULTIseqDemux fix of #204, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
 | `HTODemux` global class & sample assignment | **99.81 %** (77 cells differ) | **99.81 %** (77 cells differ) |
-| `MULTIseqDemux` call (`MULTI_ID`) | **94.67 %** | **94.67 %** |
+| `MULTIseqDemux` call (`MULTI_ID`) | **100 %** | **100 %** |
 
 Seurat 5.5.1 and 6.0.1 write a byte-identical `r_calls.csv`, so these figures hold for both.
 
 HTODemux reproduces Seurat almost exactly — the 0.2 % residual is most likely
 R's `clara` rounding differently on arm64 than on x86_64, the build truecell
-follows (100.00 % on the Linux x86-64 run above). MULTIseqDemux's larger gap is a genuine method-level
-difference in the KDE step (scipy `gaussian_kde` vs R `density()` — bandwidth
-*and* grid, not a single knob), documented rather than smoothed over. Because
-these are raw unfiltered barcodes, the Negative rate is high (~42 %) and the
+follows (100.00 % on the Linux x86-64 run above). MULTIseqDemux gives the same call
+for every cell since #204; it read 94.67 % while truecell took a barcode's two tallest
+density peaks as its modes, where Seurat takes the rightmost as the positive one.
+Because these are raw unfiltered barcodes, the Negative rate is high (~42 %) and the
 totals do **not** match the vignette's pre-filtered PBMC headline — by design.
 
 ---
@@ -1781,11 +1782,12 @@ as a second opinion:
 from truecell import multiseq_demux
 
 # Same "HTO" assay of barcode counts. For each barcode a Gaussian KDE exposes its
-# background and positive modes; the cutoff sits a fraction `quantile` between them.
+# background and positive modes (the tallest low peak and the rightmost peak); the
+# cutoff sits a fraction `quantile` between them.
 multiseq_demux(obj, assay="HTO", quantile=0.7)     # 0.7 is the Seurat default
 
 obj.meta_data["MULTI_ID"]                          # barcode name / "Doublet" / "Negative"
-obj.meta_data["MULTI_classification"]              # a character copy of MULTI_ID
+obj.meta_data["MULTI_classification"]              # the same, a doublet named "TagA_TagB"
 obj.misc["multiseq_demux"]["HTO"]["thresholds"]    # learned per-barcode cutoffs
 
 # Don't want to guess `quantile`? Let it sweep for the value that maximises the
@@ -1888,8 +1890,8 @@ would have had without mixscape at all. For a screen spanning several cell types
 `split_by="celltype"` facets it.
 
 `mixscape_heatmap` (Seurat's `MixscapeHeatmap`) then shows the genes underneath
-that score — the DE genes between two classes, with every cell ordered by its
-knockout probability:
+that score — the DE genes between two classes, each class one block of cells
+ordered by their knockout probability:
 
 ```python
 fig = mixscape_heatmap(obj, ident_1="NT", ident_2="IFNGR2 KO",

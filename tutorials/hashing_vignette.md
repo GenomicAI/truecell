@@ -182,7 +182,8 @@ doublet cloud (interior); total hashtag counts run higher for doublets.
 ## Step 3 · MULTIseqDemux — kernel-density threshold per barcode
 
 Same normalised input, a different rule for the cutoff: a Gaussian KDE over each
-barcode's values, thresholded between its background and positive modes.
+barcode's values, thresholded between its background mode (the tallest low peak)
+and its positive mode (the rightmost peak).
 
 <table>
 <tr><th>R (Seurat)</th><th>Python (Truecell)</th></tr>
@@ -201,16 +202,22 @@ from truecell.multiseq import multiseq_demux
 
 multiseq_demux(obj, assay="HTO",
                quantile=0.7, normalize=False)
-#  Singlet 17644 · Negative 19560 · Doublet 2638
+#  Singlet 16388 · Negative 21231 · Doublet 2223
 ```
 
 </td></tr>
 </table>
 
-The two methods agree strongly on the confident calls — every HTODemux Negative
-is a MULTIseq Negative, and the singlet blocks overlap almost entirely — but
-MULTIseq is the more conservative of the two here (more Negatives, fewer
-Doublets).
+| Global class (truecell · R) | Seurat 5.5.1 | Seurat 6.0.1 |
+|---|---:|---:|
+| Singlet  | 16,388 · 16,388 | 16,388 · 16,388 |
+| Doublet  |  2,223 · 2,223 |  2,223 · 2,223 |
+| Negative | 21,231 · 21,231 | 21,231 · 21,231 |
+
+MULTIseq is the more conservative of the two methods here (more Negatives, fewer
+Doublets). In truecell's calls every HTODemux Negative is a MULTIseq Negative too,
+and the 14,983 cells both call a singlet get the same sample from both. MULTIseq
+leaves the other 4,363 HTODemux singlets Negative.
 
 ---
 
@@ -242,13 +249,14 @@ pipeline runs on real barnyard data; it does not adjudicate the demux calls.
 Every cell, compared call-for-call against the Seurat reference on identical
 input (`report_concordance()` reads the `r_calls.csv` the verify script writes):
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026;
+run again with the MULTIseqDemux fix of #204, 22 Dec 2026).**
 
 | Comparison | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
 | **HTODemux** global class (Singlet/Doublet/Negative) | **99.81 %** | **99.81 %** |
 | **HTODemux** sample assignment (`hash.ID`)           | **99.81 %** | **99.81 %** |
-| **MULTIseqDemux** call (`MULTI_ID`)                  | **94.67 %** | **94.67 %** |
+| **MULTIseqDemux** call (`MULTI_ID`)                  | **100 %** | **100 %** |
 
 Seurat 5.5.1 and 6.0.1 write a byte-identical `r_calls.csv`, so these figures,
 and the cross-tab below, hold for both.
@@ -270,17 +278,28 @@ follows the x86_64 build; the Linux x86-64 run before 2.0.0 gave 100.00 % (see
 `truecell._clara`). It is comfortably inside the ~1 % the docstring promises. **This is the confirmation the initiative was built to get: the CLR fix
 (#32) and the `clara` default (#34) hold up against real Seurat.**
 
-**MULTIseqDemux agrees on 94.67 %** — materially lower, and legitimately so. Both
-tools threshold the *same* CLR values (HTODemux at 99.81 % proves the input and
-alignment are identical), so the gap is entirely in the KDE step: scipy's
-`gaussian_kde` and R's `density()` differ in bandwidth selection *and* grid
-construction. It does **not** reduce to a single knob — swapping scipy's default
-bandwidth for R's `nrd0` (with R's 512-point grid) moves concordance the *wrong*
-way, so faithfully matching R would mean reproducing R's whole density estimator,
-not tuning one parameter. The practical takeaway: **HTODemux is the more
-cross-tool-reproducible of the two demultiplexers**, and a ~5 % MULTIseq
-disagreement at the margins is a genuine method-implementation difference, logged
-here rather than papered over.
+**MULTIseqDemux agrees on every cell.** Until #204 it agreed on 94.67 %, and this
+page put the gap down to scipy's `gaussian_kde` against R's `density()`. That was
+wrong: Seurat does not call `density()`. Its `ClassifyCells` differs from what
+truecell did in three ways, and with all three followed none of the 39,842 calls
+differs:
+
+- the positive mode is the **rightmost** peak of the density, not one of the two
+  tallest;
+- the density is read between the barcode's 0.1 % and 99.9 % quantiles, not from its
+  minimum to its maximum, where a few outlying cells would be the rightmost peak;
+- the density is `KernSmooth::bkde`.
+
+They work together. Of the 2,125 calls that differed, following only the last two
+leaves 2,077 and following only the first two leaves 718. The first without the
+second is worse than before.
+
+`MULTI_classification`, which names a doublet's two barcodes, differs from Seurat's
+for 48 of the 2,223 doublets, on purpose. Seurat lines these names up with the
+cells by position, and one droplet, with counts for a single hashtag, has a
+seven-way tie for second place. It contributes seven names instead of one, so
+doublets after it are given another cell's second barcode. truecell names each
+doublet by its own two highest.
 
 ---
 
