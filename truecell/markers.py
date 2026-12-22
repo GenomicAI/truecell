@@ -272,40 +272,51 @@ def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]
         return 1.0
 
 
+#: ``GLMDETest``'s ``min.cells``, which ``FindMarkers`` passes as ``min.cells.feature``.
+_GLM_MIN_CELLS = 3
+
+
+def _glm_skips(counts: np.ndarray, group: np.ndarray) -> bool:
+    """The genes Seurat's ``GLMDETest`` skips before fitting: detected in fewer
+    than 3 cells in both groups, or with no variance. Seurat drops them from its
+    output; here they get p = 1 (see the divergence note in `find_markers`)."""
+    in_1 = group == 1
+    if (np.count_nonzero(counts[in_1] > 0) < _GLM_MIN_CELLS
+            and np.count_nonzero(counts[~in_1] > 0) < _GLM_MIN_CELLS):
+        return True
+    return bool(np.all(counts == counts[0]))
+
+
+def _glm_design(group: np.ndarray, latent: Optional[np.ndarray]) -> np.ndarray:
+    """Intercept, group, covariates, in ``GLMDETest``'s order. Its group factor puts the
+    1 on the *second* group, so this does: the other coding gives the same p-value up to
+    rounding, and rounding is what is left between truecell and R here."""
+    cols = [np.ones(len(group)), 1 - group]
+    if latent is not None and latent.size:
+        cols.append(latent)
+    return np.column_stack(cols)
+
+
 def _negbinom_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
     """Negative-binomial GLM Wald test on counts (Seurat's 'negbinom').
 
-    Seurat's ``GLMDETest`` fits ``MASS::glm.nb`` — theta and the coefficients both
-    by **maximum likelihood** — and reads the **Wald** p-value off the group
-    coefficient (``summary(...)$coef[2, 4]``). :mod:`truecell._glm_nb` fits that
-    estimator, and its docstring says why it is not ``statsmodels``'
-    ``NegativeBinomial``: that fit's answer on some genes moved with the
-    statsmodels version.
-
-    Before that, a fixed method-of-moments dispersion plus a likelihood-ratio
-    test stood here, which is a different estimator *and* a different statistic.
-    On pbmc3k it read HLA-DRA at 5.5e-128 against R's 1.1e-321 — the ordering of
-    the top genes largely survived (Spearman 0.94 on expressed genes), but the
-    values did not, and anyone thresholding on p or comparing against an R run
-    saw numbers that were wrong by ~190 orders of magnitude.
+    Seurat's ``GLMDETest`` fits ``MASS::glm.nb`` and reads the **Wald** p-value
+    off the group coefficient (``summary(...)$coef[2, 4]``), whatever state the
+    fit stopped in. :mod:`truecell._glm_nb` fits the same model from the same
+    starting values and under the same stopping rules, because on rare genes the
+    fit stops far from the likelihood's maximum and Seurat's p-value is the one
+    from where it stopped (#235). A fit that R abandons with an error (Seurat then drops the
+    gene) gives p = 1 here.
     """
-    from ._glm_nb import wald_pvalue
+    from ._glm_nb import FitFailed, wald_pvalue
 
     y = counts.astype(float)
-    if y.mean() <= 0:
+    if _glm_skips(y, group):
         return 1.0
-
-    n = len(y)
-    cols = [np.ones(n), group]
-    if latent is not None and latent.size:
-        cols.append(latent)
-    X = np.column_stack(cols)
     try:
-        p = wald_pvalue(y, X)
-    except (np.linalg.LinAlgError, ValueError, FloatingPointError):
+        p = wald_pvalue(y, _glm_design(group, latent))
+    except (FitFailed, np.linalg.LinAlgError):
         return 1.0
-    # glm.nb can fail to converge on near-empty genes; R drops those rows, and a
-    # non-finite p here means the same thing — no evidence, not strong evidence.
     return 1.0 if not np.isfinite(p) else p
 
 
@@ -315,12 +326,13 @@ def _poisson_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.n
     The other half of Seurat's ``GLMDETest``: where ``negbinom`` fits
     ``MASS::glm.nb``, this fits ``glm(family = "poisson")`` and reads the same
     **Wald** p-value off the group coefficient (``summary(...)$coef[2, 4]``).
-    Both run on the **counts** layer, not the normalized one.
+    Both run on the **counts** layer, not the normalized one. The fit
+    (:func:`truecell._glm_nb.glm_fit`) starts and stops as ``glm``'s does; ``statsmodels``' ``GLM``, used before
+    #235, starts and stops IRLS by other rules, and was up to 15 % away from
+    R's on PBMC 3k.
 
-    The p-value is normal-based rather than t-based, on both sides: a Poisson
-    GLM holds its dispersion fixed at 1, so R's ``summary.glm`` reports a z
-    value, and ``statsmodels``' ``GLM`` likewise leaves ``use_t`` off when the
-    family's scale is fixed.
+    The p-value is normal-based rather than t-based: a Poisson GLM holds its
+    dispersion fixed at 1, so R's ``summary.glm`` reports a z value.
 
     **This test is anti-conservative on scRNA-seq, by construction.** Fixing the
     dispersion at 1 asserts ``Var = mean``, and UMI counts are overdispersed, so
@@ -330,27 +342,15 @@ def _poisson_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.n
     ``negbinom`` estimates the dispersion instead and is the better-calibrated
     of the two. It is offered because Seurat offers it, and it is fast.
     """
-    import statsmodels.api as sm
+    from ._glm_nb import FitFailed, poisson_wald_pvalue
 
     y = counts.astype(float)
-    if y.mean() <= 0:
+    if _glm_skips(y, group):
         return 1.0
-
-    n = len(y)
-    cols = [np.ones(n), group]
-    if latent is not None and latent.size:
-        cols.append(latent)
-    X = np.column_stack(cols)
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            fit = sm.GLM(y, X, family=sm.families.Poisson()).fit()
-        p = float(fit.pvalues[1])
-    except Exception:
+        p = poisson_wald_pvalue(y, _glm_design(group, latent))
+    except (FitFailed, np.linalg.LinAlgError):
         return 1.0
-    # A gene with no variance leaves the group coefficient exactly 0 (p = 1
-    # already); one that fails to converge gives a non-finite p. Both mean "no
-    # evidence" — see the divergence note in `find_markers`' docstring.
     return 1.0 if not np.isfinite(p) else p
 
 
@@ -621,8 +621,9 @@ def find_markers(
     -----
     **Divergence, 'negbinom' and 'poisson'.** Seurat's ``GLMDETest`` *drops* a
     gene from its output when the gene is detected in fewer than ``min.cells``
-    (3) cells in **both** groups, or has zero variance across them; it flags
-    those with a sentinel p-value of 2 and deletes the rows. Here they are
+    (3) cells in **both** groups, or has zero variance across them, or when
+    ``glm.nb`` stops with an error; it flags those with a sentinel p-value of 2
+    and deletes the rows. Here they are
     returned with ``p_val = 1.0`` instead — no evidence rather than no row —
     which keeps the frame's gene set identical across every ``test_use`` and
     keeps ``p_val`` a p-value. The ``min_pct`` pre-filter already removes most

@@ -172,6 +172,29 @@ goes through presto's dense path, which ranks in order. The two differ only for 
 assay whose `data` you filled yourself with negative values, which Seurat stores as
 sparse.
 
+**`negbinom` follows `glm.nb` to where it stops, not to the maximum.** Seurat's
+`GLMDETest` keeps whatever `MASS::glm.nb` returns, warnings and all. On a gene
+with few non-zero cells `glm.nb` lets theta run out to 1e4 or more (a nearly
+Poisson fit, where the likelihood's maximum is at theta below 1) and stops at its
+iteration limit; the Wald p-value Seurat reports is the one from there, which is
+why truecell's fit to the true maximum was up to 1e8-fold away on rare genes
+(#235). truecell now runs the same method with the same starting values, limits
+and convergence tests, and so does `poisson`. Against Seurat on PBMC 3k every
+`negbinom` p-value agrees to 1.2e-9 relative and every `poisson` one to 3.3e-11; on
+the transfer bundle, 1.4e-8. With `nCount_RNA` and `percent.mt` as covariates,
+99.95 % of the `negbinom` p-values agree to 5e-8 and the furthest is 4.8e-6 away.
+What is left is rounding. At large theta its score is a small difference of large
+terms, which magnifies last-bit differences in the digamma values, in the fitted
+means (about 4e-14 apart, from another QR solver) and in the order of the
+arithmetic; with covariates, rounding can also decide whether the fit alternates
+once more. Genes Seurat skips (fewer than 3 expressing cells in both groups, no
+variance, or a fit that stops with an error) get `p_val = 1` rather than no row.
+
+A covariate that depends on earlier columns, such as a constant one or a batch equal
+to the group, is left out in both tools. On genes with no counts in one group R's
+check can miss a repeated column, and Seurat's p-value is then exactly 1 or 0, or the
+gene is dropped; truecell gives the p-value of the model without that column.
+
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,
 the rate two NumPy seeds agree with each other, and the continuous scores

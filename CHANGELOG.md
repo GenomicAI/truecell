@@ -461,6 +461,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     is not installed and was not run: its two formulas were passed to Seurat's own
     function in its place. metap's `sumlog` leaves out p-values of exactly 0, by its
     source; truecell gives such a gene 0, not a missing value.
+- **BREAKING: `negbinom` and `poisson` p-values are Seurat's, rare genes
+  included** (#235). Seurat's `GLMDETest` keeps whatever `MASS::glm.nb` (or
+  `glm(family = poisson)`) returns. On genes with few non-zero cells `glm.nb` lets
+  theta run out to 1e4 or more and stops at its iteration limit, and Seurat's
+  p-value is the one from there. truecell fitted the likelihood to its maximum,
+  theta below 1 on such genes, and was up to 1e8-fold away on the transfer bundle
+  (G082: 0.186 against 1.11e-9). Its Poisson fit, statsmodels' GLM, started and
+  stopped by other rules than R's `glm`.
+  - `truecell/_glm_nb.py` is rewritten from the likelihood and the published
+    method: iteratively reweighted least squares from the means `y + 0.1` with R's
+    documented tolerance and 25-round limit, standard errors from the last round's
+    weights, Newton steps for theta from a moment estimate up to the same limit,
+    and `glm.nb`'s alternation between the two.
+  - Genes `GLMDETest` skips, fewer than 3 expressing cells in both groups or no
+    variance, now get `p_val = 1` as the docstring said; only unexpressed genes
+    did (446 of PBMC 3k's 2,357 such genes in the DE tutorial). So do genes whose
+    fit diverges, where R stops with an error and Seurat drops the gene. With
+    `latent_vars=["nCount_RNA", "percent.mt"]` on PBMC 3k those are nine genes,
+    the same nine in both tools.
+  - A covariate that depends on earlier columns, such as one that is constant
+    across the tested cells or a 0/1 batch equal to the group, is left out of the
+    model as R leaves it out. The p-value used to be whatever rounding made of the
+    singular system. On genes with no counts in one group R can miss such a column
+    and report exactly 1 or 0, or no row; truecell gives the p-value without it.
+  - p-values underflow to R's subnormals rather than to 0 (HLA-DRA, 4.25e-322).
+  - Against Seurat 5.5.1 and 6.0.1 on PBMC 3k (clusters 0 and 1, 11,357 genes)
+    every `negbinom` p-value agrees to 1.2e-9 relative and every `poisson` one to
+    3.3e-11; they were up to 1.3 % and 15 % apart. With `nCount_RNA` and
+    `percent.mt` as covariates (6.0.1), every `poisson` one agrees to 2.0e-11, and
+    99.95 % of the `negbinom` ones to 5e-8, the furthest 4.8e-6 away (CAMK4). On
+    the transfer bundle, 68 of 68 genes agree to 1.4e-8. What is left is rounding.
+  - Faster: `negbinom` on the DE tutorial's 13,714 genes 43–54 s to 17 s,
+    `poisson` 12 s to 4.5 s, with the same peak memory. `poisson` no longer needs
+    statsmodels.
 - **RC normalisation is Seurat's `RelativeCounts` bit for bit** (#237). Seurat
   6.0.1 adds each cell's counts in stored order (`Matrix::colSums`), divides each
   value by that total, then multiplies by `scale.factor`. truecell differed in two
@@ -1711,8 +1745,8 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
     `FindAllMarkers` does through presto. With `logfc_threshold=1` that is
     Seurat's 162 rows, where truecell returned 28.
   - Every other call on log-normalised data at the default layer is unchanged.
-  The same runs found three differences: the negative-binomial p-values differ
-  from Seurat's `glm.nb` on rare genes (#235); Wilcoxon p-values followed base
+  The same runs found three differences: the negative-binomial p-values differed
+  from Seurat's `glm.nb` on rare genes (#235, since fixed: see above); Wilcoxon p-values followed base
   R's `wilcox.test` where Seurat uses presto, up to 0.36 % apart where values
   tie (#236, since fixed: see above); and RC normalisation rounded differently
   from Seurat's, which moved tied Wilcoxon p-values by up to 0.72 % (#237, since
