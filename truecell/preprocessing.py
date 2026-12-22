@@ -57,27 +57,14 @@ def _get_assay(seurat, assay: Optional[str]):
     return seurat.assays[assay or seurat.active_assay]
 
 
-def _get_layer(assay_obj, layer: Optional[str]):
-    """Get a data matrix from an assay (Assay or Assay5)."""
-    from .assay5 import Assay5
+def _get_layer(assay_obj, layer: Optional[str], needed_by: str = "This call",
+               assay: str | None = None):
+    """One layer's matrix (Assay or Assay5); a missing one is an error naming
+    ``needed_by``. A v3 assay used to give ``data`` for any name it did not know
+    (#289)."""
+    from .assay5 import read_layer
 
-    if isinstance(assay_obj, Assay5):
-        if layer is None:
-            for candidate in ("data", "counts"):
-                if candidate in assay_obj.layers:
-                    return assay_obj.layers[candidate]
-            default = assay_obj.default_layer
-            if default is None:
-                raise ValueError("No layers available.")
-            return assay_obj.layers[default]
-        return assay_obj.layers[layer]
-    else:
-        if layer == "counts":
-            return assay_obj.counts
-        elif layer == "scale_data" or layer == "scale.data":
-            return assay_obj.scale_data
-        else:
-            return assay_obj.data
+    return read_layer(assay_obj, layer, needed_by, assay)[1]
 
 
 def _set_layer(assay_obj, layer: str, value, features: Optional[list[str]] = None,
@@ -121,7 +108,7 @@ def percentage_feature_set(
     Modifies seurat.meta_data in-place.
     """
     assay_obj = _get_assay(seurat, assay)
-    mat = _get_layer(assay_obj, layer)
+    mat = _get_layer(assay_obj, layer, "percentage_feature_set", assay or seurat.active_assay)
 
     feature_names, layer_cells = layer_names(assay_obj, layer)
 
@@ -179,7 +166,7 @@ def normalize_data(
     """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
-    counts = _get_layer(assay_obj, "counts")
+    counts = _get_layer(assay_obj, "counts", "normalize_data", assay_name)
 
     if normalization_method == "LogNormalize":
         normed = _log_normalize(counts, scale_factor)
@@ -239,11 +226,19 @@ def _log_normalize_lazy(counts, scale_factor: float, block_size: int = _CELL_BLO
 
 
 def _log_normalize(counts, scale_factor: float = 10000.0):
-    """Normalize counts per cell to scale_factor, then log1p."""
+    """Normalize counts per cell to scale_factor, then log1p.
+
+    Mirrors Seurat 6.0.1's ``LogNormalize``, which for a dgCMatrix (v3 and v5
+    assays alike) runs its C++ ``LogNorm``: each cell's total added in stored
+    order, then ``log1p(x * (scale_factor / total))`` -- the scale factor over
+    the total first, then one multiplication per value (checked bit for bit, see
+    ``tests/test_log_normalize_vs_seurat.py``). Seurat coerces dense counts to a
+    dgCMatrix first, so a dense layer takes the same arithmetic.
+    """
     if is_lazy(counts):
         return _log_normalize_lazy(counts, scale_factor)
     if sp.issparse(counts):
-        cell_totals = np.array(counts.sum(axis=0)).flatten().astype(float)
+        cell_totals = _column_totals_in_order(_canonical_csc(counts))
         cell_totals[cell_totals == 0] = 1.0
         # Column-wise scaling via diagonal matrix
         scaler = sp.diags(scale_factor / cell_totals)
@@ -253,10 +248,9 @@ def _log_normalize(counts, scale_factor: float = 10000.0):
         return normed
     else:
         counts = np.asarray(counts, dtype=float)
-        cell_totals = counts.sum(axis=0)
+        cell_totals = _column_totals_in_order(sp.csc_matrix(counts))
         cell_totals[cell_totals == 0] = 1.0
-        normed = counts / cell_totals[np.newaxis, :] * scale_factor
-        return np.log1p(normed)
+        return np.log1p(counts * (scale_factor / cell_totals)[np.newaxis, :])
 
 
 def _clr_normalize(counts, margin: int = 1):
@@ -300,10 +294,27 @@ def _column_totals_in_order(csc) -> np.ndarray:
     order in a double. scipy's ``sum(axis=0)`` and numpy's ``sum`` reduce
     pairwise, which rounds differently once the counts are not whole numbers.
     ``np.bincount`` with weights accumulates in input order.
+
+    Whole-number counts, the usual case, add exactly in any order while every
+    partial sum stays below 2**53, so they take scipy's faster sum.
     """
+    data = csc.data
+    if (np.issubdtype(data.dtype, np.integer) or np.array_equal(data, np.rint(data))) \
+            and float(np.abs(data).sum()) < 2.0 ** 53:
+        return np.asarray(csc.sum(axis=0), dtype=float).ravel()
     per_column = np.diff(csc.indptr)
     return np.bincount(np.repeat(np.arange(csc.shape[1]), per_column),
-                       weights=csc.data, minlength=csc.shape[1])
+                       weights=data, minlength=csc.shape[1])
+
+
+def _canonical_csc(counts):
+    """``counts`` as CSC with sorted row indices and no duplicates, as a
+    dgCMatrix always is; copied only when it is not already."""
+    csc = counts if counts.format == "csc" else counts.tocsc()
+    if not csc.has_canonical_format:
+        csc = csc.copy()
+        csc.sum_duplicates()
+    return csc
 
 
 def _rc_sparse(counts, scale_factor: float):
@@ -392,7 +403,7 @@ def find_variable_features(
 
     read = layer
     if layer is not None:
-        data = _get_layer(assay_obj, layer)
+        data = _get_layer(assay_obj, layer, "find_variable_features", assay_name)
     else:
         from .assay5 import Assay5, missing_layer_message
         from ._sparse import is_matrix_empty
@@ -415,10 +426,12 @@ def find_variable_features(
                 warnings.warn("selection.method set to 'vst' but count slot is empty; "
                               "will use data slot instead", UserWarning, stacklevel=2)
                 data = assay_obj.data
+            elif data is None and "counts" in present:
+                data = assay_obj.counts  # CreateAssayObject starts `data` as a copy
         if data is None:
             msg = missing_layer_message(
                 wanted, present,
-                f"find_variable_features(selection_method={selection_method!r})")
+                f"find_variable_features(selection_method={selection_method!r})", assay_name)
             if isinstance(assay_obj, Assay5) and not any(
                     p.startswith(wanted + ".") for p in present):
                 msg += " Seurat selects no features here."
@@ -1033,7 +1046,7 @@ def scale_data(
     features_present = [all_features[i] for i in feat_idx]
 
     # Get log-normalized data for the selected features (features × cells)
-    data = _get_layer(assay_obj, layer)
+    data = _get_layer(assay_obj, layer, "scale_data", assay or seurat.active_assay)
     if sp.issparse(data) or is_lazy(data):
         # Subset first, densify second -- on a lazy layer the reverse would
         # read the whole store off disk to keep a few thousand rows of it.

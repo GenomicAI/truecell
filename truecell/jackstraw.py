@@ -66,7 +66,8 @@ def _scaled_matrix_for_reduction(seurat, dr, layer: str):
     # Take back the list `_prep_dr` actually filled: returning the *requested*
     # names against a shorter matrix hands every per-feature p-value below the
     # first dropped gene to the wrong gene.
-    mat, features = _prep_dr(assay_obj, features, layer, "jack_straw")
+    mat, features = _prep_dr(assay_obj, features, layer, "jack_straw",
+                             dr.assay_used or seurat.active_assay)
     # The null permutes columns, so a seed gives one answer only in one cell order.
     held = layer_names(assay_obj, layer)
     own = set(held[1])

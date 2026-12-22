@@ -96,7 +96,7 @@ def test_run_pca_on_an_unscaled_object_stops_on_v5_and_v3_alike():
         obj = _obj(use_v5=use_v5)
         normalize_data(obj)
         find_variable_features(obj, nfeatures=30)
-        with pytest.raises(ValueError, match=r"needs the 'scale\.data' layer.*run scale_data\(\) first"):
+        with pytest.raises(ValueError, match=r"needs the 'scale\.data' layer.*run scale_data\(.*\) first"):
             run_pca(obj, n_pcs=5)
         assert "pca" not in obj.reductions
 

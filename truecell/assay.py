@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Optional, Union
 
 import numpy as np
@@ -15,6 +16,7 @@ from ._utils import (
     calc_n,
     count_detected,
     detached,
+    new_cell_names,
     sanitize_feature_names,
     validate_cell_names,
     validate_feature_names,
@@ -247,16 +249,19 @@ class Assay(KeyMixin):
     # Cell renaming
     # ------------------------------------------------------------------
 
-    def rename_cells(self, new_names: list[str]) -> "Assay":
-        """A copy with ``new_names[i]`` for the i-th cell, sharing nothing with this one."""
-        if len(new_names) != len(self._cell_names):
-            raise ValueError("new_names must match the number of cells.")
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "Assay":
+        """A copy with ``new_names[i]`` for the i-th cell, sharing nothing with this one.
+
+        ``new_names`` may be a mapping ``{old: new}`` instead, which leaves the
+        cells it does not name as they are.
+        """
+        new_names = new_cell_names(self._cell_names, new_names)
         obj = self._copy()
         obj.counts = detached(self.counts)
         # An assay that was never normalized has its counts as `data`.
         obj.data = obj.counts if self.data is self.counts else detached(self.data)
         obj.misc = detached(self.misc)
-        obj._cell_names = list(new_names)
+        obj._cell_names = new_names
         return obj
 
     def _copy(self) -> "Assay":

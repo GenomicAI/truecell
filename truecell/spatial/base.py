@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import Optional
 
 import pandas as pd
@@ -54,7 +55,7 @@ class SpatialImage(KeyMixin, ABC):
         ...
 
     @abstractmethod
-    def rename_cells(self, new_names: list[str]) -> "SpatialImage":
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "SpatialImage":
         ...
 
     @abstractmethod

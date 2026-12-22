@@ -223,6 +223,16 @@ def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:
     return [mapping.get(c, c) for c in old_names]
 
 
+def new_cell_names(old_names: list[str], new_names) -> list:
+    """One new name for each of ``old_names``, from a list or a ``{old: new}`` mapping."""
+    if isinstance(new_names, Mapping):
+        return names_from_mapping(old_names, new_names)
+    if len(new_names) != len(old_names):
+        raise ValueError(f"new_names has {len(new_names)} names for {len(old_names)} cells; "
+                         "it must match the number of cells.")
+    return list(new_names)
+
+
 def validate_cell_names(names) -> list[str]:
     names = list(names)
     if not unique_names(names):

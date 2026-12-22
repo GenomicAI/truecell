@@ -129,9 +129,15 @@ like `HTODemux` it stops when the cells cannot supply that many clusters, or whe
 a tag's background cluster is a single cell, too few to fit.
 
 **`multiseq_demux`** (Seurat's `MULTIseqDemux`): a Gaussian-KDE threshold placed
-`quantile` of the way between each barcode's background and positive modes.
-Writes `MULTI_ID` and `MULTI_classification`; sets the identity to `MULTI_ID`;
-thresholds in `obj.misc["multiseq_demux"]`.
+`quantile` of the way between each barcode's background mode (the tallest low
+peak) and positive mode (the rightmost peak). Writes `MULTI_ID` (tag, `Doublet` or
+`Negative`), which it sets as the identity, and `MULTI_classification`, where a
+doublet is named by its two highest tags (`TagA_TagB`); thresholds in
+`obj.misc["multiseq_demux"]`. Seurat's own `MULTI_classification` can give a doublet
+another cell's tags, above all with `autoThresh = TRUE`. `MULTI_ID` follows Seurat's
+rules (every one of the hashing tutorial's 39,842 cells agrees). With one cell far
+above all the others it can differ, and Seurat's own calls then change with the
+order of the cells.
 
 ```python
 truecell.multiseq_demux(obj, autothresh=True, maxiter=5)   # sweep for the best singlet rate
@@ -144,7 +150,8 @@ Parameters worth knowing:
   **R's `clara` is architecture-dependent** — different answers on arm64 and
   x86_64. truecell targets IEEE/x86_64 semantics on purpose.
 - `normalize=False` uses the assay's existing `data` layer instead of
-  CLR-normalizing internally — for when you have already normalized.
+  CLR-normalizing internally — for when you have already normalized. It stops when
+  there is no `data`. `hto_demux` needs `counts` either way, for the background fit.
 - `positive_quantile` up → stricter → more `Negative`, fewer doublets called.
 
 Then filter:
@@ -154,8 +161,9 @@ singlets = obj.subset(cells=list(obj.meta_data.index[
     obj.meta_data["HTO_classification.global"] == "Singlet"]))
 ```
 
-99.81 % call-concordant with R Seurat's `HTODemux` on GSE108313 (77 of 39,842
-barcodes differ, on Seurat 5.5.1 and 6.0.1). That is agreement with Seurat's calls,
+On GSE108313's 39,842 barcodes `hto_demux` is 99.81 % call-concordant with R
+Seurat's `HTODemux` (77 differ) and `multiseq_demux` gives `MULTIseqDemux`'s call
+for every one, on Seurat 5.5.1 and 6.0.1. That is agreement with Seurat's calls,
 not accuracy: the cross-species check is only a weak sanity check, since HTODemux
 calls 45 of the 997 species-mixed droplets Doublet.
 

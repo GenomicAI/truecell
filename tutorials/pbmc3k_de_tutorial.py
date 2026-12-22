@@ -186,9 +186,10 @@ _PARITY_TOP50 = (
 BANDS: dict[str, Band] = {
     **{f"{t} top50": Band(TOP_N, TOP_N, _PARITY_TOP50, fmt=".0f")
        for t in RANKED_TESTS},
-    **{f"{t} rho>5%": Band(low, 1.0, why) for t, low, why in (
-        ("wilcox", 0.9999,
-         "Identical rank-sum statistic; measured 1.0 to nine decimal places."),
+    **{f"{t} rho>5%": Band(low, 1.0, why, fmt=".7g") for t, low, why in (
+        ("wilcox", 0.999999,
+         "presto's rank-sum statistic, as Seurat runs it (#236): the p-values "
+         "themselves agree to 1.4e-13, so the ranks are exact."),
         ("t", 0.9999, "Identical Welch t; measured exactly 1.0."),
         ("bimod", 0.9999,
          "Identical likelihood-ratio test; measured 1.0 to nine decimal places."),
@@ -208,6 +209,12 @@ BANDS: dict[str, Band] = {
          "package, so this is the closest a reimplementation gets: 0.9993."),
         ("deseq2", 0.9999, "DESeq2's Wald test as DESeq2DETest runs it: 0.9999984."),
     )},
+    "wilcox max |log10 p ratio|": Band(
+        0, 1e-12,
+        "truecell computes the Wilcoxon test as presto does (#236), so every "
+        "p-value is Seurat's to the last digits: 6.3e-14 in log10, 1.4e-13 "
+        "relative, against both 5.5.1 and 6.0.1. It was 0.63 % relative while "
+        "truecell followed base R's wilcox.test.", fmt=".2e"),
     "max |dlog2FC| (parity tests)": Band(
         0, LOG2FC_TOLERANCE,
         "avg_log2FC is arithmetic on the shared matrix with no statistics in "
@@ -500,6 +507,9 @@ def measure_bands(table: pd.DataFrame) -> dict[str, float]:
         if f"{test} rho>5%" in BANDS:
             measured[f"{test} rho>5%"] = table.loc[test].get(
                 "p_spearman_expressed", float("nan"))
+    if "wilcox max |log10 p ratio|" in BANDS and "wilcox" in table.index:
+        measured["wilcox max |log10 p ratio|"] = table.loc["wilcox"].get(
+            "p_max_log10_ratio", float("nan"))
     # One band over every test: all of them report Seurat's fold change, deseq2
     # included. It was excluded by name while it reported a pseudobulk one.
     measured["max |dlog2FC| (parity tests)"] = float(
