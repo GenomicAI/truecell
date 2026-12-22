@@ -68,6 +68,10 @@ def run_harmony(
         )
     from .neighbors import _rows_by_cell
 
+    # Harmony's RunHarmony.Seurat records the assay of the reduction it
+    # corrected, DefaultAssay(object[[reduction.use]]), not the active one.
+    assay_name = seurat.reductions[reduction].assay_used or assay_name
+
     # The reduction's rows by cell name, in the object's order (#291). Harmony's
     # RunHarmony works on the reduction's cells, with their metadata; so does this.
     rows, cells = _rows_by_cell(seurat, reduction, "run_harmony")

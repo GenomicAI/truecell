@@ -128,7 +128,8 @@ def find_clusters(
     if graph_name not in seurat.graphs:
         raise KeyError(
             f"Graph '{graph_name}' not found. Run find_neighbors() first, or name "
-            "the graph with graph_name."
+            f"the graph with graph_name; the object has "
+            f"{', '.join(repr(g) for g in seurat.graphs) or 'no graphs'}."
         )
 
     graph = seurat.graphs[graph_name]

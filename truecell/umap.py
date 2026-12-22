@@ -107,6 +107,8 @@ def run_umap(
     # Each cell's own row, by name, in the object's order (#291); on a reduction
     # over some of the cells, the UMAP is over those cells, as Seurat's RunUMAP.
     rows, cells = _rows_by_cell(seurat, reduction, "run_umap")
+    # RunUMAP.Seurat with dims: assay <- DefaultAssay(object = object[[reduction]]).
+    assay_name = seurat.reductions[reduction].assay_used or assay_name
     embeddings = np.asarray(seurat.reductions[reduction].cell_embeddings)[rows]
 
     columns = _dims_columns(dims, embeddings.shape[1], "run_umap")

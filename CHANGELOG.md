@@ -160,9 +160,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FindClusters()` stops because `RNA_snn` is not there (truecell now stops the
   same way: pass `graph_name="ADT_snn"`). All checked in Seurat 6.0.1. An `assay=`
   that differs from the reduction's warns that it is not used; it still names the
-  graphs of a reduction with no assay recorded. Graphs built on a reduction of the
-  active assay, as in the usual RNA, SCT, sketch and integration workflows, keep
-  their names.
+  graphs of a reduction with no assay recorded. `run_harmony`, `run_umap(dims=)`
+  and `run_tsne` now record the assay of the reduction they ran on, as Seurat's
+  do, where they recorded the active assay: so neighbours on a Harmony run on
+  `apca` are `ADT_nn` and `ADT_snn` and leave `RNA_snn` alone, where they replaced
+  it and `find_clusters()` clustered the protein graph. `find_multi_modal_neighbors`
+  gives `wknn` and `wsnn` the first reduction's assay, as Seurat does. When its
+  graph is missing, `find_clusters` names the graphs the object has. Graphs built
+  on a reduction of the active assay, as in the usual RNA, SCT, sketch and
+  integration workflows, keep their names.
 
 - **BREAKING: the `dims` defaults are Seurat's (#198).** `find_neighbors` used
   every computed dimension where Seurat's `FindNeighbors` uses `dims = 1:10`, and

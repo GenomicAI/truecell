@@ -327,6 +327,8 @@ def run_tsne(
     # Each cell's own row, by name (#291). Seurat's RunTSNE stops on a reduction
     # over some of the cells ("subscript out of bounds"), so this stops too.
     rows, cells = _rows_by_cell(seurat, reduction, "run_tsne", some_cells=False)
+    # RunTSNE.DimReduc records DefaultAssay(object = <the reduction>).
+    assay_name = seurat.reductions[reduction].assay_used or assay_name
     emb = np.asarray(seurat.reductions[reduction].cell_embeddings)
     emb = emb[rows][:, _dims_columns(dims, emb.shape[1], "run_tsne")]
 

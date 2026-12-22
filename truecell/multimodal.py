@@ -143,7 +143,9 @@ def find_multi_modal_neighbors(
     wknn = _knn_union_graph(select_nn, n_cells)
     wsnn = _build_snn(select_nn, n_cells, select_nn.shape[1], prune_snn).tocsc()
 
-    assay_name = seurat.active_assay
+    # FindMultiModalNeighbors gives both graphs the first modality's assay.
+    assay_name = (seurat.reductions[reduction_list[0]].assay_used
+                  or seurat.active_assay)
     seurat.graphs[knn_graph_name] = Graph(matrix=wknn, cell_names=cells, assay_used=assay_name)
     seurat.graphs[snn_graph_name] = Graph(matrix=wsnn, cell_names=cells, assay_used=assay_name)
 

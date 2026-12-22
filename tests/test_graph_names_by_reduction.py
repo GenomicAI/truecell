@@ -87,3 +87,46 @@ def test_a_reduction_with_no_assay_falls_back(obj):
     obj.graphs.clear()
     tc.find_neighbors(obj, reduction="bare", dims=range(3))
     assert list(obj.graphs) == ["RNA_nn", "RNA_snn"]
+
+
+# Seurat 6.0.1, harmony 1.2 (i299b/chain.R: the reviewer's RNA + ADT object on
+# the 100 cells with protein, RNA active): RunHarmony(reduction.use = "apca")
+# records ADT; FindNeighbors on it then adds ADT_nn and ADT_snn and leaves
+# RNA_snn as it was; RunUMAP and RunTSNE on apca record ADT; FindMultiModalNeighbors
+# gives wknn and wsnn the first reduction's assay (ADT with apca first, else RNA).
+def test_the_chain_after_a_protein_reduction_keeps_the_rna_graph(obj):
+    pytest.importorskip("harmonypy")
+    obj.meta_data["batch"] = ["x", "y"] * 40
+    tc.find_neighbors(obj, reduction="pca", dims=range(5))
+    rna_snn = obj.graphs["RNA_snn"].toarray().copy()
+    tc.run_harmony(obj, group_by="batch", reduction="apca", reduction_name="ah")
+    assert obj.reductions["ah"].assay_used == "ADT"
+    tc.find_neighbors(obj, reduction="ah", dims=range(3))
+    assert list(obj.graphs) == ["RNA_nn", "RNA_snn", "ADT_nn", "ADT_snn"]
+    np.testing.assert_array_equal(obj.graphs["RNA_snn"].toarray(), rna_snn)
+    tc.find_clusters(obj, resolution=0.5)
+    assert obj.meta_data.columns.str.startswith("RNA_snn_res").any()
+
+
+def test_umap_and_tsne_record_the_reductions_assay(obj):
+    tc.run_umap(obj, reduction="apca", dims=range(3), n_neighbors=10, seed=1)
+    tc.run_tsne(obj, reduction="apca", dims=range(3), perplexity=10)
+    assert obj.reductions["umap"].assay_used == "ADT"
+    assert obj.reductions["tsne"].assay_used == "ADT"
+
+
+@pytest.mark.parametrize("first,assay", [("apca", "ADT"), ("pca", "RNA")])
+def test_wnn_graphs_take_the_first_reductions_assay(obj, first, assay):
+    order = [first, "pca" if first == "apca" else "apca"]
+    dims = {"pca": range(5), "apca": range(3)}
+    tc.find_multi_modal_neighbors(obj, reduction_list=order,
+                                  dims_list=[dims[r] for r in order],
+                                  k_nn=10, knn_range=50)
+    assert obj.graphs["wknn"].assay_used == assay
+    assert obj.graphs["wsnn"].assay_used == assay
+
+
+def test_a_missing_graph_names_the_graphs_there_are(obj):
+    tc.find_neighbors(obj, reduction="apca", dims=range(3))
+    with pytest.raises(KeyError, match="the object has 'ADT_nn', 'ADT_snn'"):
+        tc.find_clusters(obj)
