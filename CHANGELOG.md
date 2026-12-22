@@ -519,6 +519,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`meta_data` indexed by integer cell labels is attached (#402).**
+  `create_truecell_object` turns a counts frame's integer column names into text, but
+  matched `meta_data`'s integer index as it was, found no cell and left every column
+  out with a warning. The index is now read as text too.
 - **`run_mixscape` works on a subset (#400).** After a subset that drops some of a
   guide's cells it stopped with a bare `KeyError` when a DE gene was missing from the
   signature, because the neighbours it is computed from named cells no longer there.

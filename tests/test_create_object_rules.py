@@ -150,3 +150,15 @@ def test_a_categorical_over_some_cells_keeps_the_other_cells_values():
     obj = tc.create_truecell_object(sp.csc_matrix(M), feature_names=GENES, cell_names=CELLS,
                                     meta_data=md)
     assert list(obj.meta_data["orig.ident"]) == ["p", "SeuratProject", "q", "SeuratProject"]
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_integer_cell_labels_name_cells(use_v5):
+    """The counts' columns become the text "11", "12"; meta_data's index is read alike (#402)."""
+    counts = pd.DataFrame(np.arange(1, 13).reshape(4, 3), index=list("abcd"), columns=[11, 12, 13])
+    md = pd.DataFrame({"batch": ["x", "y"]}, index=[13, 11])
+    obj = tc.create_truecell_object(counts, meta_data=md, use_v5=use_v5)
+    assert obj.cell_names() == ["11", "12", "13"]
+    got = obj.meta_data["batch"]
+    assert got["11"] == "y" and got["13"] == "x" and pd.isna(got["12"])
+    assert md.index.tolist() == [13, 11]

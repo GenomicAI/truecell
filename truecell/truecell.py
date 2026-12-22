@@ -1318,6 +1318,9 @@ def _add_supplied_meta(base_meta: pd.DataFrame, meta_data: pd.DataFrame) -> None
     """Add ``create_truecell_object``'s ``meta_data`` to ``base_meta``, by cell name."""
     if not len(meta_data.columns):
         return
+    if not all(isinstance(name, str) for name in meta_data.index):
+        # Cell names are text, also those read off a counts frame's integer columns.
+        meta_data = meta_data.set_axis([str(name) for name in meta_data.index], axis=0)
     named = base_meta.index.isin(meta_data.index)
     if not named.any():
         warnings.warn(
