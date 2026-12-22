@@ -181,6 +181,19 @@ def test_logmap_or_keeps_first_appearance_order():
     np.testing.assert_array_equal(lm["a"], [True, True])
 
 
+def test_a_numeric_column_breaks_size_ties_in_number_order():
+    """Seurat 6.0.1 on this object: 2_* columns first, and g41 before g40.
+
+    ``table(var)`` sorts numbers as numbers; as text, "10" comes before "2".
+    """
+    obj = _toy((40, 40))
+    obj.meta_data["stim"] = np.repeat([2, 10], 40)
+    res = _conserved(obj)
+    assert list(res.columns)[0].startswith("2_")
+    genes = list(res.index)
+    assert genes.index("g41") < genes.index("g40")
+
+
 @pytest.mark.parametrize("sizes", [(40, 40), (44, 30)])
 def test_tied_genes_are_contiguous_in_feature_order(sizes):
     res = _conserved(_toy(sizes))

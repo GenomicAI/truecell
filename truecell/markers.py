@@ -1023,7 +1023,7 @@ def find_conserved_markers(
     all levels are returned.
 
     As in Seurat, the levels are tested smallest first (fewest cells; ties in
-    sorted order, or category order for a categorical column), and their
+    the values' sorted order, or category order for a categorical), and their
     columns come in that order. Genes with equal ``combined_p_val`` keep their
     order in the first level's markers.
     """
@@ -1049,7 +1049,14 @@ def find_conserved_markers(
         base = list(dict.fromkeys(
             str(c) for c in raw_group.cat.categories if str(c) in present))
     else:
-        base = sorted(present)
+        # R's table() sorts the column's own values, so numbers go in number order.
+        values = list(dict.fromkeys(raw_group.dropna()))
+        try:
+            values = sorted(values)
+        except TypeError:                       # mixed types have no order of their own
+            values = sorted(values, key=str)
+        base = list(dict.fromkeys(str(v) for v in values))
+        base += sorted(present - set(base))
     size = group_of.value_counts()
     levels = sorted(base, key=lambda lv: int(size[lv]))
 
