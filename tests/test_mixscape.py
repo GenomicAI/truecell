@@ -219,6 +219,29 @@ def test_run_mixscape_computes_missing_de_genes(split):
     assert (part.meta_data["mixscape_class.global"].to_numpy()[ko] == "KO").mean() > 0.9
 
 
+def test_missing_de_genes_after_a_subset():
+    """Dropping a guide's cells leaves the others' neighbours, so also their values (#400)."""
+    part, full, _ = _signature_pair(False)
+    keep = [c for i, (c, g) in enumerate(zip(part.cell_names(), part.meta_data["gene"]))
+            if g != "G1" or i % 2]
+    part, full = part.subset(cells=keep), full.subset(cells=keep)
+    run_mixscape(part)
+    feats = part.assays["PRTB"].features("data")
+    assert set(RESP) & set(feats)
+    held = full.assays["PRTB"].features("data")
+    np.testing.assert_allclose(
+        _dense_layer(part), _dense_layer(full)[[held.index(f) for f in feats]], atol=1e-12)
+
+
+@pytest.mark.parametrize("change", [
+    lambda o: o.subset(cells=o.cell_names()[10:]),                     # NT cells come first
+    lambda o: o.rename_cells([f"new{i}" for i in range(len(o))])])
+def test_missing_de_genes_without_their_controls(change):
+    part, _, _ = _signature_pair(False)
+    with pytest.raises(ValueError, match=r"Re-run calc_perturb_sig\(new_assay='PRTB'\)"):
+        run_mixscape(change(part))
+
+
 def test_missing_de_genes_follow_guide_order():
     # GetMissingPerturb appends unique(unlist(markers)): guides in the order
     # they first appear in the labels (not sorted), each guide's genes in DE

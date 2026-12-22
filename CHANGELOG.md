@@ -519,6 +519,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`run_mixscape` works on a subset (#400).** After a subset that drops some of a
+  guide's cells it stopped with a bare `KeyError` when a DE gene was missing from the
+  signature, because the neighbours it is computed from named cells no longer there.
+  The cells left keep their neighbours, and get the values they have in the whole
+  object, as in Seurat. If a control cell they need is gone, or the cells were
+  renamed, the error says to run `calc_perturb_sig` again.
 - **A subset's records are its own (#399).** `subset` copied `misc` and `tools` one
   level deep, so `calc_perturb_sig` or `hto_demux` on a subset changed what the object
   it came from had stored, and a later `run_mixscape` there used the subset's
