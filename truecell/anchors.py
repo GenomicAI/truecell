@@ -780,8 +780,10 @@ def find_integration_anchors(
         pairs_of = [(reference, d) for d in range(len(objects)) if d != reference]
 
     if scale:
+        from .assay5 import _is_sct_assay
+
         sct = [i for i, obj in enumerate(objects)
-               if (getattr(obj.get_assay(), "misc", None) or {}).get("SCTModel.list")]
+               if _is_sct_assay(obj.get_assay())]
         if sct:
             raise ValueError(
                 f"Object {sct[0]}'s active assay ({objects[sct[0]].active_assay!r}) "

@@ -67,8 +67,14 @@ from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
 from ._layers import in_order
-from ._sparse import is_matrix_empty
-from .assay5 import Assay5, missing_layer_message, read_joined, split_parts
+from .assay5 import (
+    DROPPED_SCT_MODELS,
+    Assay5,
+    _is_sct_assay,
+    missing_layer_message,
+    read_joined,
+    split_parts,
+)
 from .preprocessing import _latent_design, _regress_out
 
 _SQRT2PI = np.sqrt(2.0 * np.pi)
@@ -542,7 +548,7 @@ def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
     if named:
         return named.pop()
     orig = getattr(assay_obj, "assay_orig", None)
-    if models and orig and str(orig) != name:
+    if _is_sct_assay(assay_obj) and orig and str(orig) != name:
         return str(orig)
     if name == "SCT" and "RNA" in assays:
         return "RNA"
@@ -664,7 +670,7 @@ def sctransform(
         counts = src.layers.get("counts")
         all_genes, layer_cells = src.features("counts"), src.cells("counts")
     else:
-        counts = src.counts
+        counts = src.counts if src.has_layer("counts") else None
         all_genes, layer_cells = src._feature_names, src._cell_names
     if counts is None:
         if split_parts(src, "counts"):
@@ -918,7 +924,7 @@ def _raw_for_residuals(obj, assay) -> tuple[Any, str, set[str]] | None:
     and the genes it has counts of; None when the residuals of another gene cannot be
     computed from it.
     """
-    models = list(assay.misc["SCTModel.list"].values())
+    models = list((assay.misc.get("SCTModel.list") or {}).values())
     names = {m.get("umi_assay") for m in models}
     name = names.pop() if len(names) == 1 else None
     raw = obj.assays.get(name)
@@ -930,8 +936,8 @@ def _raw_for_residuals(obj, assay) -> tuple[Any, str, set[str]] | None:
         held = {c for p in parts for c in raw.cells(p)}
         genes = {f for p in parts for f in raw.features(p)}
     else:
-        empty = is_matrix_empty(raw.counts)
-        held, genes = set() if empty else set(raw.cells()), set(raw.features())
+        held = set(raw.cells()) if raw.has_layer("counts") else set()
+        genes = set(raw.features())
     fitted = {c for m in models for c in m["cell_attributes"].index}
     if any(c not in fitted or c not in held for c in assay.cells()):
         return None
@@ -1098,6 +1104,11 @@ def prep_sct_find_markers(
     -------
     ``seurat``, with the SCT assay's ``counts`` and ``data`` layers replaced.
 
+    Raises
+    ------
+    KeyError : the object lacks the assay with the raw counts, or `from_anndata` had to
+        drop one of the models.
+
     Notes
     -----
     **Scale factor.** The target depth is ``log10(median(umi))`` — the median on
@@ -1112,6 +1123,15 @@ def prep_sct_find_markers(
     # from this one (diet_truecell, subset) may hold the same model dicts.
     models = {name: dict(model) for name, model in
               (getattr(sct, "misc", {}).get("SCTModel.list") or {}).items()}
+
+    dropped = (getattr(sct, "misc", None) or {}).get(DROPPED_SCT_MODELS)
+    if dropped:
+        raise KeyError(
+            f"assay {assay!r} lost SCT model(s) when it was read from a file: "
+            + "; ".join(f"{name!r}: {why}" for name, why in dropped.items())
+            + ". Its counts cannot be put on one scale without them. Run sctransform() "
+              "again from the raw counts."
+        )
 
     if len(models) <= 1:
         if verbose:
@@ -1160,7 +1180,8 @@ def prep_sct_find_markers(
     src = seurat.assays[umi_assay]
     # `: Any` for the same reason the fit path above declares it — the layer may
     # be dense, sparse or an on-disk LazyMatrix, and `issparse` is what picks.
-    raw: Any = src.layers.get("counts") if isinstance(src, Assay5) else src.counts
+    raw: Any = (src.layers.get("counts") if isinstance(src, Assay5)
+                else src.counts if src.has_layer("counts") else None)
     if raw is None:
         if split_parts(src, "counts"):
             raise ValueError(missing_layer_message("counts", src.layers, "prep_sct_find_markers",

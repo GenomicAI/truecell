@@ -425,15 +425,21 @@ def test_cluster_labels_are_ordered_numerically_past_ten():
 # ---------------------------------------------------------------------------
 
 def test_poisson_matches_glm_poisson_wald():
-    """Against statsmodels' Poisson GLM directly, which is what R's `glm` does.
+    """Against R's `glm(family = poisson)` on these exact counts.
 
     Seurat's `GLMDETest` reads `summary(glm(fmla, family = "poisson"))$coef[2, 4]`
     — a Wald z-test, because a Poisson GLM holds its dispersion at 1 and so
     reports z rather than t. Verified against Seurat 5.5.1 on pbmc3k clusters
     0 vs 1: 50/50 on the top 50 genes, p-value Spearman 0.9999984 on genes
     detected above 5 %.
+
+    The reference was statsmodels' Poisson GLM until #235; it starts and stops
+    IRLS by other rules than `glm` and is 8e-5 away from R on the hit. The constants
+    are `sprintf("%a", summary(glm(y ~ g, family = poisson))$coef[2, 4])` in
+    R 4.6.1 on the counts drawn here (written out from Python).
     """
-    import statsmodels.api as sm
+    want = {"hit": float.fromhex("0x1.5a8a0bec6d788p-138"),
+            "null": float.fromhex("0x1.bfc3dc761b64p-1")}
 
     rng = np.random.default_rng(5)
     n1 = n2 = 60
@@ -450,15 +456,12 @@ def test_poisson_matches_glm_poisson_wald():
     res = find_markers(obj, "A", "B", test_use="poisson",
                        logfc_threshold=0, min_pct=0)
 
-    grp = np.r_[np.zeros(n1), np.ones(n2)]
-    X = sm.add_constant(grp)
-    for gene, row in (("hit", counts[0]), ("null", counts[1])):
-        want = sm.GLM(row, X, family=sm.families.Poisson()).fit().pvalues[1]
+    for gene in ("hit", "null"):
         # `abs=0` for the same reason as the negbinom test above: approx's
         # default 1e-12 absolute tolerance exceeds these p-values, so the plain
-        # form would call any two tiny numbers equal. IRLS on the same design is
-        # deterministic, so this one can be tight.
-        assert res.loc[gene, "p_val"] == pytest.approx(want, rel=1e-10, abs=0), gene
+        # form would call any two tiny numbers equal. The fit starts and stops
+        # as R's does and is deterministic, so this one can be tight.
+        assert res.loc[gene, "p_val"] == pytest.approx(want[gene], rel=1e-12, abs=0), gene
 
     assert res.loc["hit", "p_val"] < 1e-6
     assert res.loc["null", "p_val"] > 0.01
@@ -488,12 +491,13 @@ def test_poisson_reads_counts_not_the_data_layer():
 
     grp = np.r_[np.zeros(n1), np.ones(n2)]
     X = sm.add_constant(grp)
-    from_counts = sm.GLM(row, X, family=sm.families.Poisson()).fit().pvalues[1]
+    # R's glm(family = poisson) on these counts (#235; see the test above).
+    from_counts = float.fromhex("0x1.40d67382f9f71p-81")
     data_layer = np.asarray(
         obj.assays["RNA"].layer_data("data").todense()).ravel()
     from_data = sm.GLM(data_layer, X, family=sm.families.Poisson()).fit().pvalues[1]
 
-    assert got == pytest.approx(from_counts, rel=1e-10, abs=0)
+    assert got == pytest.approx(from_counts, rel=1e-12, abs=0)
     # Anti-vacuity: the two layers must actually give different answers, or the
     # assertion above would hold whichever layer were read.
     assert abs(np.log10(from_counts) - np.log10(from_data)) > 1.0

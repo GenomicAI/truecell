@@ -352,8 +352,10 @@ def project_data(
         raise KeyError(
             f"Sketch reduction {reduction!r} not found; run run_pca(sketch) first."
         )
+    from .assay5 import _is_sct_assay
+
     for role, obj in (("sketch", sketch), ("full object", full)):
-        if (getattr(obj.get_assay(), "misc", None) or {}).get("SCTModel.list"):
+        if _is_sct_assay(obj.get_assay()):
             raise ValueError(
                 f"The {role}'s active assay ({obj.active_assay!r}) is an "
                 "SCTransform assay. project_data scales its 'data' as "
@@ -490,7 +492,7 @@ _EXACT_NDIMS = 50
 
 def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | None = None):
     """The ``(features × cells)`` matrix to score, sparse if the layer is sparse."""
-    from .assay5 import Assay5
+    from .assay5 import Assay5, read_layer
     from .reduction import _select_features
 
     # Which names label the layer's rows is `_layer_feature_names`'s business —
@@ -502,7 +504,7 @@ def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | No
         mat = assay_obj.layers[layer]
         stored = _layer_feature_names(assay_obj, layer, "leverage_score")
     elif not isinstance(assay_obj, Assay5) and layer in ("data", "counts"):
-        mat = assay_obj.data if layer == "data" else assay_obj.counts
+        mat = read_layer(assay_obj, layer, "leverage_score", assay)[1]
         stored = list(assay_obj._feature_names)
     else:
         # Anything else (notably "scale.data") goes through the shared accessor,

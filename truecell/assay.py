@@ -78,6 +78,11 @@ class Assay(KeyMixin):
     ) -> None:
         self.key = key  # validated by KeyMixin setter
 
+        # Counts of another shape than `data` are an empty slot, not counts.
+        if (counts is not None and data is not None and is_matrix_empty(counts)
+                and counts.shape != data.shape):
+            counts = None
+
         # Resolve which matrix to use
         if counts is not None and data is None:
             matrix = counts
@@ -111,7 +116,9 @@ class Assay(KeyMixin):
         self._feature_names = list(feature_names)
         self._cell_names = list(cell_names)
 
-        self.counts = counts if counts is not None else empty_sparse(n_features, n_cells)
+        # Without counts the slot is 0 × 0, as in Seurat: a matrix of zeros would
+        # read as counts.
+        self.counts = counts if counts is not None else empty_sparse()
         self.data = data if data is not None else self.counts
         self.scale_data = scale_data if scale_data is not None else empty_dense(0, n_cells)
         self._scaled_features = self._resolve_scaled_features(scaled_features)
@@ -183,6 +190,8 @@ class Assay(KeyMixin):
     ):
         mat = self._get_layer(layer)
         if features is not None or cells is not None:
+            if not self.has_layer(layer):
+                raise KeyError(f"Layer {layer!r} is empty in this assay.")
             # Rows are looked up in the layer's own names: scale_data holds only
             # the scaled features, so the assay's full list named another gene's
             # row, or none, for most of them.
@@ -198,6 +207,14 @@ class Assay(KeyMixin):
             )
             mat = mat[row_idx, :][:, col_idx] if isinstance(row_idx, list) else mat[row_idx, col_idx]
         return mat
+
+    def has_layer(self, layer: str) -> bool:
+        """Whether the slot holds a matrix. An assay made from ``data`` alone has no
+        ``counts``; one subset to no cells still has its slots, 0 columns wide."""
+        mat = self._get_layer(layer)
+        return not is_matrix_empty(mat) or (
+            layer in ("counts", "data")
+            and mat.shape == (len(self._feature_names), len(self._cell_names)))
 
     def _get_layer(self, layer: str):
         layers = {"counts": self.counts, "data": self.data, "scale_data": self.scale_data}
@@ -329,8 +346,9 @@ class Assay(KeyMixin):
             new_sd = empty_dense(0, len(new_cells))
             new_scaled = []
         else:
-            keep = set(new_features)
-            sd_rows = [i for i, f in enumerate(self._scaled_features) if f in keep]
+            # In the new assay's order, as every slot is.
+            row_of = {f: i for i, f in enumerate(self._scaled_features)}
+            sd_rows = [row_of[f] for f in new_features if f in row_of]
             new_sd = sd[sd_rows, :][:, col_idx]
             new_scaled = [self._scaled_features[i] for i in sd_rows]
 
@@ -359,8 +377,8 @@ class Assay(KeyMixin):
         cell_maps: Optional[list[dict[str, str]]] = None,
     ) -> "Assay":
         """The assays side by side: the union of features, 0 where an assay
-        lacks one, as Seurat's ``merge.Assay``. ``counts`` and ``data`` are
-        merged when every assay has them. As in Seurat, the merge of two or
+        lacks one, as Seurat's ``merge.Assay``, and 0 in ``counts`` or ``data``
+        for an assay without that slot. As in Seurat, the merge of two or
         more v3 assays has no ``scale_data``, no variable features and no
         feature metadata, and an assay merged with none keeps all of them.
         ``add_cell_ids`` prefixes each assay's cells; ``cell_maps`` (one
@@ -393,8 +411,9 @@ class Assay(KeyMixin):
                 m = a.counts if layer_name == "counts" else a.data
                 # Not "is it empty": a subset may leave an assay no cells, or no
                 # features, and its matrices are then empty but not missing.
-                if m is None or m.shape != (len(a._feature_names), len(a._cell_names)):
-                    return None
+                shape = len(a._feature_names), len(a._cell_names)
+                if m is None or m.shape != shape:
+                    m = empty_sparse(*shape)
                 mats.append(_rows_placed(m, list(a._feature_names), features))
             if any(sp.issparse(m) for m in mats):
                 return sp.hstack([m if sp.issparse(m) else sp.csc_matrix(m) for m in mats],
@@ -467,7 +486,17 @@ def create_assay_object(
     The thresholds apply to ``counts`` only: with ``data`` alone every cell and
     gene is kept, with a warning, as Seurat's ``CreateAssayObject(data=)`` does.
     (``create_assay5_object`` filters ``data`` too, as ``CreateAssay5Object``.)
+
+    Give one of the two. Both raises, as in Seurat, since a v3 assay made from
+    counts takes them as its ``data``: create it from ``counts``, then
+    ``assay.set_assay_data("data", data)``.
     """
+    if counts is not None and data is not None:
+        raise ValueError(
+            "Either 'counts' or 'data' must be missing; both cannot be provided. Create "
+            "the assay from counts, then assay.set_assay_data('data', data), or use "
+            "create_assay5_object, which holds both."
+        )
     matrix = counts if counts is not None else data
 
     if matrix is None:

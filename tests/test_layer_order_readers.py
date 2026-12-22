@@ -429,8 +429,8 @@ def test_find_variable_features_on_a_layer_over_some_genes():
 
 
 def test_as_anndata_names_ranked_genes_by_name():
-    """No layer is shuffled here: scale_data stores the variable features by rank, and
-    with every gene variable the layer and the loadings are as wide as var."""
+    """No layer is shuffled here: the loadings are in the variable features' order,
+    and with every gene variable they are as wide as var."""
     pytest.importorskip("anndata")
     from truecell.compat.anndata import as_anndata
 
@@ -439,13 +439,13 @@ def test_as_anndata_names_ranked_genes_by_name():
     tc.scale_data(obj)
     tc.run_pca(obj, n_pcs=3)
     assay, pca = obj.assays["RNA"], obj.reductions["pca"]
-    assert assay.features("scale.data") != GENES
+    assert pca.features() != GENES
     adata = as_anndata(obj)
     want = assay.layer_data("scale.data", features=GENES).toarray()
     got = adata.layers["scale.data"]
     np.testing.assert_allclose(got.toarray() if sp.issparse(got) else got, want.T)
     rank = [pca.features().index(g) for g in GENES]
-    np.testing.assert_allclose(adata.varm["PCAs"], pca.feature_loadings[rank])
+    np.testing.assert_allclose(adata.varm["PCs"], pca.feature_loadings[rank])
 
 
 def test_as_anndata_finds_a_graphs_cells_by_name():

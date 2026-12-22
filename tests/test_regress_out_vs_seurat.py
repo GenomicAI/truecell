@@ -55,7 +55,7 @@ def _object():
 
 
 def _scaled(obj):
-    m = obj.get_assay().layer_data("scale.data")
+    m = obj.get_assay().layer_data("scale.data", features=R["features"])
     return np.asarray(m.todense() if sp.issparse(m) else m)
 
 

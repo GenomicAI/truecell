@@ -140,7 +140,8 @@ def test_the_negative_binomial_runs_on_counts_whatever_layer_is_asked(objects):
     """DEmethods_counts: Seurat tests counts for negbinom whatever `slot` says.
     truecell read counts but indexed them by the asked layer's rows, so with
     scale.data it tested other genes. The p-values against Seurat's glm.nb are
-    #235; here they must be those of the same test asked on data."""
+    in test_glm_de_vs_seurat.py (#235); here they must be those of the same
+    test asked on data."""
     on_scale = _call("negbinom_scale", objects)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)

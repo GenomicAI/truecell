@@ -333,3 +333,28 @@ def test_map_query_uses_the_reduction_the_anchors_were_found_in(make, rna_refere
     with pytest.raises(ValueError, match="found in the reference's 'pca', not in 'other'"):
         tc.map_query(anchors, reference_reduction="other", reduction_model=None)
     assert "ref.pca" not in anchors.query.reductions
+
+
+def test_an_sct_assay_that_lost_its_models_in_a_file_is_refused(make, sct_reference):
+    """Its counts are corrected ones, which must not be taken for raw counts."""
+    lost = {"model1": "it has no feature table"}
+    query = with_models(make(make.query), R["models"]["query"])
+    query.get_assay().misc["SCTModel.dropped"] = lost
+    del query.get_assay().misc["SCTModel.list"]
+    reference = sct_reference()
+    _refused("query's active assay .* lost SCTransform model", reference, query, **SCT)
+    _refused("is an SCTransform assay", reference, query)
+    reference.get_assay().misc["SCTModel.dropped"] = lost
+    _refused("reference's active assay .* lost SCTransform model", reference,
+             make(make.query), **SCT)
+
+
+def test_an_sct_reference_read_back_from_anndata_maps_the_same(make, sct_reference, anchored):
+    from truecell.compat.anndata import as_anndata, from_anndata
+
+    reference = sct_reference()
+    for model in reference.get_assay().misc["SCTModel.list"].values():
+        model["median_umi"] = float(model["cell_attributes"]["umi"].median())
+    back = from_anndata(as_anndata(reference, assay="SCT"))
+    got = tc.find_transfer_anchors(back, make(make.query), dims=20, **STORED, **SCT)
+    pd.testing.assert_frame_equal(got.anchors, anchored("sct")[0].anchors)

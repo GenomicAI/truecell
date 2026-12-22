@@ -509,7 +509,7 @@ A green unit suite says nothing about the tutorials on its own.
 | Package | Purpose |
 |---------|---------|
 | numpy, scipy, pandas | Core numerics and data frames |
-| statsmodels | The `LR`, `poisson` and `mast` DE tests |
+| statsmodels | The `LR` and `mast` DE tests |
 | scikit-learn | PCA |
 | umap-learn | UMAP embedding |
 | numba | Seurat's modularity optimiser (`find_clusters`) |

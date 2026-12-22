@@ -66,11 +66,17 @@ def run_harmony(
         raise KeyError(
             f"Reduction '{reduction}' not found. Run run_pca() first."
         )
-    from .neighbors import _require_object_order
+    from .neighbors import _rows_by_cell
 
-    _require_object_order(seurat, reduction, "run_harmony")
+    # Harmony's RunHarmony.Seurat records the assay of the reduction it
+    # corrected, DefaultAssay(object[[reduction.use]]), not the active one.
+    assay_name = seurat.reductions[reduction].assay_used or assay_name
+
+    # The reduction's rows by cell name, in the object's order (#291). Harmony's
+    # RunHarmony works on the reduction's cells, with their metadata; so does this.
+    rows, cells = _rows_by_cell(seurat, reduction, "run_harmony")
     dr = seurat.reductions[reduction]
-    embeddings = dr.cell_embeddings  # (cells × dims)
+    embeddings = np.asarray(dr.cell_embeddings)[rows]  # (cells × dims)
 
     if dims is not None:
         embeddings = embeddings[:, list(dims)]
@@ -81,7 +87,7 @@ def run_harmony(
         raise KeyError(
             f"group_by column(s) {missing} not found in meta_data."
         )
-    meta = seurat.meta_data[group_vars]
+    meta = seurat.meta_data.loc[cells, group_vars]
 
     n_cells = embeddings.shape[0]
 
@@ -103,7 +109,6 @@ def run_harmony(
     if corrected.shape[0] != n_cells and corrected.shape[1] == n_cells:
         corrected = corrected.T
 
-    cells = seurat.cell_names()
     dim_names = [f"{reduction_key}{i + 1}" for i in range(corrected.shape[1])]
 
     seurat.reductions[reduction_name] = DimReduc(

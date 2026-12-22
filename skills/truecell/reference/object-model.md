@@ -110,7 +110,8 @@ Any other size raises `ValueError` and changes nothing.
 Pass `cell_names=` when the value's columns come from another layer, whose order may
 differ: `normalize_data`, `scale_data` and `sctransform` do.
 Read `a.layers[name]` with `a.features(name)` and `a.cells(name)`, never with the
-assay's own lists: `scale.data` holds the variable features by rank.
+assay's own lists: `scale.data` holds the scaled genes only, in the assay's gene
+order. A PCA's loadings follow `variable_features` instead (both as in Seurat).
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
@@ -171,7 +172,7 @@ containers. The registered pairs that matter:
 from truecell.compat.anndata import as_anndata, from_anndata
 
 adata = as_anndata(obj, assay=None)          # needs pip install truecell[anndata]
-obj   = from_anndata(adata, assay="RNA", spatial_key="spatial", fov_key="fov")
+obj   = from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov")
 ```
 
 **Orientation flips.** truecell/Seurat store features × cells; AnnData stores
@@ -183,11 +184,21 @@ from the first image that places it (NaN if none does); `obs["fov"]` names that 
 what Squidpy reads, and `from_anndata` rebuilds the same images from it, including a
 file `scanpy.read_visium` wrote. Cell polygons and molecules have nowhere to go in
 AnnData and stay behind; a segmentation-only image is written at its centroids.
-Pass `assay=` on the way back — `from_anndata` does not read it from `uns`.
+The assay gets its old name back, or `RNA` in a file from elsewhere; `assay=` sets it.
 
 **Identities travel in `obs["ident"]`**, and `from_anndata` takes that column out of
 `meta_data`. Without it, identities (and a missing `orig.ident`) come from the cell
 names, as in `create_truecell_object`.
+
+**The PCA and variable features travel under Scanpy's names**: `obsm["X_pca"]`,
+`varm["PCs"]` (zeros for genes the PCA did not use), `uns["pca"]["variance"]` (SDs
+squared), `var["highly_variable"]` and `var["highly_variable_rank"]`. Keys, assay names,
+exact SDs, layer names, the command log and SCT models are in `uns["truecell"]`. `X` comes
+back as the layer it was. Changed since, it is the layer it now equals, or one named `X`,
+with a warning (keep the counts with `adata.layers["counts"] = adata.X.copy()` first). In a
+Scanpy file it is `counts`, or `data` when `layers["counts"]` holds something else. The object's other assays, a `scale.data` narrower than the assay,
+`neighbors`, and a reduction's `misc` stay behind. `pickle` keeps the whole object: see
+[Saving and loading](https://genomicai.github.io/truecell/saving/).
 
 ## Subsetting
 

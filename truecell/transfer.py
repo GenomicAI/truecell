@@ -577,7 +577,9 @@ def _refuse_sct(obj, role: str, what: str) -> None:
     ``normalization.method = "SCT"``. ``role`` is ``"reference"`` or
     ``"query"``.
     """
-    if _sct_models(obj):
+    from .assay5 import _is_sct_assay
+
+    if _is_sct_assay(obj.get_assay()):
         raise ValueError(
             f"The {role}'s active assay ({obj.active_assay!r}) is an SCTransform "
             f"assay. {what} scales its 'data' as log-normalised expression, which "
@@ -586,6 +588,20 @@ def _refuse_sct(obj, role: str, what: str) -> None:
             "normalization_method='SCT' to find_transfer_anchors; otherwise map "
             f"from an assay normalised with normalize_data() (set the {role}'s "
             "active_assay to it)."
+        )
+
+
+def _stop_if_models_lost(obj, role: str) -> None:
+    """Stop on an SCTransform assay that lost models when it was read from a file."""
+    from .assay5 import DROPPED_SCT_MODELS
+
+    lost = (getattr(obj.get_assay(), "misc", None) or {}).get(DROPPED_SCT_MODELS)
+    if lost:
+        raise ValueError(
+            f"The {role}'s active assay ({obj.active_assay!r}) lost SCTransform "
+            f"model(s) when it was read from a file: "
+            f"{'; '.join(f'{name!r}: {why}' for name, why in lost.items())}. "
+            f"Run sctransform() on the {role} again before mapping with it."
         )
 
 
@@ -613,7 +629,11 @@ def _mapping_normalization(reference, query, method: str, what: str, stacklevel:
             return "SCT"
         _refuse_sct(reference, "reference", what)
         _refuse_sct(query, "query", what)
-    elif not ref_sct:
+        return method
+    _stop_if_models_lost(reference, "reference")
+    if not _sct_models(query):
+        _stop_if_models_lost(query, "query")
+    if not ref_sct:
         raise ValueError(
             f"normalization_method='SCT' needs a reference that sctransform() "
             f"normalised, and the reference's active assay "

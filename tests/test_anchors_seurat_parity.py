@@ -333,7 +333,7 @@ def test_rpca_and_cca_find_different_anchors():
     objs = _pair()
     for obj in objs:
         scale_data(obj)
-        run_pca(obj, n_pcs=10)
+        run_pca(obj, n_pcs=10, features=obj.feature_names())
     cca = find_integration_anchors(objs, reduction="cca", dims=10)
     rpca = find_integration_anchors(objs, reduction="rpca", dims=10)
     cca_pairs = set(zip(cca.anchors["cell1"], cca.anchors["cell2"]))
@@ -486,7 +486,7 @@ def test_integrate_layers_corrects_the_smaller_batch_onto_the_larger():
     merged = small.merge([objs[1]])
     merged.meta_data["batch"] = (["a"] * 40) + (["b"] * 90)
     scale_data(merged)
-    run_pca(merged, n_pcs=10)
+    run_pca(merged, n_pcs=10, features=merged.feature_names())
     integrate_layers(merged, method="cca", group_by="batch", new_reduction="int",
                      k_weight=15, dims=10)
     moved = (merged.reductions["int"].cell_embeddings
@@ -536,7 +536,8 @@ def _batched(n_a=90, n_b=140, n_pcs=10):
     merged = a.merge([b])
     merged.meta_data["batch"] = (["a"] * n_a) + (["b"] * n_b)
     scale_data(merged)
-    run_pca(merged, n_pcs=n_pcs)
+    # No variable features here, so name every gene, as Seurat's RunPCA needs.
+    run_pca(merged, n_pcs=n_pcs, features=merged.feature_names())
     return merged, n_a, n_b
 
 
