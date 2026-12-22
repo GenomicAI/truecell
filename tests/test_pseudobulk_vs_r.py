@@ -113,8 +113,9 @@ def test_return_object_normalizes_the_data_layer(obj):
 def test_normalization_can_be_switched_off(obj):
     out = aggregate_expression(obj, group_by="grp", return_object=True,
                                normalization_method=None)
-    data, _ = _layer(out, "data")
-    np.testing.assert_array_equal(data, R_BY_GRP)
+    assert "data" not in out.get_assay().layers
+    counts, _ = _layer(out, "counts")
+    np.testing.assert_array_equal(counts, R_BY_GRP)
 
 
 def test_scale_factor_is_honoured(obj):

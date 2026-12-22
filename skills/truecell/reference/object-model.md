@@ -85,7 +85,7 @@ a.variable_features                  # property
 a.default_layer                      # property
 a.key                                # property, e.g. "rna_"
 a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
-a.split_layers(f, layer=None)        -> Assay5           # split counts by a factor
+a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
 a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
@@ -94,9 +94,15 @@ a.rename_cells(new_names)            -> Assay5           # a list, or {old: new}
 ```
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
-`counts.<level>` per level of `f`; `join_layers()` puts them back. The
-integration functions expect a split object. A split/join round trip preserves
-column order — that was a real defect once, and is now a pinned anchor.
+`counts.<level>` per level of `f`, and `data` likewise, as `split()` does (`layer=` for one
+of them); `join_layers()` puts them back. Group names are used as they are, where Seurat
+rewrites some (`"day 1 (x)"` becomes `day_1_x`).
+As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
+part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
+`find_markers`, `do_heatmap` and `hto_demux` ask for a join. So does `sctransform`, where
+Seurat fits a model per part. The integration functions expect a split object. A
+split/join round trip preserves column order — that was a real defect once, and is now a
+pinned anchor.
 
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
@@ -178,6 +184,10 @@ what Squidpy reads, and `from_anndata` rebuilds the same images from it, includi
 file `scanpy.read_visium` wrote. Cell polygons and molecules have nowhere to go in
 AnnData and stay behind; a segmentation-only image is written at its centroids.
 Pass `assay=` on the way back — `from_anndata` does not read it from `uns`.
+
+**Identities travel in `obs["ident"]`**, and `from_anndata` takes that column out of
+`meta_data`. Without it, identities (and a missing `orig.ident`) come from the cell
+names, as in `create_truecell_object`.
 
 ## Subsetting
 
