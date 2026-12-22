@@ -510,6 +510,17 @@ def _correct_counts(
     return sp.vstack(blocks, format="csc")
 
 
+def _pearson_residuals(
+    y: np.ndarray, log10_umi: np.ndarray, theta: np.ndarray, intercept: np.ndarray,
+    slope: np.ndarray, min_var: float,
+) -> np.ndarray:
+    """Unclipped Pearson residuals of dense counts ``y`` (genes × cells) under a
+    regularized NB model, with the model variance floored at ``min_var``."""
+    mu = np.exp(np.clip(intercept[:, None] + slope[:, None] * log10_umi[None, :], -30, 30))
+    var = np.maximum(mu + mu * mu / theta[:, None], min_var)
+    return (y - mu) / np.sqrt(var)
+
+
 def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
     """The assay an SCT assay was fitted on, or None if ``assay_obj`` is not one.
 
@@ -785,12 +796,9 @@ def sctransform(
 
     for start in range(0, G, gene_chunk):
         end = min(start + gene_chunk, G)
-        y = counts_csr[start:end].toarray().astype(float)
-        mu = np.exp(np.clip(b0r[start:end, None] + b1r[start:end, None] * log10_umi[None, :],
-                            -30, 30))
-        var = mu + mu * mu / theta_r[start:end, None]
-        var = np.maximum(var, min_var)
-        z = (y - mu) / np.sqrt(var)
+        z = _pearson_residuals(counts_csr[start:end].toarray(), log10_umi,
+                               theta_r[start:end], b0r[start:end], b1r[start:end],
+                               min_var)
         z_clipped = np.clip(z, -res_clip, res_clip)
         res_var[start:end] = z_clipped.var(axis=1, ddof=1)
         res_mean[start:end] = z_clipped.mean(axis=1)
@@ -811,11 +819,11 @@ def sctransform(
 
     # ---- scale.data: residuals for the variable features only ----
     top_sorted = np.sort(top)
-    y = counts_csr[top_sorted].toarray().astype(float)
-    mu = np.exp(np.clip(b0r[top_sorted, None] + b1r[top_sorted, None] * log10_umi[None, :],
-                        -30, 30))
-    var = np.maximum(mu + mu * mu / theta_r[top_sorted, None], min_var)
-    resid = np.clip((y - mu) / np.sqrt(var), clip_lo, clip_hi)
+    resid = np.clip(
+        _pearson_residuals(counts_csr[top_sorted].toarray(), log10_umi,
+                           theta_r[top_sorted], b0r[top_sorted], b1r[top_sorted],
+                           min_var),
+        clip_lo, clip_hi)
     # Centred after the clip, as Seurat's SCTransform (do.center = TRUE): its
     # residual matrix clips and then subtracts each gene's mean, so stored values
     # can pass the clip by that mean. run_pca does not centre, so uncentred
@@ -867,7 +875,8 @@ def sctransform(
     sct.misc["SCTModel.list"] = {
         "model1": {
             "feature_attributes": pd.DataFrame(
-                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r},
+                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r,
+                 "residual_mean": res_mean},
                 index=list(genes),
             ),
             "cell_attributes": pd.DataFrame(
@@ -878,6 +887,14 @@ def sctransform(
             # same as `median_log10_umi` above for an even number of cells.
             "median_umi": float(np.median(total_umi)),
             "umi_assay": umi_assay_name,
+            # What find_transfer_anchors(normalization_method="SCT") needs to
+            # give a query this model's residuals: the scale.data clip
+            # (Seurat's `sct.clip.range`), the floor on the model variance, and
+            # the rule it came from (`min_variance_original`), which Seurat
+            # applies afresh to a query.
+            "clip_range": (float(clip_lo), float(clip_hi)),
+            "min_variance": float(min_var),
+            "min_variance_original": "umi_median" if vst_flavor == "v2" else float(min_var),
         }
     }
 
