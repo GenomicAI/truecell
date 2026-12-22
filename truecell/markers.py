@@ -196,6 +196,11 @@ def _roc_auc(x1: np.ndarray, x2: np.ndarray) -> tuple[float, float]:
     return float(auc), float(abs(2.0 * auc - 1.0))
 
 
+def _exp_mean(m: np.ndarray) -> np.ndarray:
+    """Seurat's ``ExpMean`` of each row: ``log(mean(exp(x) - 1) + 1)``."""
+    return np.log1p(np.expm1(m).mean(axis=1))
+
+
 def _lr_pvalue(expr: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
     """Logistic-regression likelihood-ratio test (Seurat's 'LR').
 
@@ -551,6 +556,8 @@ def find_markers(
     Seurat's order: by p_val, ties to the larger |pct.1 - pct.2|.
     For 'roc': columns myAUC, avg_diff, power, avg_log2FC, pct.1, pct.2, by
     power and then myAUC, both descending, with no p-value — matching Seurat.
+    ``avg_diff`` is Seurat's: the difference between the groups' natural
+    ``log(mean(expm1(x)) + 1)`` in the layer tested, whichever it is.
 
     Notes
     -----
@@ -725,12 +732,13 @@ def find_markers(
             )
         aucs = np.empty(len(test_indices))
         powers = np.empty(len(test_indices))
-        avg_diff = np.empty(len(test_indices))
         for i in range(len(test_indices)):
             auc, power = _roc_auc(mat1[i, :], mat2[i, :])
             aucs[i] = auc
             powers[i] = power
-            avg_diff[i] = mat1[i, :].mean() - mat2[i, :].mean()
+        # Counts past 709 overflow expm1, and Inf - Inf is NaN, as in R.
+        with np.errstate(over="ignore", invalid="ignore"):
+            avg_diff = _exp_mean(mat1) - _exp_mean(mat2)
         roc_res = pd.DataFrame(
             {
                 "myAUC": aucs,

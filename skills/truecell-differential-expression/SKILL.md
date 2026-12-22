@@ -94,7 +94,9 @@ The strongest markers are the ones that tie, so this decides a "top N":
 
 `roc` returns a different frame — `myAUC`, `avg_diff`, `power`, `avg_log2FC`,
 `pct.1`, `pct.2`, sorted by `power`, **with no p-value**. Matching Seurat. Code
-that assumes `p_val` exists breaks on `roc`.
+that assumes `p_val` exists breaks on `roc`. Its `avg_diff` is the difference between
+the groups' `log(mean(expm1(x)) + 1)` in the layer tested, a natural log; use
+`avg_log2FC` for the fold change.
 
 `find_all_markers` adds `cluster` and `gene` columns and keeps rows with
 `p_val < return_thresh` (0.01). For `roc`, which has no p-value, it keeps `myAUC`

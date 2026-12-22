@@ -358,6 +358,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: the ROC test's `avg_diff` is Seurat's (#180).** With `test_use="roc"`
+  it was the difference of the groups' mean log values. Seurat 6.0.1's `MarkerTest`
+  takes the difference of `ExpMean`, `log(mean(expm1(x)) + 1)`, whichever layer is
+  tested. On PBMC 3k the old value was up to 0.98 away and had the opposite sign for
+  675 of 13,714 genes. It now agrees with Seurat to 1e-9 on log-normalised, CLR and
+  `scale.data` layers. `myAUC`, `power`, `avg_log2FC` and the row order do not change.
 - **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
   combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's
   `FindConservedMarkers`.
