@@ -164,7 +164,7 @@ def calc_perturb_sig(
     from .assay5 import create_assay5_object
 
     src = seurat.assays[assay]
-    all_feats, layer_cells = _layer_names(src, layer, "calc_perturb_sig")
+    all_feats, layer_cells = _layer_names(src, layer, "calc_perturb_sig", assay)
     # The object's cells, each found by name in the layer and the reduction: an
     # assay or a reduction may hold other cells, or the same in another order.
     cells = list(seurat.cell_names())
@@ -342,7 +342,7 @@ def run_mixscape(
         )
     # RunMixscape reads the data layer whatever `slot` says; slot = "scale.data"
     # only decides whether ScaleData runs on each gene's DE genes first.
-    _, cells = _layer_names(seurat.assays[assay], "data", "run_mixscape")
+    _, cells = _layer_names(seurat.assays[assay], "data", "run_mixscape", assay)
 
     labels_vec = _aligned_meta(seurat, labels, cells)
     nt_idx = np.where(labels_vec == nt_class)[0]
@@ -596,7 +596,7 @@ def mixscape_lda(
     """
     from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 
-    have, cells = _layer_names(seurat.assays[assay], layer, "mixscape_lda")
+    have, cells = _layer_names(seurat.assays[assay], layer, "mixscape_lda", assay)
 
     labels_vec = _aligned_meta(seurat, labels, cells)
     nt_idx = np.where(labels_vec == nt_class)[0]
@@ -782,7 +782,8 @@ def _split_groups(seurat, split_by: Optional[str], cells) -> list[np.ndarray]:
     return groups
 
 
-def _layer_names(assay_obj, layer: str, needed_by: str = "Mixscape"):
+def _layer_names(assay_obj, layer: str, needed_by: str = "Mixscape",
+                 assay: str | None = None):
     """``(feature_names, cell_names)`` of a layer, the layer's own.
 
     ``scale.data`` holds only the genes that were scaled, in the order they were
@@ -791,7 +792,7 @@ def _layer_names(assay_obj, layer: str, needed_by: str = "Mixscape"):
     """
     from .markers import _get_expression_layer
 
-    _, feats, cells = _get_expression_layer(assay_obj, layer, needed_by)
+    _, feats, cells = _get_expression_layer(assay_obj, layer, needed_by, assay)
     return list(feats), cells
 
 
@@ -866,7 +867,7 @@ def _get_missing_perturb(seurat, assay: str, features: Sequence[str]):
             f"{assay!r}) with this version of truecell."
         )
     src = seurat.assays[info["assay"]]
-    _, src_cells = _layer_names(src, info["layer"])
+    _, src_cells = _layer_names(src, info["layer"], assay=info["assay"])
     data = _layer_rows(src, info["layer"], new_feats)
     col = {c: i for i, c in enumerate(src_cells)}
     out = np.full((len(new_feats), len(src_cells)), np.nan)

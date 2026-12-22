@@ -88,3 +88,10 @@ def test_a_layer_the_assay_lacks_stops(use_v5):
     with pytest.raises(ValueError, match="^calc_perturb_sig needs the 'typo' layer"):
         tc.calc_perturb_sig(o, layer="typo", **KW)
     assert "PRTB" not in o.assays
+
+
+def test_the_message_names_the_assay_to_normalise():
+    o = _obj(True)
+    del o.assays["RNA"].layers["data"]
+    with pytest.raises(ValueError, match=r"run normalize_data\(obj, assay='RNA'\) first"):
+        tc.calc_perturb_sig(o, **KW)
