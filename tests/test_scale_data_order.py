@@ -95,3 +95,55 @@ def test_sctransform_and_an_assay_of_ranked_genes(obj):
         cell_names=obj.cell_names())
     tc.scale_data(obj, assay="integrated", features=LOADINGS[::-1])
     assert obj.assays["integrated"].features("scale.data") == LOADINGS
+
+
+def _merged_objects():
+    """G060 to G001 in 30 cells, and G041 to G090 in 30 others."""
+    counts, genes, cells = read_10x(DATA)
+    pair = []
+    for rows, cols, scaled in ((range(59, -1, -1), range(30), ["G005", "G020", "G050"]),
+                               (range(40, 90), range(260, 290), ["G045", "G070", "G050"])):
+        o = tc.create_truecell_object(
+            counts[list(rows)][:, list(cols)], feature_names=[genes[i] for i in rows],
+            cell_names=[cells[j] for j in cols])
+        tc.normalize_data(o)
+        tc.scale_data(o, features=scaled)
+        pair.append(o)
+    return pair
+
+
+def test_a_merge_and_scale_data_after_it_use_the_merged_assays_order():
+    # Features(JoinLayers(merge(a, b))[["RNA"]], layer = "scale.data"), which listed the
+    # first object's scaled genes and then the second's here.
+    first, second = _merged_objects()
+    merged = first.merge(second)
+    assay = merged.assays["RNA"]
+    assert assay.features("scale.data") == ["G050", "G045", "G020", "G005", "G070"]
+    np.testing.assert_array_equal(
+        assay.layer_data("scale.data", features=["G020"], cells=first.cell_names()).toarray(),
+        first.assays["RNA"].layer_data("scale.data", features=["G020"]).toarray())
+    tc.scale_data(merged, features=["G070", "G005", "G045", "G050"])
+    assert assay.features("scale.data") == ["G050", "G045", "G005", "G070"]
+
+
+def test_scale_data_after_merging_sctransform_assays_keeps_the_order():
+    objects = _merged_objects()
+    for o in objects:
+        tc.sctransform(o, n_features=10, min_cells=1)
+    merged = objects[0].merge(objects[1])
+    sct = merged.assays["SCT"]
+    held = sct.features("scale.data")
+    assert held == [g for g in sct.features() if g in held] != sorted(held)
+    tc.scale_data(merged, features=held[::-1])
+    assert sct.features("scale.data") == held
+
+
+def test_joining_a_split_scale_data_uses_the_assays_order():
+    o = _merged_objects()[0]
+    assay = o.assays["RNA"]
+    rows = ["G005", "G050", "G020"]
+    assay.set_layer_data("scale.data", assay.layer_data("scale.data", features=rows), feature_names=rows)
+    joined = assay.split_layers(["x", "y"] * 15, layer="scale.data").join_layers()
+    assert joined.features("scale.data") == ["G050", "G020", "G005"]
+    np.testing.assert_array_equal(joined.layer_data("scale.data", features=rows).toarray(),
+                                  assay.layer_data("scale.data").toarray())

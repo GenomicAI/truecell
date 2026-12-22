@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Optional
 
 import numpy as np
 import pandas as pd
 
 from ._sparse import empty_dense, is_matrix_empty
-from ._utils import detached
+from ._utils import detached, new_cell_names
 from .jackstraw import JackStrawData
 from .mixins import KeyMixin
 
@@ -186,12 +187,16 @@ class DimReduc(KeyMixin):
     # Cell renaming
     # ------------------------------------------------------------------
 
-    def rename_cells(self, new_names: list[str]) -> "DimReduc":
-        if len(new_names) != len(self._cell_names):
-            raise ValueError("new_names must match the number of cells.")
+    def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "DimReduc":
+        """A copy with ``new_names[i]`` for the i-th cell, or renamed by ``{old: new}``.
+
+        It shares nothing mutable with this one, so a reduction holding a UMAP model
+        copies that model's search index, which can take seconds the first time.
+        """
+        new_names = new_cell_names(self._cell_names, new_names)
         obj = DimReduc(
             cell_embeddings=self.cell_embeddings.copy(),
-            cell_names=list(new_names),
+            cell_names=new_names,
             feature_loadings=self.feature_loadings.copy(),
             feature_names=list(self._feature_names),
             feature_loadings_projected=self.feature_loadings_projected.copy(),

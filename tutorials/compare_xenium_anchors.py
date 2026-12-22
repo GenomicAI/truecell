@@ -5,17 +5,22 @@ spatial tutorial, and print a MATCH/DIFF table with an overall verdict.
 Reads both JSONs from tutorials/figures_spatial/:
   * anchors.json      — written by generate_spatial_plots.py
   * r_reference.json  — written by xenium_spatial_verify.R
+and, for the niches, py_niches.csv and r_niches.csv, which the same two write.
 """
 import json
 import sys
 from pathlib import Path
+
+import pandas as pd
+from sklearn.metrics import adjusted_rand_score
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tutorials.r_versions import check_r_versions
 
 FIG = Path(__file__).parent / "figures_spatial"
-check_r_versions(FIG, ["r_reference.json"])
+check_r_versions(FIG, ["r_reference.json",
+                       *(f for f in ["r_niches.csv"] if (FIG / f).exists())])
 py = json.loads((FIG / "anchors.json").read_text())
 r = json.loads((FIG / "r_reference.json").read_text())
 
@@ -72,4 +77,17 @@ for g in sorted(py["composition"]):
 print("\nStructural (stochastic, reported not matched): "
       f"clusters truecell={py['n_clusters']} R={r['n_clusters']}; "
       f"niches truecell={py['n_niches']} R={r['n_niches']}")
+
+# Niches. Seurat searches neighbours with annoy, which misses one now and then, and
+# k-means starts at random, so the niches are compared as a partition (1 = the same).
+if (FIG / "py_niches.csv").exists() and (FIG / "r_niches.csv").exists():
+    a, b = (pd.read_csv(FIG / f, index_col=0, float_precision="round_trip")
+            for f in ("py_niches.csv", "r_niches.csv"))
+    b = b.loc[a.index, a.columns]
+    same = int((a.drop(columns="niches") == b.drop(columns="niches")).all(axis=1).sum())
+    ari = adjusted_rand_score(a["niches"], b["niches"])
+    print(f"Niches: neighbourhood counts identical in {same:,} of {len(a):,} cells; "
+          f"adjusted Rand index of the niches {ari:.4f}")
+    ok_all = ok_all and same / len(a) > 0.999 and ari > 0.99
+
 print("\n" + ("ALL DETERMINISTIC ANCHORS MATCH" if ok_all else "SOME ANCHORS DIFFER"))

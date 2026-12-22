@@ -23,7 +23,9 @@
 #   python  tutorials/ifnb_integration_tutorial.py      # writes the shared HVGs
 # then
 #   Rscript tutorials/ifnb_integration_verify.R
-# Override the data folder with the IFNB_DATA environment variable.
+# Override the data folder with the IFNB_DATA environment variable. IFNB_EXACT_NN=1
+# makes every neighbour search exact, as truecell's are: some of these functions
+# take no nn.method, so the helper they all call is replaced.
 #
 # Needs: Seurat, ggplot2, Matrix, harmony.
 suppressPackageStartupMessages({
@@ -34,6 +36,11 @@ set.seed(42)
 # ifnb layers exceed future's default 500 MiB per-export cap (RPCAIntegration
 # alone needs ~1.6 GiB), so raise the ceiling. Not a correctness knob.
 options(future.globals.maxSize = 3 * 1024^3)
+if (nzchar(Sys.getenv("IFNB_EXACT_NN"))) {
+  nn_helper <- Seurat:::NNHelper
+  assignInNamespace("NNHelper", function(..., method) nn_helper(..., method = "rann"),
+                    "Seurat")
+}
 
 .args <- commandArgs(trailingOnly = FALSE)
 .script <- sub("^--file=", "", .args[grep("^--file=", .args)])

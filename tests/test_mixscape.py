@@ -93,7 +93,8 @@ def _screen_object(seed=0, split=False):
     )
     normalize_data(obj)
     scale_data(obj)
-    run_pca(obj, n_pcs=15)
+    # No variable features here, so name every gene, as Seurat's RunPCA needs.
+    run_pca(obj, n_pcs=15, features=genes)
     return obj, guide, truth
 
 
@@ -770,24 +771,47 @@ def test_mixscape_heatmap_balanced_takes_both_directions():
     assert n_pos <= 3                              # max_genes caps each direction
 
 
-def test_mixscape_heatmap_orders_cells_by_probability():
-    """The posterior drives the order, not the class.
+def test_mixscape_heatmap_orders_cells_by_probability(monkeypatch):
+    """The posterior orders the cells within each class; each class is one block.
 
-    Ordering by probability normally coincides with grouping by class (every KO
-    outranks every NT), so the two are told apart by handing a few NT cells the
-    top posterior: they must then lead the heatmap despite their class.
+    Seurat's MixscapeHeatmap hands DoHeatmap the cells by probability, and
+    DoHeatmap sorts them by class, stably (#292). A few NT cells handed the top
+    posterior must therefore lead the NT block, not the heatmap.
     """
+    from truecell import plotting
+
     obj, guide, _ = _fitted()
     planted = list(np.array(obj.cell_names())[guide == "NT"][:5])
     obj.meta_data.loc[planted, "mixscape_class_p_ko"] = 1.0
 
+    passed = {}
+    real = plotting.do_heatmap
+
+    def spy(sub, **kwargs):
+        passed["cells"] = list(kwargs["cells"])
+        passed["class"] = sub.meta_data["mixscape_class"]
+        return real(sub, **kwargs)
+
+    monkeypatch.setattr(plotting, "do_heatmap", spy)
     fig = mixscape_heatmap(obj, ident_1="NT", ident_2="G1 KO", max_genes=6)
+    assert passed["cells"][:5] == planted          # handed over by probability
     # The colour-bar row records each cell's class in plotted order; classes are
     # indexed by sorted name, so "G1 KO" is 0 and "NT" is 1.
     bar = fig.axes[0].images[0].get_array()[0].tolist()
-    assert bar[:5] == [1] * 5                      # the planted NT cells lead
-    assert bar[5] == 0                             # then the real knockouts
-    assert set(bar) == {0, 1}
+    n_ko = int((passed["class"] == "G1 KO").sum())
+    assert bar == [0] * n_ko + [1] * (len(bar) - n_ko)
+    nt_order = [c for c in passed["cells"] if passed["class"][c] == "NT"]
+    assert nt_order[:5] == planted                 # and lead the NT block
+
+
+def test_mixscape_heatmap_colours_only_the_classes_drawn():
+    """A categorical class column keeps its unused classes through subset (#293)."""
+    obj, _, _ = _fitted()
+    obj.meta_data["mixscape_class"] = pd.Categorical(obj.meta_data["mixscape_class"])
+    assert len(obj.meta_data["mixscape_class"].cat.categories) > 2
+    bar = mixscape_heatmap(obj, ident_1="NT", ident_2="G1 KO", max_genes=6).axes[0].images[0]
+    colours = {matplotlib.colors.to_hex(c).upper() for c in bar.cmap(bar.norm(bar.get_array()))[0]}
+    assert colours == {"#F8766D", "#00BFC4"}
 
 
 def test_mixscape_heatmap_prob_order_differs_from_shuffle():
@@ -795,8 +819,12 @@ def test_mixscape_heatmap_prob_order_differs_from_shuffle():
     ordered = mixscape_heatmap(obj, ident_1="NT", ident_2="G1 KO", max_genes=6)
     shuffled = mixscape_heatmap(obj, ident_1="NT", ident_2="G1 KO",
                                 max_genes=6, order_by_prob=False, seed=3)
-    assert not np.array_equal(ordered.axes[0].images[0].get_array()[0],
-                              shuffled.axes[0].images[0].get_array()[0])
+    # Both draw each class as one block (#292), so the colour bar agrees; the
+    # cells inside the blocks do not.
+    np.testing.assert_array_equal(ordered.axes[0].images[0].get_array(),
+                                  shuffled.axes[0].images[0].get_array())
+    assert not np.array_equal(ordered.axes[1].images[0].get_array(),
+                              shuffled.axes[1].images[0].get_array())
 
 
 def test_mixscape_heatmap_max_cells_group():
@@ -1083,3 +1111,15 @@ def test_too_few_ko_cells_are_labelled_np():
     guide = md["gene"].to_numpy() != "NT"
     assert (md.loc[guide, "mixscape_class"] == "NP").all()
     assert (md.loc[guide, "mixscape_class.global"] == "NP").all()
+
+
+@pytest.mark.parametrize("run", [run_mixscape, mixscape_lda])
+def test_a_de_assay_never_normalised_is_refused(run):
+    """Seurat hides the DE step's error and calls every cell non-perturbed (#181)."""
+    obj, _, _ = _screen_object()
+    calc_perturb_sig(obj)
+    before = list(obj.idents)
+    del obj.assays["RNA"].layers["data"]
+    with pytest.raises(ValueError, match=r"normalize_data\(obj, assay='RNA'\) first"):
+        run(obj)
+    assert list(obj.idents) == before

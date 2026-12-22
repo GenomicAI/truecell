@@ -85,7 +85,7 @@ a.variable_features                  # property
 a.default_layer                      # property
 a.key                                # property, e.g. "rna_"
 a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
-a.split_layers(f, layer=None)        -> Assay5           # split counts by a factor
+a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
 a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
@@ -94,9 +94,15 @@ a.rename_cells(new_names)            -> Assay5           # a list, or {old: new}
 ```
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
-`counts.<level>` per level of `f`; `join_layers()` puts them back. The
-integration functions expect a split object. A split/join round trip preserves
-column order — that was a real defect once, and is now a pinned anchor.
+`counts.<level>` per level of `f`, and `data` likewise, as `split()` does (`layer=` for one
+of them); `join_layers()` puts them back. Group names are used as they are, where Seurat
+rewrites some (`"day 1 (x)"` becomes `day_1_x`).
+As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
+part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
+`find_markers`, `do_heatmap` and `hto_demux` ask for a join. So does `sctransform`, where
+Seurat fits a model per part. The integration functions expect a split object. A
+split/join round trip preserves column order — that was a real defect once, and is now a
+pinned anchor.
 
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
@@ -171,7 +177,7 @@ containers. The registered pairs that matter:
 from truecell.compat.anndata import as_anndata, from_anndata
 
 adata = as_anndata(obj, assay=None)          # needs pip install truecell[anndata]
-obj   = from_anndata(adata, assay="RNA", spatial_key="spatial", fov_key="fov")
+obj   = from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov")
 ```
 
 **Orientation flips.** truecell/Seurat store features × cells; AnnData stores
@@ -183,7 +189,21 @@ from the first image that places it (NaN if none does); `obs["fov"]` names that 
 what Squidpy reads, and `from_anndata` rebuilds the same images from it, including a
 file `scanpy.read_visium` wrote. Cell polygons and molecules have nowhere to go in
 AnnData and stay behind; a segmentation-only image is written at its centroids.
-Pass `assay=` on the way back — `from_anndata` does not read it from `uns`.
+The assay gets its old name back, or `RNA` in a file from elsewhere; `assay=` sets it.
+
+**Identities travel in `obs["ident"]`**, and `from_anndata` takes that column out of
+`meta_data`. Without it, identities (and a missing `orig.ident`) come from the cell
+names, as in `create_truecell_object`.
+
+**The PCA and variable features travel under Scanpy's names**: `obsm["X_pca"]`,
+`varm["PCs"]` (zeros for genes the PCA did not use), `uns["pca"]["variance"]` (SDs
+squared), `var["highly_variable"]` and `var["highly_variable_rank"]`. Keys, assay names,
+exact SDs, layer names, the command log and SCT models are in `uns["truecell"]`. `X` comes
+back as the layer it was. Changed since, it is the layer it now equals, or one named `X`,
+with a warning (keep the counts with `adata.layers["counts"] = adata.X.copy()` first). In a
+Scanpy file it is `counts`, or `data` when `layers["counts"]` holds something else. The object's other assays, a `scale.data` narrower than the assay,
+`neighbors`, and a reduction's `misc` stay behind. `pickle` keeps the whole object: see
+[Saving and loading](https://genomicai.github.io/truecell/saving/).
 
 ## Subsetting
 

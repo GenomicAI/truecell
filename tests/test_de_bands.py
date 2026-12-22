@@ -26,23 +26,32 @@ def _clean_table() -> pd.DataFrame:
     Re-measured once `find_clusters` ran Seurat's own optimiser, which changed the
     two clusters the tutorial tests to 703 and 480 cells, from 692 and 515, and
     again once `compare` read R's values from the hex tables: the fold-change
-    bound went from 6.22e-15, R's 15-digit CSV, to 1.78e-15.
+    bound went from 6.22e-15, R's 15-digit CSV, to 1.78e-15. The Wilcoxon
+    p-values were re-measured on 22 Dec 2026, once truecell computed the test as
+    presto does (#236): 6.27e-14 in log10 against both Seurat versions; and the
+    negbinom and poisson ones once truecell started and stopped those fits as R
+    does (#235): 5.40e-10 and 1.44e-11, Spearman above 5 % 0.99999999.
     """
     rows = {
         "wilcox":   (50, 1.000000, 1.78e-15, np.nan),
         "t":        (50, 1.000000, 1.78e-15, np.nan),
         "bimod":    (50, 1.000000, 1.78e-15, np.nan),
         "LR":       (50, 1.000000, 1.78e-15, np.nan),
-        "negbinom": (50, 0.999999, 1.78e-15, np.nan),
-        "poisson":  (50, 0.999999, 1.78e-15, np.nan),
+        "negbinom": (50, 0.9999999948, 1.78e-15, np.nan),
+        "poisson":  (50, 0.9999999920, 1.78e-15, np.nan),
         "roc":      (np.nan, np.nan, 1.78e-15, 5.0e-4),
         "mast":     (50, 0.999285, 1.78e-15, np.nan),
         "deseq2":   (50, 0.999999, 1.78e-15, np.nan),
     }
-    return pd.DataFrame(
+    table = pd.DataFrame(
         [{"test": k, f"top{de.TOP_N}_overlap": v[0], "p_spearman_expressed": v[1],
           "log2fc_max_abs_diff": v[2], "auc_max_abs_diff": v[3]}
          for k, v in rows.items()]).set_index("test")
+    table["p_max_log10_ratio"] = np.nan
+    table.loc["wilcox", "p_max_log10_ratio"] = 6.27e-14
+    table.loc["negbinom", "p_max_log10_ratio"] = 5.40e-10
+    table.loc["poisson", "p_max_log10_ratio"] = 1.44e-11
+    return table
 
 
 def _holds(table) -> list[str]:
@@ -73,6 +82,24 @@ def test_every_band_is_fed_by_measure_bands():
     measured = de.measure_bands(_clean_table())
     assert set(de.BANDS) <= set(measured), (
         f"declared but never measured: {sorted(set(de.BANDS) - set(measured))}")
+
+
+def test_a_wilcoxon_p_value_off_by_wilcox_tests_margin_fails():
+    """0.63 % was the gap while truecell followed base R's wilcox.test rather
+    than presto (#236); the band must refuse it."""
+    table = _clean_table()
+    table.loc["wilcox", "p_max_log10_ratio"] = np.log10(1.0063)
+    assert _holds(table) == ["wilcox max |log10 p ratio|"]
+
+
+def test_negbinom_and_poisson_gaps_from_before_235_fail():
+    """Before #235 truecell maximised the negative binomial likelihood fully,
+    5.4e-3 decades from Seurat on PBMC 3k at most, and fitted the Poisson GLM
+    through statsmodels, 0.062 decades; both bands must refuse those."""
+    table = _clean_table()
+    table.loc["negbinom", "p_max_log10_ratio"] = 5.4e-3
+    table.loc["poisson", "p_max_log10_ratio"] = 0.062
+    assert _holds(table) == ["negbinom max |log10 p ratio|", "poisson max |log10 p ratio|"]
 
 
 def test_a_single_dropped_gene_fails_the_parity_band():

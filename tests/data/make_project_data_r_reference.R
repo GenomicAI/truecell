@@ -27,6 +27,9 @@
 #                with an earlier sketch cell, so each of those genes is on in one
 #                sketch cell and the full data's other cells that express it
 #                scale past 10, where ProjectCellEmbeddings clips
+#
+# `split` is the default run with the full object's and the sketch's data split
+# into a layer per `object`: how far it is from the default run.
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -111,6 +114,11 @@ past_10 <- function(cells) {
 }
 
 full <- sketched(sketch_cells)
+default <- one(full, 1:20, 50)
+split_up <- full
+split_up[["RNA"]] <- split(split_up[["RNA"]], f = split_up$object)
+split_up[["sketch"]] <- split(split_up[["sketch"]], f = split_up$object[sketch_cells])
+in_layers <- one(split_up, 1:20, 50)
 clip <- sketched(clip_cells)
 clip_run <- one(clip, 1:20, 50)
 clip_run$sketch_cells <- I(clip_cells)
@@ -129,7 +137,15 @@ out <- list(
   sketch_pca = lapply(1:20, function(j) column(Embeddings(full[["pca"]])[sketch_cells, ], j)),
   umap_n_neighbors = 30L,
   values_past_10 = past_10(sketch_cells),
-  runs = list(default = one(full, 1:20, 50), fewer = one(full, 1:10, 20), clip = clip_run)
+  split = list(
+    layers = I(Layers(split_up[["RNA"]], search = "data")),
+    sketch_layers = I(Layers(split_up[["sketch"]], search = "data")),
+    largest_move = max(abs(unlist(in_layers$pca_full) - unlist(default$pca_full))),
+    same_labels = identical(in_layers$labels[c(1, 3)], default$labels[c(1, 3)]),
+    largest_score_move = max(abs(unlist(in_layers$labels[c(2, 4)]) -
+                                   unlist(default$labels[c(2, 4)])))
+  ),
+  runs = list(default = default, fewer = one(full, 1:10, 20), clip = clip_run)
 )
 write_json(out, file.path(here, "project_data_r_reference.json"), digits = I(12),
            auto_unbox = TRUE, null = "null", pretty = FALSE)

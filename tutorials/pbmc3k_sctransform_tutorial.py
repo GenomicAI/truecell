@@ -354,11 +354,11 @@ def report():
         pe_ = pearsonr(a[finite], b[finite]).statistic
         print(f"  {col:<20}{sp_:>10.4f}{pe_:>10.4f}{max_diff:>12.3e}{note:>18}")
 
-    print("\n  residual_mean is the one column that does not track by rank, and"
-          "\n  it is the one nothing downstream reads — Seurat records it but"
-          "\n  selects features on residual_variance. Pearson ~0.99 says the"
-          "\n  large values agree; the rank disagreement sits in genes whose"
-          "\n  residual mean is ~1e-3 or smaller, where it is numerical dust.")
+    print("\n  residual_mean is the one column that does not track by rank."
+          "\n  Pearson ~0.99 says the large values agree; the rank disagreement"
+          "\n  sits in genes whose residual mean is ~1e-3 or smaller, where it is"
+          "\n  numerical dust. Features are selected on residual_variance;"
+          "\n  residual_mean only centres a query mapped with SCTransform.")
 
     # theta is Inf exactly for the genes v2 declares non-overdispersed, so the
     # *set* matters as much as the correlation over the rest.

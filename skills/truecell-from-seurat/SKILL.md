@@ -61,7 +61,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `LayerData(obj, "data")` | `truecell.generics.layer_data(obj, "data")` |
 | `Layers(obj)` | `obj.get_assay().layers_list()` |
 | `JoinLayers(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].join_layers()` (returns a new assay) |
-| `split(obj, f = obj$batch)` | `obj.get_assay().split_layers(f)` |
+| `split(obj[["RNA"]], f = obj$batch)` | `obj.assays["RNA"] = obj.assays["RNA"].split_layers(f)` (returns a new assay; `counts` and `data`, as Seurat, or one with `layer=`) |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
 | `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
 | `Loadings(dr) <- x` | `truecell.generics.set_loadings(dr, x)`; both set the *projected* loadings unless `projected=False` |
@@ -71,7 +71,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
 | `WhichCells(obj, idents=)` | `obj.which_cells(ident=)` |
 | `RenameIdents(obj, ...)` | `obj.rename_idents({...})` — rebind |
-| `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`) |
+| `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`). For variable features per sample, as Seurat picks them after `merge`, `split_layers(sample, layer="counts")` first |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
 | `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
 | `DefaultAssay(obj) <- "ADT"` | `obj.default_assay = "ADT"`, or pass `assay="ADT"` to the call |
@@ -109,7 +109,8 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | Harmony | `RunHarmony(obj, "batch")` | `run_harmony(obj, "batch")` or `integrate_layers(obj, method="harmony", group_by="batch")` |
 | v5 integration | `IntegrateLayers(obj, method=CCAIntegration)` | `integrate_layers(obj, method="cca", group_by="batch")` |
 | v4 anchors | `FindIntegrationAnchors(list)` → `IntegrateData(anchors)` | `find_integration_anchors(objs)` → `integrate_data(anchors)` |
-| Transfer anchors | `FindTransferAnchors(reference, query)` | `find_transfer_anchors(reference, query)` |
+| Transfer anchors | `FindTransferAnchors(reference, query, reference.reduction="pca")` | `find_transfer_anchors(reference, query, reference_reduction="pca")` |
+| Transfer anchors, SCT | `FindTransferAnchors(..., normalization.method="SCT")` | `find_transfer_anchors(..., normalization_method="SCT")`, SCT assay active on the reference |
 | Transfer labels | `TransferData(anchors, refdata=ref$celltype)` | `transfer_data(anchors, refdata="celltype")` |
 | Map query | `MapQuery(anchors, query, reference, refdata=list(...))` | `map_query(anchors, refdata="celltype")` |
 | Project UMAP | `ProjectUMAP(query, reference, reduction.model="umap")` | `project_umap(query, reference)` |
@@ -138,8 +139,9 @@ default assay is.
 
 **`obj$col <- value`** — `obj.meta_data["col"] = value`, or
 `obj.add_meta_data(series, col_name="col")`. A Series is matched to the cells
-by name, as a named vector in R; one that names no cell raises, as
-`AddMetaData` stops. Pass a list to add by position.
+by name, as a named vector in R: cells it does not name keep the value an existing
+column has. One that names no cell raises, as `AddMetaData` stops. Pass a list to
+add by position.
 
 **Adding an assay:**
 ```r

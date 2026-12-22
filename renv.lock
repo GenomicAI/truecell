@@ -379,6 +379,12 @@
       "Source": "Repository",
       "Repository": "CRAN"
     },
+    "deldir": {
+      "Package": "deldir",
+      "Version": "2.0-4",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
     "digest": {
       "Package": "digest",
       "Version": "0.6.39",
@@ -502,6 +508,12 @@
     "glue": {
       "Package": "glue",
       "Version": "1.8.1",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "goftest": {
+      "Package": "goftest",
+      "Version": "1.2-3",
       "Source": "Repository",
       "Repository": "CRAN"
     },
@@ -763,6 +775,12 @@
       "Source": "Repository",
       "Repository": "CRAN"
     },
+    "polyclip": {
+      "Package": "polyclip",
+      "Version": "1.10-7",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
     "presto": {
       "Package": "presto",
       "Version": "1.0.0",
@@ -888,6 +906,48 @@
       "Source": "Repository",
       "Repository": "CRAN"
     },
+    "spatstat.data": {
+      "Package": "spatstat.data",
+      "Version": "3.1-9",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "spatstat.explore": {
+      "Package": "spatstat.explore",
+      "Version": "3.8-1",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "spatstat.geom": {
+      "Package": "spatstat.geom",
+      "Version": "3.8-1",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "spatstat.random": {
+      "Package": "spatstat.random",
+      "Version": "3.5-0",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "spatstat.sparse": {
+      "Package": "spatstat.sparse",
+      "Version": "3.2-0",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "spatstat.univar": {
+      "Package": "spatstat.univar",
+      "Version": "3.2-0",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "spatstat.utils": {
+      "Package": "spatstat.utils",
+      "Version": "3.2-3",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
     "stringi": {
       "Package": "stringi",
       "Version": "1.8.7",
@@ -909,6 +969,12 @@
     "sys": {
       "Package": "sys",
       "Version": "3.4.3",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "tensor": {
+      "Package": "tensor",
+      "Version": "1.5.1",
       "Source": "Repository",
       "Repository": "CRAN"
     },

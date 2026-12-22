@@ -44,6 +44,7 @@ from truecell.preprocessing import (  # noqa: E402
     normalize_data,
     scale_data,
 )
+from truecell.reduction import run_pca
 from truecell.truecell import create_truecell_object  # noqa: E402
 from tutorials.r_versions import check_r_versions
 
@@ -253,6 +254,7 @@ def main():
     feats = shared_features(objects)
     for obj in objects.values():
         scale_data(obj, features=feats)
+        run_pca(obj, n_pcs=DIMS, features=feats)      # rpca reads each object's own pca
     print(f"  {N_PER_GROUP} CTRL / {N_PER_GROUP} STIM cells, "
           f"{len(feats)} anchor features -> {FIG.name}/")
 

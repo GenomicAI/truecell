@@ -80,7 +80,8 @@ def _complementary_object(seed=0, per=40):
     )
     normalize_data(obj, assay="ADT", normalization_method="CLR", margin=2)
     scale_data(obj, assay="ADT")
-    run_pca(obj, assay="ADT", reduction_name="apca", n_pcs=10)
+    run_pca(obj, assay="ADT", reduction_name="apca", n_pcs=10,
+            features=[f"prot{i}" for i in range(Padt)])
 
     return obj, np.array(labels)
 
