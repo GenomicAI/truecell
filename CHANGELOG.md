@@ -379,6 +379,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     how to convert it. Loadings on another assay's features are left out with a warning.
   - New page, Saving and loading an object: pickle for the whole object, `.h5ad` for
     other tools, and what each keeps. The AnnData page lists what stays behind.
+- **BREAKING: `add_meta_data` keeps the values of cells it is not given, and the assay
+  constructors no longer drop `data`** (#195), checked against Seurat 6.0.1
+  (`tests/data/make_partial_metadata_and_two_layers_reference.R`).
+  - A Series, dict or DataFrame that names some of the cells leaves the others as they
+    were in a column the object already has; it blanked them. Seurat does the same,
+    except that a factor blanks them. truecell keeps them then too, and so does
+    `create_truecell_object(meta_data=)`, which now also keeps the levels.
+  - `create_assay5_object(counts=, data=)` holds both layers, each filtered by its own
+    values; it dropped `data` without a word. The cells have to be the same.
+  - `create_assay_object(counts=, data=)` raises, as `CreateAssayObject` does; it
+    dropped `data` too.
 - **BREAKING: `from_anndata`, a DataFrame as counts and the spatial loaders give Seurat's
   `orig.ident` and identities** (#268), checked against Seurat 6.0.1
   (`tests/data/make_orig_ident_sources_reference.R`).

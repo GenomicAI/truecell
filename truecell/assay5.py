@@ -939,11 +939,66 @@ def create_assay5_object(
     cell_names: Optional[list[str]] = None,
     key: str = "rna_",
 ) -> Assay5:
-    matrix = counts if counts is not None else data
-    if matrix is None:
-        raise ValueError("Provide at least one of 'counts' or 'data'.")
-    feature_names, cell_names = frame_names(matrix, feature_names, cell_names)
+    """Create an ``Assay5`` from ``counts``, ``data`` or both, as ``CreateAssay5Object``.
 
+    ``min_cells`` and ``min_features`` filter whichever is given. Given both, the
+    assay holds two layers over the same cells, and each is filtered by its own
+    values, as in Seurat, so one may keep a gene or cell the other lacks.
+    ``feature_names`` and ``cell_names`` name both; two DataFrames may instead name
+    their own genes. Cells that differ, or are in another order, raise.
+    """
+    given = {name: m for name, m in (("counts", counts), ("data", data)) if m is not None}
+    if not given:
+        raise ValueError("Provide at least one of 'counts' or 'data'.")
+    names = {layer: frame_names(m, feature_names, cell_names) for layer, m in given.items()}
+
+    def named(axis: int, stem: str) -> dict[str, list[str]]:
+        """Each layer's names: its own, else the other's, else generated."""
+        known = next((n[axis] for n in names.values() if n[axis] is not None), None)
+        out: dict[str, list[str]] = {}
+        for layer, m in given.items():
+            size = m.shape[axis] if hasattr(m, "shape") else np.shape(m)[axis]
+            own = names[layer][axis] if names[layer][axis] is not None else known
+            own = [f"{stem}_{i}" for i in range(size)] if own is None else list(own)
+            if len(given) > 1 and len(own) != size:
+                raise ValueError(
+                    f"{layer!r} has {size} {'cells' if axis else 'genes'} for "
+                    f"{len(own)} names. Without names of their own, counts and data "
+                    f"need the same shape."
+                )
+            out[layer] = own
+        # Only names the caller supplied are rewritten. The generated ones are
+        # internal and have no Seurat counterpart, so mangling them to
+        # `feature-0` would be a change Seurat never makes.
+        if axis == 0 and known is not None:
+            first = next(iter(out))
+            fixed = sanitize_feature_names(out[first])
+            out = {layer: fixed if own == out[first] else sanitize_feature_names(own)
+                   for layer, own in out.items()}
+        return out
+
+    genes = named(0, "feature")
+    cells = named(1, "cell")
+    if len({tuple(own) for own in cells.values()}) > 1:
+        raise ValueError("counts and data input should have the same cells, in the same order.")
+
+    layers = {}
+    for layer, m in given.items():
+        layers[layer], genes[layer], cells[layer] = _filtered(
+            m, genes[layer], cells[layer], min_cells, min_features)
+    return Assay5(
+        layers=layers,
+        feature_names=list(dict.fromkeys(g for own in genes.values() for g in own)),
+        cell_names=list(dict.fromkeys(c for own in cells.values() for c in own)),
+        key=key,
+        layer_features=genes,
+        layer_cells=cells,
+    )
+
+
+def _filtered(matrix, feature_names: list[str], cell_names: list[str], min_cells: int,
+              min_features: int):
+    """``(matrix, genes, cells)`` after ``min_features`` and ``min_cells``."""
     if is_lazy(matrix):
         # Keep the on-disk layer on disk. `np.asarray` below would read the
         # whole store into a dense array here in the constructor, so the
@@ -956,17 +1011,6 @@ def create_assay5_object(
         mat = sp.csc_matrix(np.asarray(matrix))
 
     n_features, n_cells = mat.shape
-
-    if feature_names is None:
-        feature_names = [f"feature_{i}" for i in range(n_features)]
-    else:
-        # Only names the caller supplied are rewritten. The generated fallback
-        # above is internal and has no Seurat counterpart, so mangling it to
-        # `feature-0` would be a change Seurat never makes.
-        feature_names = sanitize_feature_names(feature_names)
-    if cell_names is None:
-        cell_names = [f"cell_{i}" for i in range(n_cells)]
-
 
     # Cells first, by min_features, then features by min_cells over the cells
     # that are left, in Seurat's order: filtering features first kept features
@@ -998,10 +1042,4 @@ def create_assay5_object(
 
     stop_if_empty(mat.shape, (n_features, n_cells), min_cells, min_features)
 
-    layer_name = "counts" if counts is not None else "data"
-    return Assay5(
-        layers={layer_name: mat},
-        feature_names=list(feature_names),
-        cell_names=list(cell_names),
-        key=key,
-    )
+    return mat, feature_names, cell_names

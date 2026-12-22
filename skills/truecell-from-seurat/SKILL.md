@@ -137,8 +137,9 @@ default assay is.
 
 **`obj$col <- value`** — `obj.meta_data["col"] = value`, or
 `obj.add_meta_data(series, col_name="col")`. A Series is matched to the cells
-by name, as a named vector in R; one that names no cell raises, as
-`AddMetaData` stops. Pass a list to add by position.
+by name, as a named vector in R: cells it does not name keep the value an existing
+column has. One that names no cell raises, as `AddMetaData` stops. Pass a list to
+add by position.
 
 **Adding an assay:**
 ```r
