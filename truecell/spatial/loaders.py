@@ -15,6 +15,11 @@ What each has been checked against:
   synthetic bundles in each platform's layout only.
 
 The synthetic comparisons are ``tests/test_loaders_vs_seurat.py``.
+
+``project`` defaults to ``"SeuratProject"``, as Seurat's loaders leave it. It is
+each cell's ``orig.ident`` and identity unless the cell names hold a sample name
+(see :func:`~truecell.truecell.create_truecell_object`), so name the project, or
+set ``orig.ident``, before merging several sections.
 """
 from __future__ import annotations
 
@@ -146,7 +151,7 @@ def load_xenium(
     assay: str = "Xenium",
     fov: str = "fov",
     fov_column: Optional[str] = None,
-    project: str = "Xenium",
+    project: str = "SeuratProject",
     keep_controls: bool = False,
 ):
     """Load a 10x Xenium output bundle into a Truecell object with images.
@@ -263,7 +268,7 @@ def _read_visium_matrix(path: Path, filename: str):
 def load_visium(
     path: Union[str, Path],
     assay: str = "Spatial",
-    project: str = "Visium",
+    project: str = "SeuratProject",
     image: bool = True,
     image_resolution: str = "lowres",
     filter_by_tissue: bool = True,
@@ -383,7 +388,7 @@ def load_cosmx(
     assay: str = "Nanostring",
     fov: str = "fov",
     fov_column: Optional[str] = None,
-    project: str = "CosMx",
+    project: str = "SeuratProject",
 ):
     """Load NanoString CosMx output (exprMat + metadata CSVs) into a Truecell object.
 
@@ -459,7 +464,7 @@ def load_merscope(
     assay: str = "Vizgen",
     fov: str = "fov",
     fov_column: Optional[str] = None,
-    project: str = "MERSCOPE",
+    project: str = "SeuratProject",
     keep_controls: bool = False,
 ):
     """Load a Vizgen MERSCOPE output into a Truecell object with images.

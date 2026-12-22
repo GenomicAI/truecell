@@ -41,11 +41,11 @@ with `avg_log2FC` agreeing to 1.8e-15.
 
 | `test_use` | What it is | Reach for it when |
 |---|---|---|
-| `"wilcox"` | Tie-corrected rank-sum. **Default.** | Almost always. Fast, non-parametric, the field's convention. |
+| `"wilcox"` | Tie-corrected rank-sum, computed as presto (which Seurat uses) does. **Default.** | Almost always. Fast, non-parametric, the field's convention. |
 | `"t"` | Student's t on log-normalized data | A parametric cross-check on `wilcox`. |
 | `"bimod"` | McDavid 2013 bimodal likelihood-ratio test | Genes that are bimodal rather than shifted — on/off rather than up/down. |
 | `"LR"` | Logistic-regression LRT | You need covariates: pass `latent_vars=["percent.mt"]`. |
-| `"negbinom"` | Negative-binomial GLM Wald test **on counts** | UMI counts directly, no normalization assumption. Slow. |
+| `"negbinom"` | Negative-binomial GLM Wald test **on counts**, fitted as `MASS::glm.nb` fits it, including where it stops short on rare genes | UMI counts directly, no normalization assumption. Slow. |
 | `"poisson"` | Poisson GLM Wald test **on counts** | Counts, when speed matters more than calibration. Anti-conservative on overdispersed UMIs — prefer `negbinom`. |
 | `"mast"` | MAST two-part hurdle LRT | The hurdle model — detection and magnitude tested jointly. Supports `latent_vars`. |
 | `"deseq2"` | DESeq2 as Seurat runs it, on counts | Reproducing a Seurat DESeq2 result (every cell a replicate), or sample-level inference with `sample_col=`. Needs `pip install truecell[deseq2]`. |
@@ -68,7 +68,19 @@ truecell.find_markers(merged, "0", "1", assay="SCT")
 SCTransform corrects each object's counts to *its own* median sequencing depth,
 so without this a fold change across the merge partly measures how deeply each
 batch was sequenced. It is a no-op on a single-model object, so it is safe to
-call unconditionally.
+call unconditionally. As in Seurat, `find_markers` raises "Object contains multiple
+models with unequal library sizes" when it was not run; `find_all_markers` returns an
+empty table and gives that reason in a warning per cluster. A **subset** of a prepared
+object raises too, because its medians moved: pass `recorrect_umi=False` to keep the
+prepared counts, as Seurat advises.
+
+## The `data` layer must exist
+
+`find_markers` raises "Layer 'data' is empty" on an object that was never normalised
+(it used to test the raw counts as if they were log values). Run `normalize_data`
+first. `layer="counts"` alone still needs `data`, for the fold change; to compare raw
+counts pass `layer="counts", fc_layer="counts"`. Any other layer you name must exist
+too, and split layers must be joined.
 
 ## An assay only some cells have
 
@@ -94,7 +106,9 @@ The strongest markers are the ones that tie, so this decides a "top N":
 
 `roc` returns a different frame — `myAUC`, `avg_diff`, `power`, `avg_log2FC`,
 `pct.1`, `pct.2`, sorted by `power`, **with no p-value**. Matching Seurat. Code
-that assumes `p_val` exists breaks on `roc`.
+that assumes `p_val` exists breaks on `roc`. Its `avg_diff` is the difference between
+the groups' `log(mean(expm1(x)) + 1)` in the layer tested, a natural log; use
+`avg_log2FC` for the fold change.
 
 `find_all_markers` adds `cluster` and `gene` columns and keeps rows with
 `p_val < return_thresh` (0.01). For `roc`, which has no p-value, it keeps `myAUC`
@@ -229,6 +243,12 @@ follow from DESeq2 itself:
 `avg_log2FC` is Seurat's fold change on `fc_layer` (`data`) for every test, `deseq2`
 included, not DESeq2's own `log2FoldChange`. `negbinom`, `poisson` and `deseq2`
 test `counts` whatever `layer` says, as in Seurat.
+
+`negbinom` and `poisson` keep a row for every gene. Seurat's `GLMDETest` drops a
+gene detected in fewer than 3 cells in **both** groups, or with no variance, or
+whose `glm.nb` fit stops with an error; truecell gives those `p_val = 1`. A real
+fit can also give 1 (equal group means), so filtering on `p_val < 1` is close to
+Seurat's gene set but not exactly it.
 
 ## Conserved markers
 

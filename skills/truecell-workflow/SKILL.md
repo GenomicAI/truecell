@@ -48,10 +48,15 @@ the cells that are left. A gene is detected in a cell when its count is above
 zero, as in Seurat, for these two filters and for `nFeature_RNA`; a zero stored
 in a sparse matrix does not count. Counts on disk (a `LazyMatrix`) count stored
 entries instead, as Seurat does for a BPCells matrix (see `truecell-at-scale`).
+Thresholds that leave no gene or no cell raise a `ValueError`.
+
+`meta_data=` is matched to the cells by its index, never by position: one that
+names no cell is left out with a warning, so index it by cell name.
 
 Sources: `truecell.io.read_10x(dir)` for a 10x matrix directory,
 `truecell.datasets.*` for the cached benchmark datasets,
-`truecell.compat.anndata.from_anndata(adata)` for an existing `.h5ad`.
+`truecell.compat.anndata.from_anndata(adata)` for an existing `.h5ad`. A pandas
+DataFrame (genes as rows) works too, and names its genes and cells itself.
 
 Construction writes `orig.ident`, `nCount_RNA`, `nFeature_RNA` into `meta_data`.
 `orig.ident` and the starting identities come from the cell names as in Seurat:
@@ -146,6 +151,9 @@ truecell.find_markers(merged, "0", "1", assay="SCT")
 ```
 
 It is a no-op on a single-model object, so it is safe to call unconditionally.
+The merged `scale.data` keeps the genes any sample scaled, if every sample's model fitted
+them. The missing residuals come from the raw counts, so merge before dropping those.
+Without it `find_markers` raises, as Seurat's does.
 Bit-exact to Seurat's `PrepSCTFindMarkers`.
 
 For protein (ADT) or hashtag assays use CLR, not LogNormalize — see
@@ -266,7 +274,9 @@ Full DE detail — all nine tests, pseudobulk, conserved markers — in
 | QC filter drops every cell | Filtered on a `percent.mt` column of all zeros — wrong pattern case for the species. |
 | `KeyError: 'RNA_snn'` in `find_clusters` | `find_neighbors` not run, or run on a different assay; pass `graph_name=`. |
 | `ValueError: … needs the 'scale.data' layer` from `run_pca` or `do_heatmap` | No `scale_data` call. Seurat's `RunPCA` and `DoHeatmap` stop the same way; nothing falls back to `data` any more. |
-| `ValueError: … needs the 'counts' layer` from `find_variable_features` | vst fits on raw counts; the layer was dropped or split (`counts.x`). Join split layers with `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`, or pass `layer=` on purpose. |
+| `ValueError: … needs the 'counts' layer` from `find_variable_features` | vst fits on raw counts; the layer was dropped. Pass `layer=` to use another on purpose. (Split counts, `counts.x`, are fine: features are picked per part.) |
+| `ValueError: … needs the 'counts' layer in one piece` | A function that cannot read split layers (`sctransform`, `hto_demux`, `do_heatmap`): `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`. |
+| `ValueError: … needs the 'data' layer` from `scale_data`, `add_module_score`, `cell_cycle_scoring` or a plot | No `normalize_data` call, or log-normalised values that `from_anndata` put in `counts`: store them as `data` with `set_layer_data`. |
 | `run_pca` gives noise | Scaled on too few features. |
 | Off-by-one vs R | `dims=range(1, 11)` instead of `range(10)`. |
 | Clusters differ from R's | Different graphs, not a clustering difference: R's default `annoy` search is approximate. Pass `nn.method = "rann"` in R. |

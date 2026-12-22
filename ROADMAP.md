@@ -91,7 +91,7 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 390 Seurat arguments, many of which exist under another
+same-named parameter for 378 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
@@ -217,7 +217,7 @@ reimplemented from their papers, never translated, and bundled resources
   place of `DEenrichRPlot`).
 - **B4, annotation and deconvolution:** marker-set annotation, CellTypist-style
   logistic regression beside `transfer_data` (after #172), RCTD-style Visium
-  deconvolution, spatial domains building on `build_niche_assay` (after #207). The
+  deconvolution, spatial domains building on `build_niche_assay`. The
   Visium HD part needs M4.
 
 Later candidates: GPU (CuPy), MuData and SpatialData, Signac's annotation layer, RNA
@@ -288,8 +288,8 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   `integrate_data(...)`, with the `IntegrationAnchors` result container. Anchors
   are mutual nearest neighbours in a shared CCA (SVD of the cross-covariance
   `AᵀB`) or reciprocal-PCA space, scored by neighbourhood consistency and
-  filtered against the raw expression space; `integrate_data` corrects each
-  query onto the reference with a Gaussian-weighted sum of anchor correction
+  filtered against the raw expression space; `integrate_data` corrects one
+  dataset of a pair onto the other with a Gaussian-weighted sum of anchor correction
   vectors and returns a merged object carrying an active `"integrated"` assay.
   Verified (`tests/test_integration.py`) to cluster by cell type, not batch.
 - **Anchor features (#174):** `find_integration_anchors` used only the anchor
@@ -298,8 +298,11 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   and `scale=False` runs each pair on the features both objects scaled. Both
   match Seurat 6.0.1's anchors on three batches with different variable
   features, for v5 and v3 assays (`tests/test_integration_anchors_vs_seurat.py`).
-  Reciprocal PCA still computes each object's PCA itself, where Seurat uses
-  each object's own `pca` (#230).
+- **Reciprocal PCA (#230):** `reduction="rpca"` projects with each object's own
+  `pca`, as Seurat does, and `integrate_layers(method="rpca")` runs one per batch
+  on the anchor features, as `RPCAIntegration` does. Both match Seurat 6.0.1's
+  anchors and scores (`tests/test_rpca_anchors_vs_seurat.py`), and for two batches, or
+  three with a `reference`, the `IntegrateLayers` embedding, whichever batch is first.
 - **RPCA (found in T6, `integration_vignette.md`):** the `reduction="rpca"` path had
   two real defects the synthetic tests missed, **both now fixed** — a crash on
   unequal batch sizes (fixed in #41) and a 4× under-integration (batch-mix 0.222 →
@@ -314,9 +317,11 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   2. `integrate_data(anchors, new_assay, k_weight, sd_weight)` → corrected `"integrated"` assay on merged object
   3. CCA: `numpy.linalg.svd` on the cross-covariance; RPCA: reciprocal PCA
      projections, MNN via `sklearn.neighbors`
-- **Note:** *reference-based* — anchors link each dataset to `reference=0`, and
-  every other dataset is corrected onto it (one of Seurat's supported modes).
-  A full guide-tree over all pairwise anchors is a later refinement.
+- **Order (#350):** by default anchors link every pair of datasets, and the datasets are
+  combined along Seurat's guide tree (`BuildSampleTree`), the smaller of a pair onto the
+  larger; `sample_tree` and `preserve_order` override it. `reference=` anchors every
+  other dataset to one and corrects them onto it, Seurat's other mode. Seurat's several
+  references at once are not offered. Checked in `tests/test_guide_tree_vs_seurat.py`.
 - **Reuse:** the same `IntegrationAnchors` object is what v0.3.0's reference
   mapping (`FindTransferAnchors` / `TransferData`) is built to consume.
 
@@ -353,6 +358,13 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   reference's means and SDs, L2 normalisation comes after the projection, the
   anchor filter is off by default, and `cca` takes `dims` before normalising
   (`tests/test_transfer_vs_seurat.py`).
+  #225 added `reference_reduction` (the reference's stored PCA) and
+  `normalization_method="SCT"` with `recompute_residuals`
+  (`tests/test_transfer_reduction_vs_seurat.py`). For a query without an `nCount`
+  column Seurat takes the anchor features' counts as a cell's depth; truecell takes
+  all of its counts. Not offered: `lsiproject`,
+  `rpca`, `cca` with `"SCT"`, `project.query`; set `active_assay` in place of
+  `reference.assay` / `query.assay`.
 - **R:** `FindTransferAnchors(reference, query, dims = 1:30)`
 - **Dep:** CCA/RPCA anchors from v0.2.0 (`truecell/anchors.py`)
 
@@ -526,7 +538,8 @@ relied on the defaults are unaffected.
   embeddings + loadings)`; `find_neighbors`/`run_umap` accept `reduction="ica"`.
   Tested in `tests/test_reductions_extra.py`.
 - **R:** `RunICA(obj, nics = 30)`
-- **Python dep:** `sklearn.decomposition.FastICA`
+- **Python dep:** `sklearn.decomposition.FastICA`, set up as Seurat's default
+  `icafast` runs (#270)
 
 ### `run_spca` (supervised PCA) — ✅ delivered
 - Implemented in `truecell/reduction.py` as `run_spca(obj, graph="wsnn")`
@@ -689,39 +702,29 @@ relied on the defaults are unaffected.
   `truecell/spatial/variable_features.py`, dispatching on `method=`. Pure
   NumPy/SciPy — no `libpysal` and no `spatstat` equivalent needed.
 
-**`method="moransi"`** (default) builds a row-standardised sparse KNN weight
-matrix from `spatial_knn`, then computes `I = (N/S0)·(zᵀWz)/(zᵀz)` vectorised
-across all genes in one sparse matmul. Significance uses the closed-form
-`E[I] = −1/(N−1)` and normality-assumption variance (computed once, since it
-depends only on W) → z-score → two-sided p, plus BH adjustment. Writes
-`moransi` / `moransi_pval` / `moransi_padj` / `moransi_rank` into the assay's
-feature metadata (as `find_variable_features` does). Validated against a
-brute-force double sum.
+**`method="moransi"`** weights every pair of cells by `1/d²`, row-standardised, as
+`RunMoransI` does, evaluated in row blocks (`weights="knn"` is a sparse
+approximation). Significance uses the closed-form `E[I] = −1/(N−1)` and
+normality-assumption variance → z-score → two-sided p, plus BH adjustment. Writes
+`moransi` / `moransi_pval` / `moransi_padj` / `moransi_rank` (by `|I|`) into the
+assay's feature metadata (as `find_variable_features` does).
 
-**`method="markvariogram"`** computes the normalised mark variogram
-`γ(r) = E[½·(m_i − m_j)² | d_ij ≈ r] / Var(m)` — the expression difference
-between cells about `r` apart, relative to the gene's own variance. `γ ≈ 1`
-means two cells `r` apart differ as much as two picked at random (no structure);
-`γ < 1` means they still resemble each other. Writes `markvariogram` /
-`markvariogram_rank`; rank 1 = lowest γ. No p-value — the variogram has no
-closed-form null, and R does not offer one either. Also validated against a
-brute-force loop over every cell pair (`tests/test_markvariogram.py`).
+**`method="markvariogram"`** (default, as in Seurat, since #282) computes the
+normalised mark variogram `γ(r) = E[½·(m_i − m_j)² | d_ij ≈ r] / Var(m)` — the
+expression difference between cells about `r` apart, relative to the gene's own
+variance. `γ ≈ 1` means two cells `r` apart differ as much as two picked at random
+(no structure); `γ < 1` means they still resemble each other. Writes
+`markvariogram` / `markvariogram_rank`; rank 1 = lowest γ. No p-value — the
+variogram has no closed-form null, and R does not offer one either.
 
-- **Two deliberate departures from R,** both documented in the docstring:
-  - **`r_metric` is in nearest-neighbour spacings, not raw coordinate units.** R
-    passes `r.metric` straight through to `spatstat`, so the same script answers
-    differently on a slide in pixels and in microns, and the default of 5 is only
-    meaningful if you know your coordinate scale. Here `r_metric=5` means "five
-    cells apart" on any slide.
-  - **γ is a kernel-weighted (Nadaraya-Watson) ratio estimator**, not
-    `spatstat`'s translation-corrected one, so absolute γ values are close to but
-    not identical with R's. The gene *ranking* — what the function is for —
-    carries over.
+- **It is Seurat's number:** `spatstat`'s translation-corrected estimate at the
+  distance nearest `r_metric`, with `r_metric` in coordinate units
+  (`tests/test_markvariogram.py`).
 - **Performance:** the pairwise differences are never materialised (that array
   would be genes × pairs). Because the kernel matrix K is symmetric with a zero
   diagonal, `Σ_{i<j} K_ij·(m_i − m_j)² = Σ_i s_i·m_i² − mᵀKm` with `s = K·1`,
-  which is two sparse products regardless of how many pairs land in the band. A
-  `cKDTree` range query means only pairs near `r` are ever built.
+  which is two sparse products regardless of how many pairs there are. A
+  `cKDTree` range query finds the pairs, and only those the kernel reaches are kept.
 - **Caveat documented in the docstring:** when a few strongly spatial genes
   dominate library size, log-normalisation leaks their structure into flat genes
   and inflates their score — a property of compositional normalisation, not of
@@ -844,7 +847,8 @@ brute-force loop over every cell pair (`tests/test_markvariogram.py`).
   inverse of `sketch_data`. Scales every full-dataset cell's `data` with the
   *sketch's* means and SDs and projects it through the sketch's PCA loadings
   (`full.reductions["pca.full"]`), as `ProjectCellEmbeddings` does (#205).
-  Optional `refdata` (`{new_col: sketch_col}` or a column name) carries the
+  Either `data` may be split into layers (#231).
+  Optional `refdata` (`{new_col: sketch_col}`, a column name or a list of them) carries the
   sketch's labels to the full data by a weighted k-nearest-neighbour vote in the
   projected PCA, with the sketch's cells as the reference (Seurat's
   `TransferSketchLabels`; the anchor route of the first version was replaced).
@@ -879,14 +883,15 @@ brute-force loop over every cell pair (`tests/test_markvariogram.py`).
 - **`multiseq_demux` — ✅ delivered** (`truecell/multiseq.py`): the MULTI-seq
   chemistry (McGinnis et al.). Reuses `hto_demux`'s CLR extraction, then thresholds
   each barcode straight off its distribution shape rather than a background fit — a
-  Gaussian KDE over a 100-point grid exposes the background and positive modes as
-  the two tallest local maxima and the cutoff sits a fraction `quantile` (0.7)
-  between them. Cells clearing zero / one / many barcodes are singlet / doublet /
+  Gaussian KDE over a 100-point grid exposes the modes, the positive one its
+  rightmost local maximum and the background the tallest in the lower half (#204),
+  and the cutoff sits a fraction `quantile` (0.7) between them. Cells clearing zero / one / many barcodes are singlet / doublet /
   negative. `autothresh=True` runs McGinnis's iterative `deMULTIplex` sweep — pick
   the `q` maximising the singlet rate, peel off negatives, re-threshold the
   remainder up to `maxiter` rounds. Writes `MULTI_ID` (also the active identity)
   and `MULTI_classification`; thresholds stashed in `obj.misc["multiseq_demux"]`.
-  KDE via `scipy.stats.gaussian_kde` — no new dependency.
+  KDE is an in-tree port of `KernSmooth::bkde`, the one Seurat calls — no new
+  dependency.
 - **`kfunc="clara"` — ✅ delivered** (`truecell/_clara.py`): Seurat's default
   clustering for `HTODemux`, a port of the `clara` C routine in R's **cluster**
   package (2.1.8.2). CLARA is k-medoids for data too big for PAM: it draws
@@ -1206,9 +1211,9 @@ regime. Don't "simplify" them.
     on GSE108313 (`hashing_vignette.md`). Result: `HTODemux` is **99.81 %**
     call-concordant with Seurat on identical input — the first real-data
     confirmation of the CLR fix (#32) and `clara` default (#34). `MULTIseqDemux`
-    lands at 94.67 %; the gap is a real KDE-implementation difference (scipy
-    `gaussian_kde` vs R `density()` — bandwidth *and* grid), logged not papered
-    over. No defect found — the demuxers hold up.
+    landed at 94.67 %, put down at the time to scipy's KDE against R's
+    `density()`. That was a defect: truecell picked the wrong peak as the positive
+    mode. Fixed in #204, after which every call is Seurat's.
   - **T9 Mixscape — ✅ delivered (#40).** `calc_perturb_sig` / `run_mixscape`
     / `mixscape_lda` on GSE153056 (`mixscape_vignette.md`). On a shared
     variable-feature basis, per-cell class concordance is **97.45 %** (KO/NP/NT and
@@ -1260,7 +1265,7 @@ regime. Don't "simplify" them.
     Pearson ≥ 0.998. Both functions sample control genes at random and NumPy's RNG
     is not R's, so the scores are not bit-identical by construction — the residual
     is purely that RNG (the discrete Phase is robust to it), the same "don't chase
-    the RNG" story as `clara` (hashing) and the MULTI-seq KDE. No defect found.
+    the RNG" story as `clara` (hashing). No defect found.
   - **T-dr dim-reduction extras — ✅ delivered (#45). Two more defects.**
     `jack_straw` / `score_jackstraw` / `run_ica` / `run_tsne` on pbmc3k
     (`dimreduc_vignette.md`). ICA reproduces R's subspace (Hungarian-matched
@@ -1583,13 +1588,13 @@ regime. Don't "simplify" them.
     float32. All four were invisible to `find_clusters`, whose igraph
     conversion takes the strict upper triangle and discarded exactly the
     entries that were missing. `GroupSingletons` is ported alongside them.
-    The guide tree (`BuildSampleTree`, three or more datasets) remains out of
-    scope. **Reversed for the Frontiers revision (2026-09-12):** `find_clusters`
+    The guide tree (`BuildSampleTree`, three or more datasets) was left out of
+    scope until #350 ported it. **Reversed for the Frontiers revision (2026-09-12):** `find_clusters`
     now runs a faithful port of `RunModularityClusteringCpp` by default, because a
     port is judged by returning what Seurat returns. On Seurat's own RPCA graph it
     gives Seurat's 16 clusters exactly, the CD14 Mono batch split included, and
-    `ARI(py,R)` for RPCA rose from 0.774 to 0.942 (0.9457 on Seurat 5.5.1 and
-    0.9486 on 6.0.1 on 21 Dec 2026). `optimizer="igraph"` keeps the
+    `ARI(py,R)` for RPCA rose from 0.774 to 0.942 (0.9419 on Seurat 5.5.1 and
+    0.9484 on 6.0.1 on 22 Dec 2026). `optimizer="igraph"` keeps the
     single pass.
 - **Expect bugs, and read a mismatch as a bug report.** Wave 1 went T7, T9 and T8
   clean, while **T6 found the first two defects**, **T-dr the next two**,

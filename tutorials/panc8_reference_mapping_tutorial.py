@@ -297,6 +297,7 @@ def run_mapping(reference, query, features, do_umap=False, k_anchor=K_ANCHOR,
     """
     anchors = find_transfer_anchors(
         reference, query, anchor_features=list(features), reduction="pcaproject",
+        reference_reduction="pca",
         dims=n_pcs, k_anchor=k_anchor, k_filter=k_filter, seed=seed,
     )
     predictions = transfer_data(anchors, refdata=CELLTYPE, k_weight=k_weight)

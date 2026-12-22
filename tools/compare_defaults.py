@@ -258,9 +258,6 @@ EQUIVALENT: dict[tuple[str, str], str] = {
 #: (function, argument) -> why truecell's default differs from Seurat's.
 KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     # -- Kept on purpose.
-    ("truecell.find_integration_anchors", "reference"):
-        "Seurat's NULL integrates every pair along a guide tree (BuildSampleTree), "
-        "which truecell does not port; for two datasets both defaults take the one pair.",
     ("truecell.sctransform", "seed"):
         "R's random-number stream cannot be reproduced in Python, so no seed makes the "
         "cell subsample match Seurat's; 42 is truecell's convention.",
@@ -286,9 +283,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "consider'; truecell supplies the vignette's 20.",
     ("truecell.mixscape_lda", "de_assay"):
         "Seurat's assay = NULL means DefaultAssay(object); truecell names 'RNA'.",
-    ("truecell.map_query", "reference_reduction"):
-        "Seurat reads it from the anchor set's command log, which truecell's "
-        "TransferAnchors does not keep; 'pca' is the default reduction.",
     ("truecell.map_query", "reduction_model"):
         "Seurat's NULL skips the UMAP projection; truecell projects onto 'umap' "
         "unless told otherwise.",
@@ -359,11 +353,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
     ("truecell.spatial_feature_plot", "alpha"):
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
-
-    # -- Not yet fixed.
-    ("truecell.find_spatially_variable_features", "method"):
-        "Not yet fixed (#282): match.arg makes Seurat's default 'markvariogram', the first "
-        "choice; truecell defaults to 'moransi'.",
 }
 
 #: (function, argument) -> what a Seurat default written as an expression this

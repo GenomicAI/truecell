@@ -96,7 +96,7 @@ def anchored(request, any_batches):
         warnings.simplefilter("always")
         anchors = tc.find_integration_anchors(
             any_batches, anchor_features=150, dims=len(p["dims"]), k_filter=p["k_filter"],
-            scale=p["scale"])
+            scale=p["scale"], reference=0)
     left_out = [w for w in caught if "anchor features" in str(w.message)]
     # Nothing is left out when scaling; scale=False names what each pair lacks.
     assert len(left_out) == (0 if p["scale"] else 1)
@@ -178,10 +178,36 @@ def test_without_scaling_each_pair_uses_the_features_both_batches_scaled(batches
     left out, at the caller's line."""
     from truecell.anchors import _pair_features
 
-    pairs = _pair_features(batches, R["integration_features"], 0, "scale.data")
-    assert {d: len(f) for d, f in pairs.items()} == {1: 65, 2: 62}
+    pairs = _pair_features(batches, R["integration_features"], [(0, 1), (0, 2)], "scale.data")
+    assert {d: len(f) for d, f in pairs.items()} == {(0, 1): 65, (0, 2): 62}
     with pytest.warns(UserWarning, match=r"92 of the 150 anchor features .*scale=True") as w:
         anchors = tc.find_integration_anchors(batches, anchor_features=150, dims=10,
                                               scale=False)
     assert w[0].filename == __file__
     assert len(anchors.anchor_features) == 150
+
+
+def test_a_reference_that_is_not_first(batches):
+    """With batch c as the reference, the query is the first object of each pair.
+
+    The anchors are Seurat's, in Seurat's order, which `integrate_data` depends on:
+    a cell keeps the first `k_weight` of its anchors. The rows were ordered from the
+    reference's side whichever came first, and the filter ran in its direction.
+    """
+    run = R["reference_last"]
+    anchors = tc.find_integration_anchors(
+        batches, anchor_features=150, dims=run["dims"], k_filter=run["k_filter"], reference=2)
+    ours = anchors.anchors
+    for d in (0, 1):
+        theirs = [row for row in zip(run["dataset2"], run["cell1"], run["cell2"]) if row[0] == d]
+        rows = ours[ours["dataset2"] == d]
+        assert list(zip(rows["dataset2"], rows["cell1"], rows["cell2"])) == theirs
+    np.testing.assert_allclose(ours["score"], run["score"], atol=1e-7)
+
+    merged = tc.integrate_data(anchors, k_weight=run["k_weight"])
+    names = merged.cell_names()
+    order = [names.index(c) for o in batches for c in o.cell_names()]
+    assay = merged.assays["integrated"]
+    rows = [assay.features().index(f) for f in run["features"]]
+    np.testing.assert_allclose(np.asarray(assay.data)[np.ix_(rows, order)],
+                               run["integrated"], atol=1e-7)
