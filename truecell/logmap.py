@@ -67,7 +67,9 @@ class LogMap:
 
     def __or__(self, other: "LogMap") -> "LogMap":
         result = LogMap()
-        all_keys = set(self._map) | set(other._map)
+        # Keys in order of first appearance, so the result does not depend on
+        # the process's string hash seed.
+        all_keys = list(dict.fromkeys([*self._map, *other._map]))
         for k in all_keys:
             a = self._map.get(k, np.zeros(0, dtype=bool))
             b = other._map.get(k, np.zeros(0, dtype=bool))

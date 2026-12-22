@@ -129,11 +129,17 @@ fig = truecell.image_dim_plot(obj, group_by="cell_type", size=1.0, flip_y=True)
 fig = truecell.image_feature_plot(obj, feature="Slc17a7", cmap="viridis")
 fig = truecell.spatial_dim_plot(obj, group_by="seurat_clusters", pt_size_factor=1.6,
                               image_alpha=1.0, crop=True)
-fig = truecell.spatial_feature_plot(obj, feature="Hpca")
+fig = truecell.spatial_feature_plot(obj, feature="Hpca", min_cutoff="q05", max_cutoff="q95")
 
 fig = truecell.plot_perturb_score(obj, target_gene_ident="IFNGR2", assay="PRTB")
 fig = truecell.mixscape_heatmap(obj, ident_1="IFNGR2 KO", ident_2="NT", max_genes=100)
 ```
+
+`image_feature_plot` and `spatial_feature_plot` take `min_cutoff` / `max_cutoff` as
+`feature_plot` does, and their scale starts at the feature's minimum too. With several
+images each panel has its own colour bar, as in Seurat: `image_feature_plot` scales each
+image to its own cells, and `spatial_feature_plot` runs from each panel's minimum to a
+maximum shared by all, so read the bars before comparing colours between panels.
 
 ## Customising
 
