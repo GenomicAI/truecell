@@ -944,6 +944,38 @@ def _set_quantile(cutoff, values: np.ndarray) -> float | None:
     return float(cutoff)
 
 
+def _clip_to_cutoffs(values, min_cutoff, max_cutoff) -> np.ndarray:
+    """Values clipped to Seurat's ``min.cutoff`` / ``max.cutoff``, the lower one first.
+
+    Quantiles are taken over ``values``. A value the cutoffs leave infinite
+    becomes NaN, which has no place on the colour scale.
+    """
+    values = np.asarray(values, dtype=float)
+    finite = values[np.isfinite(values)]
+    lo = None if min_cutoff is None else _set_quantile(min_cutoff, finite)
+    hi = None if max_cutoff is None else _set_quantile(max_cutoff, finite)
+    if lo is not None:
+        if hi is None and finite.size:
+            # Seurat then clips to the maximum, so a lower cutoff above every
+            # value leaves the maximum, not the cutoff.
+            lo = min(lo, float(finite.max()))
+        values = np.maximum(values, lo)
+    if hi is not None:
+        values = np.minimum(values, hi)
+    return np.where(np.isfinite(values), values, np.nan)
+
+
+def _colour_limits(lo: float, hi: float) -> tuple[float, float]:
+    """The scale's limits, widened when they are equal so that the value is drawn in
+    the middle colour, where ggplot draws a value on a scale with no range."""
+    return (lo, hi) if hi > lo else (lo - 1.0, lo + 1.0)
+
+
+def _cmap_with_na(cmap):
+    """The colormap, with ggplot's ``na.value`` (grey50) for a NaN."""
+    return _mpl().get_cmap(cmap).with_extremes(bad="#7F7F7F")
+
+
 def feature_plot(
     obj,
     features: Union[str, list[str]],
@@ -2331,12 +2363,32 @@ def image_feature_plot(
     flip_y: bool = True,
     figsize: Optional[tuple] = None,
     raster: Optional[bool] = None,
+    min_cutoff: float | str | None = None,
+    max_cutoff: float | str | None = None,
 ) -> "Figure":
     """Plot cell centroids in physical space, coloured by a feature's expression.
 
-    Matplotlib equivalent of Seurat's ``ImageFeaturePlot``. One panel per image.
-    raster   : draw the points as a raster layer instead of vector paths.
-               ``None`` (default) rasterises above 100,000 points.
+    Matplotlib equivalent of Seurat's ``ImageFeaturePlot``. One panel per image,
+    each with its own colour scale, as in Seurat (``scale = "feature"``): it spans
+    the values of that image's cells once clipped to the cutoffs, so the same
+    colour can mean different values in two panels.
+
+    A cell whose value is NaN is left out, with Seurat's warning. An image whose
+    cells all have one value, once clipped, gets Seurat's "All cells have the same
+    value" warning; as in Seurat it is drawn in the bottom colour when that value
+    is 0 and in the middle one otherwise. An infinite value no cutoff clips is
+    drawn dark grey and left out of the scale.
+
+    Parameters
+    ----------
+    raster     : draw the points as a raster layer instead of vector paths.
+                 ``None`` (default) rasterises above 100,000 points.
+    min_cutoff : values below this are drawn in the bottom colour. A number, or a
+                 quantile such as ``"q05"``, taken over every cell of the object
+                 that expresses the feature (values above zero). Default: the
+                 feature's minimum, not 0.
+    max_cutoff : values above this are drawn in the top colour; a number or a
+                 quantile. Default: the feature's maximum.
     """
     plt = _mpl()
     coords = obj.get_tissue_coordinates(image)
@@ -2344,32 +2396,53 @@ def image_feature_plot(
         raise ValueError("Object has no spatial coordinates to plot.")
 
     expr = _get_expression(obj, feature, assay, layer)
-    expr_by_cell = dict(zip(obj.cell_names(), expr))
-    coords = coords.assign(val=coords["cell"].map(expr_by_cell).astype(float))
+    # Seurat's ImageFeaturePlot (#278): the cutoffs come from every cell of the
+    # object, the limits of the scale from the clipped values of each image.
+    expr = np.asarray(expr, dtype=float)
+    missing = np.isnan(expr)
+    if missing.all():
+        raise ValueError(f"No cells left to plot: {feature!r} is missing in every cell.")
+    if missing.any():
+        warnings.warn(f"Removing {int(missing.sum())} cells missing data for vars requested",
+                      UserWarning, stacklevel=2)
+    clipped = _clip_to_cutoffs(expr, min_cutoff, max_cutoff)
+    drawn = {c: v for c, v, m in zip(obj.cell_names(), clipped, missing) if not m}
 
     images = list(dict.fromkeys(coords["image"]))
+    coords = coords[coords["cell"].isin(drawn)]
+    coords = coords.assign(val=coords["cell"].map(drawn).astype(float))
     nrow, ncol = _subplot_grid(len(images), ncol)
     if figsize is None:
         figsize = (5 * ncol, 4.5 * nrow)
     fig, axes = plt.subplots(nrow, ncol, figsize=figsize, squeeze=False)
     axes_flat = axes.ravel()
-    vmax = float(np.nanmax(coords["val"])) if len(coords) else 1.0
+    colours = _cmap_with_na(cmap)
 
-    sc = None
     for ax, img in zip(axes_flat, images):
         d = coords[coords["image"] == img]
-        sc = ax.scatter(d["x"], d["y"], s=size, c=d["val"], cmap=cmap,
-                        vmin=0, vmax=vmax, linewidths=0,
+        values = d["val"].to_numpy(dtype=float)
+        finite = values[np.isfinite(values)]
+        lo, hi = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 0.0)
+        vmin, vmax = _colour_limits(lo, hi)
+        if finite.size and lo == hi:
+            warnings.warn(f"All cells have the same value ({lo:.15g}) of \u201c{feature}\u201d",
+                          UserWarning, stacklevel=2)
+            if lo == 0:
+                # Seurat gives a constant 0 a scale of its first colour alone, and
+                # here, unlike in FeaturePlot, nothing replaces it.
+                vmin, vmax = 0.0, 1.0
+        sc = ax.scatter(d["x"], d["y"], s=size, c=values, cmap=colours,
+                        vmin=vmin, vmax=vmax, linewidths=0, plotnonfinite=True,
                         rasterized=_should_raster(raster, len(coords)))
         ax.set_title(str(img), fontsize=_fs("label"), fontweight="bold")
         ax.set_aspect("equal")
         ax.axis("off")
         if flip_y:
             ax.invert_yaxis()
+        if finite.size:
+            fig.colorbar(sc, ax=[ax], shrink=0.5, label=feature)
     for ax in axes_flat[len(images):]:
         ax.axis("off")
-    if sc is not None:
-        fig.colorbar(sc, ax=axes_flat.tolist(), shrink=0.5, label=feature)
     return fig
 
 
@@ -2571,36 +2644,69 @@ def spatial_feature_plot(
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
     raster: Optional[bool] = None,
+    min_cutoff: float | str | None = None,
+    max_cutoff: float | str | None = None,
 ) -> "Figure":
     """Plot spots on the tissue image, coloured by a feature's expression.
 
     Matplotlib equivalent of Seurat's ``SpatialFeaturePlot``. Behaves exactly
     like :func:`spatial_dim_plot` — same tissue background, same true-to-scale
     spots, same fallback when no image is stored — but colours the spots by a
-    continuous value on a shared scale across panels.
-    raster   : draw the points as a raster layer instead of vector paths.
-               ``None`` (default) rasterises above 100,000 points.
+    continuous value.
+
+    As in Seurat (``keep.scale = "feature"``), the values are clipped to the
+    cutoffs, and each panel's colour scale runs from the lowest value of its own
+    spots to the highest value of all the spots drawn.
+
+    A panel whose spots all have the highest value, such as one of a feature with a
+    single value, 0 included, is drawn in the middle colour, as in Seurat. A spot
+    whose value is NaN, or infinite with no cutoff to clip it, is drawn dark grey
+    and left out of the scale.
+
+    Parameters
+    ----------
+    raster     : draw the points as a raster layer instead of vector paths.
+                 ``None`` (default) rasterises above 100,000 points.
+    min_cutoff : values below this are drawn in the bottom colour. A number, or a
+                 quantile such as ``"q05"``, taken over the spots drawn that express
+                 the feature (values above zero). Default: the feature's minimum,
+                 not 0.
+    max_cutoff : values above this are drawn in the top colour; a number or a
+                 quantile. Default: the feature's maximum.
     """
     plt = _mpl()
     fovs = _resolve_fovs(obj, image)
 
     expr = _get_expression(obj, feature, assay, layer)
-    expr_by_cell = dict(zip(obj.cell_names(), expr))
+    expr_by_cell = dict(zip(obj.cell_names(), np.asarray(expr, dtype=float)))
 
     panels = {}
     for name, fov in fovs.items():
         coords, radius, img = _spatial_panel(fov, resolution)
-        coords = coords.assign(val=[expr_by_cell.get(c, np.nan) for c in coords.index])
-        coords = coords[coords["val"].notna()]
+        coords = coords[coords.index.isin(expr_by_cell)]
         if not coords.empty:
             panels[name] = (coords, radius, img)
     if not panels:
         raise ValueError("No spots left to plot: the images share no cells with the object.")
 
-    vals = np.concatenate([c["val"].to_numpy(dtype=float) for c, _, _ in panels.values()])
-    vmax = float(np.nanmax(vals)) if vals.size else 1.0
-    if not np.isfinite(vmax) or vmax <= 0:
-        vmax = 1.0
+    # Seurat's SpatialPlot (#278): cutoffs, and the top of the scale, from every spot
+    # drawn; the bottom of the scale from each panel.
+    spots = list(dict.fromkeys(c for coords, _, _ in panels.values() for c in coords.index))
+    values = np.array([expr_by_cell[c] for c in spots])
+    clipped = _clip_to_cutoffs(values, min_cutoff, max_cutoff)
+    clipped_by_cell = dict(zip(spots, clipped))
+    finite = clipped[np.isfinite(clipped)]
+    top = float(finite.max()) if finite.size else 0.0
+    before = values[np.isfinite(values)]
+    if finite.size and finite.min() == top and before.size and before.min() < before.max():
+        # Seurat says nothing here, but one colour for a feature that varies should
+        # not go unexplained.
+        warnings.warn(
+            f"spatial_feature_plot: min_cutoff={min_cutoff!r} and max_cutoff={max_cutoff!r} "
+            f"clip every value of {feature!r} to {top:.3g}, so all spots have one colour.",
+            UserWarning, stacklevel=2,
+        )
+    colours = _cmap_with_na(cmap)
 
     nrow, ncol = _subplot_grid(len(panels), ncol)
     if figsize is None:
@@ -2608,20 +2714,22 @@ def spatial_feature_plot(
     fig, axes = plt.subplots(nrow, ncol, figsize=figsize, squeeze=False)
     axes_flat = axes.ravel()
 
-    mappable = None
     for ax, (name, (coords, radius, img)) in zip(axes_flat, panels.items()):
         if img is not None:
             ax.imshow(img, alpha=image_alpha)
-        v = coords["val"].to_numpy(dtype=float)
+        v = np.array([clipped_by_cell[c] for c in coords.index])
+        in_scale = v[np.isfinite(v)]
+        vmin, vmax = _colour_limits(float(in_scale.min()) if in_scale.size else top, top)
         coll = _spot_collection(ax, coords, radius, pt_size_factor)
         if coll is None:
-            mappable = ax.scatter(coords["x"], coords["y"], s=size, c=v, cmap=cmap,
+            mappable = ax.scatter(coords["x"], coords["y"], s=size, c=v, cmap=colours,
                                   rasterized=_should_raster(raster, len(coords)),
-                                  vmin=0, vmax=vmax, alpha=alpha, linewidths=0)
+                                  vmin=vmin, vmax=vmax, alpha=alpha, linewidths=0,
+                                  plotnonfinite=True)
         else:
             coll.set_array(v)
-            coll.set_cmap(cmap)
-            coll.set_clim(0, vmax)
+            coll.set_cmap(colours)
+            coll.set_clim(vmin, vmax)
             coll.set_alpha(alpha)
             ax.add_collection(coll)
             mappable = coll
@@ -2629,11 +2737,11 @@ def spatial_feature_plot(
         ax.set_title(str(name), fontsize=_fs("label"), fontweight="bold")
         ax.set_aspect("equal")
         ax.axis("off")
+        if in_scale.size:
+            fig.colorbar(mappable, ax=[ax], shrink=0.5, label=feature)
     for ax in axes_flat[len(panels):]:
         ax.axis("off")
 
-    if mappable is not None:
-        fig.colorbar(mappable, ax=axes_flat.tolist(), shrink=0.5, label=feature)
     return fig
 
 

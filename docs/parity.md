@@ -135,7 +135,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `SelectIntegrationFeatures` | `select_integration_features` |  |
 | `SetAssayData` | `Assay5.set_layer_data` |  |
 | `SetIdent` | `Truecell.set_ident` |  |
-| `SetQuantile` | `plotting._set_quantile` | internal; the "q05" / "q95" cutoffs work in feature_plot |
+| `SetQuantile` | `plotting._set_quantile` | internal; the "q05" / "q95" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot |
 | `SketchData` | `sketch_data` |  |
 | `SpatialDimPlot` | `spatial_dim_plot` |  |
 | `SpatialFeaturePlot` | `spatial_feature_plot` |  |

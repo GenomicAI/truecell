@@ -179,6 +179,11 @@ fig = truecell.spatial_feature_plot(obj, feature="Hpca", image_alpha=1.0, crop=T
 `flip_y=True` is the default because image coordinates run top-down; flip it back
 if your slide comes out mirrored against the source viewer.
 
+Both feature plots take `min_cutoff` / `max_cutoff`, a number or a quantile such as
+`"q95"`; left out, the colour scale spans the feature's own range, not from 0. With
+several images each panel has its own colour bar. `image_feature_plot` scales each image
+to its own cells; `spatial_feature_plot` shares the maximum but not the minimum.
+
 Use `image_*` for imaging-based platforms (Xenium/CosMx/MERSCOPE) and
 `spatial_*` for Visium, where there is a tissue image to draw under the spots.
 

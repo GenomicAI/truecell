@@ -191,7 +191,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 397
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 393
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -1000,6 +1000,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cells are all 0 is still grey when other panels have higher values, as in
   Seurat. Checked against the colours of Seurat 6.0.1's plots
   (`tests/data/make_feature_plot_reference.R`, which now records them).
+- **BREAKING: `image_feature_plot` and `spatial_feature_plot` start the colour
+  scale at the feature's minimum, and take `min_cutoff` / `max_cutoff` (#278).**
+  Both started it at 0, so a module score, a residual or a PC drew every cell or
+  spot at or below 0 in one colour, and `nFeature_Spatial`'s scale spent its lower
+  part on values no spot has. The values are now clipped to the cutoffs, a number
+  or a quantile such as `"q05"`, and the limits are those of Seurat's own spatial
+  functions, which differ from `FeaturePlot`'s. A gene in `data` that some cells
+  do not express, drawn on a single image, looks as before. Checked against the
+  limits and colours of Seurat 6.0.1's plots
+  (`tests/data/make_spatial_feature_plot_reference.R`).
+  - `image_feature_plot`: each image has the range of its own cells, as in
+    `ImageFeaturePlot`. The images shared one scale.
+  - `spatial_feature_plot`: each panel runs from its own spots' minimum to the
+    maximum of all the spots drawn, as in `SpatialFeaturePlot`.
+  - Each panel has its own colour bar, since the limits can differ.
+  - An image whose cells have one value gets Seurat's warning from
+    `image_feature_plot`, and is drawn in the bottom colour for a 0 and in the
+    middle one otherwise. `spatial_feature_plot` draws a feature with one value in
+    the middle colour, 0 included, and warns only when the cutoffs are the cause,
+    where Seurat says nothing.
+  - A NaN is left out by `image_feature_plot`, now with Seurat's warning, and drawn
+    dark grey by `spatial_feature_plot`, which left it out. With a NaN on one of
+    several images Seurat's `SpatialFeaturePlot` loses the shared maximum;
+    truecell keeps it.
 - **BREAKING: `do_heatmap` leaves out genes the layer does not hold, and clips
   by layer (#210).** A gene not in `scale.data`, such as one outside the
   variable features (CD3E on PBMC 3k when only those are scaled), was drawn as
