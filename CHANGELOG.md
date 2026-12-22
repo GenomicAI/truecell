@@ -387,6 +387,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Seurat does; `find_variable_features` one over some of the genes.
   - `add_module_score(layer="scale.data")` draws its controls from the genes in the
     assay's order, as Seurat does, so its scores move slightly.
+  - `find_transfer_anchors` refuses a reference or query whose active assay holds only
+    some of the object's cells. It gave cells other cells' labels unless the missing
+    ones came last. Seurat runs; subset the object to the assay's cells first.
 - **A layer computed from another keeps the right cell names** (#250). When a v5
   assay's layers held the cells in different orders, `normalize_data` (all three
   methods) stored the new values under the old `data` layer's order, so cells got each
