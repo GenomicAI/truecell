@@ -99,7 +99,9 @@ def multiseq_demux(
                  when ``autothresh`` is True.
     autothresh : sweep ``qrange`` for the quantile that maximizes the singlet rate,
                  iteratively removing negatives and re-thresholding the remainder
-                 (up to ``maxiter`` rounds). Overrides ``quantile``.
+                 (up to ``maxiter`` rounds). Overrides ``quantile``. It finds more
+                 doublets than 0.7, and gives more untagged cells a sample: filter
+                 out low-quality barcodes first.
     maxiter    : maximum auto-threshold rounds (default 5).
     qrange     : quantiles swept when ``autothresh`` is True (default
                  ``0.1, 0.15, … 0.9``).

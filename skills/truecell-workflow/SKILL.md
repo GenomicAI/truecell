@@ -190,8 +190,11 @@ On PBMC 3k both tools keep **14 PCs**: truecell's default `seed=0` makes the
 permutations Seurat makes. Do not read the number as exact. With other seeds Seurat
 lands on 10–16 PCs with mode 15, and truecell has the same spread over 60 seeds.
 
-Being generous with PCs costs little; being stingy loses rare populations.
-10 PCs is the PBMC 3k tutorial's answer, not a universal one.
+Being generous with PCs costs little; being stingy loses rare and similar populations.
+10 PCs is Seurat's default and the PBMC 3k tutorial's answer, not a universal one.
+**Try 30 before you decide a cell type is not there**: run `find_neighbors` with
+`dims=range(30)`, then `find_clusters` again, and `run_umap` with the same `dims`. On the CBMC cord blood data no cluster is mainly
+CD8 T cells at 10 or 15 PCs; at 30 there is one, which the surface proteins confirm.
 
 ## Step 6 — Graph and clusters
 

@@ -33,7 +33,9 @@ identically. Two consequences worth stating up front:
 
 1. **These are raw, unfiltered barcodes.** The list is dominated by empty-ish
    droplets, so the **Negative** rate is high (~42 %). That is expected and does
-   not affect the R-vs-Python comparison — both tools see the same droplets.
+   not affect the R-vs-Python comparison — both tools see the same droplets. In your
+   own analysis, filter the barcodes (say, at least 200 genes) before MULTIseqDemux:
+   it then finds more of the doublets.
 2. **The RNA is aligned to a combined human + mouse genome.** That is deliberate:
    a droplet with both human and mouse transcripts is a species-mixed multiplet
    *no hashtag was consulted for* — an independent doublet signal (used in Step 4).

@@ -28,6 +28,23 @@ Three things to know before reading a result table:
   against Seurat 6.0.1 on nine `FindMarkers` and two `FindAllMarkers` runs
   (`tests/test_markers_fold_change_vs_seurat.py`).
 
+## Choosing a test for your question
+
+- **Cluster markers:** the default, `wilcox`.
+- **Conditions, with several donors or samples in each:** subset to one cell type, then
+  `test_use="deseq2"` with `sample_col=`, and call genes on `p_val_adj_bh`. A per-cell test
+  counts every cell as a replicate, so differences between donors come out as differences
+  between conditions. Over all cell types together, so do differences in cell proportions.
+- **Groups sequenced to different depth:** `mast`, `bimod`, `negbinom` and `poisson` call
+  many genes that do not differ. Use `wilcox`, or give the depth as a covariate:
+  `latent_vars="nFeature_RNA"` with `mast`, `latent_vars="nCount_RNA"` with `LR` or
+  `negbinom`. This was measured with one group at 60 % of the other's depth. At 30 %,
+  `wilcox` too calls hundreds of genes that do not differ, and no per-cell test is
+  reliable. With several donors in each group, use the donor-level test above: it scales
+  each sample for its depth.
+- **A few dozen cells against many:** not `t`. Use `wilcox`, or even the groups out with
+  `max_cells_per_ident`.
+
 ## Per-cluster and per-pair tests
 
 ::: truecell.markers.find_markers

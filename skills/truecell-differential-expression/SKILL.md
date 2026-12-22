@@ -45,7 +45,7 @@ with `avg_log2FC` agreeing to 1.8e-15.
 | `test_use` | What it is | Reach for it when |
 |---|---|---|
 | `"wilcox"` | Tie-corrected rank-sum, computed as presto (which Seurat uses) does. **Default.** | Almost always. Fast, non-parametric, the field's convention. |
-| `"t"` | Student's t on log-normalized data | A parametric cross-check on `wilcox`. |
+| `"t"` | Welch's t on log-normalized data, as Seurat's `t` | A parametric cross-check on `wilcox`, for groups of similar size. |
 | `"bimod"` | McDavid 2013 bimodal likelihood-ratio test | Genes that are bimodal rather than shifted — on/off rather than up/down. |
 | `"LR"` | Logistic-regression LRT | You need covariates: pass `latent_vars=["percent.mt"]`. |
 | `"negbinom"` | Negative-binomial GLM Wald test **on counts**, fitted as `MASS::glm.nb` fits it, including where it stops short on rare genes | UMI counts directly, no normalization assumption. Slow. |
@@ -55,7 +55,8 @@ with `avg_log2FC` agreeing to 1.8e-15.
 | `"roc"` | AUC classifier power | Ranking markers by how well they separate, with no p-value at all. |
 
 Practical default: `wilcox` for discovery, `deseq2` with `sample_col` for
-anything where a claim depends on replicate-level significance.
+anything where a claim depends on replicate-level significance. If the groups
+differ in depth or size, read "Depth and group size" below first.
 
 ## Before DE on a merged SCT assay
 
@@ -282,6 +283,9 @@ DESeq2 test. Every other test ignores it.
   `~ condition` alone. For paired donors (each donor in both conditions), export the
   counts with `aggregate_expression` and fit `~ donor + condition` in DESeq2.
 
+With two or three donors per group the test misses about half of the real changes or more.
+More donors help.
+
 **Without `sample_col`, `deseq2` is Seurat's per-cell test.** `DESeq2DETest` gives
 DESeq2 one column per cell, and so does truecell. On PBMC 3k it calls 718 of
 Seurat's 720 genes at `p_val_adj < 0.05` (the other two sit at 0.049–0.051), with the same top 50. Two things
@@ -327,6 +331,34 @@ marker must hold in every condition/batch, not just on average across them.
 As in Seurat, the level with
 the fewest cells is tested first and its columns come first, so read columns by
 name (`"<level>_p_val"`), not by position.
+
+## Depth and group size
+
+Some tests call hundreds of genes when nothing differs but the technique. Look at both
+before you choose one:
+
+```python
+obj.meta_data.groupby(obj.idents)["nCount_RNA"].agg(["size", "median"])
+```
+
+Measured on ifnb by splitting one cell type at random (nothing differs, so every call is
+false) and giving one half 60 % of the depth, or 40 cells against 1,000:
+
+- **Unequal depth, 60 %:** `mast` and `bimod` call hundreds of genes to over 1,000,
+  `negbinom` and `poisson` often hundreds. `wilcox`, `t` and `LR` call up to about 15. Give
+  the depth as a covariate: `latent_vars="nFeature_RNA"` with `mast` and
+  `latent_vars="nCount_RNA"` with `negbinom` bring them down to about as few. The price is
+  power: they found about half as many of the planted changes as `wilcox`. `wilcox` leans
+  one way, though: most of what it finds is lower in the shallow group. `bimod` takes no
+  covariate.
+- **A threefold gap (30 %) is too much for any per-cell test.** `wilcox` then calls about 400
+  to 700 genes that do not differ. `LR` with `latent_vars="nCount_RNA"` calls almost none and
+  finds almost none of the real changes, or stops because depth alone tells the groups
+  apart. Do not read a gene list from such a test. With several donors per group, `deseq2`
+  with `sample_col` still works: it scales each sample for its depth.
+- **A small group against a large one:** `t` calls about 700, because a rare gene that no
+  cell of the small group has looks certain. Use `wilcox`, or even the groups out with
+  `max_cells_per_ident`.
 
 ## Interpreting results honestly
 

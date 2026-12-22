@@ -1603,8 +1603,9 @@ joint space instead, for the harder cross-modality / cross-species cases.
 > `transfer_data` weights each query cell's anchors with the same
 > distance-weighted, score-scaled Gaussian kernel `integrate_data` uses, so a
 > query cell surrounded by confident, consistent anchors of one type gets a
-> high `prediction.score.max`; an ambiguous one gets a low score you can filter
-> on.
+> high `prediction.score.max`; one between two types gets a low score you can filter
+> on. A cell of a type the reference lacks can score high too, so check marker genes in
+> the query's own clusters as well.
 
 #### Placing the query in the reference UMAP
 
@@ -1845,6 +1846,9 @@ obj.misc["multiseq_demux"]["HTO"]["thresholds"]    # learned per-barcode cutoffs
 # singlet rate, peeling off negatives and re-thresholding until it settles:
 multiseq_demux(obj, assay="HTO", autothresh=True)  # ignores `quantile`
 ```
+
+Filter out low-quality barcodes first (say, fewer than 200 genes). `autothresh` finds more
+doublets than 0.7, and gives more untagged cells a sample.
 
 `MULTI_ID` is set as the active identity, so subsetting one sample's singlets works
 exactly as with `hash.ID` above. As with `hto_demux`, pass `normalize=False` to

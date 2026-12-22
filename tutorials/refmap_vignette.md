@@ -178,6 +178,10 @@ needs; it is the PCA `FindTransferAnchors` would compute itself here. They pass
 the reference's variable features too, which are the default anyway. Both tools find **2,654** anchors and transfer with high
 confidence: mean `prediction.score.max` 0.988 (truecell) and 0.989 (Seurat).
 
+The score compares the reference's own types with each other, so it does not tell you
+that a type is missing from the reference. Here the reference has every type in the
+query. In your own data, check marker genes in the query's own clusters too.
+
 ---
 
 ## Step 3 · Score the transfer

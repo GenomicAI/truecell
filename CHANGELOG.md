@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- **Advice on five analysis choices, one of them corrected (#427).** The integration skill
+  said query cells whose type the reference lacks get a low prediction score. They often
+  score high, so the skill, the tutorials and `transfer_data` now say to check marker
+  genes. New advice, also in the quickstart: try 30 PCs before deciding a cell type is
+  absent; compare conditions between donors, one cell type at a time; which tests to use for
+  groups of unequal depth or size; and filter barcodes before `multiseq_demux`.
 - **`ROADMAP.md` holds the plan from 2.2.0.** `docs/parity.md` and
   `tools/seurat_parity.py` name milestones M1 to M6 after `ROADMAP.md`, which did not
   define them. Its first section now does: the fixes found in a review against
