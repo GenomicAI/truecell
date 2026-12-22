@@ -135,69 +135,128 @@ def _assays(seurat, assays) -> list[str]:
     return present
 
 
-def _has_layer(assay_obj, layer: str) -> bool:
-    from ._sparse import is_matrix_empty
-    from .assay5 import Assay5
-    from .markers import _layer_aliases
+def _seurat_layers(assay_obj, layer: str) -> list[str]:
+    """The layers SeuratObject's ``Layers(search = layer)`` finds on a v5 assay:
+    the layer itself, else those matching ``^layer``, else ``layer$``, else
+    ``layer`` anywhere (each a regular expression, as R's ``grep``)."""
+    names = list(assay_obj.layers)
+    if layer in names:
+        return [layer]
+    for pattern in (f"^{layer}", f"{layer}$", layer):
+        found = [n for n in names if re.search(pattern, n)]
+        if found:
+            return found
+    return []
 
-    if isinstance(assay_obj, Assay5):
-        return any(k in assay_obj.layers for k in (_layer_aliases(layer) or (layer,)))
+
+def _v3_has_layer(assay_obj, layer: str) -> bool:
+    from ._sparse import is_matrix_empty
+
     attr = {"counts": "counts", "data": "data",
             "scale.data": "scale_data", "scale_data": "scale_data"}.get(layer)
     mat = getattr(assay_obj, attr, None) if attr else None
     return mat is not None and not is_matrix_empty(mat)
 
 
-def _summed(seurat, name, layer, features, labels, groups, transform=None):
+def _layer_parts(seurat, name, layer, needed_by, back_transform):
+    """The matrices Seurat's ``PseudobulkExpression`` sums for one assay, each as
+    (matrix, its features, its cells, whether to ``expm1`` it); an empty list
+    when it finds none, and None when it skips the assay.
+
+    On a v5 assay that is every layer ``Layers(search = layer)`` finds, so
+    split layers (``counts.x``, ``counts.y``) are each summed over their own
+    cells, as Seurat sums them. Seurat back-transforms only a layer named
+    ``data``: it averages split ``data`` layers on the log scale, unlike the
+    joined layer, and that stops here. A search that finds some other layer
+    (``scale.data`` for a missing ``data``) stops too, rather than read it in
+    the layer's place.
+    """
+    from .assay5 import Assay5, missing_layer_message
+
+    assay_obj = seurat.assays[name]
+    if not isinstance(assay_obj, Assay5):
+        if not _v3_has_layer(assay_obj, layer):
+            warnings.warn(f"The {layer} layer for the {name} assay is empty. Skipping assay.",
+                          UserWarning, stacklevel=4)
+            return None
+        data, features, cells = _get_expression_layer(assay_obj, layer)
+        return [(data, list(features), list(cells), back_transform and layer == "data")]
+
+    key = "scale.data" if layer in ("scale_data", "scale.data") else layer
+    found = _seurat_layers(assay_obj, key)
+    if not found:
+        # Seurat finds no layer and returns zeros.
+        warnings.warn("No layers found matching search pattern provided",
+                      UserWarning, stacklevel=4)
+        return []
+    if found != [key]:
+        split = all(n.startswith(key + ".") for n in found)
+        why = None
+        if not split:
+            why = (f" Seurat's search for {key!r} finds {found} and would read "
+                   "them in its place.")
+        elif back_transform and key == "data":
+            why = (" Seurat's AverageExpression averages split 'data' layers without "
+                   "undoing the log1p, so its numbers are not the joined layer's.")
+        if why is not None:
+            raise ValueError(missing_layer_message(key, list(assay_obj.layers), needed_by)
+                             + why)
+    parts = []
+    for n in found:
+        parts.append((assay_obj.layers[n],
+                      list(assay_obj._layer_features.get(n, assay_obj._all_feature_names)),
+                      list(assay_obj._layer_cells.get(n, assay_obj._all_cell_names)),
+                      back_transform and n == "data"))
+    return parts
+
+
+def _summed(seurat, name, layer, features, labels, groups, needed_by,
+            back_transform=False):
     """One assay's ``layer`` summed within each group, or None when the assay is
     skipped, with Seurat's warning saying why.
 
     Returns the sums (features x groups) and each group's size. The rows are the
-    features asked for that the assay has, in the assay's own order, as Seurat
-    returns them. Cells are found by name, not by position: after ``merge`` an
-    assay may hold only some of the object's cells, and a group with none of
-    them is left out, as Seurat's ``PseudobulkExpression`` leaves it out (#304).
-    A v5 layer may hold fewer cells than its assay; the sizes count the group's
-    cells in the assay, not in the layer, as ``AverageExpression`` divides by
-    them.
+    features asked for that the assay has (in every layer summed): on a v5
+    assay in the assay's own order and on a v3 assay in the order asked, as
+    Seurat returns them. Cells are found by name, not by position: after
+    ``merge`` an assay may hold only some of the object's cells, and a group
+    with none of them is left out, as Seurat's ``PseudobulkExpression`` leaves
+    it out (#304). A v5 layer may hold fewer cells than its assay; the sizes
+    count the group's cells in the assay, not in the layer, as
+    ``AverageExpression`` divides by them. ``back_transform`` applies ``expm1``
+    to a ``data`` layer first, as ``AverageExpression`` does.
     """
     from .assay5 import Assay5
+    from .markers import expm1_keeping_sparsity
 
     assay_obj = seurat.assays[name]
-    if _has_layer(assay_obj, layer):
-        data, feature_names, layer_cells = _get_expression_layer(assay_obj, layer)
-    elif isinstance(assay_obj, Assay5):
-        # Seurat finds no layer to sum on a v5 assay and returns zeros. It was
-        # read from another layer here, and average_expression applied expm1
-        # to counts.
-        warnings.warn("No layers found matching search pattern provided",
-                      UserWarning, stacklevel=3)
-        feature_names, layer_cells = list(assay_obj.features()), list(assay_obj.cells())
-        data = sp.csr_matrix((len(feature_names), len(layer_cells)))
-    else:
-        warnings.warn(f"The {layer} layer for the {name} assay is empty. Skipping assay.",
-                      UserWarning, stacklevel=3)
+    parts = _layer_parts(seurat, name, layer, needed_by, back_transform)
+    if parts is None:
         return None
-    feature_names = list(feature_names)
+    v5 = isinstance(assay_obj, Assay5)
+    assay_features = list(assay_obj.features()) if v5 else (parts[0][1])
     if features is not None:
-        present, asked = set(feature_names), set(features)
+        present = set(assay_features)
         bad = [f for f in dict.fromkeys(features) if f not in present]
         if bad:
             warnings.warn(f"The following {len(bad)} features were not found in the {name} "
                           f"assay: {', '.join(map(str, bad))}", UserWarning, stacklevel=3)
-        rows = [i for i, f in enumerate(feature_names) if f in asked]
-        if not rows:
-            warnings.warn(f"None of the features specified were found in the {name} assay.",
-                          UserWarning, stacklevel=3)
-            return None
-        data = data[rows, :]
-        feature_names = [feature_names[i] for i in rows]
-    if transform is not None:
-        data = transform(data)
+    usable = set(assay_features)
+    for _, part_features, _, _ in parts:
+        usable &= set(part_features)
+    if features is None or v5:
+        asked = usable if features is None else usable & set(features)
+        feature_names = [f for f in assay_features if f in asked]
+    else:
+        feature_names = [f for f in dict.fromkeys(features) if f in usable]
+    if not feature_names:
+        warnings.warn(f"None of the features specified were found in the {name} assay.",
+                      UserWarning, stacklevel=3)
+        return None
 
     assay_cells = list(assay_obj.cells())
     object_cells = seurat.cell_names()
-    if assay_cells != list(object_cells) or layer_cells != assay_cells:
+    if assay_cells != list(object_cells) or any(p[2] != assay_cells for p in parts):
         _cells_held(seurat, name)
         known = set(object_cells)
         foreign = [c for c in assay_cells if c not in known]
@@ -207,12 +266,13 @@ def _summed(seurat, name, layer, features, labels, groups, transform=None):
                 f"have, e.g. {foreign[:3]}."
             )
         in_assay = set(assay_cells)
-        foreign = [c for c in layer_cells if c not in in_assay]
-        if foreign:
-            raise ValueError(
-                f"Layer {layer!r} of assay {name!r} holds {len(foreign)} cells the "
-                f"assay does not have, e.g. {foreign[:3]}."
-            )
+        for _, _, part_cells, _ in parts:
+            foreign = [c for c in part_cells if c not in in_assay]
+            if foreign:
+                raise ValueError(
+                    f"Layer {layer!r} of assay {name!r} holds {len(foreign)} cells the "
+                    f"assay does not have, e.g. {foreign[:3]}."
+                )
     # The assay's cells that are in a group (a cell with a missing group_by
     # value is in none), and the groups they make, in Seurat's order.
     group_of = labels.to_dict()
@@ -221,20 +281,26 @@ def _summed(seurat, name, layer, features, labels, groups, transform=None):
     groups = [g for g in groups if g in held]
     group_index = {g: j for j, g in enumerate(groups)}
     sizes = np.bincount([group_index[g] for g in assay_labels], minlength=len(groups))
-    # One-hot layer cells x groups indicator; data (features x cells) @ indicator
-    # sums each group's columns in a single sparse matmul.
-    rows_, cols_ = [], []
-    for i, cell in enumerate(layer_cells):
-        g = group_of.get(cell)
-        if g is not None:
-            rows_.append(i)
-            cols_.append(group_index[g])
-    indicator = sp.csr_matrix((np.ones(len(rows_)), (rows_, cols_)),
-                              shape=(len(layer_cells), len(groups)))
-    summed = data @ indicator
-    if sp.issparse(summed):
-        summed = summed.toarray()
-    return (pd.DataFrame(np.asarray(summed), index=feature_names, columns=groups),
+
+    summed = np.zeros((len(feature_names), len(groups)))
+    for data, part_features, part_cells, expm1 in parts:
+        row = {f: i for i, f in enumerate(part_features)}
+        data = data[[row[f] for f in feature_names], :]
+        if expm1:
+            data = expm1_keeping_sparsity(data)
+        # One-hot layer cells x groups indicator; data (features x cells) @
+        # indicator sums each group's columns in a single sparse matmul.
+        rows_, cols_ = [], []
+        for i, cell in enumerate(part_cells):
+            g = group_of.get(cell)
+            if g is not None:
+                rows_.append(i)
+                cols_.append(group_index[g])
+        indicator = sp.csr_matrix((np.ones(len(rows_)), (rows_, cols_)),
+                                  shape=(len(part_cells), len(groups)))
+        part = data @ indicator
+        summed += part.toarray() if sp.issparse(part) else np.asarray(part)
+    return (pd.DataFrame(summed, index=feature_names, columns=groups),
             sizes.astype(float))
 
 
@@ -261,13 +327,17 @@ def aggregate_expression(
                     Seurat; one the object lacks is dropped with a warning.
     features      : restrict to these features (default: all). An assay is
                     warned about the ones it lacks, and skipped with a warning
-                    if it has none of them.
+                    if it has none of them. They come back in a v5 assay's own
+                    order and, from a v3 assay, in the order asked, as in
+                    Seurat.
     layer         : layer to aggregate (default ``"counts"`` — pseudobulk is
                     defined on raw counts). Seurat's ``AggregateExpression`` has
                     no such argument and always sums ``counts``; this is a
-                    superset with a matching default. A v5 assay without the
-                    layer sums to zeros and a v3 assay with it empty is
-                    skipped, each with Seurat's warning.
+                    superset with a matching default. On a v5 assay split
+                    layers (``counts.x``, ``counts.y``) are summed together, as
+                    Seurat sums them. A v5 assay without the layer sums to
+                    zeros and a v3 assay with it empty is skipped, each with
+                    Seurat's warning.
     return_object : if True, return a new :class:`Truecell` object with one "cell"
                     per group; if False (default), return a ``pd.DataFrame``
                     (features × groups), or a ``dict`` of them when several
@@ -324,7 +394,8 @@ def aggregate_expression(
 
     agg_frames: dict[str, pd.DataFrame] = {}
     for name in assay_names:
-        result = _summed(seurat, name, layer, features, labels, groups)
+        result = _summed(seurat, name, layer, features, labels, groups,
+                         "aggregate_expression")
         if result is not None:
             agg_frames[name] = result[0]
     if not agg_frames:
@@ -379,12 +450,16 @@ def average_expression(
                     the groups are formed and named as in
                     :func:`aggregate_expression`.
     assays        : assay name(s) to average. Default every assay, as in Seurat.
-    features      : restrict to these features (default: all).
+    features      : restrict to these features (default: all), as in
+                    :func:`aggregate_expression`.
     layer         : layer to average (default ``"data"``, as Seurat's is). A v5
                     assay without the layer averages to zeros and a v3 assay
                     with it empty is skipped, each with Seurat's warning; the
                     layer was read from another one, so ``expm1`` could be
-                    applied to counts.
+                    applied to counts. Split ``counts`` layers are averaged
+                    together; split ``data`` layers stop with an error (join
+                    them first), as Seurat averages them without undoing the
+                    ``log1p``.
     return_object : if True, return a :class:`Truecell` with one "cell" per group.
                     Seurat puts the averaged matrix in that object's ``counts``
                     layer and ``log1p`` of it in ``data``; this does the same.
@@ -397,8 +472,6 @@ def average_expression(
     --------
     aggregate_expression : sums raw counts, which is what pseudobulk DE wants.
     """
-    from .markers import expm1_keeping_sparsity
-
     group_cols = [group_by] if isinstance(group_by, str) else list(group_by)
     assay_names = _assays(seurat, assays)
     labels, groups, group_cols = _groups(seurat, group_cols)
@@ -406,7 +479,7 @@ def average_expression(
     avg_frames: dict[str, pd.DataFrame] = {}
     for name in assay_names:
         result = _summed(seurat, name, layer, features, labels, groups,
-                         transform=expm1_keeping_sparsity if layer == "data" else None)
+                         "average_expression", back_transform=True)
         if result is not None:
             # Divide by the group's own size, not by the mean size: the groups
             # are rarely balanced and Seurat averages within each. The size

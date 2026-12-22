@@ -188,7 +188,9 @@ Each of these comes with Seurat's message as a warning. With `return_object=True
 the `group_by` metadata columns hold those name fields (`g3`), as Seurat's do. A v5
 assay without the layer asked for (an ADT never normalised, under
 `average_expression`'s default `layer="data"`) gives zeros with Seurat's "No layers
-found" warning: normalise it, or pass `assays=`.
+found" warning: normalise it, or pass `assays=`. Split layers (`counts.x`,
+`counts.y`) are summed together, as Seurat's are; split `data` layers stop
+`average_expression` (Seurat averages them on the log scale): `join_layers()` first.
 
 `average_expression` (Seurat's `AverageExpression`) is the **mean** counterpart —
 same grouping arguments, but the per-group *mean* of the `data` layer rather

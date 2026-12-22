@@ -251,3 +251,90 @@ def test_the_pseudobulk_objects_names_and_metadata_are_seurats(group_by, fn):
     for col in [c for c in group_by if c != "ident"] + ["orig.ident"]:
         assert list(out.meta_data[col]) == want[col], col
     assert "ident" not in out.meta_data.columns
+
+
+# Split v5 layers. Seurat 6.0.1, on 8 cells, groups a (c1-c4) and b (c5-c8):
+#   m <- matrix(c(1,0,3,2,5,1,0,4, 2,2,0,1,3,0,6,1, 0,4,1,1,2,7,3,0,
+#                 3,1,2,0,0,2,1,5), 4, byrow=TRUE)   # g1..g4 x c1..c8
+#   obj <- NormalizeData(CreateSeuratObject(counts=as(m, "dgCMatrix")))
+#   obj$grp <- rep(c("a","b"), each=4); obj$b <- rep(c("x","y"), 4)
+#   obj[["RNA"]] <- split(obj[["RNA"]], f=obj$b)    # counts.x, counts.y, data.x, data.y
+#   AggregateExpression(obj, group.by="grp")$RNA
+#   AverageExpression(obj, group.by="grp", layer="counts")$RNA
+#   AggregateExpression(obj, group.by="grp", features=c("g3","g1"))$RNA   # rows g1, g3
+# Layers(search=) finds every part and PseudobulkExpression.StdAssay sums them.
+# AverageExpression on the split data layers gives 6.113, 5.930, ... (the log1p
+# values averaged, as it back-transforms only a layer named "data"); joined it
+# gives 2916.67, 2500, ....
+SPLIT_COUNTS = [[1, 0, 3, 2, 5, 1, 0, 4], [2, 2, 0, 1, 3, 0, 6, 1],
+                [0, 4, 1, 1, 2, 7, 3, 0], [3, 1, 2, 0, 0, 2, 1, 5]]
+SPLIT_AGGREGATE_R = [[6, 10], [5, 10], [6, 12], [6, 8]]
+SPLIT_AVERAGE_COUNTS_R = [[1.5, 2.5], [1.25, 2.5], [1.5, 3.0], [1.5, 2.0]]
+
+
+def _split(layers=("counts",)):
+    cells = [f"c{i}" for i in range(1, 9)]
+    obj = tc.create_truecell_object(sp.csc_matrix(np.asarray(SPLIT_COUNTS, dtype=float)),
+                                    feature_names=["g1", "g2", "g3", "g4"], cell_names=cells)
+    tc.normalize_data(obj)
+    obj.meta_data["grp"] = ["a"] * 4 + ["b"] * 4
+    f = ["x", "y"] * 4
+    assay = obj.assays["RNA"]
+    for layer in layers:
+        assay = assay.split_layers(f, layer=layer)
+    obj.assays["RNA"] = assay
+    return obj
+
+
+@pytest.mark.parametrize("layers", [("counts",), ("counts", "data")])
+def test_split_layers_are_summed_as_seurat_sums_them(layers):
+    """Split layers were read as no layer: zeros, with "No layers found"."""
+    obj = _split(layers)
+    assert "counts" not in obj.assays["RNA"].layers
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        got = tc.aggregate_expression(obj, group_by="grp")
+        avg = tc.average_expression(obj, group_by="grp", layer="counts")
+        some = tc.aggregate_expression(obj, group_by="grp", features=["g3", "g1"])
+    np.testing.assert_array_equal(got.to_numpy(), SPLIT_AGGREGATE_R)
+    assert list(got.columns) == ["a", "b"]
+    np.testing.assert_allclose(avg.to_numpy(), SPLIT_AVERAGE_COUNTS_R, rtol=1e-12)
+    assert list(some.index) == ["g1", "g3"]
+    np.testing.assert_array_equal(some.to_numpy(), [SPLIT_AGGREGATE_R[0], SPLIT_AGGREGATE_R[2]])
+
+
+def test_averaging_split_data_layers_stops_and_says_to_join_them():
+    obj = _split(("counts", "data"))
+    with pytest.raises(ValueError, match=r"split into \['data.x', 'data.y'\]; join them first"):
+        tc.average_expression(obj, group_by="grp")
+    obj.assays["RNA"] = obj.assays["RNA"].join_layers()
+    got = tc.average_expression(obj, group_by="grp")
+    np.testing.assert_allclose(got.loc["g1"], [2916.66666666667, 2500], rtol=1e-12)
+
+
+def test_a_search_that_finds_another_layer_stops():
+    """Seurat's Layers(search = "data") finds scale.data ("data$") when there is
+    no data layer, and would average it in data's place."""
+    obj = _split()
+    obj.assays["RNA"] = obj.assays["RNA"].join_layers()
+    assay = obj.assays["RNA"]
+    assay.set_layer_data("scale.data", sp.csc_matrix(np.ones((4, 8))))
+    del assay.layers["data"]
+    with pytest.raises(ValueError, match=r"finds \['scale.data'\] and would read them"):
+        tc.average_expression(obj, group_by="grp")
+
+
+def test_a_v3_assay_gives_the_features_in_the_order_asked():
+    # Seurat 6.0.1, the same counts in a v3 Assay
+    # (options(Seurat.object.assay.version = "v3")):
+    # AggregateExpression(v3, group.by="grp", features=c("g3","g1"))$RNA -> rows g3, g1.
+    cells = [f"c{i}" for i in range(1, 9)]
+    obj = tc.create_truecell_object(sp.csc_matrix(np.asarray(SPLIT_COUNTS, dtype=float)),
+                                    feature_names=["g1", "g2", "g3", "g4"], cell_names=cells)
+    obj.assays["RNA"] = tc.create_assay_object(
+        counts=sp.csc_matrix(np.asarray(SPLIT_COUNTS, dtype=float)),
+        feature_names=["g1", "g2", "g3", "g4"], cell_names=cells)
+    obj.meta_data["grp"] = ["a"] * 4 + ["b"] * 4
+    got = tc.aggregate_expression(obj, group_by="grp", features=["g3", "g1"])
+    assert list(got.index) == ["g3", "g1"]
+    np.testing.assert_array_equal(got.to_numpy(), [[6, 12], [6, 10]])

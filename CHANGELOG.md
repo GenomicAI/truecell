@@ -257,9 +257,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - numbers are named as R writes them (`1`, not `1.0`);
   - an assay is warned about the `features` it lacks, and one with none of
     them is skipped;
+  - a v5 assay's layer is found as `Layers(search =)` finds it, so split
+    layers (`counts.x`, `counts.y`) are summed together over their own cells;
+    split `data` layers stop `average_expression` with an error saying to
+    join them, as Seurat averages them without undoing the `log1p`, and so
+    does a search that finds another layer (`scale.data` for `data`);
   - a v5 assay without the layer gives zeros and a v3 assay with it empty is
     skipped; the layer was read from another one, so `average_expression` on
     an ADT assay never normalised applied `expm1` to its counts;
+  - `features` come back in a v5 assay's own order and, from a v3 assay, in
+    the order asked;
   - with `return_object=True`, the identities keep the groups' order and each
     `group_by` column holds the name's field (`g0`, `d-3`), not the original
     value; the identities get no metadata column of their own.
