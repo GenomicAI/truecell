@@ -119,6 +119,25 @@ def test_variable_features_are_picked_part_by_part(method):
     tc.variable_feature_plot(o)
 
 
+THREE = np.repeat(["p", "q", "r"], 20)
+
+
+@pytest.mark.parametrize("batch, method, nfeatures, want", [
+    (THREE, "vst", 15, "g9 g7 g3 g4 g8 g2 g19 g10 g1 g16 g58 g17 g39 g37 g12"),
+    (THREE, "disp", 7, "g6 g5 g4 g3 g10 g9 g12"),
+    (THREE, "mvp", 8, "g3 g10 g9 g8 g1 g17 g12 g13"),
+    (BATCH, "mvp", 5, "g19 g40 g12 g3 g55"),
+])
+def test_each_parts_list_is_cut_and_the_count_of_parts_ranks_first(batch, method, nfeatures, want):
+    """VariableFeatures' own ranking, which is not SelectIntegrationFeatures': there a
+    gene in two of three lists can come before one in all three."""
+    o = _obj()
+    o.assays["RNA"] = o.get_assay().split_layers(batch)
+    tc.normalize_data(o)
+    tc.find_variable_features(o, selection_method=method, nfeatures=nfeatures)
+    assert o.get_assay().variable_features == want.split()
+
+
 def test_scale_data_and_pca_run_on_every_cell():
     o = _split_obj()
     tc.scale_data(o, features=GENES)
@@ -283,6 +302,76 @@ def test_the_default_layer_survives_split_and_join():
     assert _layers(o) == (["counts", "data"], "counts")
     _split(o, "data")
     assert _layers(o) == (["counts", "data.y", "data.x"], "counts")
+
+
+def test_split_layers_takes_counts_and_data():
+    """`split()`'s `layers = c("counts", "data")`; only the default layer was split."""
+    o = _obj()
+    tc.normalize_data(o)
+    tc.scale_data(o, features=GENES)
+    assay = o.get_assay().split_layers(BATCH)
+    assert list(assay.layers) == ["counts.y", "counts.x", "data.y", "data.x", "scale.data"]
+    assert assay.default_layer == "counts.y"
+    with pytest.raises(ValueError, match=r"already split: \['counts\.y', 'counts\.x', 'data"):
+        assay.split_layers(BATCH)
+    joined = assay.join_layers(["counts"])
+    assert list(joined.layers) == ["counts", "data.y", "data.x", "scale.data"]
+
+
+def test_a_layer_in_another_cell_order_is_split_by_cell():
+    o = _obj()
+    assay = o.get_assay()
+    assay.set_layer_data("data", sp.csc_matrix(_counts()[:, ::-1]), cell_names=CELLS[::-1])
+    split = assay.split_layers(BATCH)
+    assert split.cells("data.x") == split.cells("counts.x")
+    np.testing.assert_array_equal(split.layers["data.x"].toarray(), split.layers["counts.x"].toarray())
+
+
+def test_a_subset_to_one_sample_drops_the_other_parts():
+    """The empty part stopped `find_variable_features` and `add_module_score`."""
+    s = _split_obj()
+    s.get_assay().default_layer = "counts.y"
+    s = s.subset(cells=[c for c, b in zip(CELLS, BATCH) if b == "x"])
+    assert _layers(s) == (["counts.x", "data.x"], "counts.x")
+    tc.find_variable_features(s, nfeatures=12)
+    assert s.get_assay().variable_features == [
+        "g19", "g7", "g16", "g3", "g17", "g12", "g39", "g58", "g35", "g55", "g40", "g34"]
+    tc.add_module_score(s, [["g1", "g2", "g3"]], ctrl=60, nbin=1, name="P")
+    np.testing.assert_allclose(s.meta_data["P1"][:4],
+                               [-0.9874542918, 1.7289486621, -0.4517947016, 1.2995248275], rtol=1e-8)
+    assert list(s.get_assay().join_layers().layers) == ["counts", "data"]
+
+
+def _built_with_parts():
+    """Parts given to the constructor, which records no split: g1-g40 in c1-c20,
+    g21-g60 in the other cells."""
+    m = _counts()
+    return tc.Assay5(
+        layers={"counts.a": sp.csc_matrix(m[:40, :20]), "counts.b": sp.csc_matrix(m[20:, 20:])},
+        feature_names=GENES, cell_names=CELLS,
+        layer_features={"counts.a": GENES[:40], "counts.b": GENES[20:]},
+        layer_cells={"counts.a": CELLS[:20], "counts.b": CELLS[20:]})
+
+
+def test_parts_given_to_the_constructor_join_with_zeros():
+    """`join_layers` returned such an assay as it was, or refused the unequal genes."""
+    joined = _built_with_parts().join_layers()
+    assert (list(joined.layers), joined.features("counts")) == (["counts"], GENES)
+    want = _counts()
+    want[40:, :20] = want[:20, 20:] = 0
+    np.testing.assert_array_equal(joined.layers["counts"].toarray(), want)
+    assert want.sum() == 10322     # sum(LayerData(JoinLayers(a), "counts"))
+
+
+def test_merging_assays_built_with_parts_keeps_their_counts():
+    first = _built_with_parts()
+    merged = first.merge(first.rename_cells([f"{c}_2" for c in CELLS]))
+    assert list(merged.layers) == ["counts"]
+    assert merged.layers["counts"].sum() == 2 * 10322
+
+
+def test_a_subset_to_one_parts_genes_drops_the_other_part():
+    assert list(_built_with_parts().subset(features=GENES[:10]).layers) == ["counts.a"]
 
 
 def test_normalising_again_keeps_the_layer_order():

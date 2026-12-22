@@ -61,7 +61,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `LayerData(obj, "data")` | `obj.get_assay().layer_data("data")` |
 | `Layers(obj)` | `obj.get_assay().layers_list()` |
 | `JoinLayers(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].join_layers()` (returns a new assay) |
-| `split(obj[["RNA"]], f = obj$batch)` | `obj.assays["RNA"] = obj.assays["RNA"].split_layers(f, layer="counts")` (returns a new assay; one layer a call, where Seurat splits `counts` and `data`), then `normalize_data` |
+| `split(obj[["RNA"]], f = obj$batch)` | `obj.assays["RNA"] = obj.assays["RNA"].split_layers(f)` (returns a new assay; `counts` and `data`, as Seurat, or one with `layer=`) |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
 | `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
 | `Stdev(obj, "pca")` | `truecell.generics.stdev(obj, "pca")` |

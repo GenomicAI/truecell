@@ -85,7 +85,7 @@ a.variable_features                  # property
 a.default_layer                      # property
 a.key                                # property, e.g. "rna_"
 a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
-a.split_layers(f, layer=None)        -> Assay5           # split counts by a factor
+a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
 a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
@@ -94,13 +94,15 @@ a.rename_cells(new_names)            -> Assay5
 ```
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
-`counts.<level>` per level of `f`; `join_layers()` puts them back. With no `layer=` only
-the default layer is split, where Seurat's `split()` takes `counts` and `data`.
+`counts.<level>` per level of `f`, and `data` likewise, as `split()` does (`layer=` for one
+of them); `join_layers()` puts them back. Group names are used as they are, where Seurat
+rewrites some (`"day 1 (x)"` becomes `day_1_x`).
 As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
 part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
-`find_markers`, `do_heatmap`, `hto_demux` and `sctransform` ask for a join. The
-integration functions expect a split object. A split/join round trip preserves
-column order — that was a real defect once, and is now a pinned anchor.
+`find_markers`, `do_heatmap` and `hto_demux` ask for a join. So does `sctransform`, where
+Seurat fits a model per part. The integration functions expect a split object. A
+split/join round trip preserves column order — that was a real defect once, and is now a
+pinned anchor.
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,
