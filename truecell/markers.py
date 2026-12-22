@@ -1021,6 +1021,11 @@ def find_conserved_markers(
     ``max_pval`` (worst per-level p-value) and ``combined_p_val`` (Fisher-combined
     across levels), sorted by ``combined_p_val``. Only genes that are markers in
     all levels are returned.
+
+    As in Seurat, the levels are tested smallest first (fewest cells; ties in
+    sorted order, or category order for a categorical column), and their
+    columns come in that order. Genes with equal ``combined_p_val`` keep their
+    order in the first level's markers.
     """
     _check_test_use(test_use)
     from scipy.stats import combine_pvalues
@@ -1034,8 +1039,19 @@ def find_conserved_markers(
 
     _cells_held(seurat, assay or seurat.active_assay)
     cells = seurat.cell_names()
-    group_of = seurat.meta_data.loc[cells, grouping_var].astype(str)
-    levels = sorted(group_of.unique())
+    raw_group = seurat.meta_data.loc[cells, grouping_var]
+    group_of = raw_group.astype(str)
+    # Seurat's levels.split is names(sort(table(var))): the smallest level first,
+    # ties in the table's own order (factor levels, else sorted). R's sort is
+    # stable, and so is Python's.
+    present = set(group_of)
+    if isinstance(raw_group.dtype, pd.CategoricalDtype):
+        base = list(dict.fromkeys(
+            str(c) for c in raw_group.cat.categories if str(c) in present))
+    else:
+        base = sorted(present)
+    size = group_of.value_counts()
+    levels = sorted(base, key=lambda lv: int(size[lv]))
 
     per_level: dict[str, pd.DataFrame] = {}
     for level in levels:
@@ -1068,22 +1084,25 @@ def find_conserved_markers(
             f"No level of {grouping_var!r} yielded markers for the requested comparison."
         )
 
-    # Genes must be markers in every retained level.
-    common = set.intersection(*(set(df.index) for df in per_level.values()))
-
+    # Genes must be markers in every retained level. As Seurat's
+    # Reduce(intersect, ...), they keep the first level's order (its markers'
+    # order), so the stable sorts below leave tied genes in that order.
     used = list(per_level)
+    common = set.intersection(*(set(df.index) for df in per_level.values()))
+    genes = [g for g in per_level[used[0]].index if g in common]
+
     cols: dict[str, pd.Series] = {}
     for level in used:
-        df = per_level[level].loc[list(common)]
+        df = per_level[level].loc[genes]
         for c in df.columns:
             cols[f"{level}_{c}"] = df[c]
-    result = pd.DataFrame(cols, index=list(common))
+    result = pd.DataFrame(cols, index=genes)
 
     if test_use == "roc":
         # ROC has no p-value; conservation is summarised by the min power.
         power_cols = [f"{level}_power" for level in used]
         result["min_power"] = result[power_cols].min(axis=1)
-        return result.sort_values("min_power", ascending=False)
+        return result.sort_values("min_power", ascending=False, kind="stable")
 
     pval_cols = [f"{level}_p_val" for level in used]
     result["max_pval"] = result[pval_cols].max(axis=1)
@@ -1095,7 +1114,7 @@ def find_conserved_markers(
                             method="fisher").pvalue
             for g in result.index
         ]
-    return result.sort_values("combined_p_val")
+    return result.sort_values("combined_p_val", kind="stable")
 
 
 def _deseq2_pvalues(

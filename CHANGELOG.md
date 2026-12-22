@@ -296,6 +296,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_conserved_markers` orders its rows and columns as Seurat does**
+  (#243). The genes conserved in every level were gathered in a set, and the sort
+  after it was not stable, so genes with tied p-values came back in a different
+  order in each Python process (8 orders in 8 hash seeds for twenty identical genes).
+  Seurat 6.0.1's `FindConservedMarkers` tests the levels smallest first
+  (`names(sort(table(var)))`), keeps the first level's marker order through
+  `Reduce(intersect, ...)` and sorts with the stable `order()`. Now:
+  - the levels are tested, and their columns listed, fewest cells first, ties in
+    sorted order (category order for a categorical column); before, always in
+    sorted order, so the columns move when the levels differ in size;
+  - tied genes keep their order in the first level's markers, the same in every
+    process; checked against Seurat 6.0.1 on two synthetic sets (equal and unequal
+    levels), with Fisher's method passed as `meta.method`, row for row;
+  - `LogMap.__or__` takes its keys in order of first appearance, not a set's order.
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected
