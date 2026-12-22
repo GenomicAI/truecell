@@ -178,6 +178,20 @@ pb_obj = truecell.aggregate_expression(obj, group_by="cell_type", return_object=
 Sums counts per group. `return_object=True` gives a Truecell object with one cell
 per group instead of a matrix.
 
+Both functions group and name as Seurat 6.0.1 does. They read **every assay** unless
+`assays=` says otherwise, so an object with RNA and ADT gives a dict of two frames.
+Cells with a missing `group_by` value are left out, and a `group_by` column with one
+value is ignored. The groups follow the column's levels, an `_` in a value becomes
+`-`, and a name that does not start with a letter gets a `g`: clusters `0`, `1`, …
+come back as `g0`, `g1`, …, so look a cluster up as `avg["g3"]`, not `avg["3"]`.
+Each of these comes with Seurat's message as a warning. With `return_object=True`
+the `group_by` metadata columns hold those name fields (`g3`), as Seurat's do. A v5
+assay without the layer asked for (an ADT never normalised, under
+`average_expression`'s default `layer="data"`) gives zeros with Seurat's "No layers
+found" warning: normalise it, or pass `assays=`. Split layers (`counts.x`,
+`counts.y`) are summed together, as Seurat's are; split `data` layers stop
+`average_expression` (Seurat averages them on the log scale): `join_layers()` first.
+
 `average_expression` (Seurat's `AverageExpression`) is the **mean** counterpart —
 same grouping arguments, but the per-group *mean* of the `data` layer rather
 than the sum of `counts`. Use `aggregate_expression` for anything feeding a
@@ -224,7 +238,9 @@ conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="cond
 
 Runs the test separately within each level of `grouping_var` and combines the
 p-values with Fisher's method. Use it when a marker must hold in every
-condition/batch, not just on average across them.
+condition/batch, not just on average across them. As in Seurat, the level with
+the fewest cells is tested first and its columns come first, so read columns by
+name (`"<level>_p_val"`), not by position.
 
 ## Interpreting results honestly
 

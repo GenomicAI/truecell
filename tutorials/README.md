@@ -1918,7 +1918,8 @@ Two multi-sample DE helpers (mirroring Seurat's `AggregateExpression` and
 ```python
 from truecell import aggregate_expression, find_conserved_markers
 
-# Pseudobulk: sum raw counts per (cell type × donor) → features × groups DataFrame.
+# Pseudobulk: sum raw counts per (cell type × donor) → features × groups DataFrame
+# (a dict of them, one per assay, when the object has several; assays= picks).
 # Pass return_object=True to get a Truecell object with one "cell" per group instead
 # (the standard input for pyDESeq2-style sample-level testing).
 pb = aggregate_expression(obj, group_by=["cell_type", "donor"])

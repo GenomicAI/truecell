@@ -685,7 +685,10 @@ def find_integration_anchors(
     layer           : with ``scale=False``, the layer to draw the scaled
                       expression from, on v3 and v5 assays alike; a layer an
                       object lacks is an error.
-    seed            : random seed for the PCA/neighbour steps.
+    seed            : has no effect. The PCA (an exact SVD) and the neighbour
+                      searches are exact, so every seed gives the same anchors;
+                      Seurat's ``FindIntegrationAnchors`` takes no seed. Kept so
+                      that calls passing it still run.
     scale           : scale each object on the anchor features first (Seurat's
                       ``scale``). ``False`` uses ``layer`` as it is: only for
                       objects already scaled on the anchor features.
