@@ -96,15 +96,20 @@ def find_multi_modal_neighbors(
     if len(reduction_list) < 2:
         raise ValueError("find_multi_modal_neighbors needs at least 2 reductions.")
 
-    from .neighbors import _require_object_order
+    from .neighbors import _rows_by_cell
 
+    # Each reduction's rows by cell name, in the object's order (#291). Seurat
+    # names the joint graphs with every cell of the object, so each reduction
+    # has to hold them all.
+    rows_of = {}
     for r in reduction_list:
         if r not in seurat.reductions:
             raise KeyError(
                 f"Reduction '{r}' not found. Compute it before WNN "
                 "(e.g. run_pca for RNA, run_pca(reduction_name='apca') for ADT)."
             )
-        _require_object_order(seurat, r, "find_multi_modal_neighbors")
+        rows_of[r], _ = _rows_by_cell(seurat, r, "find_multi_modal_neighbors",
+                                      some_cells=False)
 
     cells = seurat.cell_names()
     n_cells = len(cells)
@@ -118,7 +123,7 @@ def find_multi_modal_neighbors(
     # Per-modality embeddings (optionally dim-subset, then L2-normalised).
     embs: list[np.ndarray] = []
     for m, r in enumerate(reduction_list):
-        e = seurat.reductions[r].cell_embeddings
+        e = np.asarray(seurat.reductions[r].cell_embeddings)[rows_of[r]]
         if dims_list is not None and dims_list[m] is not None:
             e = e[:, list(dims_list[m])]
         e = np.asarray(e, dtype=float)

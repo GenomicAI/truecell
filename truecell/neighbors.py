@@ -15,36 +15,41 @@ from .graph import Graph
 from .neighbor import Neighbor
 
 
-def _require_object_order(seurat, reduction: str, function: str) -> None:
-    """Stop unless ``reduction`` holds the object's cells, in the object's order.
+def _rows_by_cell(seurat, reduction: str, function: str,
+                  some_cells: bool = True) -> tuple[np.ndarray, list[str]]:
+    """The rows of ``reduction`` in the object's cell order, and their cells.
 
-    ``function`` reads the reduction row by row and names what it makes with
-    ``seurat.cell_names()``. A reduction over other cells, or the same cells in
-    another order, then hands each cell another cell's neighbours or
-    coordinates. ``run_pca`` on an assay that only some cells have, as `merge`
-    keeps one, makes a reduction over those cells. Seurat would work on those
-    cells alone; here the object is cut down to them first.
+    Seurat puts a reduction in the object's order when it is assigned, so every
+    function reads each cell's own row whatever order the reduction was built in
+    (#291). Here the reduction keeps its own order, and the functions that read it
+    take its rows by cell name. A reduction over some of the object's cells gives
+    those cells, in the object's order, as Seurat's ``FindNeighbors`` and
+    ``RunUMAP`` work on them alone; ``some_cells=False`` stops instead, for the
+    functions that need every cell. A reduction with cells the object does not
+    have stops.
     """
-    cells = seurat.reductions[reduction].cells()
+    cells = list(seurat.reductions[reduction].cells())
     object_cells = seurat.cell_names()
     if cells == object_cells:
-        return
+        return np.arange(len(cells)), cells
+    position = {c: i for i, c in enumerate(cells)}
     known = set(object_cells)
     foreign = [c for c in cells if c not in known]
     if foreign:
         raise ValueError(
-            f"{function} reads reduction {reduction!r} in the object's cell order, but "
-            f"it holds {len(foreign)} cells the object does not have, e.g. "
-            f"{foreign[:3]}. Its cells have to be named as the object's are."
+            f"{function}: reduction {reduction!r} holds {len(foreign)} cells the "
+            f"object does not have, e.g. {foreign[:3]}. Its cells have to be named "
+            "as the object's are."
         )
-    what = (f"holds {len(cells)} of the object's {len(object_cells)} cells"
-            if len(cells) < len(object_cells)
-            else "holds the object's cells in another order")
-    raise ValueError(
-        f"{function} reads reduction {reduction!r} in the object's cell order, but "
-        f"it {what}. Run it on the cells the reduction has: "
-        f"obj.subset(cells=obj.reductions[{reduction!r}].cells())."
-    )
+    ordered = [c for c in object_cells if c in position]
+    if len(ordered) < len(object_cells) and not some_cells:
+        raise ValueError(
+            f"{function} needs a reduction over every cell, but {reduction!r} holds "
+            f"{len(ordered)} of the object's {len(object_cells)} cells. Run it on "
+            f"the cells the reduction has: "
+            f"obj.subset(cells=obj.reductions[{reduction!r}].cells())."
+        )
+    return np.array([position[c] for c in ordered], dtype=int), ordered
 
 
 def _dims_columns(dims, n_dims: int, function: str) -> list[int]:
@@ -157,14 +162,14 @@ def find_neighbors(
     # Get embeddings
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
-    _require_object_order(seurat, reduction, "find_neighbors")
-    dr = seurat.reductions[reduction]
-    embeddings = dr.cell_embeddings  # (cells × dims)
+    # The reduction's rows by cell name, in the object's order; on a reduction
+    # over some of the cells, the graphs are over those cells, as in Seurat.
+    rows, cells = _rows_by_cell(seurat, reduction, "find_neighbors")
+    embeddings = np.asarray(seurat.reductions[reduction].cell_embeddings)
 
     dims_list = _dims_columns(dims, embeddings.shape[1], "find_neighbors")
-    emb = embeddings[:, dims_list]
+    emb = embeddings[rows][:, dims_list]
 
-    cells = seurat.cell_names()
     n_cells = len(cells)
 
     # Build KNN

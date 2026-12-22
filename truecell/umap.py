@@ -73,7 +73,6 @@ def run_umap(
     seed           : random seed
     """
     assay_name = assay or seurat.active_assay
-    cells = seurat.cell_names()
     # RunUMAP.Seurat: `reduction.key %||% Key(object = reduction.name, quiet = TRUE)`.
     key = reduction_key if reduction_key is not None else update_key(reduction_name)
     dim_names = [f"{key}{i + 1}" for i in range(n_components)]
@@ -86,7 +85,8 @@ def run_umap(
                "; Seurat has no default dims for RunUMAP.")
         )
     if graph is not None:
-        coords = _umap_from_graph(seurat, graph, n_components, min_dist, seed, metric)
+        coords, cells = _umap_from_graph(seurat, graph, n_components, min_dist, seed,
+                                         metric)
         seurat.reductions[reduction_name] = DimReduc(
             cell_embeddings=coords,
             assay_used=assay_name,
@@ -102,10 +102,12 @@ def run_umap(
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
 
-    from .neighbors import _dims_columns, _require_object_order
+    from .neighbors import _dims_columns, _rows_by_cell
 
-    _require_object_order(seurat, reduction, "run_umap")
-    embeddings = seurat.reductions[reduction].cell_embeddings  # (cells × n_dims)
+    # Each cell's own row, by name, in the object's order (#291); on a reduction
+    # over some of the cells, the UMAP is over those cells, as Seurat's RunUMAP.
+    rows, cells = _rows_by_cell(seurat, reduction, "run_umap")
+    embeddings = np.asarray(seurat.reductions[reduction].cell_embeddings)[rows]
 
     columns = _dims_columns(dims, embeddings.shape[1], "run_umap")
     if len(columns) < n_components:
@@ -141,8 +143,13 @@ def _umap_from_graph(
     min_dist: float,
     seed: int,
     metric: str = "cosine",
-) -> np.ndarray:
-    """Embed a precomputed affinity graph with UMAP's simplicial_set_embedding."""
+) -> tuple[np.ndarray, list[str]]:
+    """Embed a precomputed affinity graph with UMAP's simplicial_set_embedding.
+
+    Returns the coordinates and their cells: the graph's, in the object's order,
+    as Seurat assigns the embedding (#291). A graph over some of the cells embeds
+    those, as ``RunUMAP.Graph`` does.
+    """
     from sklearn.utils import check_random_state
     from umap.umap_ import find_ab_params, simplicial_set_embedding
 
@@ -153,6 +160,17 @@ def _umap_from_graph(
         )
     g = seurat.graphs[graph]
     mat = g.tocsr() if hasattr(g, "tocsr") else sp.csr_matrix(g)
+    names = list(g.cells()) if hasattr(g, "cells") else seurat.cell_names()
+    position = {c: i for i, c in enumerate(names)}
+    known = set(seurat.cell_names())
+    foreign = [c for c in names if c not in known]
+    if foreign:
+        raise ValueError(f"Graph {graph!r} holds {len(foreign)} cells the object does "
+                         f"not have, e.g. {foreign[:3]}.")
+    cells = [c for c in seurat.cell_names() if c in position]
+    if cells != names:
+        order = np.array([position[c] for c in cells])
+        mat = mat[order][:, order]
     # RunUMAP.Graph opens with `diag(x = object) <- 0`. An SNN graph carries a
     # diagonal of 1 (every cell shares its neighbourhood with itself), and a
     # self-edge is a zero-length attraction the layout cannot use.
@@ -192,4 +210,4 @@ def _umap_from_graph(
         output_metric="euclidean",
         output_metric_kwds={},
     )
-    return np.asarray(coords)
+    return np.asarray(coords), cells

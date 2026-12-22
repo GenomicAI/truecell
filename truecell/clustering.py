@@ -133,6 +133,21 @@ def find_clusters(
 
     graph = seurat.graphs[graph_name]
     mat = graph._matrix  # scipy sparse (cells × cells)
+    # The clusters go to the graph's cells by name (#291): a graph in another
+    # order gave each cell another cell's cluster. A graph over some of the cells,
+    # as find_neighbors makes on a reduction over some of them, clusters those,
+    # and the others get no cluster, as Seurat leaves them NA.
+    graph_cells = graph.cells()
+    object_cells = seurat.cell_names()
+    in_order = graph_cells == object_cells
+    if not in_order:
+        known = set(object_cells)
+        foreign = [c for c in graph_cells if c not in known]
+        if foreign:
+            raise ValueError(
+                f"Graph {graph_name!r} holds {len(foreign)} cells the object does "
+                f"not have, e.g. {foreign[:3]}."
+            )
 
     # Every argument is checked before the first resolution is clustered, so a
     # bad one raises before any clustering runs; a failure inside a later
@@ -222,6 +237,9 @@ def find_clusters(
         )
         present = sorted(set(str_labels),
                          key=lambda s: (not s.isdigit(), s.isdigit() and int(s), s))
+        if not in_order:
+            by_cell = dict(zip(graph_cells, str_labels))
+            str_labels = np.asarray([by_cell.get(c) for c in object_cells], dtype=object)
         columns.append((name, pd.Categorical(str_labels, categories=present)))
 
     # Seurat builds every column before it assigns any, so a resolution that fails

@@ -376,6 +376,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **What reads a reduction or a graph takes each cell's own row, by name
+  (#291).** Seurat puts a reduction in the object's order when it is assigned,
+  so every cell keeps its own coordinates whatever order the reduction was built
+  in, as `integrate_embeddings` returns its cells (reference first) or a
+  `DimReduc` brought in from elsewhere holds them. `find_neighbors`, `run_umap`,
+  `run_tsne`, `run_harmony`, `find_multi_modal_neighbors`, `dim_plot` and
+  `feature_plot` stopped on such a reduction since #295 (before it they gave
+  each cell another cell's neighbours, coordinates or colour); they now read its
+  rows by cell name and give what the reduction in the object's order gives.
+  `find_clusters` reads its graph by name too: a graph in another order gave
+  each cell another cell's cluster. `run_umap(graph=)` names the coordinates
+  with the graph's cells. On a reduction over some of the cells, as `run_pca`
+  makes on an assay only some cells have, `find_neighbors`, `run_umap` and
+  `run_harmony` now run on those cells alone, as Seurat 6.0.1's `FindNeighbors`
+  and `RunUMAP` and Harmony's `RunHarmony` do, where they stopped; `find_clusters`
+  on that graph leaves the other cells without a cluster, as Seurat leaves them
+  NA. `run_tsne`, WNN and the plots still stop there, as `RunTSNE` does.
+  `integrate_data`'s weight PCA of each merged pair is read by its own cells,
+  not the merge's order, which it matched only while the layer's order did.
+  Reductions and graphs over
+  every cell, in the object's order, give the same results as before.
+
 - **BREAKING: `find_conserved_markers` keeps only genes that hold in every level, and
   combines p-values as Seurat does (#179).** Both now follow Seurat 6.0.1's
   `FindConservedMarkers`.

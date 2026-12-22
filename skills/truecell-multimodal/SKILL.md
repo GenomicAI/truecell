@@ -70,8 +70,9 @@ truecell.run_umap(obj, graph="wsnn", reduction_name="wnn_umap", seed=42)
 - Cluster and embed on `wsnn` / `graph="wsnn"`, not on `"pca"`. That is the whole
   point of WNN, and skipping it is the usual mistake.
 - After a merge where only some cells have the protein assay, `apca` covers only
-  those cells, as in Seurat. WNN, `find_neighbors`, `run_umap` and `dim_plot`
-  stop on it; run them on `obj.subset(cells=obj.reductions["apca"].cells())`.
+  those cells, as in Seurat. `find_neighbors` and `run_umap` run on those cells
+  alone, as Seurat's do; WNN and `dim_plot` stop on it, so run them on
+  `obj.subset(cells=obj.reductions["apca"].cells())`.
 - On that merged object, `aggregate_expression`, `average_expression`,
   `vln_plot`, `ridge_plot`, `dot_plot`, `feature_plot`, `feature_scatter`,
   `add_module_score` and `fetch_data` read the protein assay's own cells by name.

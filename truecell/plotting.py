@@ -581,19 +581,19 @@ def _assay_cells(obj, assay: str | None) -> np.ndarray:
 def _get_embedding(obj, reduction: str, function: str) -> np.ndarray:
     """Return cell embeddings (n_cells × 2) for *reduction*, in the object's order.
 
-    The plots pair these rows with the object's metadata by position, so a
-    reduction over other cells, or in another order, stops here rather than
-    colour each point by another cell.
+    The plots pair these rows with the object's metadata by position, so the
+    rows are taken by cell name (#291); a reduction over other cells, or over
+    some of the object's, stops here rather than colour a point by another cell.
     """
     if reduction not in obj.reductions:
         available = list(obj.reductions.keys())
         raise KeyError(
             f"Reduction '{reduction}' not found. Available: {available}"
         )
-    from .neighbors import _require_object_order
+    from .neighbors import _rows_by_cell
 
-    _require_object_order(obj, reduction, function)
-    return obj.reductions[reduction].cell_embeddings[:, :2]
+    rows, _ = _rows_by_cell(obj, reduction, function, some_cells=False)
+    return np.asarray(obj.reductions[reduction].cell_embeddings)[rows, :2]
 
 
 def _axis_labels(obj, reduction: str) -> tuple[str, str]:
