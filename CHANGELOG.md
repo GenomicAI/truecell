@@ -358,6 +358,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `from_anndata`, a DataFrame as counts and the spatial loaders give Seurat's
+  `orig.ident` and identities** (#268), checked against Seurat 6.0.1
+  (`tests/data/make_orig_ident_sources_reference.R`).
+  - `from_anndata` takes the identities from `obs["ident"]`, which `as_anndata` writes, in
+    level order; every cell became its own identity. The column is no longer left in
+    `meta_data`, where `group_by="ident"` read it in place of identities set later.
+    Without it, the identities come from the cell names, and `obs` with no `orig.ident`
+    gets one, as in `create_truecell_object` (new arguments `names_field` and
+    `names_delim`).
+  - `create_truecell_object`, `create_assay5_object` and `create_assay_object` name genes
+    and cells after a DataFrame's index and columns when no names are passed; they were
+    `feature_0` and `cell_0`. An axis pandas numbered itself still gets those.
+  - `load_xenium`, `load_visium`, `load_cosmx` and `load_merscope` default to
+    `project="SeuratProject"`, as Seurat's loaders do, not the platform's name. With plain
+    barcodes this is each cell's `orig.ident` and identity. Pass `project="Xenium"` for
+    the old value.
+  - `average_expression(return_object=True)` is unchanged. #268 said Seurat names its
+    cells `Cell_1`, `Cell_2`; it does so only when the object has no `data` layer, where
+    it averages nothing and loses the names. Otherwise they are the groups in both tools.
 - **BREAKING: `create_truecell_object` stops when nothing is left, and never adds a
   column of missing values for metadata that names no cell** (#252), checked against
   Seurat 6.0.1 (`tests/data/make_create_object_rules_reference.R`).

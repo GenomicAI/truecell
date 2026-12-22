@@ -21,6 +21,9 @@ obj = truecell.load_cosmx(path, assay="Nanostring", fov="fov")
 obj = truecell.load_merscope(path, assay="Vizgen", fov="fov", keep_controls=False)
 ```
 
+All four default to `project="SeuratProject"`, as Seurat's do. With plain barcodes that
+is every cell's `orig.ident`, so pass `project=` per section before merging several.
+
 `keep_controls=False` drops the negative-control / blank probes — keep them only
 when auditing the run's background.
 

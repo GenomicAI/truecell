@@ -16,6 +16,7 @@ from ._utils import (
     calc_n,
     count_detected,
     detached,
+    frame_names,
     sanitize_feature_names,
     validate_cell_names,
     validate_feature_names,
@@ -466,6 +467,7 @@ def create_assay_object(
 
     if matrix is None:
         raise ValueError("Provide at least one of 'counts' or 'data'.")
+    feature_names, cell_names = frame_names(matrix, feature_names, cell_names)
 
     if sp.issparse(matrix):
         mat_csc = matrix.tocsc()

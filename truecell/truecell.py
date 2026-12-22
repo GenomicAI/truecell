@@ -10,7 +10,7 @@ import pandas as pd
 import scipy.sparse as sp
 from packaging.version import Version
 
-from ._utils import detached, names_from_mapping
+from ._utils import detached, frame_names, names_from_mapping
 from .assay import Assay, create_assay_object
 from .assay5 import Assay5, create_assay5_object, stop_if_empty
 from .command import TruecellCommand
@@ -955,7 +955,8 @@ def create_truecell_object(
 
     Parameters
     ----------
-    counts       : sparse or dense matrix (features × cells)
+    counts       : sparse or dense matrix (features × cells), or a pandas
+                   DataFrame with genes as rows
     assay        : assay name (default "RNA")
     min_cells    : min cells a feature must be detected in to be kept, counted
                    over the cells ``min_features`` keeps: cells are filtered
@@ -970,8 +971,11 @@ def create_truecell_object(
                    cell raise a ``ValueError``, as Seurat stops. One gene or
                    one cell left is kept, where Seurat 6.0.1 fails
     project      : project name
-    feature_names: optional list of feature (gene) names
-    cell_names   : optional list of cell barcodes
+    feature_names: optional list of feature (gene) names; a DataFrame's index
+                   when not given
+    cell_names   : optional list of cell barcodes; a DataFrame's columns when
+                   not given. An index or columns that pandas numbered itself
+                   are not names
     meta_data    : optional per-cell metadata DataFrame, matched to the cells by
                    its index. A cell it does not name gets a missing value in a
                    new column and keeps its value in one the object already has
@@ -1013,6 +1017,7 @@ def create_truecell_object(
     # both reads are valid.
     assay_obj: AnyAssay
     from .lazy import is_lazy
+    feature_names, cell_names = frame_names(counts, feature_names, cell_names)
     on_disk = is_lazy(counts)
     if on_disk and not use_v5:
         # `CreateSeuratObject.default` builds a v5 assay for any counts that

@@ -179,6 +179,10 @@ file `scanpy.read_visium` wrote. Cell polygons and molecules have nowhere to go 
 AnnData and stay behind; a segmentation-only image is written at its centroids.
 Pass `assay=` on the way back — `from_anndata` does not read it from `uns`.
 
+**Identities travel in `obs["ident"]`**, and `from_anndata` takes that column out of
+`meta_data`. Without it, identities (and a missing `orig.ident`) come from the cell
+names, as in `create_truecell_object`.
+
 ## Subsetting
 
 ```python

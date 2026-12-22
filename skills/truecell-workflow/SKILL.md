@@ -55,7 +55,8 @@ names no cell is left out with a warning, so index it by cell name.
 
 Sources: `truecell.io.read_10x(dir)` for a 10x matrix directory,
 `truecell.datasets.*` for the cached benchmark datasets,
-`truecell.compat.anndata.from_anndata(adata)` for an existing `.h5ad`.
+`truecell.compat.anndata.from_anndata(adata)` for an existing `.h5ad`. A pandas
+DataFrame (genes as rows) works too, and names its genes and cells itself.
 
 Construction writes `orig.ident`, `nCount_RNA`, `nFeature_RNA` into `meta_data`.
 `orig.ident` and the starting identities come from the cell names as in Seurat:

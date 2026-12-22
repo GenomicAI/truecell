@@ -16,6 +16,7 @@ from ._sparse import as_dense
 from ._utils import (
     count_detected,
     detached,
+    frame_names,
     names_from_mapping,
     sanitize_feature_names,
     validate_cell_names,
@@ -941,6 +942,7 @@ def create_assay5_object(
     matrix = counts if counts is not None else data
     if matrix is None:
         raise ValueError("Provide at least one of 'counts' or 'data'.")
+    feature_names, cell_names = frame_names(matrix, feature_names, cell_names)
 
     if is_lazy(matrix):
         # Keep the on-disk layer on disk. `np.asarray` below would read the
