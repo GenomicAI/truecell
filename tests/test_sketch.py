@@ -854,6 +854,34 @@ def test_split_layers_that_do_not_hold_each_cell_once_are_refused():
         project_data(obj, sk, project_umap=False)
 
 
+def _relayer_data(obj, cells):
+    """Store ``data`` again for ``cells`` only, in that order."""
+    assay = obj.get_assay()
+    at = [obj.cell_names().index(c) for c in cells]
+    assay._add_layer("data", assay.layer_data("data")[:, at],
+                     feature_names=assay.features(), cell_names=cells)
+
+
+@pytest.mark.parametrize("role", ["full object", "sketch"])
+def test_a_data_layer_that_lacks_cells_is_refused(role):
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    target = obj if role == "full object" else sk
+    _relayer_data(target, target.cell_names()[7:])
+    with pytest.raises(ValueError, match=f"The {role}'s 'data' layer lacks 7 of its cells"):
+        project_data(obj, sk, project_umap=False)
+
+
+def test_a_data_layer_in_another_cell_order_projects_each_cell_as_itself():
+    obj, _ = _normalised_only()
+    sk = _analysed_sketch(obj)
+    project_data(obj, sk, project_umap=False)
+    expected = obj.reductions["pca.full"].cell_embeddings.copy()
+    _relayer_data(obj, obj.cell_names()[::-1])
+    project_data(obj, sk, project_umap=False)
+    np.testing.assert_allclose(obj.reductions["pca.full"].cell_embeddings, expected, atol=1e-10)
+
+
 def test_a_gene_one_split_layer_lacks_is_left_out_with_a_warning():
     obj, _ = _normalised_only()
     sk = _analysed_sketch(obj)

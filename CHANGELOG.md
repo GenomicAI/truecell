@@ -383,7 +383,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the means and SDs over all of the sketch's cells, as `ProjectCellEmbeddings` does.
     On the transfer bundle the projection and labels are Seurat 6.0.1's, which are the
     same split or not. Layers that together lack some cells (Seurat stops there too), or
-    hold some twice, are refused. A gene missing from one layer is left out with the
+    hold some twice, are refused, and so is a single `data` layer that lacks some cells,
+    which ended in an `IndexError`; one with its cells in another order than the
+    object's gave each projection to the wrong cell. A gene missing from one layer is left out with the
     warning a gene missing from the full object gives, where Seurat stops.
   - `refdata` takes a list of sketch columns, each written under its own name. It raised
     `unhashable type: 'list'`. Seurat's help describes such a list, but 6.0.1 stops on

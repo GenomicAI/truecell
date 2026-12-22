@@ -706,7 +706,7 @@ def _data_layers(obj, role: str) -> list[str]:
     """The layers ``obj``'s ``data`` is in: ``["data"]``, or its parts when split.
 
     A layer named ``data`` is used alone, as Seurat's ``Layers(search = "data")``
-    does. Together the parts must hold each of the object's cells once.
+    does. Together the layers must hold each of the object's cells once.
     """
     from ._sparse import is_matrix_empty
     from .assay5 import Assay5
@@ -717,15 +717,23 @@ def _data_layers(obj, role: str) -> list[str]:
             name for name in assay.layers if name.startswith("data.")]
     else:
         parts = [] if is_matrix_empty(assay.data) else ["data"]
-    if parts == ["data"]:
-        return parts
     if not parts:
         raise ValueError(
             f"project_data reads the 'data' layer of the full object and the sketch, "
             f"and the {role} has none; run normalize_data() on it first."
         )
+    if not isinstance(assay, Assay5):
+        return parts
     held = [c for name in parts for c in assay.cells(layer=name)]
     lacking = set(obj.cell_names()) - set(held)
+    if parts == ["data"]:
+        if lacking:
+            raise ValueError(
+                f"The {role}'s 'data' layer lacks {len(lacking)} of its cells; "
+                "project_data needs every cell in it. Normalize those too, or leave "
+                "them out of the object."
+            )
+        return parts
     if lacking or len(held) != len(set(held)):
         raise ValueError(
             f"The {role}'s 'data' is split into {', '.join(parts)}, which "
@@ -795,13 +803,12 @@ def _project_onto_sketch(full, sketch, reduction: str, dims: list[int],
     else:
         stats = np.hstack(parts)
     mean, sd = _row_mean_sd(stats, True)
-    if full_layers == ["data"]:
-        return _project_rows(rows(full, "data"), mean, sd, loadings)
+    assay = full.get_assay()
     row = {c: i for i, c in enumerate(full.cell_names())}
     out = np.empty((len(row), len(dims)))
     for name in full_layers:
-        at = [row[c] for c in full.get_assay().cells(layer=name)]
-        out[at] = _project_rows(rows(full, name), mean, sd, loadings)
+        cells = assay.cells(layer=name) if hasattr(assay, "layers") else assay.cells()
+        out[[row[c] for c in cells]] = _project_rows(rows(full, name), mean, sd, loadings)
     return out
 
 
