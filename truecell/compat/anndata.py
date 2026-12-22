@@ -481,7 +481,7 @@ def from_anndata(
         meta_data=meta_data_var,
         assay_orig=_one(record, "assay_orig"),
         misc=_read_assay_misc(record, features, cells),
-        key=written_key or f"{assay.lower()}_",
+        key=written_key or "",
         default=list(layers).index(x_layer),
     )
     if variable:

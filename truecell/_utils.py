@@ -180,6 +180,7 @@ def slim_copy(value):
     disk, the values of an image's coordinate tables, and a neighbour search
     index. Every object, dict, list and table around them is new, at any depth.
     """
+    from ._keys import AssayDict
     from .lazy import is_lazy
     from .logmap import LogMap
 
@@ -187,7 +188,7 @@ def slim_copy(value):
         return value
     if isinstance(value, LogMap):
         return value.copy()
-    if type(value) is dict:
+    if type(value) in (dict, AssayDict):
         return {k: slim_copy(v) for k, v in value.items()}
     if type(value) in (list, tuple):
         return type(value)(slim_copy(v) for v in value)

@@ -1034,7 +1034,6 @@ def integrate_data(
         feature_names=list(features),
         cell_names=list(cell_names),
         var_features=list(features),
-        key=f"{new_assay.lower()}_",
     )
     merged.assays[new_assay] = integrated_assay
     merged.active_assay = new_assay

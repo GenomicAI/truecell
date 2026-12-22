@@ -336,7 +336,7 @@ def build_niche_assay(
         raise ValueError(f"niches={niches} is more than the {distinct} distinct neighbourhoods.")
     mat = sp.csc_matrix(counts)
     assay = create_assay5_object(
-        counts=mat, feature_names=groups, cell_names=cells, key=f"{assay_name.lower()}_",
+        counts=mat, feature_names=groups, cell_names=cells,
     )
     assay.set_layer_data("data", mat, cell_names=cells, feature_names=assay.features())
     seurat.assays[assay_name] = assay

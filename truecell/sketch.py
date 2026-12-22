@@ -64,6 +64,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._keys import key_from_name
 from ._layers import in_order, layer_names
 from ._r_random import RRandom
 from ._utils import ident_name, ident_names
@@ -239,8 +240,9 @@ def sketch_data(
     sketched = view.subset(cells=cells)
     if sketched_assay and sketched_assay != sketched.active_assay:
         src = sketched.active_assay
-        sketched.assays[sketched_assay] = sketched.assays.pop(src)
-        sketched.assays[sketched_assay].key = update_key(sketched_assay)
+        renamed = sketched.assays.pop(src)
+        renamed._key = key_from_name(sketched_assay)
+        sketched.assays[sketched_assay] = renamed
         sketched.active_assay = sketched_assay
     sketched.misc["sketch"] = {
         "method": method,

@@ -223,7 +223,6 @@ def calc_perturb_sig(
         data=sp.csc_matrix(signature),
         feature_names=list(feats),
         cell_names=list(cells),
-        key=f"{new_assay.lower()}_",
     )
     prtb.variable_features = list(feats)
     seurat.assays[new_assay] = prtb
