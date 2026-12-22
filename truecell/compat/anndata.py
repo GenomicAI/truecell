@@ -85,6 +85,8 @@ def as_anndata(
 
     # ---- X ----
     if isinstance(assay_obj, StdAssay):
+        # An AnnData layer covers every cell, so split layers go over joined.
+        assay_obj = assay_obj.join_layers()
         default_layer = assay_obj.default_layer
         X = assay_obj.layers.get(default_layer) if default_layer else None
         extra_layers = {

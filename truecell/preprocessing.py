@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import warnings
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -96,14 +96,11 @@ def percentage_feature_set(
     Mirrors R's PercentageFeatureSet(pbmc, pattern = "^MT-").
     Modifies seurat.meta_data in-place.
     """
-    assay_obj = _get_assay(seurat, assay)
-    mat = _get_layer(assay_obj, layer, "percentage_feature_set", assay or seurat.active_assay)
+    from .assay5 import read_joined
 
-    from .assay5 import Assay5
-    if isinstance(assay_obj, Assay5):
-        feature_names = assay_obj._all_feature_names
-    else:
-        feature_names = assay_obj._feature_names
+    assay_obj = _get_assay(seurat, assay)
+    mat, feature_names, cell_list = read_joined(
+        assay_obj, layer, "percentage_feature_set", assay or seurat.active_assay)
 
     # Find matching features
     rx = re.compile(pattern)
@@ -128,11 +125,6 @@ def percentage_feature_set(
         col_name = "percent.mt" if re.search(r"mt|mito", pattern, re.I) else "percent_feature"
 
     cells = seurat.cell_names()
-    if isinstance(assay_obj, Assay5):
-        cell_list = assay_obj._all_cell_names
-    else:
-        cell_list = assay_obj._cell_names
-
     seurat.meta_data[col_name] = pd.Series(pct, index=cell_list).reindex(cells).values
 
 
@@ -153,6 +145,11 @@ def normalize_data(
     scale.factor = 10000). Modifies the assay in-place by adding / updating
     the 'data' layer.
 
+    Split counts (``counts.x``, ``counts.y``) are normalized one part at a time into
+    ``data.x`` and ``data.y``, as in Seurat, so ``CLR`` with ``margin=1`` takes each
+    feature's mean within a part. An older ``data`` in one piece, or in other parts, is
+    replaced: Seurat keeps it, and its later steps go on reading the old values.
+
     Parameters
     ----------
     normalization_method : 'LogNormalize', 'CLR', or 'RC'
@@ -163,18 +160,31 @@ def normalize_data(
     """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
-    counts = _get_layer(assay_obj, "counts", "normalize_data", assay_name)
 
-    if normalization_method == "LogNormalize":
-        normed = _log_normalize(counts, scale_factor)
-    elif normalization_method == "CLR":
-        normed = _clr_normalize(counts, margin=margin)
-    elif normalization_method == "RC":
-        normed = _rc_normalize(counts, scale_factor)
-    else:
+    def normalized(counts):
+        if normalization_method == "LogNormalize":
+            return _log_normalize(counts, scale_factor)
+        if normalization_method == "CLR":
+            return _clr_normalize(counts, margin=margin)
+        if normalization_method == "RC":
+            return _rc_normalize(counts, scale_factor)
         raise ValueError(f"Unknown normalization_method: {normalization_method!r}")
 
-    _set_layer(assay_obj, "data", normed)
+    from .assay5 import split_parts
+
+    parts = split_parts(assay_obj, "counts")
+    old_parts = split_parts(assay_obj, "data")
+    if parts:
+        new = [("data" + part[len("counts"):], normalized(assay_obj.layers[part]),
+                assay_obj.features(part), assay_obj.cells(part)) for part in parts]
+        old = old_parts or [n for n in ("data",) if n in assay_obj.layers]
+        assay_obj._replace_layers(old, new, stem="data")
+    else:
+        normed = normalized(_get_layer(assay_obj, "counts", "normalize_data", assay_name))
+        if old_parts:
+            assay_obj._replace_layers(old_parts, [("data", normed, None, None)])
+        else:
+            _set_layer(assay_obj, "data", normed)
     log_truecell_command(
         seurat, "NormalizeData", assay=assay or seurat.active_assay,
         params={"normalization_method": normalization_method,
@@ -370,14 +380,25 @@ def find_variable_features(
     apply to the first, and to nothing else; they were accepted and discarded
     before, so ``mean.var.plot`` returned a top-``nfeatures`` list under a name
     that promises a cutoff.
+
+    A split layer (``counts.x``, ``counts.y``) has its features picked part by part
+    and put together as Seurat's ``VariableFeatures`` does: the genes in every part,
+    those variable in the most parts first, then by their median rank. The statistics
+    stored are the first part's, the ones ``HVFInfo()`` returns.
     """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
 
-    if layer is not None:
+    from .assay5 import Assay5, missing_layer_message, split_parts
+
+    wanted = layer or ("counts" if selection_method == "vst" else "data")
+    parts = split_parts(assay_obj, wanted)
+    data: Any = None
+    if parts:
+        pass
+    elif layer is not None:
         data = _get_layer(assay_obj, layer, "find_variable_features", assay_name)
     else:
-        from .assay5 import Assay5, missing_layer_message
         from ._sparse import is_matrix_empty
         # Seurat fits the vst mean-variance LOESS on RAW COUNTS, regardless of
         # whether NormalizeData() has run; dispersion and mean.var.plot read the
@@ -386,7 +407,6 @@ def find_variable_features(
         # (700 of 2,000 in common on PBMC 3k), and Seurat warns and selects
         # none there. On a v3 assay Seurat's vst warns and uses `data`, so
         # that one fallback stays, with Seurat's warning.
-        wanted = "counts" if selection_method == "vst" else "data"
         if isinstance(assay_obj, Assay5):
             data = assay_obj.layers.get(wanted)
             present = list(assay_obj.layers)
@@ -404,8 +424,7 @@ def find_variable_features(
             msg = missing_layer_message(
                 wanted, present,
                 f"find_variable_features(selection_method={selection_method!r})", assay_name)
-            if isinstance(assay_obj, Assay5) and not any(
-                    p.startswith(wanted + ".") for p in present):
+            if isinstance(assay_obj, Assay5):
                 msg += " Seurat selects no features here."
             raise ValueError(msg)
 
@@ -414,41 +433,52 @@ def find_variable_features(
     # SeuratObject stores these prefixed by method and layer
     # (`vf_vst_counts_mean`), and strips the prefix on the way out. `HVFInfo()`
     # is the name a Seurat user actually types, so it is the one to match.
-    if selection_method == "vst":
-        hvg_indices, means, variances, expected_var, var_std = _vst_hvg(data, nfeatures)
-        stats = {
-            "mean": means,
-            "variance": variances,
-            "variance.expected": expected_var,
-            "variance.standardized": var_std,
-        }
-    elif selection_method in ("dispersion", "disp", "mvp", "mean.var.plot"):
-        hvg_indices, means, dispersion, dispersion_scaled = _dispersion_hvg(
-            data, nfeatures, mean_cutoff, dispersion_cutoff,
-            num_bin=num_bin, binning_method=binning_method,
-            select="disp" if selection_method in ("dispersion", "disp") else "mvp",
-        )
-        # A different method produces different quantities, and Seurat names
-        # them so: `HVFInfo(method = "mvp")` returns mvp.mean / mvp.dispersion /
-        # mvp.dispersion.scaled, never `variance.standardized`. Writing scaled
-        # dispersions into a column called `variance.standardized` — which is
-        # what sharing one set of column names across both methods amounts to —
-        # is a mislabelling that no downstream reader can detect.
-        stats = {
-            "mvp.mean": means,
-            "mvp.dispersion": dispersion,
-            "mvp.dispersion.scaled": dispersion_scaled,
-        }
-    else:
-        raise ValueError(f"Unknown selection_method: {selection_method!r}")
+    def select(data):
+        if selection_method == "vst":
+            indices, means, variances, expected_var, var_std = _vst_hvg(data, nfeatures)
+            stats = {
+                "mean": means,
+                "variance": variances,
+                "variance.expected": expected_var,
+                "variance.standardized": var_std,
+            }
+        elif selection_method in ("dispersion", "disp", "mvp", "mean.var.plot"):
+            indices, means, dispersion, dispersion_scaled = _dispersion_hvg(
+                data, nfeatures, mean_cutoff, dispersion_cutoff,
+                num_bin=num_bin, binning_method=binning_method,
+                select="disp" if selection_method in ("dispersion", "disp") else "mvp",
+            )
+            # A different method produces different quantities, and Seurat names
+            # them so: `HVFInfo(method = "mvp")` returns mvp.mean / mvp.dispersion /
+            # mvp.dispersion.scaled, never `variance.standardized`. Writing scaled
+            # dispersions into a column called `variance.standardized` — which is
+            # what sharing one set of column names across both methods amounts to —
+            # is a mislabelling that no downstream reader can detect.
+            stats = {
+                "mvp.mean": means,
+                "mvp.dispersion": dispersion,
+                "mvp.dispersion.scaled": dispersion_scaled,
+            }
+        else:
+            raise ValueError(f"Unknown selection_method: {selection_method!r}")
+        return indices, stats
 
-    from .assay5 import Assay5
-    if isinstance(assay_obj, Assay5):
-        feature_names = assay_obj._all_feature_names
+    if parts:
+        lists: list[list[str]] = []
+        stats: dict[str, Any] = {}
+        for part in parts:
+            names = assay_obj.features(part)
+            indices, found = select(assay_obj.layers[part])
+            lists.append([names[i] for i in indices])
+            if not stats:
+                stats, feature_names = found, names
+        hvg_names = _consensus_features(
+            lists, [set(assay_obj.features(part)) for part in parts], nfeatures)
     else:
-        feature_names = assay_obj._feature_names
-
-    hvg_names = [feature_names[i] for i in hvg_indices]
+        hvg_indices, stats = select(data)
+        feature_names = (assay_obj._all_feature_names if isinstance(assay_obj, Assay5)
+                         else assay_obj._feature_names)
+        hvg_names = [feature_names[i] for i in hvg_indices]
 
     # Store results
     if isinstance(assay_obj, Assay5):
@@ -456,7 +486,8 @@ def find_variable_features(
         hvf_df = pd.DataFrame(
             {**stats, "highly_variable": np.zeros(len(feature_names), dtype=bool)},
             index=feature_names,
-        )
+        ).reindex(assay_obj._all_feature_names)
+        hvf_df["highly_variable"] = False
         hvf_df.loc[hvg_names, "highly_variable"] = True
         # Retire the other method's columns. SeuratObject can keep both — it
         # namespaces them by method and layer (`vf_vst_counts_mean`) and
@@ -476,6 +507,40 @@ def find_variable_features(
         seurat, "FindVariableFeatures", assay=assay or seurat.active_assay,
         params={"selection_method": selection_method, "nfeatures": nfeatures},
     )
+
+
+def _consensus_features(lists: list[list[str]], present: list[set], nfeatures: int) -> list[str]:
+    """One ranking out of several: the genes in the most ``lists`` first, then by the
+    median of their ranks, then by name (code points), among those in every ``present``.
+
+    Seurat's ``SelectIntegrationFeatures``, and its ``VariableFeatures`` over the
+    parts of a split layer.
+    """
+    counts: dict[str, int] = {}
+    for variable in lists:
+        for feature in variable:
+            counts[feature] = counts.get(feature, 0) + 1
+    # sort(table(var.features), decreasing = TRUE). table() puts names in collation
+    # order, and R's sort by count is stable, so a count keeps that order.
+    ranked = sorted(sorted(counts), key=lambda f: -counts[f])
+    ranked = [f for f in ranked if all(f in names for names in present)]
+    if not ranked:
+        return []
+    tie_val = counts[ranked[min(nfeatures, len(ranked)) - 1]]
+
+    positions = []
+    for variable in lists:
+        position: dict[str, int] = {}
+        for rank, feature in enumerate(variable, start=1):
+            position.setdefault(feature, rank)
+        positions.append(position)
+
+    def median_rank(feature: str) -> float:
+        return float(np.median([p[feature] for p in positions if feature in p]))
+
+    above = sorted((f for f in ranked if counts[f] > tie_val), key=median_rank)
+    tied = sorted((f for f in ranked if counts[f] == tie_val), key=median_rank)
+    return above + tied[: nfeatures - len(above)]
 
 
 def _vst_hvg(
@@ -997,14 +1062,12 @@ def scale_data(
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
 
-    from .assay5 import Assay5
+    from .assay5 import Assay5, read_joined
 
     if isinstance(assay_obj, Assay5):
         all_features = assay_obj._all_feature_names
-        feat_idx_map = {f: i for i, f in enumerate(all_features)}
     else:
         all_features = assay_obj._feature_names
-        feat_idx_map = {f: i for i, f in enumerate(all_features)}
 
     # Select features to scale
     if features is None:
@@ -1013,23 +1076,17 @@ def scale_data(
         else:
             features = assay_obj.var_features or all_features
 
-    feat_idx = [feat_idx_map[f] for f in features if f in feat_idx_map]
-    features_present = [all_features[i] for i in feat_idx]
-
-    # Get log-normalized data for the selected features (features × cells)
-    data = _get_layer(assay_obj, layer, "scale_data", assay or seurat.active_assay)
-    if sp.issparse(data) or is_lazy(data):
-        # Subset first, densify second -- on a lazy layer the reverse would
-        # read the whole store off disk to keep a few thousand rows of it.
-        sub = data[feat_idx, :].toarray().astype(float)
-    else:
-        sub = np.asarray(data)[feat_idx, :].astype(float)
+    # Log-normalized data for the selected features (features × cells), the parts of
+    # a split layer side by side. Subset first, densify second -- on a lazy layer
+    # the reverse would read the whole store off disk to keep a few thousand rows.
+    sub, features_present, cells = read_joined(
+        assay_obj, layer, "scale_data", assay or seurat.active_assay, features=list(features))
+    sub = (sub.toarray() if sp.issparse(sub) else np.asarray(sub)).astype(float)
 
     # Regress out covariates
     if vars_to_regress:
         wanted = set(_vars_list(vars_to_regress)) - set(seurat.meta_data.columns)
         gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in wanted}
-        cells = assay_obj.cells(layer) if isinstance(assay_obj, Assay5) else assay_obj.cells()
         design = _latent_design(seurat.meta_data, vars_to_regress, cells, gene_rows)
         sub = _regress_out(sub, design)
 
@@ -1039,7 +1096,8 @@ def scale_data(
     scaled_sparse = sp.csc_matrix(sub)
     if isinstance(assay_obj, Assay5):
         # Add/replace scale.data layer; update internal cell/feature maps
-        assay_obj.set_layer_data("scale.data", scaled_sparse, feature_names=features_present)
+        assay_obj.set_layer_data("scale.data", scaled_sparse, feature_names=features_present,
+                                 cell_names=cells)
         # Store which features are scaled (needed for PCA)
         assay_obj._scaled_features = features_present
     else:

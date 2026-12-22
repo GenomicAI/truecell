@@ -61,7 +61,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `LayerData(obj, "data")` | `obj.get_assay().layer_data("data")` |
 | `Layers(obj)` | `obj.get_assay().layers_list()` |
 | `JoinLayers(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].join_layers()` (returns a new assay) |
-| `split(obj, f = obj$batch)` | `obj.get_assay().split_layers(f)` |
+| `split(obj[["RNA"]], f = obj$batch)` | `obj.assays["RNA"] = obj.assays["RNA"].split_layers(f, layer="counts")` (returns a new assay; one layer a call, where Seurat splits `counts` and `data`), then `normalize_data` |
 | `Embeddings(obj, "pca")` | `obj.embeddings("pca")` |
 | `Loadings(obj, "pca")` | `truecell.generics.loadings(obj, "pca")` |
 | `Stdev(obj, "pca")` | `truecell.generics.stdev(obj, "pca")` |
@@ -70,7 +70,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
 | `WhichCells(obj, idents=)` | `obj.which_cells(ident=)` |
 | `RenameIdents(obj, ...)` | `obj.rename_idents({...})` — rebind |
-| `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`) |
+| `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`). For variable features per sample, as Seurat picks them after `merge`, `split_layers(sample, layer="counts")` first |
 | `DietSeurat(obj, layers=, dimreducs=)` | `diet_truecell(obj, layers=, dimreducs=)` — **keep-lists**: no args drops every reduction and graph, in both tools |
 | `ReorderIdent(obj, var)` | `obj.reorder_ident(var, reverse=False, afxn=np.mean)` — rebind. R's `reverse` is a no-op; truecell's actually reverses |
 | `DefaultAssay(obj) <- "ADT"` | `obj.default_assay = "ADT"`, or pass `assay="ADT"` to the call |

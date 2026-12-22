@@ -90,6 +90,64 @@ def read_layer(assay_obj, layer: str | None, needed_by: str,
     return layer, layers[layer]
 
 
+def split_parts(assay_obj, layer: str | None) -> list[str]:
+    """The layers ``layer`` is split into (``counts.x``, ``counts.y``), in order.
+
+    Empty when the assay has ``layer`` in one piece, or not at all. Layers that share
+    a cell are not parts of one another, whatever their names.
+    """
+    layer = "scale.data" if layer == "scale_data" else layer or "data"
+    if not isinstance(assay_obj, Assay5) or layer in assay_obj.layers:
+        return []
+    parts = [n for n in assay_obj.layers if n.startswith(layer + _SPLIT_SEP)]
+    cells = [c for p in parts for c in assay_obj.cells(p)]
+    return parts if len(set(cells)) == len(cells) else []
+
+
+def read_joined(assay_obj, layer: str | None, needed_by: str,
+                assay: str | None = None, features: list[str] | None = None):
+    """``(matrix, its features, its cells)`` of a layer, its parts read together.
+
+    For the functions where Seurat reads every part of a split layer (``FetchData``
+    and the plots over it, ``ScaleData``, ``PercentageFeatureSet``). The columns are
+    in the assay's cell order, and a feature a part lacks is 0 in its cells, as
+    ``JoinLayers`` has it. ``features`` keeps those rows, in that order, reading no
+    others; a name the layer lacks is left out. A missing layer stops as in
+    :func:`read_layer`.
+    """
+    from .markers import _get_expression_layer
+
+    parts = split_parts(assay_obj, layer)
+    if not parts:
+        mat, names, cells = _get_expression_layer(assay_obj, layer, needed_by, assay)
+        if features is not None:
+            row = {f: i for i, f in enumerate(names)}
+            names = [f for f in features if f in row]
+            rows = [row[f] for f in names]
+            mat = mat[rows, :] if sp.issparse(mat) or is_lazy(mat) else np.asarray(mat)[rows, :]
+        return mat, names, cells
+
+    held = dict.fromkeys(f for p in parts for f in assay_obj.features(p))
+    names = list(held) if features is None else [f for f in dict.fromkeys(features) if f in held]
+    blocks = []
+    for part in parts:
+        block, own = assay_obj.layers[part], assay_obj.features(part)
+        if features is not None:
+            row = {f: i for i, f in enumerate(own)}
+            own = [f for f in names if f in row]
+            block = block[[row[f] for f in own], :]
+        elif is_lazy(block):
+            block = block[:, :]
+        blocks.append(_rows_placed(block, own, names))
+    if any(sp.issparse(b) for b in blocks):
+        mat = sp.hstack([sp.csc_matrix(b) for b in blocks], format="csc")
+    else:
+        mat = np.hstack(blocks)
+    column = {c: j for j, c in enumerate(c for p in parts for c in assay_obj.cells(p))}
+    cells = [c for c in assay_obj.cells() if c in column]
+    return mat[:, [column[c] for c in cells]], names, cells
+
+
 class StdAssay(KeyMixin, ABC):
     """Abstract base for layered assays (v5 architecture).
 
@@ -276,7 +334,10 @@ class StdAssay(KeyMixin, ABC):
         if layer is None:
             raise ValueError("No layers available.")
         if layer not in self.layers:
-            raise KeyError(f"Layer '{layer}' not found.")
+            parts = split_parts(self, layer)
+            raise KeyError(f"Layer '{layer}' not found." + (
+                f" It is split into {parts}: name one of them, or join them with "
+                "join_layers()." if parts else ""))
 
         mat = self.layers[layer]
         # Index against the layer's *own* feature / cell names, which may be a
@@ -309,14 +370,14 @@ class StdAssay(KeyMixin, ABC):
         ``feature_names`` / ``cell_names`` declare which features / cells the
         matrix spans, so a layer may legitimately cover only a subset (e.g.
         scale.data over the variable features). When replacing an existing
-        layer without supplying names, the previous span is reused.
+        layer without supplying names, the previous span is reused, and the layer
+        keeps its place, so the default layer does not move.
         """
         if layer in self.layers:
             if feature_names is None:
                 feature_names = self._layer_features.get(layer)
             if cell_names is None:
                 cell_names = self._layer_cells.get(layer)
-            del self.layers[layer]
         self._add_layer(layer, value, feature_names=feature_names, cell_names=cell_names)
 
     # ------------------------------------------------------------------
@@ -354,6 +415,28 @@ class StdAssay(KeyMixin, ABC):
             del self._features[name]
         if name in self._cells:
             del self._cells[name]
+
+    def _replace_layers(self, old: list[str], new: list[tuple], stem: str | None = None) -> None:
+        """Put ``new`` layers, each ``(name, matrix, features, cells)``, where the
+        first of ``old`` stood. ``stem`` is what they are parts of.
+
+        ``default`` is a position in the layer list, so it is looked up again by
+        name; when the default layer is one of those replaced, the first new one
+        takes over.
+        """
+        names, default = list(self.layers), self.default_layer
+        at = min((names.index(n) for n in old if n in names), default=len(names))
+        before = [n for n in names[:at] if n not in old]
+        after = [n for n in names[at:] if n not in old]
+        for name in old:
+            self._drop_layer(name)
+        for name, mat, features, cells in new:
+            self._add_layer(name, mat, feature_names=features, cell_names=cells)
+            if stem is not None:
+                self._split_stems[name] = stem
+        self.layers = {n: self.layers[n] for n in [*before, *(n[0] for n in new), *after]}
+        if default is not None:
+            self.default_layer = default if default in self.layers else new[0][0]
 
     def _stem_of(self, name: str) -> Optional[str]:
         """The layer this one was split from, or ``None`` if it was not.
@@ -423,10 +506,7 @@ class StdAssay(KeyMixin, ABC):
             ordered = [c for c in self._all_cell_names if c in position]
             combined = combined[:, [position[c] for c in ordered]]
 
-            for part in parts:
-                new_obj._drop_layer(part)
-            new_obj._add_layer(stem, combined,
-                               feature_names=features, cell_names=ordered)
+            new_obj._replace_layers(parts, [(stem, combined, features, ordered)])
         return new_obj
 
     def split_layers(self, f: list[str], layer: Optional[str] = None) -> Self:
@@ -434,7 +514,8 @@ class StdAssay(KeyMixin, ABC):
 
         The parts are named ``<layer>.<group>`` — Seurat's spelling, which users
         match on with ``Layers(obj, pattern = "counts")`` — and each records the
-        layer it came from so :meth:`join_layers` can put it back.
+        layer it came from so :meth:`join_layers` can put it back. They stand where
+        the layer stood, and the first is the default if the layer was.
         """
         if layer is None:
             layer = self.default_layer
@@ -451,15 +532,12 @@ class StdAssay(KeyMixin, ABC):
         new_obj = self._copy()
         base_feats = list(new_obj._layer_features.get(layer, new_obj._all_feature_names))
         base_cells = list(new_obj._layer_cells.get(layer, new_obj._all_cell_names))
-        new_obj._drop_layer(layer)
-        for g, idxs in groups.items():
-            key = f"{layer}{_SPLIT_SEP}{g}"
-            new_obj._add_layer(
-                key, mat[:, idxs],
-                feature_names=base_feats,
-                cell_names=[base_cells[i] for i in idxs],
-            )
-            new_obj._split_stems[key] = layer
+        new_obj._replace_layers(
+            [layer],
+            [(f"{layer}{_SPLIT_SEP}{g}", mat[:, idxs], base_feats, [base_cells[i] for i in idxs])
+             for g, idxs in groups.items()],
+            stem=layer,
+        )
         return new_obj
 
     # ------------------------------------------------------------------
@@ -588,6 +666,12 @@ class StdAssay(KeyMixin, ABC):
     ) -> Self:
         """The assays side by side, as Seurat's ``merge`` and ``JoinLayers``.
 
+        Seurat's ``merge`` alone leaves a ``counts.1`` and a ``counts.2``; here every
+        object's cells go into one ``counts``, and the split layers of an assay are
+        joined first. To have ``normalize_data`` and ``find_variable_features`` work
+        sample by sample as they do in Seurat after ``merge``, split it again:
+        ``obj.assays["RNA"].split_layers(obj.meta_data["sample"], layer="counts")``.
+
         Features are the union, in order of first appearance, and a feature an
         assay lacks is 0 in its cells, as Seurat's joined layers have it.
         Layers keep the first assay's order and its default layer. A layer
@@ -634,11 +718,13 @@ class StdAssay(KeyMixin, ABC):
         # merge.Seurat takes an assay only one object has as it is.
         if not others:
             return self.rename_cells(new_cell_names)
+        all_assays = [a.join_layers() for a in all_assays]
+        first, others = all_assays[0], all_assays[1:]
         features = list(dict.fromkeys(f for a in all_assays for f in a._all_feature_names))
 
         # The first assay's layers in its own order. A set here gave an order,
         # and with it a default layer, that changed with Python's hash seed.
-        layer_names = [name for name in self.layers
+        layer_names = [name for name in first.layers
                        if all(name in a.layers for a in others)]
         dropped = [name for name in dict.fromkeys(n for a in all_assays for n in a.layers)
                    if name not in layer_names]
@@ -709,8 +795,8 @@ class StdAssay(KeyMixin, ABC):
         )
         # The default layer is the first assay's, as Seurat's merge keeps the
         # first object's default layer.
-        if self.default_layer in merged.layers:
-            merged.default_layer = self.default_layer
+        if first.default_layer in merged.layers:
+            merged.default_layer = first.default_layer
         # merge.SCTAssay leaves a merge of SCT assays without variable features.
         # Set even when there are none: the setter rewrites the highly_variable
         # flags from the list, and flags reindexed onto genes an assay lacked
@@ -726,7 +812,8 @@ class StdAssay(KeyMixin, ABC):
     # ------------------------------------------------------------------
 
     def calc_n(self, stored_entries: bool | None = None) -> "pd.DataFrame":
-        """nCount and nFeature per cell from the default layer.
+        """nCount and nFeature per cell from the default layer, every part of it
+        when it is split.
 
         ``stored_entries`` is passed to :func:`truecell._utils.calc_n`: by
         default nFeature counts entries > 0 for an in-memory layer and stored
@@ -741,12 +828,14 @@ class StdAssay(KeyMixin, ABC):
                 {"nCount": np.zeros(n), "nFeature": np.zeros(n)},
                 index=self._all_cell_names,
             )
-        mat = self.layers[default]
-        ncount, nfeature = _calc_n(mat, stored_entries=stored_entries)
-        return pd.DataFrame(
-            {"nCount": ncount, "nFeature": nfeature},
-            index=self._all_cell_names,
-        )
+        stem = self._stem_of(default)
+        parts = [default] if stem is None else [n for n in self.layers if self._stem_of(n) == stem]
+        tables = []
+        for part in parts:
+            ncount, nfeature = _calc_n(self.layers[part], stored_entries=stored_entries)
+            tables.append(pd.DataFrame({"nCount": ncount, "nFeature": nfeature},
+                                       index=self.cells(part)))
+        return tables[0] if stem is None else pd.concat(tables).reindex(self._all_cell_names)
 
     # ------------------------------------------------------------------
     # Copy helper

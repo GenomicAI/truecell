@@ -267,7 +267,8 @@ Full DE detail — all nine tests, pseudobulk, conserved markers — in
 | QC filter drops every cell | Filtered on a `percent.mt` column of all zeros — wrong pattern case for the species. |
 | `KeyError: 'RNA_snn'` in `find_clusters` | `find_neighbors` not run, or run on a different assay; pass `graph_name=`. |
 | `ValueError: … needs the 'scale.data' layer` from `run_pca` or `do_heatmap` | No `scale_data` call. Seurat's `RunPCA` and `DoHeatmap` stop the same way; nothing falls back to `data` any more. |
-| `ValueError: … needs the 'counts' layer` from `find_variable_features` | vst fits on raw counts; the layer was dropped or split (`counts.x`). Join split layers with `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`, or pass `layer=` on purpose. |
+| `ValueError: … needs the 'counts' layer` from `find_variable_features` | vst fits on raw counts; the layer was dropped. Pass `layer=` to use another on purpose. (Split counts, `counts.x`, are fine: features are picked per part.) |
+| `ValueError: … needs the 'counts' layer in one piece` | A function that cannot read split layers (`sctransform`, `hto_demux`, `do_heatmap`): `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`. |
 | `ValueError: … needs the 'data' layer` from `scale_data`, `add_module_score`, `cell_cycle_scoring` or a plot | No `normalize_data` call, or log-normalised values that `from_anndata` put in `counts`: store them as `data` with `set_layer_data`. |
 | `run_pca` gives noise | Scaled on too few features. |
 | Off-by-one vs R | `dims=range(1, 11)` instead of `range(10)`. |

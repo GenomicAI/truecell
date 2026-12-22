@@ -363,10 +363,16 @@ class Truecell:
         v5 layer may hold its own (#304). A cell the layer lacks gets NaN, as
         Seurat's ``FetchData`` gives it ``NA``.
         """
-        from .assay5 import Assay5
+        from .assay5 import Assay5, read_joined, split_parts
 
         layer = layer or self._fetch_layer(assay)
-        own = (assay.cells(layer) if isinstance(assay, Assay5) else assay.cells())
+        joined = None
+        if split_parts(assay, layer):
+            joined, held_features, own = read_joined(assay, layer, "fetch_data", features=[feature])
+            if not held_features:
+                raise KeyError(f"Feature {feature!r} is not in layer {layer!r}.")
+        else:
+            own = assay.cells(layer) if isinstance(assay, Assay5) else assay.cells()
         held = set(own)
         have = [c for c in cells if c in held]
         if not have:
@@ -380,7 +386,11 @@ class Truecell:
                 f"{self.active_assay!r} holds {len(own)} of the object's "
                 f"{len(self.meta_data)} cells, none of the {len(cells)} asked for."
             )
-        mat = assay.layer_data(layer=layer, features=[feature], cells=have)
+        if joined is not None:
+            column = {c: i for i, c in enumerate(own)}
+            mat = joined[:, [column[c] for c in have]]
+        else:
+            mat = assay.layer_data(layer=layer, features=[feature], cells=have)
         # `np.asarray` on a sparse matrix yields a 0-d *object* array
         # wrapping it rather than its contents, so the values have to be
         # taken out explicitly. Getting this wrong is silent: the frame
@@ -408,13 +418,15 @@ class Truecell:
         be first, i.e. ``counts``, so a fetched gene came back as raw integers
         and nothing said so.
 
-        When there is no ``data`` layer, R falls back to ``counts`` and warns.
+        When there is no ``data`` layer, whole or split, R falls back to ``counts`` and warns.
         The warning is the point: the fallback is easy to miss otherwise.
         """
+        from .assay5 import split_parts
+
         available = assay.layers_list() if hasattr(assay, "layers_list") else ["data"]
-        if "data" in available:
+        if "data" in available or split_parts(assay, "data"):
             return "data"
-        if "counts" in available:
+        if "counts" in available or split_parts(assay, "counts"):
             warnings.warn(
                 "data layer is not found and counts layer is used",
                 UserWarning, stacklevel=3,

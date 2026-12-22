@@ -412,7 +412,7 @@ def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
     columns are in no layer.
     """
     from .aggregate import _seurat_layers
-    from .assay5 import Assay5
+    from .assay5 import Assay5, split_parts
 
     assay_obj = _get_assay_obj(obj, assay)
     if (layer is not None or not isinstance(assay_obj, Assay5)
@@ -423,13 +423,13 @@ def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
         used = "scale.data"
         why = ('Default search for "data" layer yielded no results; utilizing '
                '"scale.data" layer instead.')
-    elif not found and "counts" in assay_obj.layers:
+    elif not found and ("counts" in assay_obj.layers or split_parts(assay_obj, "counts")):
         used = "counts"
         why = (f'Default search for "data" layer in "{assay or obj.active_assay}" assay '
                'yielded no results; utilizing "counts" layer instead.' if violin else
                "data layer is not found and counts layer is used.")
     else:
-        return None        # `data`, or split layers, which stop and are named
+        return None        # `data`, whole or split
     warnings.warn(f"{why} Run normalize_data(obj, assay={assay or obj.active_assay!r}) for "
                   "log-normalised values.",
                   RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
@@ -486,7 +486,7 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
     The vector is the object's cells, in the object's order, found among the
     layer's cells by name. After ``merge`` an assay may hold only some of the
     cells (#304); a cell the layer lacks gets NaN, as Seurat's ``FetchData``
-    gives it ``NA``.
+    gives it ``NA``. The parts of a split layer are read together, as it reads them.
     """
     import scipy.sparse as sp
 
@@ -495,7 +495,15 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
         return obj.meta_data[feature].values.astype(float)
 
     assay_obj = _get_assay_obj(obj, assay)
-    mat, feat_names = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
+    from .assay5 import read_joined, split_parts
+
+    parts = split_parts(assay_obj, layer)
+    if parts:
+        mat, feat_names, layer_cells = read_joined(
+            assay_obj, layer, "This plot", assay or obj.active_assay, features=[feature])
+    else:
+        mat, feat_names = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
+        layer_cells = _layer_cell_names(assay_obj, mat)
 
     try:
         idx = feat_names.index(feature)
@@ -503,10 +511,11 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
         # Say so when the gene exists but this layer does not hold it, rather than
         # claiming it is missing, or reading some other gene's row.
         n_assay = len(assay_obj.features())
-        if len(feat_names) < n_assay and feature in assay_obj.features():
+        n_held = len({f for p in parts for f in assay_obj.features(p)} if parts else feat_names)
+        if n_held < n_assay and feature in assay_obj.features():
             raise KeyError(
                 f"Feature '{feature}' is not in layer '{layer or 'data'}': that layer holds "
-                f"{len(feat_names)} of the assay's {n_assay} features (scale_data() scales "
+                f"{n_held} of the assay's {n_assay} features (scale_data() scales "
                 f"only the variable features unless it is given others)."
             ) from None
         raise KeyError(f"Feature '{feature}' not found in assay or metadata.") from None
@@ -516,7 +525,6 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
         row = np.asarray(row.todense()).flatten()
     else:
         row = np.asarray(row).flatten()
-    layer_cells = _layer_cell_names(assay_obj, mat)
     cells = obj.cell_names()
     if layer_cells == cells:
         return row
@@ -549,8 +557,14 @@ def _layer_holds(obj, assay: str | None, layer: str | None) -> np.ndarray:
     layer of it, may hold only some of the cells (#304).
     """
     assay_obj = _get_assay_obj(obj, assay)
-    mat, _ = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
-    layer_cells = _layer_cell_names(assay_obj, mat)
+    from .assay5 import split_parts
+
+    parts = split_parts(assay_obj, layer)
+    if parts:
+        layer_cells = [c for p in parts for c in assay_obj.cells(p)]
+    else:
+        mat, _ = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
+        layer_cells = _layer_cell_names(assay_obj, mat)
     cells = obj.cell_names()
     if layer_cells == cells:
         return np.ones(len(cells), dtype=bool)

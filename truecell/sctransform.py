@@ -64,7 +64,7 @@ import scipy.sparse as sp
 from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
-from .assay5 import Assay5
+from .assay5 import Assay5, missing_layer_message, split_parts
 from .preprocessing import _latent_design, _regress_out
 
 _SQRT2PI = np.sqrt(2.0 * np.pi)
@@ -655,6 +655,9 @@ def sctransform(
         counts = src.counts
         all_genes = src._feature_names
     if counts is None:
+        if split_parts(src, "counts"):
+            raise ValueError(missing_layer_message("counts", src.layers, "sctransform",
+                                                   umi_assay_name))
         raise ValueError("SCTransform requires a counts layer.")
 
     counts = counts.tocsc() if sp.issparse(counts) else sp.csc_matrix(counts)
@@ -1008,6 +1011,9 @@ def prep_sct_find_markers(
     # be dense, sparse or an on-disk LazyMatrix, and `issparse` is what picks.
     raw: Any = src.layers.get("counts") if isinstance(src, Assay5) else src.counts
     if raw is None:
+        if split_parts(src, "counts"):
+            raise ValueError(missing_layer_message("counts", src.layers, "prep_sct_find_markers",
+                                                   umi_assay))
         raise ValueError(f"assay {umi_assay!r} has no counts layer.")
     raw = raw.tocsc() if sp.issparse(raw) else sp.csc_matrix(raw)
     raw_genes = (src._all_feature_names if isinstance(src, Assay5)

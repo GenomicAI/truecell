@@ -94,7 +94,11 @@ a.rename_cells(new_names)            -> Assay5
 ```
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
-`counts.<level>` per level of `f`; `join_layers()` puts them back. The
+`counts.<level>` per level of `f`; `join_layers()` puts them back. With no `layer=` only
+the default layer is split, where Seurat's `split()` takes `counts` and `data`.
+As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
+part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
+`find_markers`, `do_heatmap`, `hto_demux` and `sctransform` ask for a join. The
 integration functions expect a split object. A split/join round trip preserves
 column order — that was a real defect once, and is now a pinned anchor.
 

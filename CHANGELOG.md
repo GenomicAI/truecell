@@ -358,6 +358,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: split layers (`counts.x`, `counts.y`) are read as Seurat 6.0.1 reads
+  them (#191).** After `split_layers`, `normalize_data` and
+  `fetch_data(layer="counts")` raised a `KeyError`, or asked for a join.
+  - `normalize_data` normalises each part (`counts.x` into `data.x`), so `CLR` with
+    `margin=1` takes a feature's mean within its part. `data` made before the split is
+    replaced; Seurat keeps it, and goes on reading the old values.
+  - `find_variable_features` picks the features of each part and combines the lists as
+    Seurat does: genes variable in the most parts first, then by median rank. The
+    statistics stored are the first part's, as `HVFInfo()` gives them.
+  - `add_module_score` and `cell_cycle_scoring` score each part with its own bins and
+    controls.
+  - `scale_data`, `percentage_feature_set`, `fetch_data`, `vln_plot`, `feature_plot`,
+    `ridge_plot`, `dot_plot`, `feature_scatter` and the spatial feature plots read all
+    the parts together, and so give what the joined layer gives. `fetch_data` returned
+    counts, with a warning, when only `data` was split.
+  - `diet_truecell(layers="counts")` keeps every part, `as_anndata` joins them, and
+    `nCount`/`nFeature` count over all of them.
+  - Splitting, joining and re-normalising keep a layer's place and the default layer.
+    The default is stored as a position, so after a split of `counts` it was `data`, and
+    normalising again moved `data` to the end.
+  - `merge` still pools the samples into one `counts`, where Seurat leaves `counts.1`
+    and `counts.2`. For Seurat's per-sample variable features, split the merged object
+    again with `split_layers(obj.meta_data["sample"], layer="counts")`. Assays with split
+    layers are joined before the merge, which dropped the parts.
+
+  `do_heatmap`, `hto_demux` and `find_markers` stop and say to join, as Seurat does.
+  `sctransform`, `leverage_score` and `run_pca` on a split `scale.data` stop too, where
+  Seurat runs: the first two per layer, `RunPCA` on the first part alone.
 - **Mixscape reads the right genes from a v3 assay's `scale.data` (#296).**
   `scale.data` holds only the genes that were scaled, in their own order, but
   `calc_perturb_sig(layer="scale.data")` took its rows by position in the assay's
@@ -386,9 +414,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     stored statistics stops too. `vln_plot`, `dot_plot` and `image_feature_plot` still
     warn, once and in Seurat's words, and read `scale.data` if there is one, else
     `counts`.
-  - Split `data` layers (`data.x`, `data.y`) stop with a message that says how to join
-    them; `counts` was scored or drawn in their place. Seurat scores and plots them as
-    they are.
+  - `counts` was scored or drawn in place of split `data` layers (`data.x`, `data.y`),
+    which are now read (#191).
   - On a v3 assay, `find_variable_features`, `scale_data` and
     `find_spatially_variable_features` read `data` for any layer name they did not
     know, and `normalize_data` with no `counts` replaced `data` by an empty matrix.
@@ -1334,9 +1361,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `counts.x` is named too, with how to join it):
   - `find_variable_features(selection_method="vst")` with no `counts` on a v5
     assay ran on `data`. On PBMC 3k only 700 of 2,000 genes matched the counts
-    run. Seurat warns and selects nothing there. On split counts Seurat selects
-    per layer, which truecell does not yet do (#191), so it asks for the layers
-    to be joined. On a v3 assay Seurat's vst warns ("count slot is empty; will
+    run. Seurat warns and selects nothing there. Split counts are read part by part
+    (#191). On a v3 assay Seurat's vst warns ("count slot is empty; will
     use data slot instead") and uses `data`, and truecell now does the same.
     `dispersion` and `mean.var.plot` with no `data` ran on `counts`.
   - `run_pca`, `run_ica`, `run_spca` and `jack_straw` with no `scale.data`
@@ -1350,7 +1376,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     choice, the same as its v5 behaviour.
   - `do_heatmap` and `dim_heatmap` with no `scale.data`, and any plot given a
     `layer=` the assay lacks, drew another layer. That included
-    `vln_plot(layer="counts")` on split counts, which drew `data`.
+    `vln_plot(layer="counts")` on split counts, which drew `data` (now the counts, #191).
   - `leverage_score` and `sketch_data` with no `data`, or given a `layer=` the
     assay lacks, scored the cells on another layer.
 
