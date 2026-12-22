@@ -77,8 +77,8 @@ def _resolve_layers(
 
 
 def _v3_layers(assay: Assay) -> list[str]:
-    """The layer names a v3 ``Assay`` exposes, in Seurat's order."""
-    return ["counts", "data", "scale.data"]
+    """The layers a v3 ``Assay`` holds, in Seurat's order."""
+    return [n for n in ("counts", "data", "scale.data") if assay.has_layer(n)]
 
 
 def diet_truecell(

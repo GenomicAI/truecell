@@ -398,8 +398,9 @@ def find_variable_features(
     nfeatures = 2000). Modifies the assay in-place by setting
     var_features (Assay) or highly_variable in meta_data (Assay5).
 
-    On an Assay5 the per-feature statistics land in ``assay.meta_data`` under
-    the names `HVFInfo()` uses, so a column reads the same in either language:
+    The per-feature statistics land in ``assay.meta_data`` (``meta_features`` on a
+    v3 ``Assay``) under the names `HVFInfo()` uses, so a column reads the same in
+    either language:
 
     * ``selection_method="vst"`` — ``mean``, ``variance``,
       ``variance.expected``, ``variance.standardized``
@@ -517,33 +518,30 @@ def find_variable_features(
         feature_names = layer_names(assay_obj, wanted)[0]
         hvg_names = [feature_names[i] for i in hvg_indices]
 
-    # Store results
-    if isinstance(assay_obj, Assay5):
-        # Store HVF info in assay meta_data
-        hvf_df = pd.DataFrame(
-            {**stats, "highly_variable": np.zeros(len(feature_names), dtype=bool)},
-            index=feature_names,
-        )
-        hvf_df.loc[hvg_names, "highly_variable"] = True
-        # The table's rows are the assay's features. One the layer lacks has no
-        # statistics and is not variable.
-        if feature_names != assay_obj.features():
-            hvf_df = hvf_df.reindex(assay_obj.features())
-            hvf_df["highly_variable"] = hvf_df["highly_variable"].eq(True)
-        # Retire the other method's columns. SeuratObject can keep both — it
-        # namespaces them by method and layer (`vf_vst_counts_mean`) and
-        # `HVFInfo(method = )` picks — but truecell's meta_data *is* the
-        # user-facing table, with one flat name per statistic. Leaving the
-        # previous method's columns in place next to a `variable_features` list
-        # they no longer describe is how `variable_feature_plot` came to draw
-        # standardized variances over an mvp selection.
-        for col in _HVF_COLUMNS - set(hvf_df.columns):
-            assay_obj.meta_data.drop(columns=col, inplace=True, errors="ignore")
-        for col in hvf_df.columns:
-            assay_obj.meta_data[col] = hvf_df[col]
-        assay_obj.variable_features = hvg_names
-    else:
-        assay_obj.var_features = hvg_names
+    # Store results in the assay's feature table
+    table = assay_obj.meta_data if isinstance(assay_obj, Assay5) else assay_obj.meta_features
+    hvf_df = pd.DataFrame(
+        {**stats, "highly_variable": np.zeros(len(feature_names), dtype=bool)},
+        index=feature_names,
+    )
+    hvf_df.loc[hvg_names, "highly_variable"] = True
+    # The table's rows are the assay's features. One the layer lacks has no
+    # statistics and is not variable.
+    if feature_names != assay_obj.features():
+        hvf_df = hvf_df.reindex(assay_obj.features())
+        hvf_df["highly_variable"] = hvf_df["highly_variable"].eq(True)
+    # Retire the other method's columns. SeuratObject can keep both — it
+    # namespaces them by method and layer (`vf_vst_counts_mean`) and
+    # `HVFInfo(method = )` picks — but truecell's table *is* the
+    # user-facing one, with one flat name per statistic. Leaving the
+    # previous method's columns in place next to a `variable_features` list
+    # they no longer describe is how `variable_feature_plot` came to draw
+    # standardized variances over an mvp selection.
+    for col in _HVF_COLUMNS - set(hvf_df.columns):
+        table.drop(columns=col, inplace=True, errors="ignore")
+    for col in hvf_df.columns:
+        table[col] = hvf_df[col]
+    assay_obj.variable_features = hvg_names
     log_truecell_command(
         seurat, "FindVariableFeatures", assay=assay or seurat.active_assay,
         params={"selection_method": selection_method, "nfeatures": nfeatures},
@@ -1094,7 +1092,9 @@ def scale_data(
 
     Parameters
     ----------
-    features      : genes to scale (defaults to variable features)
+    features      : genes to scale (defaults to variable features). The rows of
+                    ``scale.data`` are in the assay's gene order whatever
+                    order these are in, as in Seurat
     vars_to_regress : metadata columns to regress out before scaling, by least
                     squares as Seurat's ``lm(GENE ~ vars)``: numbers as numbers,
                     text and categorical columns as one indicator per level,
@@ -1130,17 +1130,22 @@ def scale_data(
         else:
             features = assay_obj.var_features or all_features
 
+    # Each gene once, in the assay's order whatever order they are asked for in,
+    # as ScaleData's rows are. A PCA takes them in the order of *its* features.
+    wanted = set(features)
+    rows = [f for f in assay_obj.features() if f in wanted]
+
     # Log-normalized data for the selected features (features × cells), the parts of
     # a split layer side by side. Subset first, densify second -- on a lazy layer
     # the reverse would read the whole store off disk to keep a few thousand rows.
     sub, features_present, cells = read_joined(
-        assay_obj, layer, "scale_data", assay or seurat.active_assay, features=list(features))
+        assay_obj, layer, "scale_data", assay or seurat.active_assay, features=rows)
     sub = (sub.toarray() if sp.issparse(sub) else np.asarray(sub)).astype(float)
 
     # Regress out covariates
     if vars_to_regress:
-        wanted = set(_vars_list(vars_to_regress)) - set(seurat.meta_data.columns)
-        gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in wanted}
+        as_genes = set(_vars_list(vars_to_regress)) - set(seurat.meta_data.columns)
+        gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in as_genes}
         design = _latent_design(seurat.meta_data, vars_to_regress, cells, gene_rows)
         sub = _regress_out(sub, design)
 

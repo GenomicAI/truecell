@@ -66,7 +66,6 @@ from scipy.optimize import brentq
 from scipy.special import digamma, polygamma
 
 from ._layers import in_order
-from ._sparse import is_matrix_empty
 from .assay5 import Assay5, missing_layer_message, read_joined, split_parts
 from .preprocessing import _latent_design, _regress_out
 
@@ -663,7 +662,7 @@ def sctransform(
         counts = src.layers.get("counts")
         all_genes, layer_cells = src.features("counts"), src.cells("counts")
     else:
-        counts = src.counts
+        counts = src.counts if src.has_layer("counts") else None
         all_genes, layer_cells = src._feature_names, src._cell_names
     if counts is None:
         if split_parts(src, "counts"):
@@ -924,8 +923,8 @@ def _raw_for_residuals(obj, assay) -> tuple[Any, str, set[str]] | None:
         held = {c for p in parts for c in raw.cells(p)}
         genes = {f for p in parts for f in raw.features(p)}
     else:
-        empty = is_matrix_empty(raw.counts)
-        held, genes = set() if empty else set(raw.cells()), set(raw.features())
+        held = set(raw.cells()) if raw.has_layer("counts") else set()
+        genes = set(raw.features())
     fitted = {c for m in models for c in m["cell_attributes"].index}
     if any(c not in fitted or c not in held for c in assay.cells()):
         return None
@@ -1154,7 +1153,8 @@ def prep_sct_find_markers(
     src = seurat.assays[umi_assay]
     # `: Any` for the same reason the fit path above declares it — the layer may
     # be dense, sparse or an on-disk LazyMatrix, and `issparse` is what picks.
-    raw: Any = src.layers.get("counts") if isinstance(src, Assay5) else src.counts
+    raw: Any = (src.layers.get("counts") if isinstance(src, Assay5)
+                else src.counts if src.has_layer("counts") else None)
     if raw is None:
         if split_parts(src, "counts"):
             raise ValueError(missing_layer_message("counts", src.layers, "prep_sct_find_markers",

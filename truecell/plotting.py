@@ -608,19 +608,19 @@ def _assay_cells(obj, assay: str | None) -> np.ndarray:
 def _get_embedding(obj, reduction: str, function: str) -> np.ndarray:
     """Return cell embeddings (n_cells × 2) for *reduction*, in the object's order.
 
-    The plots pair these rows with the object's metadata by position, so a
-    reduction over other cells, or in another order, stops here rather than
-    colour each point by another cell.
+    The plots pair these rows with the object's metadata by position, so the
+    rows are taken by cell name (#291); a reduction over other cells, or over
+    some of the object's, stops here rather than colour a point by another cell.
     """
     if reduction not in obj.reductions:
         available = list(obj.reductions.keys())
         raise KeyError(
             f"Reduction '{reduction}' not found. Available: {available}"
         )
-    from .neighbors import _require_object_order
+    from .neighbors import _rows_by_cell
 
-    _require_object_order(obj, reduction, function)
-    return obj.reductions[reduction].cell_embeddings[:, :2]
+    rows, _ = _rows_by_cell(obj, reduction, function, some_cells=False)
+    return np.asarray(obj.reductions[reduction].cell_embeddings)[rows, :2]
 
 
 def _axis_labels(obj, reduction: str) -> tuple[str, str]:
@@ -1464,7 +1464,7 @@ def variable_feature_plot(
     plt = _mpl()
 
     assay_obj = _get_assay_obj(obj, assay)
-    feat_names = assay_obj._all_feature_names
+    feat_names = assay_obj.features()
     hvg_set = set(assay_obj.variable_features)
     top_labeled = assay_obj.variable_features[:n_label]
     is_hvg = np.array([f in hvg_set for f in feat_names])
@@ -1477,6 +1477,8 @@ def variable_feature_plot(
     # only thing on the figure that says which one you are looking at. Seurat
     # draws every value as it is, the most variable genes included (#211).
     md = getattr(assay_obj, "meta_data", None)
+    if md is None:
+        md = getattr(assay_obj, "meta_features", None)  # a v3 assay's
     stored = set(md.columns) if md is not None else set()
     use_sct = {"gmean", "residual_variance"} <= stored
     use_std_var = not use_sct and {"mean", "variance.standardized"} <= stored
