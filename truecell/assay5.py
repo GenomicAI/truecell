@@ -501,18 +501,30 @@ class StdAssay(KeyMixin, ABC):
     def _split_groups(self) -> dict[str, list[str]]:
         """``{layer: its parts}`` of every split layer: those :meth:`split_layers`
         recorded, and ``counts``, ``data`` and ``scale.data`` found by name
-        (:func:`split_parts`) in an assay that was built with its parts.
+        (:func:`split_parts`) in an assay that was built with its parts. A layer set
+        whole again after the split is not split: its old parts stand beside it (#394).
         """
         groups: dict[str, list[str]] = {}
         for name in self.layers:
             stem = self._stem_of(name)
-            if stem is not None:
+            if stem is not None and stem not in self.layers:
                 groups.setdefault(stem, []).append(name)
         for stem in ("counts", "data", "scale.data"):
             parts = split_parts(self, stem)
             if parts:
                 groups[stem] = parts
         return groups
+
+    def _without_old_parts(self) -> Self:
+        """This assay without the parts of a layer that was set whole again."""
+        old = [n for n in self.layers if self._stem_of(n) in self.layers]
+        if not old:
+            return self
+        new, default = self._copy(), self.default_layer
+        for name in old:
+            new._drop_layer(name)
+        new.default_layer = str(self._stem_of(str(default)) if default in old else default)
+        return new
 
     def join_layers(self, layers: Optional[list[str]] = None) -> Self:
         """Rejoin split layers, restoring the name, order and contents.
@@ -796,7 +808,7 @@ class StdAssay(KeyMixin, ABC):
         # merge.Seurat takes an assay only one object has as it is.
         if not others:
             return self.rename_cells(new_cell_names)
-        all_assays = [a.join_layers() for a in all_assays]
+        all_assays = [a.join_layers()._without_old_parts() for a in all_assays]
         first, others = all_assays[0], all_assays[1:]
         features = list(dict.fromkeys(f for a in all_assays for f in a._all_feature_names))
 
@@ -918,8 +930,11 @@ class StdAssay(KeyMixin, ABC):
                 {"nCount": np.zeros(n), "nFeature": np.zeros(n)},
                 index=self._all_cell_names,
             )
-        stem = self._stem_of(default)
-        parts = [default] if stem is None else [n for n in self.layers if self._stem_of(n) == stem]
+        stem = self._stem_of(default) or next(
+            (n for n, own in self._split_groups().items() if default in own), None)
+        if stem in self.layers:                 # set whole again after the split
+            default, stem = stem, None
+        parts = [default] if stem is None else self._split_groups()[stem]
         tables = []
         for part in parts:
             ncount, nfeature = _calc_n(self.layers[part], stored_entries=stored_entries)

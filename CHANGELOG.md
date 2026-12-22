@@ -502,6 +502,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: a layer set whole again after a split is the one `join_layers`, `merge`,
+  `as_anndata` and `calc_n` read (#394).** The parts it was split into stand beside it,
+  and those four read the parts: corrected counts stored with `set_layer_data` were
+  replaced by the old ones. `fetch_data` and `normalize_data` already read the new layer,
+  and Seurat's `JoinLayers` keeps it.
+- **`as_anndata` never writes an X of zeros (#394).** It now joins the parts an assay was
+  built with (`counts.a`, `counts.b`), as `join_layers` does, and stops when no layer
+  covers every feature and cell. Both gave an empty X, with a warning about other things.
 - **`aggregate_expression(return_object=True, normalization_method=None)` returns a `data`
   layer (#401).** It holds the raw sums, as documented. The object had none, so
   `find_markers` on it stopped.
