@@ -502,6 +502,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `max_cells_per_ident` changes the test only, as in Seurat (#177).**
+  `find_markers` and `find_all_markers` drew the cells before anything else, so
+  `avg_log2FC`, `pct.1`, `pct.2` and the genes that pass `min_pct` and
+  `logfc_threshold` came from the sample: on PBMC 3k with 50 cells per group, `pct.1`
+  moved by up to 0.21. They now come from every cell, and are the same with and without
+  the option. The cells drawn for a `random_seed` are the same as before, so a gene
+  that was tested before keeps its p-value (`mast` and `deseq2` also learn from the
+  other genes tested, so theirs can move).
 - **BREAKING: `find_markers(latent_vars=)` fits text and categorical covariates as factors,
   as Seurat does (#382).** Categories that are numbers, and text of digits only, were fitted
   as one number without a warning, so batches 1, 2 and 3 got a straight line instead of an
@@ -2489,8 +2497,8 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   tie (#236, since fixed: see above); and RC normalisation rounded differently
   from Seurat's, which moved tied Wilcoxon p-values by up to 0.72 % (#237, since
   fixed: see above).
-  `max_cells_per_ident` still subsamples before the fold change and the
-  percentages, where Seurat subsamples only for the test (#177).
+  `max_cells_per_ident` still subsampled before the fold change and the
+  percentages, where Seurat subsamples only for the test (#177, since fixed: see above).
 
 - **BREAKING: `run_umap(graph=...)` is fixed by `seed` (#200).** On a graph with
   more components than twice `n_components` (five or more for a 2-D layout),

@@ -673,7 +673,13 @@ def find_markers(
                       replicate before the test. ``None`` (default) tests every
                       cell as a replicate, as Seurat's ``DESeq2DETest`` does.
                       Ignored by the other tests.
-    max_cells_per_ident : downsample each group to this many cells
+    max_cells_per_ident : test on at most this many cells of each group, drawn at
+                      random with ``random_seed`` (Seurat's
+                      ``max.cells.per.ident``; R draws other cells). Only the
+                      p-values, and for 'roc' ``myAUC``, ``avg_diff`` and
+                      ``power``, come from the cells drawn. The fold change, the
+                      percentages and the ``min_pct`` and ``logfc_threshold``
+                      filters use every cell.
 
     Returns
     -------
@@ -768,14 +774,6 @@ def find_markers(
             f"{len(held)} of the object's {len(cells)} cells."
         )
 
-    # Optional downsampling
-    if max_cells_per_ident is not None:
-        rng = np.random.default_rng(random_seed)
-        if len(cells_1) > max_cells_per_ident:
-            cells_1 = list(rng.choice(cells_1, max_cells_per_ident, replace=False))
-        if len(cells_2) > max_cells_per_ident:
-            cells_2 = list(rng.choice(cells_2, max_cells_per_ident, replace=False))
-
     # Seurat's FindMarkers.StdAssay tests `layer` (counts for the count-based
     # tests, DEmethods_counts) and takes the fold change and the percentages
     # from `fc.slot`, "data" by default, whichever layer is tested. Both used to
@@ -806,7 +804,6 @@ def find_markers(
     # `logfc_threshold`) are computable on the sparse matrices, and they are
     # what decides the handful of genes that a dense array is finally built for.
     fc1, fc2 = _columns(fc_data, fc_idx_1), _columns(fc_data, fc_idx_2)
-    n1, n2 = fc1.shape[1], fc2.shape[1]
 
     # Restrict features
     if features is not None:
@@ -857,13 +854,28 @@ def find_markers(
     tested_names = [fc_features[i] for i in fc_rows]
     avg_fc, pct1, pct2 = avg_fc[fc_rows], pct1[fc_rows], pct2[fc_rows]
 
+    # Seurat draws `max.cells.per.ident` cells here, for the test alone: the fold
+    # change, the percentages and the filters above are the whole groups' (#177).
+    sampled = False
+    if max_cells_per_ident is not None:
+        rng = np.random.default_rng(random_seed)
+        if len(cells_1) > max_cells_per_ident:
+            drawn = rng.choice(len(cells_1), max_cells_per_ident, replace=False)
+            cells_1, idx_1 = [cells_1[i] for i in drawn], [idx_1[i] for i in drawn]
+            sampled = True
+        if len(cells_2) > max_cells_per_ident:
+            drawn = rng.choice(len(cells_2), max_cells_per_ident, replace=False)
+            cells_2, idx_2 = [cells_2[i] for i in drawn], [idx_2[i] for i in drawn]
+            sampled = True
+    n1, n2 = len(cells_1), len(cells_2)
+
     # The pre-filters are done, so this is where the dense arrays the per-gene
     # tests need get built — for the surviving genes only. `deseq2` is excluded
     # because it never looks at them; it aggregates the counts layer itself.
     if test_use != "deseq2" and len(test_indices) > 0:
         # The default call tests the layer the fold change came from: reuse its
         # slices rather than cut the matrix (a lazy store, maybe) twice.
-        same = data is fc_data
+        same = data is fc_data and not sampled
         mat1 = _dense_rows(fc1 if same else _columns(data, idx_1), test_indices)
         mat2 = _dense_rows(fc2 if same else _columns(data, idx_2), test_indices)
     del fc1, fc2
