@@ -173,7 +173,8 @@ Seurat output, shows #165 is what moved its side of row 3 and of row 8's CCA and
 RPCA. On the Mac today (21 Dec 2026) PBMC 3k and CITE-seq read the same on
 Seurat 5.5.1 and 6.0.1: PBMC 3k reads ARI 0.957, labels 98.33 %, and truecell 3,440 marker rows against Seurat's
 3,470; CITE-seq reads 16 v 16 RNA clusters and labels 99.58 %. Integration reads
-0.9775 · 0.9755 · 0.9128 · 0.9457 on Seurat 5.5.1 and 0.9794 · 0.9744 · 0.9065 · 0.9486 on 6.0.1.
+0.9775 · 0.9755 · 0.9145 · 0.9419 on Seurat 5.5.1 and 0.9794 · 0.9744 · 0.9088 · 0.9484 on 6.0.1
+(CCA and RPCA with the anchor order of #230, 22 Dec 2026).
 
 truecell moved as well in four places, each a step that turns rounding into a
 different choice:
@@ -666,16 +667,16 @@ python  tutorials/generate_integration_plots.py   # Truecell figures → figures
 **Accuracy vs R** (partition-based, 13,999 cells; `mix` = batch-mixing entropy;
 cells are truecell / Seurat):
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at cb68821, 21 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #230, 22 Dec 2026).**
 
 | method · metric | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
 | Harmony: mix | **0.9908 / 0.9904** | **0.9908 / 0.9910** |
 | Harmony: ARI→celltype | 0.9361 / 0.9325 | 0.9361 / 0.9309 |
 | CCA: mix | **0.9916 / 0.9907** | **0.9916 / 0.9912** |
-| CCA: ARI→celltype | 0.9218 / 0.8662 | 0.9218 / 0.8630 |
-| RPCA: mix | 0.9144 / 0.9173 | 0.9144 / 0.9162 |
-| RPCA: ARI→celltype | 0.7283 / 0.7288 | 0.7283 / 0.7302 |
+| CCA: ARI→celltype | 0.9220 / 0.8662 | 0.9220 / 0.8630 |
+| RPCA: mix | 0.9152 / 0.9173 | 0.9152 / 0.9162 |
+| RPCA: ARI→celltype | 0.7369 / 0.7288 | 0.7369 / 0.7302 |
 
 All three reproduce Seurat's batch mixing closely (within 0.003), and Harmony
 and RPCA its cell-type recovery too — the real-data confirmation of
@@ -1493,7 +1494,8 @@ run_harmony(pbmc, group_by="batch")             # stores reductions["harmony"]
 run_umap(pbmc, reduction="harmony", dims=range(30))
 
 # --- CCA/RPCA anchors: a list of per-batch objects → a corrected assay -------
-anchors = find_integration_anchors([ref, query], reduction="cca")   # or "rpca"
+# reduction="rpca" also works; it reads each object's own run_pca() result
+anchors = find_integration_anchors([ref, query], reduction="cca")
 merged = integrate_data(anchors)                # active assay is now "integrated"
 scale_data(merged)
 run_pca(merged)                                 # clusters by cell type, not batch

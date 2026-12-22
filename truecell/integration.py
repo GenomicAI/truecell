@@ -215,9 +215,9 @@ def _integrate_anchor_reduction(
 
     * ``k.filter`` is ``NA`` for **both** methods here, so the expression-space
       anchor filter never runs (v4 applies it to CCA);
-    * ``RPCAIntegration`` runs ``ScaleData`` on each batch, on the anchor
-      features, while ``CCAIntegration`` slices the object's *existing*
-      ``scale.data``. Scaling
+    * ``RPCAIntegration`` runs ``ScaleData`` and ``RunPCA`` (``dims``
+      components) on each batch, on the anchor features, while
+      ``CCAIntegration`` slices the object's *existing* ``scale.data``. Scaling
       per batch centres each on its own mean, which is what reciprocal PCA
       needs and what CCA is deliberately not given.
     """
@@ -230,6 +230,7 @@ def _integrate_anchor_reduction(
         select_integration_features,
     )
     from .preprocessing import scale_data
+    from .reduction import run_pca
 
     # `integrate_layers` accepts Harmony's list of covariates; the anchor path
     # takes exactly one. A local, so `column` is a str from here down.
@@ -294,14 +295,30 @@ def _integrate_anchor_reduction(
     # scale.data, and subsetting already carried that slice through, so CCA is
     # left alone.
     if reduction == "rpca":
+        n_dims = kwargs.setdefault("dims", 30)
+        fewest = min(range(len(objects)), key=lambda i: len(objects[i].cell_names()))
+        n_cells = len(objects[fewest].cell_names())
+        if n_cells <= n_dims:
+            raise ValueError(
+                f"Batch {groups[fewest]!r} has {n_cells} cells, too few for dims={n_dims}: "
+                "RPCA needs more cells than dimensions in every batch; pass a smaller "
+                "`dims`."
+            )
         wanted = kwargs.get("anchor_features", 2000)
         if wanted is None or isinstance(wanted, (int, np.integer)):
             wanted = select_integration_features(objects, nfeatures=int(wanted or 2000))
         kwargs["anchor_features"] = list(dict.fromkeys(wanted))
         for obj in objects:
             held = set(obj.get_assay().features())
-            scale_data(obj, assay=assay,
-                       features=[f for f in kwargs["anchor_features"] if f in held])
+            present = [f for f in kwargs["anchor_features"] if f in held]
+            if len(present) <= n_dims:
+                raise ValueError(
+                    f"{len(present)} anchor features are too few for dims={n_dims}: RPCA "
+                    "needs more features than dimensions; pass a smaller `dims`."
+                )
+            scale_data(obj, assay=assay, features=present)
+            # Replaces the batch's part of the object's own "pca".
+            run_pca(obj, n_pcs=n_dims, features=present, assay=assay)
 
     # Seurat corrects the SMALLER dataset onto the larger one:
     # PairwiseIntegrateReference reverses the merge pair whenever the second

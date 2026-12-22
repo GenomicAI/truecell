@@ -298,8 +298,11 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   and `scale=False` runs each pair on the features both objects scaled. Both
   match Seurat 6.0.1's anchors on three batches with different variable
   features, for v5 and v3 assays (`tests/test_integration_anchors_vs_seurat.py`).
-  Reciprocal PCA still computes each object's PCA itself, where Seurat uses
-  each object's own `pca` (#230).
+- **Reciprocal PCA (#230):** `reduction="rpca"` projects with each object's own
+  `pca`, as Seurat does, and `integrate_layers(method="rpca")` runs one per batch
+  on the anchor features, as `RPCAIntegration` does. Both match Seurat 6.0.1's
+  anchors and scores (`tests/test_rpca_anchors_vs_seurat.py`), and for two batches, or
+  three with a `reference`, the `IntegrateLayers` embedding, whichever batch is first.
 - **RPCA (found in T6, `integration_vignette.md`):** the `reduction="rpca"` path had
   two real defects the synthetic tests missed, **both now fixed** — a crash on
   unequal batch sizes (fixed in #41) and a 4× under-integration (batch-mix 0.222 →
@@ -316,7 +319,9 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
      projections, MNN via `sklearn.neighbors`
 - **Note:** *reference-based* — anchors link each dataset to `reference=0`, and
   every other dataset is corrected onto it (one of Seurat's supported modes).
-  A full guide-tree over all pairwise anchors is a later refinement.
+  A full guide-tree over all pairwise anchors, Seurat's default for three or more
+  datasets, is a later refinement: on three planted batches a third of the cells of
+  the `integrate_layers(method="rpca")` embedding differ from it.
 - **Reuse:** the same `IntegrationAnchors` object is what v0.3.0's reference
   mapping (`FindTransferAnchors` / `TransferData`) is built to consume.
 
@@ -1579,8 +1584,8 @@ regime. Don't "simplify" them.
     now runs a faithful port of `RunModularityClusteringCpp` by default, because a
     port is judged by returning what Seurat returns. On Seurat's own RPCA graph it
     gives Seurat's 16 clusters exactly, the CD14 Mono batch split included, and
-    `ARI(py,R)` for RPCA rose from 0.774 to 0.942 (0.9457 on Seurat 5.5.1 and
-    0.9486 on 6.0.1 on 21 Dec 2026). `optimizer="igraph"` keeps the
+    `ARI(py,R)` for RPCA rose from 0.774 to 0.942 (0.9419 on Seurat 5.5.1 and
+    0.9484 on 6.0.1 on 22 Dec 2026). `optimizer="igraph"` keeps the
     single pass.
 - **Expect bugs, and read a mismatch as a bug report.** Wave 1 went T7, T9 and T8
   clean, while **T6 found the first two defects**, **T-dr the next two**,

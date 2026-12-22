@@ -316,6 +316,9 @@ def test_rpca_and_cca_find_different_anchors():
     which pairs are anchors, while both still recovering real structure.
     """
     objs = _pair()
+    for obj in objs:
+        scale_data(obj)
+        run_pca(obj, n_pcs=10)
     cca = find_integration_anchors(objs, reduction="cca", dims=10)
     rpca = find_integration_anchors(objs, reduction="rpca", dims=10)
     cca_pairs = set(zip(cca.anchors["cell1"], cca.anchors["cell2"]))
@@ -631,13 +634,16 @@ def _own_features(objs, n_own=40):
 def test_scale_true_is_scaling_every_object_on_the_anchor_features(reduction):
     """``scale=True`` builds the anchors from each object's ``data`` scaled on
     every anchor feature, whatever its scale.data holds: the same anchors as
-    scaling each object on them by hand and passing ``scale=False``."""
+    scaling each object on them by hand and passing ``scale=False``. Both read
+    the same ``pca``."""
     features = [f"g{i}" for i in range(120)]
+    by_hand, own = _pair(), _own_features(_pair())
+    for hand, obj in zip(by_hand, own):
+        scale_data(hand, features=features)
+        run_pca(hand, n_pcs=10, features=features)
+        obj.reductions["pca"] = hand.reductions["pca"]
     by_default = find_integration_anchors(
-        _own_features(_pair()), anchor_features=features, reduction=reduction, dims=10)
-    by_hand = _pair()
-    for obj in by_hand:
-        scale_data(obj, features=features)
+        own, anchor_features=features, reduction=reduction, dims=10)
     scaled = find_integration_anchors(
         by_hand, anchor_features=features, reduction=reduction, dims=10, scale=False)
     assert list(by_default.anchor_features) == features
@@ -763,6 +769,9 @@ def test_rpca_scales_each_batch_on_the_anchor_features():
     labels = merged.meta_data["batch"]
     batches = [merged.subset(cells=[c for c in merged.cell_names() if labels.loc[c] == g])
                for g in pd.unique(labels)]
+    for batch in batches:                       # the PCA RPCAIntegration gives each batch
+        scale_data(batch, features=feats)
+        run_pca(batch, n_pcs=10, features=feats)
     expected = find_integration_anchors(batches, **{**seen["kw"], "scale": True})
     assert seen["anchors"].anchor_features == expected.anchor_features == feats
     pd.testing.assert_frame_equal(seen["anchors"].anchors.reset_index(drop=True),

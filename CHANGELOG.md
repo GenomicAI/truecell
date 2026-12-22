@@ -565,6 +565,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counts still runs as before, since Seurat's `CreateAssayObject` copies counts to
   `data`. `find_markers` (#181) and `average_expression` / `aggregate_expression`
   (#212) were fixed before this.
+- **BREAKING: `find_integration_anchors(reduction="rpca")` projects with each object's
+  own `pca`, as Seurat 6.0.1 does** (#230). It ran a PCA of its own on the anchor
+  features, whatever `pca` the objects had. On the planted batches in
+  `tests/data/integration`, each with a 20-component PCA on its own variable features,
+  Seurat finds 405 anchors with exact neighbours, and truecell found 13 of them. It now
+  finds all 405, with the same scores.
+  - Each object is multiplied into the other's PCA on the anchor features in both sets
+    of loadings, and each cell's length is taken over every component before the first
+    `dims` are used, as `ReciprocalProject` does.
+  - An object without a `pca` is now an error that names it, as are a `pca` with fewer
+    components than `dims` and an object with no more cells than `dims`. Seurat stops on
+    each too. Run `scale_data` and `run_pca` on every object first; with
+    `features=` the anchor features and `n_pcs=dims`, the anchors are the ones truecell
+    gave before.
+  - `integrate_layers(method="rpca")` runs that PCA on each batch itself, as
+    `RPCAIntegration` does, so this does not change its results. It now stops where a
+    batch has too few cells, or there are too few anchor features, for `dims`, and says
+    to pass a smaller `dims`; it used fewer dimensions without saying so.
+  - `tests/test_rpca_anchors_vs_seurat.py` compares anchors and scores with Seurat 6.0.1
+    for five kinds of `pca`, with `scale` on and off, and the `IntegrateLayers`
+    embedding. The anchors tutorial runs the PCA its R side already ran; its numbers
+    are the same against Seurat 5.5.1 and 6.0.1.
+- **BREAKING: integration treats a reference that is not the first object as Seurat
+  6.0.1 does** (#230). `integrate_layers` corrects the smaller batches onto the largest,
+  and `find_integration_anchors` takes a `reference`; when an object came before the
+  reference in the list, its anchors were listed from the reference's side. Seurat lists
+  each pair from the first object's side, and a cell with more than `k_weight` anchors
+  keeps the first ones listed.
+  - With the smaller of two planted batches first, 35 cells of the rpca embedding were
+    up to 0.09 from Seurat's, with the same anchors; now none is. The same holds with
+    `method="cca"`, with three batches and Seurat's `reference`, and in `integrate_data`.
+  - The anchor filter (`reduction="cca"`, `k_filter`) also has a direction, and ran from
+    the reference's side; it now runs from the first object's, so some anchors change.
+  - On ifnb, whose smaller batch is first, 2,737 of the 13,999 cells of the CCA embedding
+    and 920 of the RPCA one move, by up to 0.12. The integration tutorial's CCA and RPCA
+    rows are measured again against Seurat 5.5.1 and 6.0.1.
+  - Not changed: for three or more batches Seurat's default merges along a guide tree;
+    truecell corrects each onto the largest, as Seurat does given that `reference`.
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's
@@ -1606,9 +1644,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     rpca. The warning about features some batch has not scaled (cca only now)
     says to scale the object on them, and every warning from inside points at
     the caller's line (passing `scale=True` there is an error, as in R).
-  - Not changed: with `reduction="rpca"`, truecell computes each object's PCA
-    on the anchor features itself, where Seurat projects with each object's
-    own `pca` (#230).
 
   `tests/test_integration_anchors_vs_seurat.py` compares the anchors on three
   planted batches that each scaled only their own 100 variable features (58 of

@@ -63,10 +63,14 @@ Needs `pip install truecell[integration]` (harmonypy).
 | `rpca` | Large datasets, or batches with limited cell-type overlap. Conservative. |
 
 On the ifnb IFN-β benchmark Harmony and CCA reach batch mixing **0.991** and
-**0.992**, and RPCA **0.914**, each within 0.003 of Seurat's own. RPCA's lower
+**0.992**, and RPCA **0.915**, each within 0.003 of Seurat's own. RPCA's lower
 figure is Seurat's too: on RPCA's graph, Seurat's clustering splits CD14
 monocytes along the batch, and `find_clusters` returns that partition. Method
 choice is about the data's shape, not about accuracy here.
+
+With `cca` and `rpca` every batch is corrected onto the largest one. For two
+batches that is Seurat's rule. For three or more, Seurat's default merges along
+a guide tree instead; give Seurat the largest batch as `reference` to compare.
 
 ## Integration — the v4 anchor path
 
@@ -90,13 +94,29 @@ dr = truecell.integrate_embeddings(anchors, reduction=obj.reductions["pca"],
 `find_integration_anchors` scales each object on the anchor features itself
 (`scale=True`, as Seurat), without changing the objects, so objects that
 scaled only their own variable features go in as they are. With
-`scale=False` it uses `scale.data` as it is: each pair on the anchor features
-both of its objects scaled, as Seurat does, with a warning that names the
-others. `scale=True` refuses SCTransform objects: Seurat integrates them
+`scale=False` it uses `scale.data` as it is: with `"cca"`, each pair on the
+anchor features both of its objects scaled, as Seurat does, with a warning that
+names the others. `scale=True` refuses SCTransform objects: Seurat integrates them
 with `normalization.method = "SCT"` (`PrepSCTIntegration`, anchors on the
 residuals), which truecell does not offer, and `scale=False` is not that
 route. `dims=30` here is a **count**, not a
 0-based range — one of the few places in the API where that is true.
+
+`reduction="rpca"` reads each object's own `pca`, as Seurat does, so run it on
+every object first, with at least `dims` components:
+
+```python
+features = truecell.select_integration_features([obj_a, obj_b], nfeatures=2000)
+for obj in (obj_a, obj_b):
+    truecell.scale_data(obj, features=features)
+    truecell.run_pca(obj, n_pcs=30, features=features)
+anchors = truecell.find_integration_anchors(
+    [obj_a, obj_b], anchor_features=features, reduction="rpca", dims=30)
+```
+
+It uses the anchor features found in both objects' loadings, so a PCA on each
+object's own variable features leaves some out. `integrate_layers(method="rpca")`
+needs none of this: it runs a PCA per batch itself, as `RPCAIntegration` does.
 
 RPCA agrees with **100 % of Seurat's v4 anchors** (654/654) and 30/30 PCs on the
 v5 embedding (the 30/30 measured at 86e0df8, 25 Jul 2026, on Seurat 5.5.1, not re-measured on 21 Dec); CCA anchors agree 100 % on Seurat 6.0.1 (99.9 % on 5.5.1).

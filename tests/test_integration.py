@@ -145,6 +145,7 @@ def _one_batch_object(batch, seed=0, n_per=50, G=200):
     normalize_data(obj)
     find_variable_features(obj, selection_method="vst", nfeatures=150)
     scale_data(obj)
+    run_pca(obj, n_pcs=30)
     return obj, np.array(celltype)
 
 
