@@ -493,6 +493,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matters as well (90 genes on PBMC 3k, and theta by up to 1.2 %). SCTransform on PBMC 8k
   takes 19 to 22 s, down from 68 to 75 s.
 
+  Where a small panel leaves a wide gap between the expression levels that the model can
+  be estimated on, Seurat has no model for the genes in the gap and returns no counts or
+  variable features. truecell interpolates their model and warns.
+
   `vst_flavor="v1"` changes too: its draw, its cell depths and its bandwidth are the new
   ones. On PBMC 3k its theta moves by up to 62 %. It shares 2,992 variable features with
   R (2,961 before), but its median theta error is 12 % (9 % before).

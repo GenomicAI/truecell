@@ -642,12 +642,17 @@ def _theta_from_dispersion_par(log10_gmean: np.ndarray, disp: np.ndarray) -> np.
 
 def _reg_model_pars(model_pars: np.ndarray, log10_gmean_step1: np.ndarray,
                     log10_gmean: np.ndarray, bw_adjust: float, verbose: bool,
-                    ignore: np.ndarray, leave_out: np.ndarray):
+                    ignore: np.ndarray, leave_out: np.ndarray, needed: np.ndarray):
     """Smooth per-gene parameters against log10 geometric mean.
 
     ``model_pars`` is (step1 genes x params) with the dispersion parameter in
     column 0. Genes flagged in ``ignore`` count as outliers, and those in ``leave_out``
     are dropped after the outliers. Returns the smoothed parameters for every gene.
+
+    A gene can be too far from all the genes left for the smoother to reach it. Seurat
+    gives it no model, and its SCT assay then has no counts or variable features at all.
+    Here its parameters are interpolated between its neighbours', with a warning if it
+    is flagged in ``needed`` (v2 replaces those of the genes it models as Poisson).
     """
     outliers = ignore.copy()
     for j in range(model_pars.shape[1]):
@@ -656,8 +661,19 @@ def _reg_model_pars(model_pars: np.ndarray, log10_gmean_step1: np.ndarray,
         print(f"  {outliers.sum()} outliers ignored during regularization")
     used = ~outliers & ~leave_out
     model_pars, x = model_pars[used], log10_gmean_step1[used]
-    return _ksmooth_normal(x, model_pars, np.clip(log10_gmean, x.min(), x.max()),
-                           _bw_sj(x) * bw_adjust)
+    at = np.clip(log10_gmean, x.min(), x.max())
+    fit = _ksmooth_normal(x, model_pars, at, _bw_sj(x) * bw_adjust)
+    lost = np.isnan(fit).any(axis=1)
+    if (lost & needed).any():
+        warnings.warn(
+            f"{(lost & needed).sum()} gene(s) are expressed at levels far from every gene "
+            "the SCTransform model could be estimated on, so their model is interpolated. "
+            "Seurat gives no result for such counts.", UserWarning, stacklevel=3)
+    if lost.any():
+        order = np.argsort(at[~lost], kind="stable")
+        for j in range(fit.shape[1]):
+            fit[lost, j] = np.interp(at[lost], at[~lost][order], fit[~lost, j][order])
+    return fit
 
 
 # ---------------------------------------------------------------------------
@@ -964,7 +980,8 @@ def sctransform(
     # Genes v2 models as Poisson, or whose own theta is infinite, inform neither the
     # bandwidth nor the smoothing, though they are there when outliers are judged.
     fit = _reg_model_pars(model_pars, log10_gmean_step1, log10_gmean, bw_adjust, verbose,
-                          ignore=np.isinf(theta_s1), leave_out=poisson_genes[genes_step1])
+                          ignore=np.isinf(theta_s1), leave_out=poisson_genes[genes_step1],
+                          needed=~poisson_genes)
 
     theta_r = _theta_from_dispersion_par(log10_gmean, fit[:, 0])
     b0r, b1r = fit[:, 1], fit[:, 2]
