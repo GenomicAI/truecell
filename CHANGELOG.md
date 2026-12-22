@@ -357,7 +357,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   blank gap its group separator leaves, and not with fewer, where the label's
   position is not a number; truecell does not copy that. The default width is
   `max(10, cells drawn / 200)` inches; it counted the object's cells, so 50
-  cells of a 100,000-cell object made a 500-inch figure.
+  cells of a 100,000-cell object made a 500-inch figure. `palette=` gives each group
+  one colour: a longer one is cut to the groups and a shorter one filled up with the
+  default colours, as Seurat does with `group.colors`.
 
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**
   (#302). `find_transfer_anchors` refused an SCTransform reference but took an

@@ -92,3 +92,22 @@ def test_the_width_follows_the_cells_drawn():
     drawn = [f"c{i}" for i in range(2000, 2050)]
     assert tc.do_heatmap(big, ["G0"], cells=drawn).get_size_inches()[0] == 10
     assert tc.do_heatmap(big, ["G0"]).get_size_inches()[0] == 15      # 3,000 / 200
+
+
+def test_a_categorical_with_missing_values_is_drawn(obj):
+    kind = pd.Categorical([None if i % 5 == 0 else k for i, k in enumerate(KIND)],
+                          categories=["u", "v", "w", "z"])
+    obj.meta_data["holes"] = kind
+    fig = tc.do_heatmap(obj, ["G0", "G1"], group_by="holes")
+    assert len(set(_bar_colours(fig))) == 4                          # u, v, w and the missing
+
+
+@pytest.mark.parametrize(("palette", "want"), [
+    (["#111111", "#222222", "#333333"], ["#111111", "#222222", "#333333"]),
+    (["#111111", "#222222", "#333333", "#444444", "#555555"], ["#111111", "#222222", "#333333"]),
+    (["#111111"], ["#111111", "#7CAE00", "#00BFC4"]),                # filled from hue_pal()(4)
+])
+def test_a_palette_gives_each_group_its_own_colour(obj, palette, want):
+    """``kind4`` has four levels, one of them empty; group.colors is read by level."""
+    fig = tc.do_heatmap(obj, ["G0", "G1"], group_by="kind4", palette=palette)
+    assert _bar_colours(fig) == want

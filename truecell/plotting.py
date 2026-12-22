@@ -1905,7 +1905,10 @@ def do_heatmap(
         unique = _group_levels(obj, group_by, everything)
     else:
         unique = _group_levels(obj, group_by, drawn)
-    colors = palette or _palette(len(unique))
+    # One colour a group. A longer palette gives its first ones, and a shorter one is
+    # filled up from ggplot's, as DoHeatmap does with group.colors.
+    colors = list(palette or [])[:len(unique)]
+    colors += _palette(len(unique))[len(colors):]
 
     # DoHeatmap orders the cells by `names(sort(group.use))`, and R's sort of a
     # factor is stable: each group is one block, and within it the cells keep
@@ -3021,6 +3024,12 @@ def mixscape_heatmap(
                 lvl_cells = list(rng.choice(lvl_cells, max_cells_group, replace=False))
             picked += lvl_cells
         sub = sub.subset(cells=picked)
+
+    # The classes are the identities in R, and its subset drops the ones left without
+    # a cell, so they take no colour.
+    klass_column = sub.meta_data[mixscape_class]
+    if isinstance(klass_column.dtype, pd.CategoricalDtype):
+        sub.meta_data[mixscape_class] = klass_column.cat.remove_unused_categories()
 
     scale_data(sub, features=marker_list, assay=assay)
 

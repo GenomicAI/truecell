@@ -803,6 +803,16 @@ def test_mixscape_heatmap_orders_cells_by_probability(monkeypatch):
     assert nt_order[:5] == planted                 # and lead the NT block
 
 
+def test_mixscape_heatmap_colours_only_the_classes_drawn():
+    """A categorical class column keeps its unused classes through subset (#293)."""
+    obj, _, _ = _fitted()
+    obj.meta_data["mixscape_class"] = pd.Categorical(obj.meta_data["mixscape_class"])
+    assert len(obj.meta_data["mixscape_class"].cat.categories) > 2
+    bar = mixscape_heatmap(obj, ident_1="NT", ident_2="G1 KO", max_genes=6).axes[0].images[0]
+    colours = {matplotlib.colors.to_hex(c).upper() for c in bar.cmap(bar.norm(bar.get_array()))[0]}
+    assert colours == {"#F8766D", "#00BFC4"}
+
+
 def test_mixscape_heatmap_prob_order_differs_from_shuffle():
     obj, _, _ = _fitted()
     ordered = mixscape_heatmap(obj, ident_1="NT", ident_2="G1 KO", max_genes=6)
