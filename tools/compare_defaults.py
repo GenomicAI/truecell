@@ -355,10 +355,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Not yet fixed (#211): Seurat's NULL draws a log10 x-axis for vst and SCT "
         "statistics; truecell's True is overruled to a linear axis for vst and mvp, "
         "and holds only when neither statistic is stored.",
-    ("truecell.viz_dim_loadings", "n_features"):
-        "Not yet fixed (#281): truecell's 15 counts per direction, 15 most positive and 15 "
-        "most negative, which is Seurat's balanced = TRUE; Seurat's default "
-        "(balanced = FALSE) shows the 30 largest by magnitude.",
     ("truecell.find_spatially_variable_features", "method"):
         "Not yet fixed (#282): match.arg makes Seurat's default 'markvariogram', the first "
         "choice; truecell defaults to 'moransi'.",

@@ -548,7 +548,8 @@ print("loadings   :", pca.feature_loadings.shape, "(genes x PCs)")
 code(r"""
 from truecell import viz_dim_loadings
 
-show(viz_dim_loadings(pbmc, reduction="pca", dims=[1, 2], n_features=15, figsize=(10, 6)))
+show(viz_dim_loadings(pbmc, reduction="pca", dims=[1, 2], n_features=30, balanced=True,
+                      figsize=(10, 6)))
 """)
 
 md(r"""

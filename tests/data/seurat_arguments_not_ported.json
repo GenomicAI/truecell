@@ -491,10 +491,8 @@
     "selection.method": null
   },
   "truecell.viz_dim_loadings": {
-    "balanced": null,
     "col": null,
-    "combine": null,
-    "projected": null
+    "combine": null
   },
   "truecell.vln_plot": {
     "add.noise": null,

@@ -294,6 +294,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own list and stops unless it is the one truecell scored; on THP-1 per-cell
   phase agreement with R is 95.98 % (it was 95.86 %).
 
+- **BREAKING: `viz_dim_loadings` draws the genes `VizDimLoadings` draws (#281).**
+  It drew the `n_features=15` most positive and 15 most negative genes of each
+  PC. Seurat's default draws the 30 largest by magnitude, whatever their sign,
+  so a PC whose large loadings are mostly of one sign showed other genes: on
+  PBMC 3k, PC 1's 30 are MALAT1 and 29 positive, myeloid genes, where truecell showed 15
+  T-cell genes at the negative end. `n_features` now counts every gene drawn
+  and defaults to Seurat's 30, and the genes are `top_features`' (Seurat's
+  `TopFeatures`), bottom of the y axis first, as ggplot lays out
+  `VizDimLoadings`. They equal Seurat 6.0.1's on synthetic loadings and on
+  PBMC 3k, balanced or not. The bars stay coloured by sign, where Seurat draws
+  a blue point per gene. A call that passed `n_features=15` now draws 15 genes
+  in all. The PBMC 3k tutorial's loadings figure is redrawn with the default.
+  New arguments:
+  - `balanced=False`, Seurat's `balanced`: `True` takes `round(n_features / 2)`
+    from each end, the most positive at the bottom, so `n_features=30,
+    balanced=True` is the old picture;
+  - `projected=False`, Seurat's `projected`, to draw the projected loadings
+    (#281).
+
 ### Fixed
 
 - **BREAKING: an SCTransform query is refused in reference mapping, as in Seurat**

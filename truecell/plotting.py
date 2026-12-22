@@ -1512,46 +1512,69 @@ def viz_dim_loadings(
     obj,
     reduction: str = "pca",
     dims: Union[int, list[int], tuple[int, ...]] = (1, 2, 3, 4, 5),
-    n_features: int = 15,
+    n_features: int = 30,
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
+    balanced: bool = False,
+    projected: bool = False,
 ) -> "Figure":
-    """Horizontal bar charts of top positive and negative loading genes per PC.
+    """Horizontal bar charts of the top loading genes per PC.
 
-    Mirrors R's ``VizDimLoadings(pbmc, dims = 1:2, reduction = "pca")``.
+    Mirrors R's ``VizDimLoadings(pbmc, dims = 1:2, reduction = "pca")``: each
+    panel draws the genes ``TopFeatures(reduction, dim, nfeatures, projected,
+    balanced)`` picks, in its order from the bottom of the y axis up. Bars are
+    coloured by sign; Seurat draws one blue point per gene.
 
     Parameters
     ----------
     dims       : PC indices (1-based) to visualise; PCs 1 to 5 by default, as
                  Seurat's ``dims = 1:5``
-    n_features : number of top genes to show per direction (positive + negative)
+    n_features : number of genes per PC, Seurat's ``nfeatures = 30``. Unbalanced,
+                 the ``n_features`` largest by magnitude, whatever their sign,
+                 most negative at the bottom. Balanced, ``round(n_features / 2)``
+                 from each end: the most positive at the bottom, falling to the
+                 smallest positive taken, then the most negative up to the least
+                 negative taken, as Seurat lays them out.
+    balanced   : take half the genes from each end of the loading, as Seurat's
+                 ``balanced = TRUE``; ``n_features=30, balanced=True`` is the 15
+                 most positive and 15 most negative genes, truecell's earlier
+                 default picture.
+    projected  : draw the projected loadings, as Seurat's ``projected = TRUE``.
     """
+    from .object_helpers import top_features
+
     plt = _mpl()
     if isinstance(dims, int):
         dims = [dims]
     dr = obj.reductions[reduction]
-    loadings = dr.feature_loadings
+    loadings = np.asarray(dr.loadings(projected=projected))
+    names = dr.features(projected=projected)
+    if loadings.size == 0 or not names:
+        raise ValueError(f"The reduction {reduction!r} has no "
+                         f"{'projected ' if projected else ''}loadings.")
     dims_0 = _pc_columns(dims, loadings.shape[1], "viz_dim_loadings")
-    feat_names = list(dr._feature_names) if hasattr(dr, "_feature_names") else []
+    row_of = {name: i for i, name in enumerate(names)}
+
+    picked = []
+    for dim in dims:
+        top = top_features(dr, dim=int(dim), nfeatures=n_features,
+                           projected=projected, balanced=balanced)
+        # VizDimLoadings unlists TopFeatures: balanced is positive then negative.
+        picked.append(top["positive"] + top["negative"] if isinstance(top, dict) else top)
+    n_rows = max(len(genes) for genes in picked)
 
     nrow, nc = _subplot_grid(len(dims), ncol)
     if figsize is None:
-        figsize = (nc * 4.5, nrow * max(4, n_features * 0.35))
+        figsize = (nc * 4.5, nrow * max(4, n_rows * 0.175))
 
     fig, axes = plt.subplots(nrow, nc, figsize=figsize, squeeze=False,
                              layout="constrained")
     axes_flat = axes.flatten()
 
-    for plot_i, (dim, d0) in enumerate(zip(dims, dims_0)):
+    for plot_i, (dim, d0, genes) in enumerate(zip(dims, dims_0, picked)):
         ax = axes_flat[plot_i]
-        col = loadings[:, d0]
-
-        top_pos_idx = np.argsort(col)[::-1][:n_features]
-        top_neg_idx = np.argsort(col)[:n_features]
-        # Combine: negatives at top (sorted most negative first), positives below
-        idx = np.concatenate([top_pos_idx[::-1], top_neg_idx[::-1]])
-        genes = [feat_names[i] if i < len(feat_names) else f"gene_{i}" for i in idx]
-        vals  = col[idx]
+        # The first gene is ggplot's first factor level, at the bottom of the axis.
+        vals = loadings[[row_of[g] for g in genes], d0]
         colors = ["#F8766D" if v > 0 else "#00BFC4" for v in vals]
 
         y_pos = np.arange(len(genes))
@@ -1561,7 +1584,7 @@ def viz_dim_loadings(
         # and its floor both scale with the theme rather than pinning to 9 and 6.
         ax.set_yticklabels(
             genes,
-            fontsize=max(_fs("label") * 0.67, _fs("label") - n_features // 10),
+            fontsize=max(_fs("label") * 0.67, _fs("label") - len(genes) // 20),
         )
         ax.axvline(0, color="#333333", linewidth=0.8)
         ax.set_xlabel("Loading score")
