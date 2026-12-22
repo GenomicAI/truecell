@@ -21,13 +21,19 @@ of each barcode's distribution:
    normalize first.
 2. **Find each barcode's threshold.** For one barcode, the CLR values across all
    cells form a bimodal distribution — a tall low mode (cells the barcode never
-   stained: its background) and a shorter high mode (cells it did stain). A smooth
-   Gaussian kernel density estimate over a 100-point grid exposes those two modes
-   as the two tallest local maxima. The threshold is placed a fraction ``quantile``
-   of the way from the low mode to the high mode (``quantile=0.7`` sits 70 % toward
-   the positive peak). A cell is positive for the barcode when its CLR value clears
-   that threshold. Barcodes with no discernible second mode get no threshold and
-   mark no cells (Seurat likewise skips them).
+   stained: its background) and a shorter high mode (cells it did stain). The
+   density is R's binned Gaussian kernel estimate, ``KernSmooth::bkde`` (not
+   ``density()``), read at 100 points between the barcode's 0.1 % and 99.9 %
+   quantiles. The positive mode is the **rightmost** local maximum, however low;
+   the background mode is the tallest local maximum in the lower half of the span
+   between the leftmost and the rightmost. The threshold is placed a fraction
+   ``quantile`` of the way from the background mode to the positive one
+   (``quantile=0.7`` sits 70 % toward the positive peak). A cell is positive for
+   the barcode when its CLR value reaches that threshold. Barcodes with fewer than
+   two modes get no threshold and mark no cells (Seurat likewise skips them).
+   One cell far above all the others leaves a stretch of zero density, where
+   rounding noise can pass for the rightmost peak. Calls can then differ from
+   Seurat's, and Seurat's own change with the order of the cells.
 3. **Classify.** Count how many barcodes each cell clears: zero → ``Negative``,
    one → that barcode (``Singlet``), more than one → ``Doublet``.
 
@@ -38,11 +44,12 @@ calls negative, and repeats on the remainder — up to ``maxiter`` rounds — so
 peeling away empty droplets sharpens the modes for the cells that remain. This is
 the iterative "semi-supervised" thresholding from McGinnis's ``deMULTIplex``.
 
-Results are written to ``obj.meta_data`` under Seurat's names: ``MULTI_ID`` — the
-barcode name for singlets, ``"Doublet"``, or ``"Negative"`` — which is also set as
-the active identity (so ``subset`` can pull a sample's singlets immediately), and a
-character copy in ``MULTI_classification``. The learned per-barcode thresholds are
-stashed in ``obj.misc["multiseq_demux"]``.
+Results are written to ``obj.meta_data`` under Seurat's names. ``MULTI_ID`` is the
+barcode name for singlets, ``"Doublet"``, or ``"Negative"``, and is also set as the
+active identity (so ``subset`` can pull a sample's singlets immediately).
+``MULTI_classification`` is the same, except that a doublet is named by its two
+highest barcodes, sorted and joined with ``_`` (``"HTO-A_HTO-B"``). The learned
+per-barcode thresholds are stashed in ``obj.misc["multiseq_demux"]``.
 """
 from __future__ import annotations
 
@@ -80,6 +87,8 @@ def multiseq_demux(
     The object is mutated in place: ``MULTI_ID`` and ``MULTI_classification``
     metadata columns are written, the active identity is set to ``MULTI_ID``, and
     the learned thresholds are stashed in ``obj.misc["multiseq_demux"]``.
+    ``MULTI_classification`` names a doublet by its two highest barcodes, e.g.
+    ``"HTO-A_HTO-B"``.
 
     Parameters
     ----------
@@ -108,7 +117,7 @@ def multiseq_demux(
     """
     _, data, feats, cells = _hto_matrices(
         seurat, assay, normalize, margin, "multiseq_demux", need_counts=False)
-    n_bc, n_cells = data.shape
+    n_bc = data.shape[0]
     if n_bc < 2:
         raise ValueError(
             f"MULTIseqDemux needs at least 2 barcodes; assay {assay!r} has {n_bc}."
@@ -126,7 +135,7 @@ def multiseq_demux(
         calls, thresholds = _classify_cells(data, feats, quantile)
         q_used = quantile
 
-    _write_calls(seurat, calls, cells)
+    _write_calls(seurat, calls, _name_doublets(calls, data, feats), cells)
     seurat.misc.setdefault("multiseq_demux", {})[assay] = {
         "thresholds": thresholds,
         "quantile": float(q_used),
@@ -141,86 +150,128 @@ def multiseq_demux(
 
 
 def _local_maxima(y: np.ndarray) -> np.ndarray:
-    """Indices of local maxima of ``y`` (mirrors Seurat's ``LocalMaxima``, which
-    pads with ``-inf`` so a peak sitting on either boundary is still found)."""
-    padded = np.concatenate(([-np.inf], np.asarray(y, dtype=float)))
-    rising = np.diff(padded) > 0                # rising[i] True if y rose into i
-    n = y.size
-    peaks = [
-        i for i in range(n)
-        if rising[i] and (i == n - 1 or not rising[i + 1])
-    ]
-    return np.asarray(peaks, dtype=int)
+    """Indices of local maxima of ``y``, as Seurat's ``LocalMaxima`` finds them.
+
+    A peak on either boundary counts, except that a first value equal to the
+    second is not one.
+    """
+    y = np.asarray(y, dtype=float)
+    rising = np.concatenate(([True], np.diff(y) > 0))    # True if y rose into i
+    peaks = np.flatnonzero(rising & ~np.append(rising[1:], False))
+    if y.size > 1 and y[0] == y[1]:
+        peaks = peaks[1:]
+    return peaks
 
 
-def _barcode_threshold(x: np.ndarray, q: float) -> Optional[float]:
-    """Positive cutoff for one barcode: a fraction ``q`` of the way from its low
-    (background) mode to its high (positive) mode, read off a Gaussian KDE.
+def _bkde(x: np.ndarray, gridsize: int = 401):
+    """``KernSmooth::bkde(x, kernel = "normal")`` at its defaults: a binned
+    Gaussian kernel density estimate. Returns the grid and the density on it.
+
+    The bandwidth is the oversmoothed one, the grid reaches four bandwidths past
+    the data, each value is split linearly between its two nearest grid points, and
+    the kernel, cut at four bandwidths, is convolved with the counts by FFT.
+    """
+    n = x.size
+    tau = 4.0
+    h = (1 / (4 * np.pi)) ** 0.1 * (243 / (35 * n)) ** 0.2 * np.sqrt(np.var(x, ddof=1))
+    a, b = x.min() - tau * h, x.max() + tau * h
+    grid = np.linspace(a, b, gridsize)
+
+    pos = (x - a) / ((b - a) / (gridsize - 1))
+    left = pos.astype(int)
+    frac = pos - left
+    counts = (np.bincount(left, 1 - frac, gridsize)
+              + np.bincount(left + 1, frac, gridsize))
+
+    delta = (b - a) / (h * (gridsize - 1))
+    n_lags = min(int(tau / delta), gridsize)
+    lags = np.arange(n_lags + 1)
+    kappa = np.exp(-0.5 * (lags * delta) ** 2) / np.sqrt(2 * np.pi) / (n * h)
+    size = 2 ** int(np.ceil(np.log2(gridsize + n_lags + 1)))
+    kernel = np.zeros(size)
+    kernel[: n_lags + 1] = kappa
+    kernel[size - n_lags:] = kappa[:0:-1]
+    kernel /= kernel.sum() * (b - a) / (gridsize - 1) * n
+    dens = np.fft.ifft(np.fft.fft(kernel) * np.fft.fft(counts, size)).real[:gridsize]
+    return grid, dens
+
+
+def _barcode_modes(x: np.ndarray) -> tuple[float, float] | None:
+    """One barcode's background and positive modes, by the rules of Seurat's
+    ``ClassifyCells``.
 
     Returns ``None`` when the barcode has no spread or shows fewer than two modes —
     i.e. no threshold can be learned — in which case it marks no cells positive.
     """
-    from scipy.stats import gaussian_kde
-
     x = np.asarray(x, dtype=float)
-    if x.size < 2 or np.ptp(x) <= 0:
+    if x.size < 2 or not np.ptp(x) > 0:
         return None
-    try:
-        kde = gaussian_kde(x)
-    except Exception:
-        return None
-
-    grid = np.linspace(x.min(), x.max(), 100)
-    dens = kde(grid)
+    first, last = np.quantile(x, [0.001, 0.999])
+    grid = np.linspace(first, last, 100)
+    dens = np.interp(grid, *_bkde(x))
     peaks = _local_maxima(dens)
     if peaks.size < 2:
         return None
 
-    # The two tallest modes are the background and positive populations; place the
-    # cutoff a fraction q between their positions (quantile of the two, as Seurat).
-    top2 = peaks[np.argsort(dens[peaks])[-2:]]
-    lo, hi = np.sort(grid[top2])
-    return float(lo + q * (hi - lo))
+    # The positive mode is the rightmost peak, whatever its height. The background
+    # is the tallest peak at or below the middle of the leftmost and the rightmost.
+    high = grid[peaks[-1]]
+    low_peaks = peaks[grid[peaks] <= (high + grid[peaks[0]]) / 2]
+    low = grid[low_peaks[np.argmax(dens[low_peaks])]]
+    return float(low), float(high)
 
 
-def _classify_cells(data: np.ndarray, feats, q: float):
+def _classify_cells(data: np.ndarray, feats, q: float, modes=None):
     """One thresholding pass at quantile ``q``.
+
+    ``modes`` is ``_barcode_modes`` of each row of ``data``, for a caller that
+    tries several ``q``; it is computed when not given.
 
     Returns ``(calls, thresholds)`` — a per-cell array of barcode name /
     ``"Doublet"`` / ``"Negative"``, and the per-barcode cutoff dict (``inf`` for a
     barcode that yielded no threshold).
     """
-    n_bc, n_cells = data.shape
-    thresholds: dict[str, float] = {}
-    discrete = np.zeros((n_bc, n_cells), dtype=bool)
-    for i in range(n_bc):
-        thr = _barcode_threshold(data[i], q)
-        if thr is None:
-            thresholds[feats[i]] = float("inf")
-            continue
-        thresholds[feats[i]] = thr
-        discrete[i] = data[i] > thr
+    if modes is None:
+        modes = [_barcode_modes(row) for row in data]
+    cutoffs = np.array([
+        np.inf if m is None else (1 - q) * m[0] + q * m[1] for m in modes
+    ])
+    positive = data >= cutoffs[:, None]
+    n_pos = positive.sum(axis=0)
 
-    npos = discrete.sum(axis=0)
-    calls = np.empty(n_cells, dtype=object)
-    for j in range(n_cells):
-        if npos[j] == 0:
-            calls[j] = "Negative"
-        elif npos[j] == 1:
-            calls[j] = feats[int(np.argmax(discrete[:, j]))]
-        else:
-            calls[j] = "Doublet"
-    return calls, thresholds
+    calls = np.asarray(feats, dtype=object)[positive.argmax(axis=0)]
+    calls[n_pos == 0] = "Negative"
+    calls[n_pos > 1] = "Doublet"
+    return calls, dict(zip(feats, cutoffs.tolist()))
+
+
+def _name_doublets(calls: np.ndarray, data: np.ndarray, feats) -> np.ndarray:
+    """``calls`` with each ``"Doublet"`` replaced by its two highest barcodes,
+    sorted and joined with ``_``.
+
+    Seurat pairs these names with the cells by position, and the positions slip in
+    two cases: a cell whose second-highest value is shared by several barcodes adds
+    one name for each, so later doublets get another cell's second barcode, and
+    ``autoThresh`` drops the negatives from the matrix the names come from, so they
+    get another cell's barcodes or ``NA``. Here each doublet gets its own; of
+    barcodes that tie, the first in the assay is taken.
+    """
+    named = calls.copy()
+    top2 = np.argsort(-data, axis=0, kind="stable")[:2]
+    for j in np.flatnonzero(calls == "Doublet"):
+        named[j] = "_".join(sorted(feats[i] for i in top2[:, j]))
+    return named
 
 
 def _find_best_q(data: np.ndarray, feats, qrange) -> float:
     """The quantile in ``qrange`` that classifies the most cells as singlets
     (Seurat maximizes ``pSinglet`` over the sweep; ties keep the earliest ``q``)."""
     n_cells = data.shape[1]
+    modes = [_barcode_modes(row) for row in data]
     best_q = float(qrange[0])
     best_frac = -1.0
     for q in qrange:
-        calls, _ = _classify_cells(data, feats, float(q))
+        calls, _ = _classify_cells(data, feats, float(q), modes)
         nsing = int(np.sum((calls != "Negative") & (calls != "Doublet")))
         frac = nsing / n_cells if n_cells else 0.0
         if frac > best_frac:
@@ -264,10 +315,11 @@ def _auto_classify(data: np.ndarray, feats, qrange, maxiter: int, verbose: bool)
     return final, thresholds, q_used
 
 
-def _write_calls(seurat, calls, cells) -> None:
+def _write_calls(seurat, calls, classification, cells) -> None:
     """Write ``MULTI_ID`` / ``MULTI_classification`` and set the active identity."""
     target = seurat.cell_names()
-    aligned = pd.Series(list(calls), index=cells).reindex(target).values
-    seurat.meta_data["MULTI_ID"] = list(aligned)
-    seurat.meta_data["MULTI_classification"] = list(aligned)
-    seurat.idents = list(aligned)
+    ids = pd.Series(list(calls), index=cells).reindex(target).values
+    named = pd.Series(list(classification), index=cells).reindex(target).values
+    seurat.meta_data["MULTI_ID"] = list(ids)
+    seurat.meta_data["MULTI_classification"] = list(named)
+    seurat.idents = list(ids)

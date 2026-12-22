@@ -51,6 +51,7 @@ def _scaled_matrix_for_reduction(seurat, dr, layer: str):
     """Return (features_used × cells) scaled matrix in the reduction's feature
     order, plus the feature-name list, read from ``layer`` of the assay the
     reduction was computed on. A missing layer is an error, as in Seurat."""
+    from ._layers import in_order, layer_names
     from .reduction import _prep_dr
 
     assay_obj = seurat.assays[dr.assay_used or seurat.active_assay]
@@ -67,6 +68,10 @@ def _scaled_matrix_for_reduction(seurat, dr, layer: str):
     # first dropped gene to the wrong gene.
     mat, features = _prep_dr(assay_obj, features, layer, "jack_straw",
                              dr.assay_used or seurat.active_assay)
+    # The null permutes columns, so a seed gives one answer only in one cell order.
+    held = layer_names(assay_obj, layer)
+    own = set(held[1])
+    mat = in_order(mat, held, cells=[c for c in seurat.cell_names() if c in own])
     # Own the buffer: jack_straw scrambles rows in place while building the null,
     # and must never disturb the layer it read them from.
     return np.array(mat, dtype=float, copy=True), features

@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from .._layers import in_order, layer_names
+
 if TYPE_CHECKING:
     # `truecell.truecell` pulls in the assay and reduction stack, which this module
     # is itself imported from — hence the deferred import inside `from_anndata`.
@@ -33,6 +35,7 @@ def as_anndata(
     -------
     active_assay counts/data layer → adata.X  (+ adata.layers for extras)
     meta_data                       → adata.obs
+    idents                          → adata.obs["ident"], a categorical in level order
     assay.meta_features / meta_data → adata.var
     reductions["pca"].embeddings    → adata.obsm["X_pca"]
     reductions["pca"].loadings      → adata.varm["PCs"]
@@ -105,15 +108,29 @@ def as_anndata(
         var_df = assay_obj.meta_features.copy()
         feature_names = assay_obj._feature_names
 
+    # Row for row with obs_names and var_names: a layer may hold the cells or the
+    # features in another order, as scale.data holds the variable features by rank.
+    def ordered(layer_name, mat):
+        held = layer_names(assay_obj, layer_name)
+        if mat.shape != (len(feature_names), len(cells)):
+            return mat
+        return in_order(mat, held, features=feature_names, cells=cells,
+                        what=f"Layer {layer_name!r} of assay {assay_name!r}")
+
     if X is None:
         X = sp.csc_matrix((len(feature_names), len(cells)))
+    elif isinstance(assay_obj, StdAssay):
+        X = ordered(default_layer, X)
+    else:
+        X = ordered("data", X)
 
     # anndata wants obs × var (cells × features), so transpose
-    X_t = X.T if sp.issparse(X) else X.T
+    X_t = X.T
 
     # ---- obs ----
     obs = seurat.meta_data.copy()
-    obs["ident"] = list(seurat.idents)
+    # A categorical, so that the levels keep their order.
+    obs["ident"] = pd.Categorical(seurat.idents)
 
     # ---- var ----
     var = var_df.copy()
@@ -131,7 +148,7 @@ def as_anndata(
         if mat.shape[0] != len(feature_names):
             narrow[layer_name] = mat.shape[0]
             continue
-        layers_out[layer_name] = mat.T if sp.issparse(mat) else mat.T
+        layers_out[layer_name] = ordered(layer_name, mat).T
     if narrow:
         held = ", ".join(f"{name!r} ({n} features)" for name, n in narrow.items())
         warnings.warn(
@@ -159,12 +176,19 @@ def as_anndata(
     varm = {}
     for red_name, dr in seurat.reductions.items():
         if dr.feature_loadings.shape[0] == len(feature_names):
-            varm[red_name.upper() + "s"] = dr.feature_loadings
+            loadings = dr.feature_loadings
+            named = dr.features()
+            if named and set(named) != set(feature_names):
+                continue  # as many features, but another assay's
+            varm[red_name.upper() + "s"] = loadings if not named else in_order(
+                loadings, (named, []), features=feature_names)
 
     # ---- obsp ----
     obsp = {}
     for g_name, g in seurat.graphs.items():
-        obsp[g_name] = g._matrix
+        obsp[g_name] = (in_order(g._matrix, (g.cells(), g.cells()), features=cells, cells=cells,
+                                 what=f"Graph {g_name!r}")
+                        if len(g.cells()) == len(cells) else g._matrix)
 
     # ---- uns ----
     uns = dict(seurat.misc)
@@ -208,6 +232,8 @@ def from_anndata(
     spatial_key: str = "spatial",
     fov_key: str = "fov",
     image_resolution: str = "lowres",
+    names_field: int | str | list[int] = 1,
+    names_delim: str = "_",
 ) -> "Truecell":
     """Convert an anndata.AnnData to a Truecell object.
 
@@ -216,6 +242,7 @@ def from_anndata(
     adata.X                   → Assay5 'counts' layer  (transposed → features × cells)
     adata.layers              → additional Assay5 layers
     adata.obs                 → seurat.meta_data
+    adata.obs["ident"]        → seurat.idents
     adata.var                 → assay.meta_data
     adata.obsm["X_pca"]       → seurat.reductions["pca"].cell_embeddings
     adata.obsm[spatial_key]   → seurat.images  (Centroids/FOV, split by obs[fov_key])
@@ -223,6 +250,14 @@ def from_anndata(
     adata.varm["PCs"]         → seurat.reductions["pca"].feature_loadings
     adata.obsp["connectivities"] → seurat.graphs
     adata.uns                 → seurat.misc
+
+    ``obs["ident"]``, which ``as_anndata`` writes, becomes the identities and is
+    taken out of ``meta_data``, where ``group_by="ident"`` would read it in place
+    of identities set later. A categorical keeps its levels in order. Without it
+    the identities come from the cell names, as ``create_truecell_object`` takes
+    them with ``names_field`` and ``names_delim``: ``S1_AAAC`` gives ``S1``, and
+    plain barcodes give the project name. ``obs`` without an ``orig.ident`` column
+    gets one from the names too.
 
     ``spatial_key`` (default ``"spatial"``) is treated as physical coordinates
     and reconstructed into ``seurat.images`` — NOT as a dimensional reduction —
@@ -251,7 +286,7 @@ def from_anndata(
     from ..assay5 import Assay5
     from ..dimreduc import DimReduc
     from ..graph import Graph
-    from ..truecell import Truecell, _VERSION
+    from ..truecell import Truecell, _VERSION, _idents_from_names
 
     cells = list(adata.obs_names)
     features = list(adata.var_names)
@@ -287,6 +322,14 @@ def from_anndata(
     # ---- misc ----
     misc = dict(adata.uns) if adata.uns is not None else {}
     project_name = misc.pop("project_name", "SeuratProject")
+
+    # ---- Identities ----
+    saved = pd.Categorical(meta_data.pop("ident")) if "ident" in meta_data else None
+    if saved is None or "orig.ident" not in meta_data:
+        from_names = _idents_from_names(cells, names_field, names_delim, project_name)
+        if "orig.ident" not in meta_data:
+            meta_data.insert(0, "orig.ident", from_names.copy())
+    active_ident = from_names if saved is None else saved
 
     # ---- Spatial images (obsm[spatial_key] → Centroids/FOV, uns → VisiumV2) ----
     images: dict = {}
@@ -340,6 +383,7 @@ def from_anndata(
         assays={assay: assay_obj},
         meta_data=meta_data,
         active_assay=assay,
+        active_ident=active_ident,
         graphs=graphs,
         reductions=reductions,
         images=images,

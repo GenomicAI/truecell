@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
 import scipy.sparse as sp
 
+from ._utils import detached
+
 if TYPE_CHECKING:
     # The other half of the Graph/Neighbor cycle — see the matching block in
     # `graph.py`. Annotation-only; `as_graph` still imports at call time.
@@ -89,7 +91,7 @@ class Neighbor:
                 nn_dist=self.nn_dist.copy(),
                 cell_names=list(new_names),
                 alg_idx=self.alg_idx,
-                alg_info=dict(self.alg_info),
+                alg_info=detached(self.alg_info),
             )
         if old_names is not None and new_names is not None:
             mapping = dict(zip(old_names, new_names))
@@ -99,7 +101,7 @@ class Neighbor:
                 nn_dist=self.nn_dist.copy(),
                 cell_names=updated,
                 alg_idx=self.alg_idx,
-                alg_info=dict(self.alg_info),
+                alg_info=detached(self.alg_info),
             )
         raise ValueError("Provide either new_names alone or both old_names and new_names.")
 

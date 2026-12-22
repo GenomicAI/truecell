@@ -48,10 +48,15 @@ the cells that are left. A gene is detected in a cell when its count is above
 zero, as in Seurat, for these two filters and for `nFeature_RNA`; a zero stored
 in a sparse matrix does not count. Counts on disk (a `LazyMatrix`) count stored
 entries instead, as Seurat does for a BPCells matrix (see `truecell-at-scale`).
+Thresholds that leave no gene or no cell raise a `ValueError`.
+
+`meta_data=` is matched to the cells by its index, never by position: one that
+names no cell is left out with a warning, so index it by cell name.
 
 Sources: `truecell.io.read_10x(dir)` for a 10x matrix directory,
 `truecell.datasets.*` for the cached benchmark datasets,
-`truecell.compat.anndata.from_anndata(adata)` for an existing `.h5ad`.
+`truecell.compat.anndata.from_anndata(adata)` for an existing `.h5ad`. A pandas
+DataFrame (genes as rows) works too, and names its genes and cells itself.
 
 Construction writes `orig.ident`, `nCount_RNA`, `nFeature_RNA` into `meta_data`.
 `orig.ident` and the starting identities come from the cell names as in Seurat:

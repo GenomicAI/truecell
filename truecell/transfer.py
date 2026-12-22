@@ -44,6 +44,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import in_order, layer_names
 from .anchors import (
     _anchor_weights,
     _cca,
@@ -569,15 +570,20 @@ def _transfer_features(reference, query, anchor_features) -> list[str]:
 
 
 def _data_rows(obj, features: list[str]):
-    """The ``data`` layer for ``features`` (features × cells), sparse if stored so."""
+    """The ``data`` layer for ``features`` (features × cells), sparse if stored so.
+
+    The columns are the object's cells in its order, which the anchors number.
+    """
     assay = obj.get_assay()
     try:
-        return assay.layer_data("data", features=list(features))
+        mat = assay.layer_data("data", features=list(features))
     except KeyError as e:
         raise ValueError(
             "Reference mapping reads the 'data' layer of the reference and the "
             "query; run normalize_data() first."
         ) from e
+    return in_order(mat, layer_names(assay, "data"), cells=obj.cell_names(),
+                    what=f"The 'data' layer of assay {obj.active_assay!r}")
 
 
 def _dense_rows(obj, features: list[str]) -> np.ndarray:

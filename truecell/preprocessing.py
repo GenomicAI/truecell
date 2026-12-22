@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import layer_names
 from .command import log_truecell_command
 from .lazy import is_lazy
 
@@ -66,12 +67,22 @@ def _get_layer(assay_obj, layer: Optional[str], needed_by: str = "This call",
     return read_layer(assay_obj, layer, needed_by, assay)[1]
 
 
-def _set_layer(assay_obj, layer: str, value, features: Optional[list[str]] = None) -> None:
-    """Store a data matrix in an assay."""
+def _set_layer(assay_obj, layer: str, value, features: Optional[list[str]] = None,
+               like: str | None = None) -> None:
+    """Store a data matrix in an assay.
+
+    ``like`` names the layer ``value`` was computed from, whose cells and
+    features (in its own order) then name the new layer's. Without them a layer
+    that already exists keeps its old names, which may be in another order.
+    """
     from .assay5 import Assay5
 
     if isinstance(assay_obj, Assay5):
-        assay_obj.set_layer_data(layer, value, feature_names=features)
+        cells = None
+        if like is not None:
+            cells = assay_obj.cells(like)
+            features = assay_obj.features(like) if features is None else features
+        assay_obj.set_layer_data(layer, value, cell_names=cells, feature_names=features)
     elif layer == "counts":
         assay_obj.counts = value
     elif layer in ("scale_data", "scale.data"):
@@ -124,8 +135,9 @@ def percentage_feature_set(
     if col_name is None:
         col_name = "percent.mt" if re.search(r"mt|mito", pattern, re.I) else "percent_feature"
 
-    cells = seurat.cell_names()
-    seurat.meta_data[col_name] = pd.Series(pct, index=cell_list).reindex(cells).values
+    # A cell the layer lacks gets NaN, as Seurat's AddMetaData gives it NA.
+    seurat.meta_data[col_name] = (
+        pd.Series(pct, index=cell_list).reindex(seurat.cell_names()).values)
 
 
 # ------------------------------------------------------------------
@@ -182,9 +194,10 @@ def normalize_data(
     else:
         normed = normalized(_get_layer(assay_obj, "counts", "normalize_data", assay_name))
         if old_parts:
-            assay_obj._replace_layers(old_parts, [("data", normed, None, None)])
+            assay_obj._replace_layers(
+                old_parts, [("data", normed, *layer_names(assay_obj, "counts"))])
         else:
-            _set_layer(assay_obj, "data", normed)
+            _set_layer(assay_obj, "data", normed, like="counts")
     log_truecell_command(
         seurat, "NormalizeData", assay=assay or seurat.active_assay,
         params={"normalization_method": normalization_method,
@@ -233,11 +246,19 @@ def _log_normalize_lazy(counts, scale_factor: float, block_size: int = _CELL_BLO
 
 
 def _log_normalize(counts, scale_factor: float = 10000.0):
-    """Normalize counts per cell to scale_factor, then log1p."""
+    """Normalize counts per cell to scale_factor, then log1p.
+
+    Mirrors Seurat 6.0.1's ``LogNormalize``, which for a dgCMatrix (v3 and v5
+    assays alike) runs its C++ ``LogNorm``: each cell's total added in stored
+    order, then ``log1p(x * (scale_factor / total))`` -- the scale factor over
+    the total first, then one multiplication per value (checked bit for bit, see
+    ``tests/test_log_normalize_vs_seurat.py``). Seurat coerces dense counts to a
+    dgCMatrix first, so a dense layer takes the same arithmetic.
+    """
     if is_lazy(counts):
         return _log_normalize_lazy(counts, scale_factor)
     if sp.issparse(counts):
-        cell_totals = np.array(counts.sum(axis=0)).flatten().astype(float)
+        cell_totals = _column_totals_in_order(_canonical_csc(counts))
         cell_totals[cell_totals == 0] = 1.0
         # Column-wise scaling via diagonal matrix
         scaler = sp.diags(scale_factor / cell_totals)
@@ -247,10 +268,9 @@ def _log_normalize(counts, scale_factor: float = 10000.0):
         return normed
     else:
         counts = np.asarray(counts, dtype=float)
-        cell_totals = counts.sum(axis=0)
+        cell_totals = _column_totals_in_order(sp.csc_matrix(counts))
         cell_totals[cell_totals == 0] = 1.0
-        normed = counts / cell_totals[np.newaxis, :] * scale_factor
-        return np.log1p(normed)
+        return np.log1p(counts * (scale_factor / cell_totals)[np.newaxis, :])
 
 
 def _clr_normalize(counts, margin: int = 1):
@@ -294,10 +314,27 @@ def _column_totals_in_order(csc) -> np.ndarray:
     order in a double. scipy's ``sum(axis=0)`` and numpy's ``sum`` reduce
     pairwise, which rounds differently once the counts are not whole numbers.
     ``np.bincount`` with weights accumulates in input order.
+
+    Whole-number counts, the usual case, add exactly in any order while every
+    partial sum stays below 2**53, so they take scipy's faster sum.
     """
+    data = csc.data
+    if (np.issubdtype(data.dtype, np.integer) or np.array_equal(data, np.rint(data))) \
+            and float(np.abs(data).sum()) < 2.0 ** 53:
+        return np.asarray(csc.sum(axis=0), dtype=float).ravel()
     per_column = np.diff(csc.indptr)
     return np.bincount(np.repeat(np.arange(csc.shape[1]), per_column),
-                       weights=csc.data, minlength=csc.shape[1])
+                       weights=data, minlength=csc.shape[1])
+
+
+def _canonical_csc(counts):
+    """``counts`` as CSC with sorted row indices and no duplicates, as a
+    dgCMatrix always is; copied only when it is not already."""
+    csc = counts if counts.format == "csc" else counts.tocsc()
+    if not csc.has_canonical_format:
+        csc = csc.copy()
+        csc.sum_duplicates()
+    return csc
 
 
 def _rc_sparse(counts, scale_factor: float):
@@ -477,8 +514,7 @@ def find_variable_features(
             lists, [set(assay_obj.features(part)) for part in parts], nfeatures)
     else:
         hvg_indices, stats = select(data)
-        feature_names = (assay_obj._all_feature_names if isinstance(assay_obj, Assay5)
-                         else assay_obj._feature_names)
+        feature_names = layer_names(assay_obj, wanted)[0]
         hvg_names = [feature_names[i] for i in hvg_indices]
 
     # Store results
@@ -487,9 +523,13 @@ def find_variable_features(
         hvf_df = pd.DataFrame(
             {**stats, "highly_variable": np.zeros(len(feature_names), dtype=bool)},
             index=feature_names,
-        ).reindex(assay_obj._all_feature_names)
-        hvf_df["highly_variable"] = False
+        )
         hvf_df.loc[hvg_names, "highly_variable"] = True
+        # The table's rows are the assay's features. One the layer lacks has no
+        # statistics and is not variable.
+        if feature_names != assay_obj.features():
+            hvf_df = hvf_df.reindex(assay_obj.features())
+            hvf_df["highly_variable"] = hvf_df["highly_variable"].eq(True)
         # Retire the other method's columns. SeuratObject can keep both — it
         # namespaces them by method and layer (`vf_vst_counts_mean`) and
         # `HVFInfo(method = )` picks — but truecell's meta_data *is* the
@@ -1107,11 +1147,10 @@ def scale_data(
     sub = _scale_rows(sub, do_center=do_center, do_scale=do_scale, scale_max=scale_max)
 
     # Store scaled data
-    scaled_sparse = sp.csc_matrix(sub)
     if isinstance(assay_obj, Assay5):
         # Add/replace scale.data layer; update internal cell/feature maps
-        assay_obj.set_layer_data("scale.data", scaled_sparse, feature_names=features_present,
-                                 cell_names=cells)
+        assay_obj.set_layer_data("scale.data", sp.csc_matrix(sub),
+                                 feature_names=features_present, cell_names=cells)
         # Store which features are scaled (needed for PCA)
         assay_obj._scaled_features = features_present
     else:
