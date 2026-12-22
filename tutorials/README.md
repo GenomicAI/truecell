@@ -1998,6 +1998,7 @@ obj.idents = obj.meta_data["condition"]              # e.g. "stim" vs "ctrl"
 de = find_markers(obj, ident_1="stim", ident_2="ctrl",
                   test_use="deseq2", sample_col="donor")
 de.head()   # p_val (DESeq2's Wald test) / avg_log2FC / pct.1 / pct.2 / p_val_adj, as FindMarkers reports them
+de[de["p_val_adj_bh"] < 0.05]   # Benjamini-Hochberg, as DESeq2 adjusts; only with sample_col
 ```
 
 ### Plotting

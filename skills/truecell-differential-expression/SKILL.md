@@ -106,6 +106,7 @@ The strongest markers are the ones that tie, so this decides a "top N":
 | `pct.1` | Fraction of group-1 cells detecting the gene |
 | `pct.2` | Fraction of group-2 cells detecting the gene |
 | `p_val_adj` | Bonferroni: `p_val` times the number of features in the layer tested, capped at 1 |
+| `p_val_adj_bh` | Only with `test_use="deseq2", sample_col=`: Benjamini-Hochberg over the genes tested, DESeq2's `padj` without its independent filtering |
 
 `roc` returns a different frame — `myAUC`, `avg_diff`, `power`, `avg_log2FC`,
 `pct.1`, `pct.2`, sorted by `power`, **with no p-value**. Matching Seurat. Code
@@ -182,7 +183,8 @@ truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
 ```
 
 `latent_vars` is honoured by `LR`, `negbinom`, `poisson` and `mast` only —
-the same four as Seurat's `DEmethods_latent()`. `find_all_markers` and
+the same four as Seurat's `DEmethods_latent()`. The other tests warn and ignore it, as
+in Seurat: their p-values are not adjusted. `find_all_markers` and
 `find_conserved_markers` do not take it.
 
 - **A batch column must be text or categorical.** Those are fitted as in R, one effect per
@@ -262,6 +264,18 @@ de = truecell.find_markers(obj, ident_1="stim", ident_2="ctrl",
 `sample_col` names the metadata column identifying the biological replicates.
 Counts are summed per (group, sample), and those profiles go through the same
 DESeq2 test. Every other test ignores it.
+
+- **Call genes on `p_val_adj_bh`.** `p_val_adj` is Seurat's Bonferroni correction, and
+  with a few donors it misses many real changes: in our simulation with four donors per
+  group, a cut at 0.05 finds 37 % of them, against 65 % on `p_val_adj_bh`. The price is
+  some false calls, 7 % there, a little over the nominal 5 %. Say in the write-up which
+  one you used.
+- **Leave `only_pos=False` and drop the negative genes afterwards.** With it, DESeq2
+  scales the samples on the rising genes alone, as in Seurat, and missed about half of
+  the real changes in the same simulation.
+- **`latent_vars` is not used here, and `find_markers` warns.** The model is
+  `~ condition` alone. For paired donors (each donor in both conditions), export the
+  counts with `aggregate_expression` and fit `~ donor + condition` in DESeq2.
 
 **Without `sample_col`, `deseq2` is Seurat's per-cell test.** `DESeq2DETest` gives
 DESeq2 one column per cell, and so does truecell. On PBMC 3k it calls 718 of

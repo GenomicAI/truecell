@@ -6,7 +6,8 @@ the eight that return a p-value reproduce Seurat's top 50 genes exactly, and
 `roc` its AUCs to Seurat's three-decimal rounding — see
 [the DE vignette](../tutorials/de_vignette.md). `deseq2` tests every cell as a
 replicate, as Seurat's `DESeq2DETest` does; `sample_col` sums each sample's cells
-first and makes it a pseudobulk test.
+first and makes it a pseudobulk test, whose table also has Benjamini-Hochberg
+p-values, `p_val_adj_bh`.
 
 Three things to know before reading a result table:
 

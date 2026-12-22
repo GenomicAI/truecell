@@ -98,6 +98,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The donor-level DESeq2 test reports Benjamini-Hochberg p-values (#426).**
+  `find_markers` and `find_all_markers` with `test_use="deseq2"` and `sample_col=` have a
+  new last column of statistics, `p_val_adj_bh`: DESeq2's own `padj` with
+  `independentFiltering = FALSE`, over the genes tested (per cluster in
+  `find_all_markers`). `p_val_adj` is still Seurat's Bonferroni correction over the whole
+  assay, which misses many real changes when a few donors are compared. In a simulation
+  with four donors per group, a cut at 0.05 finds 37 % of the changed genes on `p_val_adj`
+  and 65 % on `p_val_adj_bh`, with 7 % of those calls false
+  (`tests/test_deseq2_pseudobulk.py`). No other table changes.
 - **`run_pca` keeps the total variance** of its features in the reduction's
   `misc["total.variance"]`, as Seurat 6.0.1's `RunPCA` does
   (`tests/data/make_pca_total_variance_reference.R`), so
@@ -543,6 +552,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A test that ignores `latent_vars` says so (#426).** `find_markers` uses it for `LR`,
+  `negbinom`, `poisson` and `mast`. With another test it returned unadjusted p-values
+  and no message, also for `deseq2` with `sample_col`. It now warns, as Seurat does.
 - **A reference cell without a label is of no class (#405).** `transfer_data` and
   `map_query` made a cell type called `nan` of such cells, with its own score column,
   and predicted query cells to be it. Their anchors now add no score to any class, as

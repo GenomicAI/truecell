@@ -20,6 +20,7 @@ from scipy.stats import spearmanr
 pytest.importorskip("pydeseq2")
 
 from truecell import _deseq2, create_truecell_object, find_markers
+from truecell.markers import _benjamini_hochberg
 from truecell.preprocessing import normalize_data
 
 REF = json.loads((Path(__file__).parent / "data" / "r_deseq2_reference.json").read_text())
@@ -291,6 +292,26 @@ def test_sample_col_sums_counts_per_sample_then_runs_the_same_test():
     per_sample = find_markers(pseudo, ident_1="A", ident_2="B", test_use="deseq2", min_pct=0.0)
     np.testing.assert_allclose(by_donor["p_val"].sort_index(), per_sample["p_val"].sort_index(),
                                rtol=1e-10, atol=0)
+
+
+def test_the_sample_level_table_adds_deseq2s_own_adjusted_p_values(markers):
+    """`p_val_adj_bh` is DESeq2's `padj` with `independentFiltering = FALSE` (#426).
+
+    R's p-values give R's `padj` exactly, the outliers' NA left out of the count. Through
+    find_markers, every sample its own replicate, the same genes are called."""
+    p, padj = _values("pvalue"), _values("padj_bh")
+    assert np.isnan(p).any() and (np.isnan(p) == np.isnan(padj)).all()
+    np.testing.assert_allclose(_benjamini_hochberg(p), np.nan_to_num(padj, nan=1.0), rtol=1e-12)
+
+    obj = _object(REF["counts"], REF["genes"], REF["samples"], REF["groups"])
+    obj.meta_data["sample"] = REF["samples"]
+    got = find_markers(obj, ident_1="A", ident_2="B", test_use="deseq2", sample_col="sample")
+    assert list(got.columns) == [*markers.columns, "p_val_adj_bh"]
+    pd.testing.assert_frame_equal(got[markers.columns], markers)
+    want = pd.Series(padj, index=REF["tested_features"])[got.index]
+    assert got.loc["gene-050", "p_val_adj_bh"] == 1 and np.isnan(want["gene-050"])
+    assert set(got.index[got["p_val_adj_bh"] < 0.05]) == set(want.index[want < 0.05])
+    assert (got["p_val_adj_bh"] < 0.05).sum() > (got["p_val_adj"] < 0.05).sum()
 
 
 def test_the_pydeseq2_steps_the_port_relies_on_still_exist():

@@ -364,6 +364,7 @@ pseudobulk = aggregate_expression(pbmc, group_by=["cell_type", "donor"])
 pbmc.idents = pbmc.meta_data["condition"]
 de = find_markers(pbmc, ident_1="stim", ident_2="ctrl",
                   test_use="deseq2", sample_col="donor")
+de = de[de["p_val_adj_bh"] < 0.05]      # Benjamini-Hochberg; p_val_adj is Bonferroni
 ```
 
 ### Multi-sample SCT, and slimming an object
