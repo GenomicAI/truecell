@@ -334,6 +334,12 @@ def run_mixscape(
     -------
     Truecell
         ``seurat``, with the ``mixscape_class`` classification and identity.
+
+    Raises
+    ------
+    ValueError
+        If ``de_assay`` was never normalised or its layers are split. Seurat hides
+        the error and calls every cell non-perturbed.
     """
     if layer not in ("data", "scale.data"):
         raise ValueError(
@@ -593,6 +599,11 @@ def mixscape_lda(
     Truecell
         ``seurat``, with the ``reduction_name`` LDA reduction and the
         ``lda_assignments`` / ``LDAP_<class>`` metadata columns.
+
+    Raises
+    ------
+    ValueError
+        If ``de_assay`` was never normalised or its layers are split.
     """
     from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 
@@ -931,7 +942,18 @@ def _de_genes(
     :func:`_get_missing_perturb`, as ``RunMixscape`` and ``PrepLDA`` call
     ``GetMissingPerturb``.
     """
-    from .markers import find_markers
+    from .markers import _check_layers_present, find_markers
+
+    try:
+        _check_layers_present(seurat.assays[de_assay], de_assay, de_test, None, "data")
+    except ValueError as e:
+        # Seurat's TopDEGenesMixscape hides this in a tryCatch and finds no genes,
+        # so every cell is called non-perturbed.
+        raise ValueError(
+            f"Mixscape's DE step cannot read de_assay={de_assay!r}: it needs whole "
+            f"(not split) counts and log-normalised data layers. Run "
+            f"normalize_data(obj, assay={de_assay!r}) first, joining split layers before that."
+        ) from e
 
     res = find_markers(
         seurat,

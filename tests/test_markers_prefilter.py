@@ -144,15 +144,15 @@ def test_restricting_features_keeps_each_gene_s_own_statistics(graded_object):
 
 
 def test_wilcox_p_values_belong_to_their_own_gene(graded_object):
-    """The same check for the default test, recomputed with scipy directly."""
-    from scipy.stats import mannwhitneyu
+    """The same check for the default test, recomputed gene by gene with the
+    presto-equivalent statistic (#236) on that gene's own rows."""
+    from truecell.markers import _presto_wilcox_pvalue
 
     res = find_markers(graded_object, "A", "B", test_use="wilcox")
     assert len(res) > 1
     for gene in res.index:
-        _, expected = mannwhitneyu(
+        expected = _presto_wilcox_pvalue(
             _layer_rows(graded_object, gene, "A"),
             _layer_rows(graded_object, gene, "B"),
-            alternative="two-sided", use_continuity=True, method="asymptotic",
         )
         assert res.loc[gene, "p_val"] == pytest.approx(expected, rel=1e-12)

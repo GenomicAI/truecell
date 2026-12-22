@@ -159,6 +159,19 @@ by its last bit, and that bit depends on the BLAS R was linked against. Harmless
 in itself, but it changes which genes a later stage sees, which is why references have to be
 regenerated together rather than piecemeal.
 
+**The Wilcoxon test is presto's, so it follows Seurat only where presto is
+installed.** Seurat 6.0.1 runs its default test through presto when it finds it,
+otherwise through limma, otherwise base R's `wilcox.test`. truecell computes it
+as presto does: values ranked as single-precision floats, and no tie correction
+for the group tied at the top (#236). Against `wilcox.test` that is up to 0.36 %
+on the transfer bundle's log-normalised data and 5e-5 on its counts; against a
+presto run, 5e-12. One presto behaviour is not copied: on a sparse layer holding
+negative values it ranks every stored value above the zeros, and truecell ranks
+values in order. Normalised `data` is never negative, and `scale.data`, which is,
+goes through presto's dense path, which ranks in order. The two differ only for a v5
+assay whose `data` you filled yourself with negative values, which Seurat stores as
+sparse.
+
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,
 the rate two NumPy seeds agree with each other, and the continuous scores
