@@ -142,11 +142,19 @@ def test_compare_anchors_is_order_sensitive_by_default():
 
 
 def test_compare_anchors_honours_the_named_float_tolerance():
-    # `reductions.pca_stdev_head` is one of two fields allowed to differ, and
-    # only because the two PCAs use different solvers.
-    py = {"reductions": {"pca_stdev_head": [1.0, 2.0]}}
-    r = {"reductions": {"pca_stdev_head": [1.0001, 2.0002]}}
+    # `reductions.pca_stdev_head` is written to six decimals by two solvers, so
+    # the last one may round the other way.
+    py = {"reductions": {"pca_stdev_head": [6.873671, 3.208327]}}
+    r = {"reductions": {"pca_stdev_head": [6.873672, 3.208328]}}
     assert compare_anchors(py, r)["match"].all()
+
+
+def test_compare_anchors_rejects_a_stdev_off_by_one_part_in_two_thousand():
+    # It passed at a tolerance of 1e-3, on values that are Seurat's to six decimals.
+    r = [6.873671, 4.444094, 3.842006]
+    result = compare_anchors({"reductions": {"pca_stdev_head": [v * 1.0005 for v in r]}},
+                             {"reductions": {"pca_stdev_head": r}})
+    assert not result["match"].any()
 
 
 def test_compare_anchors_still_rejects_a_gross_float_difference():

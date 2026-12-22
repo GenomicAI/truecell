@@ -35,7 +35,7 @@ difference would look exactly like a DE difference.
 
 ## Headline
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at d141dff, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at d141dff, 22 Dec 2026; `mast` as of #374, the same day).**
 
 | Metric | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
@@ -43,7 +43,8 @@ difference would look exactly like a DE difference.
 | **Tests reproducing Seurat's top 50 genes** | **8 of 8** p-value tests (`roc` scores AUC, not p) | **8 of 8** p-value tests |
 | `wilcox` · `t` · `bimod` · `LR` — p-value Spearman | **1.000000** · 0.999972 · 0.999995 · 0.999981 | **1.000000** · 0.999972 · 0.999997 · 0.999981 |
 | `wilcox` p-values vs Seurat, all 13,714 genes | **1.4e-13** relative at most, presto's statistic (#236) | **1.4e-13** relative at most |
-| `mast` — Spearman (all genes / detected >5%) | 0.9479 / **0.9993** | 0.9479 / **0.9993** |
+| `mast` — Spearman (all genes / detected >5%) | 0.99996 / **0.9999999998** | 0.99996 / **0.9999999998** |
+| `mast` p-values vs Seurat, all 13,714 genes | **5.2e-5** relative at most, with MAST's default priors (#374) | **5.2e-5** relative at most |
 | `negbinom` — Spearman (all genes / detected >5%) | 0.99999 / **0.99999999** | 0.99999 / **0.99999999** |
 | `negbinom` p-values vs Seurat, 11,357 genes | **1.2e-9** relative at most, with glm.nb's stopping rules (#235) | **1.2e-9** relative at most |
 | `poisson` — Spearman (all genes / detected >5%) | 0.99999 / **0.99999999** | 0.99999 / **0.99999999** |
@@ -363,9 +364,16 @@ and each is `p_val = 1` in truecell.
 
 ### Differences left standing, and why
 
-**`mast` is a hand-rolled hurdle model**, not a call to the MAST package, which
-has no Python equivalent to depend on. Spearman 0.948 across all genes, **0.9993
-on genes detected above 5 %**, and the same top 50. Worth knowing: Seurat's
+**`mast` is written from the published methods**, not a call to the MAST package, which
+has no Python equivalent to depend on. Seurat runs MAST with its defaults, which shrink
+each gene's variance towards one shared by all genes tested, and put a weak prior on the
+logistic coefficients. truecell does both since #374, and every p-value is within
+**5.2e-5** of Seurat's, relative. What is left comes from MAST's optimiser, which stops a
+little short of the best prior. Without them the Spearman was 0.948 across all genes, 33
+genes were on the other side of an adjusted p of 0.05, and a gene in three cells could get
+p = 1e-45 where Seurat gives 0.78. The prior is estimated from the genes that pass the
+filters, so `min_pct`, `logfc_threshold` and `features` move every p-value a little, in
+Seurat too. Worth knowing: Seurat's
 `MASTDETest` fits `~ condition` alone — it adds **no** cellular detection rate
 term unless you pass one. truecell's docstring previously advised passing CDR "to
 match Seurat's default CDR covariate", which had it backwards; that is corrected.
@@ -393,7 +401,7 @@ every correlation reported here, since neither carries a rank.
 
 ## Parity — verified against R Seurat
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at d141dff, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at d141dff, 22 Dec 2026; `mast` as of #374, the same day).**
 
 Each cell reads: max \|Δlog2FC\| · p-value Spearman over all genes · p-value
 Spearman over genes detected in more than 5 % of cells · top 50 shared. `roc`'s
@@ -408,7 +416,7 @@ second figure is the largest AUC difference.
 | `negbinom` (11,357) | 1.8e-15 · 0.999991 · **1.0000** · 50/50 | 0 · 0.999991 · **1.0000** · 50/50 |
 | `poisson` (11,357) | 1.8e-15 · 0.999989 · **1.0000** · 50/50 | 0 · 0.999989 · **1.0000** · 50/50 |
 | `roc` (13,714) | 1.8e-15 · *AUC 5.0e-04* | 0 · *AUC 5.0e-04* |
-| `mast` (13,714) | 1.8e-15 · 0.947920 · **0.9993** · 50/50 | 0 · 0.947920 · **0.9993** · 50/50 |
+| `mast` (13,714) | 1.8e-15 · 0.999962 · **1.0000** · 50/50 | 0 · 0.999962 · **1.0000** · 50/50 |
 | `deseq2` (13,714) | 1.8e-15 · 0.997658 · **1.0000** · 50/50 | 0 · 0.997658 · **1.0000** · 50/50 |
 
 > Re-measured when `find_clusters` became Seurat's own optimiser, which changed
@@ -426,8 +434,8 @@ second figure is the largest AUC difference.
 > the truecell side, until its factories adopted Seurat's `_` → `-` rule. Only
 > the `mast` and `deseq2` all-gene Spearman moved with them.
 
-> The detected >5 % column moved for `mast` (0.9979 → 0.9980), and for `negbinom`
-> before its fit was replaced, when truecell began rounding
+> The detected >5 % column moved for `mast` (0.9979 → 0.9980, before it had MAST's
+> priors), and for `negbinom` before its fit was replaced, when truecell began rounding
 > `pct.1` and `pct.2` to three decimals, as Seurat's `FoldChange` does. That
 > column's genes are picked from the Python table's detection rates, and 69 genes
 > detected in exactly 26 of cluster 1's 515 cells (5.05 %, which Seurat reports
@@ -467,7 +475,7 @@ whose call differs.
 | `negbinom` | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 |
 | `poisson` | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · **1.0000** · **1.0000** · 0 |
 | `roc` | **1.000000** · **1.000000** · 50/50 · — · — · — | **1.000000** · **1.000000** · 50/50 · — · — · — |
-| `mast` | **1.000000** · **1.000000** · 50/50 · 0.8574 · 0.9976 · 33 | **1.000000** · **1.000000** · 50/50 · 0.8574 · 0.9976 · 33 |
+| `mast` | **1.000000** · **1.000000** · 50/50 · 0.9397 · **1.0000** · 0 | **1.000000** · **1.000000** · 50/50 · 0.9397 · **1.0000** · 0 |
 | `deseq2` | **1.000000** · **1.000000** · 50/50 · 0.9407 · 0.9998 · 2 | **1.000000** · **1.000000** · 50/50 · 0.9407 · 0.9998 · 2 |
 
 Rank correlation is reported *alongside* the max-difference bound rather than
@@ -489,8 +497,8 @@ on every gene, though below the clamp at 1 it is rarely the same double. So do
 `negbinom` and `poisson` since #235 (1.2e-9 and 3.3e-11 relative at most). The
 other tests' p-values differ by more. What survives that is what matters: the
 ordering is exact, and **every gene** falls on the same side of 0.05 for
-`wilcox`, `t`, `LR`, `negbinom`
-and `poisson`; `deseq2` differs on 2 genes sitting at 0.049–0.051.
+`wilcox`, `t`, `LR`, `negbinom`,
+`poisson` and `mast`; `deseq2` differs on 2 genes sitting at 0.049–0.051.
 
 Two traps in measuring this, both of which had to be fixed before the numbers
 above meant anything:
@@ -523,12 +531,21 @@ if one falls outside:
 | band | range | why |
 |---|---|---|
 | top 50, the eight p-value tests | **= 50** | Same statistic, same cells. One dropped gene is a regression. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
-| p Spearman >5 %, `wilcox`/`t`/`bimod`/`LR` | **≥ 0.9999** | Measured at 1.0 to nine decimal places. |
+| p Spearman >5 %, `wilcox`/`t`/`bimod`/`LR` | **≥ 0.9999**; `wilcox` **≥ 0.999999** | Measured at 1.0 to nine decimal places. |
 | p Spearman >5 %, `negbinom`, `poisson` | **≥ 0.999999** | Started and stopped where R's fits are (#235): 0.99999999 for both. `negbinom` read 0.9999996 while truecell maximised the likelihood fully, and 0.9217, against a floor of 0.88, while it ran statsmodels' fit. |
+| max \|log10 p ratio\|, `wilcox`; `t`, `bimod` | **≤ 1e-12**; **≤ 1e-11** | The same statistic and the same tail: 6.3e-14, 6.6e-13 and 1.6e-12. |
+| max \|log10 p ratio\|, `LR` | **≤ 1e-4** | 1.2e-5, at RPS27, whose p is 1e-306: two logistic fits, each stopped by its own rule. |
 | max \|log10 p ratio\|, `negbinom` | **≤ 1e-7** | Measured 5.4e-10. It was 5.4e-3 (SCGB3A1, 1.3 %) before #235. |
 | max \|log10 p ratio\|, `poisson` | **≤ 1e-8** | Measured 1.4e-11. It was 0.062 (NPC2, 15 %) while statsmodels fitted it. |
-| p Spearman >5 %, `mast` | **≥ 0.99** | A hand-rolled hurdle model, not the MAST package: 0.9993. |
+| max \|log10 p ratio\|, `mast` | **≤ 1e-4** | Measured 2.2e-5: MAST's optimiser stops a little short of the best variance prior. It was 45 decades (CTD-2201I18.1, in three cells) before #374. |
+| slope of log10 p on Seurat's, >5 % | `deseq2` **0.997–1.002** | 0.99935. A rank correlation cannot see a p-value on another scale: p to the power 0.99 gives a slope of 0.99. |
+| median \|log10 p ratio\|, >5 % | `deseq2` **≤ 3e-3** | 0.0012 (0.3 % of p). |
+| p Spearman >5 %, `mast` | **≥ 0.999999** | The hurdle model with MAST's default priors (#374): 0.9999999998. It read 0.9993 without them. |
 | p Spearman >5 %, `deseq2` | **≥ 0.9999** | DESeq2's Wald test on the same cells: 0.9999984. |
+| genes on the other side of adjusted p = 0.05 | **= 0**; `bimod` **≤ 2**, `deseq2` **≤ 4** | 2 and 2 of 13,714, on both Seurats. |
+| genes truecell tested | **= 13,714** in every test | Every gene. A gene that is gone, or has no p-value, is left out of every row above. |
+| genes compared, `wilcox`, `roc`, `mast`; `t`; `deseq2`; `negbinom`, `poisson` | **= 13,714**; **= 13,268**; **= 13,108**; **= 11,357** | The genes to which Seurat gives a p-value. |
+| genes compared, `bimod`; `LR` | **13,707**; **13,709** to 13,714 | 13,709 and 13,711: a p near 1e-308 is 0 in one tool and not in the other, and in `bimod` two genes have p = 0 in Seurat and 1 in truecell (see `BANDS`). |
 | max \|Δlog2FC\|, every test | **≤ 1e-12** | Arithmetic on the shared matrix, and every test, `deseq2` included, reports Seurat's fold change. |
 | max \|ΔAUC\|, `roc` | **≤ 5e-4** | Half a unit in Seurat's third decimal. Measured exactly 5e-4 once the subtraction's last few ULPs are rounded off, i.e. on the boundary. |
 
@@ -548,7 +565,7 @@ Seurat's three-decimal rounding and no worse. They differed for **12,491 of
 
 Runtime, for scale: Seurat's slowest test here is `negbinom` at 91.6 s
 (`MAST` 63.8 s, `DESeq2` 61.8 s); truecell's are 17 s (three runs),
-29.1 s and 7.8 s. `negbinom` took 35.7 s while it ran statsmodels' fit and
+0.3 s and 7.8 s. `mast` took 24–29 s while it fitted one gene at a time. `negbinom` took 35.7 s while it ran statsmodels' fit and
 43–54 s while it maximised the likelihood fully, and `DESeq2` is now per cell,
 as Seurat's is.
 

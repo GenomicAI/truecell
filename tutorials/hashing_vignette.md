@@ -308,7 +308,7 @@ doublet by its own two highest.
 ```bash
 python tutorials/pbmc_hashing_tutorial.py     # downloads ~34 MB, prints the report
 Rscript tutorials/pbmc_hashing_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python tutorials/pbmc_hashing_tutorial.py     # re-run: now prints the R-vs-Python concordance
+python tutorials/pbmc_hashing_tutorial.py --report  # re-run: now prints the R-vs-Python concordance
 python tutorials/generate_hashing_plots.py    # Truecell figures → figures_hashing/py_*.png
 ```
 

@@ -74,9 +74,31 @@ from truecell.assay5 import create_assay5_object
 from truecell.preprocessing import normalize_data
 from truecell.hto import hto_demux
 from truecell.multiseq import multiseq_demux
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_hashing"
+
+
+_CLARA = ("0.9981, 77 of 39,842 cells, against both Seurats and for every one of seeds 0-29 of "
+          "hto_demux; 1.0000 on x86-64 Linux, whose build of R's clara truecell follows.")
+
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = {
+    "cells compared": compared(39842, "Every cell, with the three calls of both tools"),
+    "HTODemux, class the same": Band(0.997, 1, _CLARA, ".4f"),
+    "HTODemux, sample the same": Band(0.997, 1, _CLARA, ".4f"),
+    "MULTIseqDemux, call the same": Band(
+        1, 1, "All 39,842 cells against both Seurats, with no random number in it: truecell "
+        "takes the modes from the same density as Seurat, KernSmooth's (#204). It was 0.9467 "
+        "with SciPy's density and its two tallest peaks.", ".5f"),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "species of the doublets": "counted from the genes and truecell's calls; R writes no "
+    "counterpart, and the calls have bands.",
+}
 
 
 def section(title: str) -> None:
@@ -259,6 +281,7 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         "R_MULTI_ID": pd.Series(meta["MULTI_ID"].values, index=cells),
     }
     agree = {col: call_concordance(py[col].values, r[col].values) for col in py}
+    agree["n_compared"] = in_both(*py.values(), *(r[col] for col in py))
 
     if verbose:
         section("4. R-vs-Python call concordance (byte-identical inputs)")
@@ -268,6 +291,16 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         print("\n  HTODemux global — Python (rows) x R (cols):")
         print(pd.crosstab(py["R_HTO_global"].values, r["R_HTO_global"].values).to_string())
     return agree
+
+
+def measure_bands(concordance) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
+    c = concordance or {}
+    names = {"n_compared": "cells compared",
+             "R_HTO_global": "HTODemux, class the same",
+             "R_hash_ID": "HTODemux, sample the same",
+             "R_MULTI_ID": "MULTIseqDemux, call the same"}
+    return {name: c[key] for key, name in names.items() if key in c}
 
 
 def run_full(data_dir=None, verbose=True, positive_quantile=0.99):
@@ -283,7 +316,7 @@ def run_full(data_dir=None, verbose=True, positive_quantile=0.99):
 
     run_demux(obj, positive_quantile=positive_quantile, verbose=False)
     summary = summarize(obj, tags, verbose=verbose)
-    report_concordance(obj, verbose=verbose)
+    summary["concordance"] = report_concordance(obj, verbose=verbose)
 
     if verbose:
         section("Summary")
@@ -291,8 +324,16 @@ def run_full(data_dir=None, verbose=True, positive_quantile=0.99):
     return obj, tags, summary
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Cell-hashing demultiplexing tutorial")
     parser.add_argument("--data-dir", default=None)
-    args = parser.parse_args()
-    run_full(data_dir=args.data_dir)
+    parser.add_argument("--report", action="store_true", help=REPORT_HELP)
+    args = parser.parse_args(argv)
+    *_, summary = run_full(data_dir=args.data_dir)
+    enforce_bands(BANDS, measure_bands(summary["concordance"]),
+                  "Demultiplexing against its declared bands",
+                  not_banded=NOT_BANDED, required=args.report)
+
+
+if __name__ == "__main__":
+    main()

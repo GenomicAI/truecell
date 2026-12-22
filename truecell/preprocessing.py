@@ -1218,12 +1218,93 @@ def _vars_list(vars_to_regress) -> list[str]:
 
 def _as_numbers(col: pd.Series) -> np.ndarray:
     """A date or a duration as seconds, the number R's lm fits a POSIXct as."""
+    if col.dtype == object:                         # date and datetime objects
+        kind = pd.api.types.infer_dtype(col, skipna=True)
+        if kind in ("date", "datetime", "datetime64"):
+            col = pd.to_datetime(col)
+        elif kind in ("timedelta", "timedelta64"):
+            col = pd.to_timedelta(col)
     if pd.api.types.is_datetime64_any_dtype(col):
         epoch = pd.Timestamp("1970-01-01", tz=getattr(col.dt, "tz", None))
         return np.asarray((col - epoch).dt.total_seconds(), dtype=float)
     if pd.api.types.is_timedelta64_dtype(col):
         return np.asarray(col.dt.total_seconds(), dtype=float)
     return np.asarray(col, dtype=float)
+
+
+def _covariate_columns(
+    name: str,
+    col: pd.Series,
+    argument: str = "vars_to_regress",
+    declared: bool = False,
+) -> list[np.ndarray]:
+    """The columns R's ``model.matrix`` makes of one meta data column.
+
+    A number, a logical or a date is one column. Text and categories are one 0/1
+    column per level except the first, R's treatment contrasts: text levels in the
+    C locale's order, as elsewhere in truecell, categories in their own.
+    Used by :func:`_latent_design` and by ``find_markers(latent_vars=)``, whose
+    name for the ``argument`` the errors give.
+
+    ``lm`` and ``glm`` drop the levels no cell has. MAST keeps them (from its
+    output), so its first level may be one of those, and it codes an ordered factor
+    by R's polynomial contrasts. ``declared=True`` does both. The coding changes no
+    result but MAST's, whose priors are on the coefficients.
+    """
+    n_missing = int(col.isna().sum())
+    if n_missing:
+        # find_markers stops on purpose where Seurat's count models, given two
+        # covariates or more, leave the cell out.
+        seurat = " Seurat stops here too." if argument == "vars_to_regress" else ""
+        raise ValueError(
+            f"{argument} column {name!r} has {n_missing} missing "
+            f"value{'s' if n_missing > 1 else ''} among {len(col)} cells.{seurat} "
+            "Fill them in, or drop those cells first."
+        )
+    categorical = isinstance(col.dtype, pd.CategoricalDtype)
+    numeric = not categorical and pd.api.types.infer_dtype(col, skipna=True) in (
+        "integer", "floating", "mixed-integer-float", "decimal", "boolean",
+        "datetime64", "datetime", "date", "timedelta64", "timedelta")
+    if numeric:
+        values = _as_numbers(col)
+        n_inf = int((~np.isfinite(values)).sum())
+        if n_inf:
+            raise ValueError(
+                f"{argument} column {name!r} has {n_inf} infinite "
+                f"value{'s' if n_inf > 1 else ''} among {len(col)} cells. Seurat "
+                "stops here too (\"NA/NaN/Inf in 'x'\")."
+            )
+        return [values]
+
+    cat = col if categorical else col.astype("category")
+    if not (categorical and declared):
+        cat = cat.cat.remove_unused_categories()    # as R's model.frame drops them
+    n_levels = len(cat.cat.categories)
+    if n_levels < 2:
+        raise ValueError(
+            f"{argument} column {name!r} has one value, {cat.cat.categories[0]!r}, in "
+            "every cell, so it cannot be fitted as a factor. Seurat stops "
+            "here too (\"contrasts can be applied only to factors with 2 or "
+            "more levels\")."
+        )
+    codes = np.asarray(cat.cat.codes)
+    if declared and cat.cat.ordered:
+        return list(_polynomial_contrasts(n_levels)[codes].T)
+    return [(codes == level).astype(float) for level in range(1, n_levels)]
+
+
+def _polynomial_contrasts(n: int) -> np.ndarray:
+    """R's ``contr.poly(n)``: orthonormal polynomials of degree 1 to n - 1 at 1..n."""
+    at = np.arange(n) - (n - 1) / 2
+    Q, R = np.linalg.qr(np.vander(at, n, increasing=True))
+    contrasts = (Q * np.sign(np.diag(R)))[:, 1:]
+    # MAST scales a column of two values by another rule, and R's rounding decides which
+    # have two: the quadratic of 3 levels does, that of 4 (0.5 and -0.5) has a third.
+    if n == 3:
+        contrasts[2, 1] = contrasts[0, 1]
+    elif n == 4:
+        contrasts[:, 1] = 0.5, -0.5, np.nextafter(-0.5, -1), 0.5
+    return contrasts
 
 
 def _latent_design(
@@ -1289,41 +1370,7 @@ def _latent_design(
         if name not in meta_data.columns:           # a gene, ScaleData's rule
             columns.append(np.asarray(gene_rows[name], dtype=float))
             continue
-        col = md[name]
-        n_missing = int(col.isna().sum())
-        if n_missing:
-            raise ValueError(
-                f"vars_to_regress column {name!r} has {n_missing} missing "
-                f"value{'s' if n_missing > 1 else ''} among {len(col)} cells. Seurat "
-                "stops here too; fill them in, or drop those cells first."
-            )
-        kind = pd.api.types.infer_dtype(col, skipna=True)
-        numeric = kind in ("integer", "floating", "mixed-integer-float", "decimal", "boolean",
-                           "datetime64", "datetime", "timedelta64", "timedelta")
-        if isinstance(col.dtype, pd.CategoricalDtype) or not numeric:
-            cat = col if isinstance(col.dtype, pd.CategoricalDtype) else col.astype("category")
-            cat = cat.cat.remove_unused_categories()    # as R's model.frame drops them
-            levels = list(cat.cat.categories)
-            if len(levels) < 2:
-                raise ValueError(
-                    f"vars_to_regress column {name!r} has one value, {levels[0]!r}, in "
-                    "every cell, so it cannot be fitted as a factor. Seurat stops "
-                    "here too (\"contrasts can be applied only to factors with 2 or "
-                    "more levels\")."
-                )
-            codes = np.asarray(cat.cat.codes)
-            for level in range(1, len(levels)):
-                columns.append((codes == level).astype(float))
-            continue
-        values = _as_numbers(col)
-        n_inf = int((~np.isfinite(values)).sum())
-        if n_inf:
-            raise ValueError(
-                f"vars_to_regress column {name!r} has {n_inf} infinite "
-                f"value{'s' if n_inf > 1 else ''} among {len(col)} cells. Seurat "
-                "stops here too (\"NA/NaN/Inf in 'x'\")."
-            )
-        columns.append(values)
+        columns += _covariate_columns(name, md[name])
     return np.column_stack(columns)
 
 

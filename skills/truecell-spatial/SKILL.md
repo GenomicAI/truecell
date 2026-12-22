@@ -161,7 +161,8 @@ It scores **one image**: the assay's first unless `image=` names another, as in
 Seurat, so call it once per section. `image=[...]` pools images in one coordinate
 frame, which is right only for fields of view of a single section. Moran's I is ranked
 by its magnitude, so a gene that alternates between neighbouring cells (negative I)
-ranks high too; read the sign before calling a gene clustered.
+ranks high too; read the sign before calling a gene clustered. A gene with one value in
+every cell of the image, such as an undetected one, gets `NaN` and ranks last.
 
 **`weights="inverse_square"` is the default and reproduces R exactly** — 1/d²
 between every pair of cells, row-standardised. It is O(n²). `weights="knn"` is an

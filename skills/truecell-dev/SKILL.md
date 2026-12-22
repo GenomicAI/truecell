@@ -32,8 +32,8 @@ tests in.
 
 | Path | What |
 |---|---|
-| `truecell/` | The package. 59 source modules; `spatial/`, `compat/`, `mixins/` are subpackages. |
-| `tests/` | ~100 test modules. |
+| `truecell/` | The package. `spatial/`, `compat/`, `mixins/` are subpackages. |
+| `tests/` | The test modules. `test_doc_examples.py` runs every Python example in the README, `docs/` and the skills, and checks the vignettes' and the guided tour's calls against the signatures; `test_api_page_examples.py` runs those of `docs/api/`. An example that expects a new name needs it in `PAGES` in `test_doc_examples.py`. |
 | `tutorials/` | 18 vignettes + their Python and R scripts + `figures_*/`. Also the R-comparison apparatus. |
 | `docs/` | MkDocs site. `docs/tutorials` is a **symlink** to `../tutorials`. |
 | `tools/` | Build-time helpers: `griffe_sphinx_roles.py`, `mkdocs_html_relpaths.py`. Plus `find_dead_args.py` — an AST sweep for parameters never read in their own function body, or read only to be handed to a helper that never reads them; run it before trusting a signature. Every hit needs triage (dispatch adapters and protocol methods are legitimately unused). And `run_docs_snippet.py`, which runs the Python block on `docs/index.md` as published, for the macOS canary. And `compare_defaults.py`, which compares every ported default with Seurat's formals (dumped by `compare_defaults.R` into `tests/data/seurat_formals.json`); `tests/test_default_parity.py` runs it without R. A default it cannot evaluate must be named in its `UNEVALUATED` table, and a Seurat argument truecell has no parameter for must be mapped in `FUNCTION_RENAMES` or listed in `tests/data/seurat_arguments_not_ported.json` (`--write-not-ported` rewrites it, keeping the reasons); a new one of either fails the test, and so does a listed argument truecell has since ported, until `--write-not-ported` removes it. |
@@ -172,16 +172,30 @@ cannot pose as a difference in the one under test.
 
 ### Bands
 
-`tutorials/bands.py` holds the numbers that legitimately move, as `Band` objects
-carrying a range **and the reason for it**. `--report` prints a verdict per band
-and exits non-zero outside one.
+Every tutorial script has a `BANDS` table, built from `tutorials/bands.py`: one `Band`, a
+range **and the reason for it**, per number it publishes. `--report` hands the measured
+numbers to `enforce_bands`, which prints a verdict per band and exits non-zero when one is
+outside its band or missing. A number printed without a band needs a line in the script's
+`NOT_BANDED`, with the reason. `tests/test_tutorial_bands.py` tries a value just outside
+every band of every script; when a published number changes, update
+`tests/data/tutorial_report_values.json` with it.
 
-Two rules, both load-bearing:
+Six rules, all load-bearing:
 
 - **A band on a number that moves came from a sweep, not one run.** The JackStraw
-  band is 60 seeds.
+  band is 60 seeds. Set the limit a little outside the sweep's extreme and quote the
+  sweep in the reason.
+- **A number no seed moves gets the narrowest band its cause allows**: one value for a
+  count, `rounding()` where only rounding is left, else the measured value and the cause.
+- **Never widen a band to make a run pass.** Find out why the number moved, sweep again,
+  and write the new sweep down.
 - **A missing measurement fails.** `Band.holds(nan)` is `False` — a measurement
   that quietly vanished is exactly how a stale reference goes unnoticed.
+- **Band how much was compared.** A join or a finite-values filter drops lost rows and
+  NaNs without a word. Count with `in_both(...)` before that, and band the count with
+  `compared(total, what)`. Use `np.max`, not pandas' or Python's `max`, which skip a NaN.
+- **A correlation needs a difference beside it.** Every value times 1.3, or p to the power
+  0.99, leaves the correlation at 1.
 
 `bands.py` also carries `StaleReferenceError` and the handoff guards. Those exist
 because a Python run from 25 July was compared against R files from 19 July,
@@ -201,7 +215,7 @@ The second is **opt-in rather than skip-when-missing**, so a skip always means
 nobody asked, never that it passed. Run it before cutting a release — a green
 unit suite says nothing about whether the tutorials still work end to end.
 
-The `tutorials` CI job covers **part of the PBMC 3k slice** (11 of its 13 tests,
+The `tutorials` CI job covers **part of the PBMC 3k slice** (12 of its 14 tests,
 dataset cached, a skip counts as a failure). `lazy_bpcells` and `pbmc3k_de` are
 held out for runtime, so out-of-core and the DE tutorial are verified *only* by
 the command above. Everything needing one of the other eight datasets — ~200 MB

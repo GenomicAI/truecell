@@ -376,7 +376,7 @@
   "FindSpatiallyVariableFeatures": {
    "status": "ported",
    "truecell": "find_spatially_variable_features",
-   "note": "keeps constant features as rows; Seurat 6.0.1 drops them and warns when none vary (not compared against R)"
+   "note": "genes with one value in every cell of the image get NaN and rank last; Seurat's markvariogram drops them or stops, and its moransi can rank them first (#381)"
   },
   "FindSubCluster": {
    "status": "planned",

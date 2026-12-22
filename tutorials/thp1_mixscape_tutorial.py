@@ -86,6 +86,7 @@ from truecell.assay5 import create_assay5_object
 from truecell.preprocessing import normalize_data, find_variable_features, scale_data
 from truecell.reduction import run_pca
 from truecell.mixscape import calc_perturb_sig, run_mixscape, mixscape_lda
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_mixscape"
@@ -102,6 +103,25 @@ _META_COLS = [
 NDIMS = 40
 NUM_NEIGHBORS = 20
 SPLIT_BY = "replicate"
+
+
+_SAME = ("All 20,729 cells against both Seurats and on x86-64 Linux: run_mixscape draws its "
+         "random numbers from a copy of R's generator.")
+
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = {
+    "cells compared": compared(20729, "Every cell, with the calls of both tools"),
+    "KO / NP / NT, cells called the same": Band(1, 1, _SAME, ".5f"),
+    "guide and class, cells called the same": Band(1, 1, _SAME, ".5f"),
+    "LDA guide, cells called the same": Band(
+        0.9998, 1, "Every cell against Seurat 6.0.1 and all but 2 against 5.5.1, where the two "
+        "Seurats differ from each other. The floor allows four.", ".5f"),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "knockout rate by guide": "counts of the calls, which are compared cell by cell.",
+}
 
 
 def section(title: str) -> None:
@@ -313,6 +333,8 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         py = pd.Series(np.asarray(meta[pycol]), index=cells)
         agree[rcol] = call_concordance(py.values, r[rcol].values)
 
+    agree["n_compared"] = in_both(*(r[c] for c in pairs), *(meta[c] for c in pairs.values()))
+
     if verbose:
         section("4. R-vs-Python concordance (shared inputs & variable-feature basis)")
         print(f"    Mixscape global class (KO/NP/NT)     : {agree['R_mixscape_global']:.4f}")
@@ -323,6 +345,16 @@ def report_concordance(obj, r_calls_path=None, verbose=True) -> dict | None:
         py = pd.Series(np.asarray(meta["mixscape_class.global"]), index=cells)
         print(pd.crosstab(py.values, r["R_mixscape_global"].values).to_string())
     return agree
+
+
+def measure_bands(concordance) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`report_concordance`."""
+    c = concordance or {}
+    names = {"n_compared": "cells compared",
+             "R_mixscape_global": "KO / NP / NT, cells called the same",
+             "R_mixscape_class": "guide and class, cells called the same",
+             "R_lda": "LDA guide, cells called the same"}
+    return {name: c[key] for key, name in names.items() if key in c}
 
 
 def run_full(data_dir=None, verbose=True, do_lda=True):
@@ -349,7 +381,7 @@ def run_full(data_dir=None, verbose=True, do_lda=True):
         run_lda(obj, verbose=verbose)
 
     summary = summarize(obj, verbose=verbose)
-    report_concordance(obj, verbose=verbose)
+    summary["concordance"] = report_concordance(obj, verbose=verbose)
 
     if verbose:
         section("Summary")
@@ -357,9 +389,17 @@ def run_full(data_dir=None, verbose=True, do_lda=True):
     return obj, summary
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="THP-1 ECCITE-seq Mixscape tutorial")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--no-lda", action="store_true", help="skip the (slow) LDA step")
-    args = parser.parse_args()
-    run_full(data_dir=args.data_dir, do_lda=not args.no_lda)
+    parser.add_argument("--report", action="store_true", help=REPORT_HELP)
+    args = parser.parse_args(argv)
+    _, summary = run_full(data_dir=args.data_dir, do_lda=not args.no_lda)
+    enforce_bands(BANDS, measure_bands(summary["concordance"]),
+                  "Mixscape against its declared bands",
+                  not_banded=NOT_BANDED, required=args.report)
+
+
+if __name__ == "__main__":
+    main()

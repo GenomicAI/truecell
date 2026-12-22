@@ -188,6 +188,7 @@ from truecell.neighbors import find_neighbors
 from truecell.clustering import find_clusters
 from truecell.umap import run_umap
 from truecell.sketch import leverage_score, sketch_data, project_data
+from tutorials.bands import REPORT_HELP, Band, compared, enforce_bands, in_both
 from tutorials.r_versions import check_r_versions
 
 FIGURES = Path(__file__).parent / "figures_sketch"
@@ -210,6 +211,56 @@ SEED = 123
 # Ranks compared when asking whether the two tools agree about *which* cells
 # matter, rather than about the score values.
 TOP_K = (200, 1000)
+
+_EXACT = "No random number in this regime. "
+_DRAWN = ("Each tool draws its own random projection, and truecell its own sketch. Over seeds 0-19 "
+          "and 123, against both Seurats: ")
+
+#: The published numbers, as ranges ``--report`` fails outside of.
+BANDS = {
+    "cells compared, fewest of the comparisons": compared(
+        13999, "Every cell: both leverage scores, and the labels from both sketches"),
+    "exact leverage, Spearman": Band(0.999999, 1, _EXACT + "1.000000 on both Seurats.", ".6f"),
+    "exact leverage, Pearson": Band(0.999999, 1, _EXACT + "1.000000 on both Seurats.", ".6f"),
+    "exact leverage, largest difference": Band(
+        0, 1e-5, _EXACT + "4.7e-6: Seurat stops its SVD (irlba) at a tolerance of 1e-5.", ".1e"),
+    "exact leverage, top 200 shared": Band(1, 1, _EXACT + "All of them, on both Seurats."),
+    "exact leverage, top 1000 shared": Band(1, 1, _EXACT + "All of them, on both Seurats."),
+    "exact leverage and rarity, truecell - R": Band(
+        -1e-6, 1e-6, _EXACT + "A rank correlation over 13 cell types, -0.918 in both.", ".1e"),
+    "sketched leverage, Spearman": Band(0.935, 1, _DRAWN + "0.944-0.948.", ".4f"),
+    "sketched leverage, Pearson": Band(0.80, 1, _DRAWN + "0.847-0.932.", ".4f"),
+    "sketched leverage, top 200 shared": Band(0.48, 1, _DRAWN + "0.525-0.620."),
+    "sketched leverage, top 1000 shared": Band(0.75, 1, _DRAWN + "0.771-0.802."),
+    "sketched leverage summed, relative difference": Band(
+        0, 0.03, _DRAWN + "at most 0.017.", ".4f"),
+    "sketched leverage and rarity, truecell - R": Band(
+        -0.08, 0.05, _DRAWN + "-0.055 to +0.044. Seurat's own two are -0.901 and -0.945.",
+        ".4f"),
+    "exact and sketched leverage, Spearman": Band(
+        0.28, 0.33, "Low by design, and the same in Seurat (0.310 on 5.5.1, 0.306 on 6.0.1). "
+        "0.300-0.310 over the same seeds."),
+    "own sketch, cells labelled the same": Band(0.92, 1, _DRAWN + "0.934-0.951.", ".4f"),
+    "own sketch, accuracy, truecell - R": Band(
+        -0.025, 0.025, _DRAWN + "-0.013 to +0.011. Seurat's own two are 0.899 and 0.907.",
+        ".4f"),
+    "R's sketch, cells labelled the same": Band(
+        0.999, 1, "No random number is left: every cell on both Seurats. The floor allows 14 "
+        "of 13,999.", ".4f"),
+    "R's sketch, accuracy, truecell - R": Band(
+        -1e-3, 1e-3, "No random number is left: the same on both Seurats.", ".1e"),
+    "lazy matrix, largest difference": Band(
+        0, 1e-11, "truecell against itself, from disk and from memory: 4.2e-16.", ".1e"),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "sketched leverage, largest difference": "one cell's score, 14 to 138 over the seeds.",
+    "what the sketch keeps, by cell type": "a few cells of the rare types, so mostly the luck "
+    "of the draw; the leverage they are drawn by has bands.",
+    "accuracy outside the sketch": "the accuracy over all cells has a band, and these are "
+    "86 % of them.",
+}
 
 
 # ----------------------------------------------------------------------
@@ -535,10 +586,11 @@ def report_concordance(summary, figures=FIGURES):
         "r_projection_exact.csv") if (figures / f).exists()])
 
     cells = summary["cells"]
-    out = {"leverage": {}}
+    out = {"leverage": {}, "n_compared": []}
     for regime in ("exact", "sketched"):
         r_scores = _read_r_scores(lev_path, f"r_leverage_{regime}", cells)
         out["leverage"][regime] = agreement(summary["leverage"][regime], r_scores)
+        out["n_compared"].append(in_both(summary["leverage"][regime], r_scores))
         out["leverage"][regime]["r_sum"] = float(r_scores.sum())
         out["leverage"][regime]["py_sum"] = float(summary["leverage"][regime].sum())
         out["leverage"][regime]["r_rarity_spearman"] = rarity_correlation(
@@ -560,11 +612,15 @@ def report_concordance(summary, figures=FIGURES):
         # accurate while labelling different cells, and it is the calls that are
         # the port's output.
         out["projection"] = {
-            "n_compared": len(shared),
+            "n_compared": in_both(np.asarray(summary["projected"], dtype=object)[
+                [position[c] for c in shared]], frame.loc[shared, "r_predicted"]),
             "per_cell_concordance": float((py == r_pred).mean()),
             "py_accuracy": float((py == r_truth).mean()),
             "r_accuracy": float((r_pred == r_truth).mean()),
         }
+        out["n_compared"].append(out["projection"]["n_compared"])
+    if summary.get("shared_sketch"):
+        out["n_compared"].append(summary["shared_sketch"]["n_compared"])
     if "shared_sketch" in summary:
         out["shared_sketch"] = summary["shared_sketch"]
     return out
@@ -587,18 +643,46 @@ def project_on_r_sketch(obj, hvg, figures=FIGURES):
     analyse_sketch(sketch, hvg)
     full = obj.subset(cells=obj.cell_names())
     run_projection(full, sketch, hvg)
-    py = full.meta_data["projected.celltype"].astype(str)
+    py = full.meta_data["projected.celltype"]
     frame = pd.read_csv(exact_path, float_precision="round_trip").set_index("cell")
     cells = [c for c in full.cell_names() if c in frame.index]
     r_pred = frame.loc[cells, "r_predicted"].astype(str).to_numpy()
     truth = frame.loc[cells, "truth"].astype(str).to_numpy()
-    mine = py.loc[cells].to_numpy()
+    mine = py.loc[cells].astype(str).to_numpy()
     return {
-        "n_compared": len(cells),
+        "n_compared": in_both(py.loc[cells], frame.loc[cells, "r_predicted"]),
         "per_cell_concordance": float((mine == r_pred).mean()),
         "py_accuracy": float((mine == truth).mean()),
         "r_accuracy": float((r_pred == truth).mean()),
     }
+
+
+def measure_bands(summary) -> dict[str, float]:
+    """The numbers :data:`BANDS` judges, from :func:`run_full`'s summary."""
+    c = summary["concordance"]
+    if c is None:
+        return {}
+    out = {"cells compared, fewest of the comparisons": min(c["n_compared"])}
+    for regime, scores in c["leverage"].items():
+        name = f"{regime} leverage"
+        out[f"{name}, Spearman"] = min(scores["spearman"], 1.0)
+        out[f"{name}, Pearson"] = min(scores["pearson"], 1.0)
+        for k in TOP_K:
+            out[f"{name}, top {k} shared"] = scores[f"top{k}_overlap"]
+        out[f"{name} and rarity, truecell - R"] = (
+            summary["rarity_spearman"][regime] - scores["r_rarity_spearman"])
+    exact, sketched = c["leverage"]["exact"], c["leverage"]["sketched"]
+    out["exact leverage, largest difference"] = exact["max_abs_diff"]
+    out["sketched leverage summed, relative difference"] = (
+        abs(sketched["py_sum"] - sketched["r_sum"]) / sketched["r_sum"])
+    out["exact and sketched leverage, Spearman"] = summary["exact_vs_sketched"]["spearman"]
+    for key, name in (("projection", "own sketch"), ("shared_sketch", "R's sketch")):
+        if key in c:
+            out[f"{name}, cells labelled the same"] = c[key]["per_cell_concordance"]
+            out[f"{name}, accuracy, truecell - R"] = c[key]["py_accuracy"] - c[key]["r_accuracy"]
+    if summary.get("lazy", {}).get("available"):
+        out["lazy matrix, largest difference"] = summary["lazy"]["max_abs_diff"]
+    return out
 
 
 def _print_report(summary, concordance):
@@ -697,10 +781,18 @@ def run_full(data_dir=None, verbose=True, do_projection=True, do_lazy=True):
     return obj, summary
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="ifnb leverage-score sketching tutorial")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--no-projection", action="store_true",
                         help="skip project_data (the slow anchor step)")
-    args = parser.parse_args()
-    run_full(data_dir=args.data_dir, do_projection=not args.no_projection)
+    parser.add_argument("--report", action="store_true", help=REPORT_HELP)
+    args = parser.parse_args(argv)
+    _, summary = run_full(data_dir=args.data_dir, do_projection=not args.no_projection)
+    enforce_bands(BANDS, measure_bands(summary),
+                  "Sketching against its declared bands",
+                  not_banded=NOT_BANDED, required=args.report)
+
+
+if __name__ == "__main__":
+    main()

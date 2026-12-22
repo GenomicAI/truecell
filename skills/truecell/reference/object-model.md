@@ -87,11 +87,11 @@ a.cells(layer=None) / a.features(layer=None)
 a.variable_features                  # property
 a.default_layer                      # property
 a.key                                # property, e.g. "rna_"
-a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
+a.calc_n(stored_entries=None)        -> pd.DataFrame     # nCount / nFeature
 a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
-a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
+a.merge(y, add_cell_ids=None, cell_maps=None) -> Assay5  # union of features, 0 where one lacks it
 a.cast_assay(to_sparse=True)         -> Assay5
 a.rename_cells(new_names)            -> Assay5           # a list, or {old: new} for some cells
 ```
@@ -103,9 +103,10 @@ rewrites some (`"day 1 (x)"` becomes `day_1_x`).
 As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
 part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
 `find_markers`, `do_heatmap` and `hto_demux` ask for a join. So does `sctransform`, where
-Seurat fits a model per part. The integration functions expect a split object. A
-split/join round trip preserves column order — that was a real defect once, and is now a
-pinned anchor.
+Seurat fits a model per part. `integrate_layers` takes the batches from `group_by`,
+so it gives the same result whether the layers are split or joined. A split/join
+round trip preserves column order — that was a real defect once, and is now a pinned
+anchor.
 
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
@@ -222,8 +223,8 @@ A selection that leaves no cells (`cells=[]`, `idents=[]`, or cells none of
 which carry `idents`) raises `ValueError("No cells found")`, as Seurat does.
 Cells with no identity keep it missing in the subset.
 
-`subset` returns a new object — this is the one place in the API where not
-rebinding is the bug. QC filtering is normally expressed as a boolean mask over
+`subset` returns a new object, so not rebinding is a bug here, as it is for `merge`,
+`rename_cells`, `diet_truecell` and an assay's `split_layers` / `join_layers`. QC filtering is normally expressed as a boolean mask over
 `obj.meta_data` turned into a barcode list, since there is no
 `subset(subset = expr)` string-expression form.
 

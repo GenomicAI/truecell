@@ -205,22 +205,29 @@ batch mixing (`mix`, 1 = fully mixed). All are computed from the cluster labels
 
 **Measured against R Seurat 5.5.1 and 6.0.1 (truecell with #230, 22 Dec 2026).**
 
-Cells with two numbers are truecell / Seurat.
+Cells with two numbers are truecell / Seurat. The seeds are `find_clusters`': the same
+graph can be cut in more than one near-equal way, and the seed picks (see below), so the
+table gives the default seed, 0, and the best of five. The two rows under them are of the
+best one.
 
 | method · metric | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---:|---:|
-| PCA (baseline): ARI(py,R) | 0.9775 | 0.9794 |
+| PCA (baseline): ARI(py,R), seed 0 | 0.9775 | 0.9794 |
+| PCA: ARI(py,R), best of seeds 0-4 | 0.9775 (seed 0) | 0.9794 (seed 0) |
 | PCA: ARI→type, py / R | 0.5213 / 0.5191 | 0.5213 / 0.5180 |
 | PCA: mix, py / R | 0.1546 / 0.1622 | 0.1546 / 0.1594 |
-| **Harmony**: ARI(py,R) | 0.9755 | 0.9744 |
-| **Harmony**: ARI→type, py / R | 0.9361 / 0.9325 | 0.9361 / 0.9309 |
+| **Harmony**: ARI(py,R), seed 0 | 0.9755 | 0.9744 |
+| **Harmony**: ARI(py,R), best of seeds 0-4 | 0.9755 (seed 0) | 0.9757 (seed 2) |
+| **Harmony**: ARI→type, py / R | 0.9361 / 0.9325 | 0.9351 / 0.9309 |
 | **Harmony**: mix, py / R | **0.9908 / 0.9904** | **0.9908 / 0.9910** |
-| **CCA**: ARI(py,R) | 0.9145 | 0.9088 |
-| **CCA**: ARI→type, py / R | 0.9220 / 0.8662 | 0.9220 / 0.8630 |
-| **CCA**: mix, py / R | **0.9916 / 0.9907** | **0.9916 / 0.9912** |
-| **RPCA**: ARI(py,R) | 0.9419 | 0.9484 |
-| **RPCA**: ARI→type, py / R | 0.7369 / 0.7288 | 0.7369 / 0.7302 |
-| **RPCA**: mix, py / R | 0.9152 / 0.9173 | 0.9152 / 0.9162 |
+| **CCA**: ARI(py,R), seed 0 | 0.9145 | 0.9088 |
+| **CCA**: ARI(py,R), best of seeds 0-4 | 0.9168 (seed 3) | 0.9114 (seed 3) |
+| **CCA**: ARI→type, py / R | 0.9201 / 0.8662 | 0.9201 / 0.8630 |
+| **CCA**: mix, py / R | **0.9917 / 0.9907** | **0.9917 / 0.9912** |
+| **RPCA**: ARI(py,R), seed 0 | 0.9419 | 0.9484 |
+| **RPCA**: ARI(py,R), best of seeds 0-4 | 0.9524 (seed 2) | 0.9606 (seed 1) |
+| **RPCA**: ARI→type, py / R | 0.7306 / 0.7288 | 0.7312 / 0.7302 |
+| **RPCA**: mix, py / R | 0.9143 / 0.9173 | 0.9146 / 0.9162 |
 
 **Harmony and RPCA match Seurat closely on every axis**, partition agreement
 included, and all three match it on batch mixing (within 0.003). CCA's partition
@@ -236,7 +243,7 @@ truecell's went from 0.928 to 0.922. CCA clustering on ifnb at resolution 0.5
 is sensitive to that one boundary gene in both tools. #230 then gave a cell's
 anchors Seurat's order when the smaller batch comes first, as CTRL does here:
 920 cells of the RPCA embedding and 2,737 of the CCA one moved, by up to 0.12,
-and the CCA and RPCA rows with them (RPCA's cell-type ARI from 0.728 to 0.737).
+and the CCA and RPCA rows with them (RPCA's cell-type ARI at seed 0 from 0.728 to 0.737).
 The uncorrected baseline, which neither tool is meant to get right, agrees at
 ARI 0.9775 / 0.9794.
 
@@ -246,6 +253,23 @@ script with `IFNB_EXACT_NN=1` for exact ones. On 5.5.1, whose corrected embeddin
 differ from 6.0.1's, that gives 0.9884 for CCA and 0.7885 for RPCA. RPCA's clusters
 are unstable at this resolution: ten random seeds of Seurat 6.0.1's `FindClusters`
 on one graph agree with each other at 0.79 to 0.996.
+
+**Why the best of five seeds.** Clustering has two near-equal answers on RPCA's embedding,
+one that splits CD14 Mono on batch and one that does not. Seurat's saved run and truecell's
+seed 0 picked the same one. Over seeds 0-29 of `find_clusters`, truecell picks the other in
+seven, and its ARI with Seurat is then 0.79. A range that lets both through would also let
+RPCA's clusters pass for Harmony's (0.77), so `--report` judges the best of seeds 0-4. Over
+the 30 seeds taken five at a time that is 0.977-0.981 for PCA, 0.974-0.977 for Harmony,
+0.909-0.917 for CCA and 0.942-0.964 for RPCA, and the lowest it accepts is 0.96, 0.95, 0.90
+and 0.93 (`BANDS` in `ifnb_integration_tutorial.py`). Harmony has the same two answers, but
+there its own seed picks: at 1, 3, 5 and 9 of its seeds 0-10 the embedding gives the other
+one at every clustering seed (0.76-0.78). `run_harmony`'s default, 0, is not one of them.
+
+**What these ranges let through.** Clusters do not show every wrong setting. RPCA with
+`k_score=10` or `sd_weight=5` scores 0.944-0.948 at the best seed and passes;
+[the anchor tutorial](anchors_vignette.md), which compares the anchors themselves, catches
+both. Harmony with `sigma=0.3` in place of 0.1 passes too, at 0.974, and nothing else in the
+series compares Harmony with Seurat's.
 
 **RPCA took four bugs to get here, in two rounds.** The first two were caught
 by an earlier pass of this tutorial and are described in
@@ -388,7 +412,7 @@ none of this moved its numbers; it fires on smaller or sparser graphs.
 Rscript tutorials/export_seuratdata.R ifnb        # one-time counts export (~394 MB SeuratData pkg)
 python  tutorials/ifnb_integration_tutorial.py    # writes HVGs, prints the scoreboard
 Rscript tutorials/ifnb_integration_verify.R       # Seurat reference → r_calls.csv + r_*.png
-python  tutorials/ifnb_integration_tutorial.py    # re-run: now prints the R-vs-Python concordance
+python  tutorials/ifnb_integration_tutorial.py --report  # re-run: now prints the R-vs-Python concordance
 python  tutorials/generate_integration_plots.py   # Truecell figures → figures_integration/py_*.png
 ```
 

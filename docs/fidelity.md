@@ -84,12 +84,12 @@ p-values differed by up to 6.4e-5 relative in 560 genes, none crossing 0.05.)
 | `avg_log2FC` (DE suite) | 1.8e-15 from truecell's on 5.5.1, bit-identical on 6.0.1 | One unit in the last place |
 
 **What this does not show.** The tutorials only exercise some of what 5.6 and 6.0
-changed. The cosine-distance fix in `FindNeighbors`, the PCA feature cap,
-per-feature `RunMarkVario`, factor levels in `ProjectData`, SCT re-correction after
-subsetting and the 6.0 image orientation are not covered by any tutorial, so
-truecell may still differ from 6.0.1 there. Each has a line in
-[`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md) as work to
-check.
+changed. The PCA feature cap, factor levels in `ProjectData`, SCT re-correction after
+subsetting and the 6.0 image orientation are in none of them; they were checked
+separately, in [the table above](#seurats-own-fixes-checked-one-at-a-time), and match.
+The other fixes, per-feature `RunMarkVario` among them, have no recorded result, so
+truecell may still differ from 6.0.1 there. "M0 leftovers" in
+[`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md) lists them.
 
 ### Two kinds of comparison, deliberately
 
@@ -140,6 +140,24 @@ is a hypothesis, not a finding.
 **A fix can make the headline number worse and still be the fix.** Sketching's
 `project_data` scored *above* Seurat while it was broken. When a divergence
 flatters the port, that is a reason to look harder, not to keep it.
+
+## Known differences still open { #known-differences }
+
+These are defects or gaps, not choices. Each has an issue, and leaves this list when
+the issue is fixed. The comparison is with Seurat 6.0.1.
+
+| Where | What differs | Issue |
+|---|---|---|
+| `integrate_layers(method="harmony")` | Runs when there is only one batch, where Seurat stops | [#175](https://github.com/GenomicAI/truecell/issues/175) |
+| `find_markers`, `find_all_markers`, `find_conserved_markers` | A group of one or two cells is tested. Seurat stops, or leaves the cluster out | [#178](https://github.com/GenomicAI/truecell/issues/178) |
+| `find_markers(max_cells_per_ident=)` | The fold change and `pct.1` / `pct.2` come from the sampled cells. Seurat samples for the test only | [#177](https://github.com/GenomicAI/truecell/issues/177) |
+| `transfer_data`, `map_query` | A `refdata` matrix whose columns are not the reference's cells is used as it is. Seurat reorders it by name, or skips it with a warning | [#224](https://github.com/GenomicAI/truecell/issues/224) |
+| `fetch_data` | One feature that does not exist raises `KeyError`. Seurat warns and leaves it out | [#255](https://github.com/GenomicAI/truecell/issues/255) |
+
+Arguments of Seurat's that a ported function does not take are in
+[`tests/data/seurat_arguments_not_ported.json`](https://github.com/GenomicAI/truecell/blob/main/tests/data/seurat_arguments_not_ported.json),
+with the reason, and functions not ported yet are in the
+[parity table](parity.md).
 
 ## What actually differs { #what-actually-differs }
 
@@ -217,6 +235,65 @@ A covariate that depends on earlier columns, such as a constant one or a batch e
 to the group, is left out in both tools. On genes with no counts in one group R's
 check can miss a repeated column, and Seurat's p-value is then 0, or 1 to 12 digits, or
 the gene is dropped; truecell gives the p-value of the model without that column.
+
+**`bimod` can give p = 1 where Seurat gives 0 or NaN, on a gene whose detected values
+are all equal in a group.** The test fits a normal distribution to the values of the
+cells that have the gene. If those are all the same, their standard deviation is 0 and
+Seurat's likelihood is infinite. `FindMarkers` then reports a p-value of exactly 0, or
+NaN when the two groups share that one value. truecell uses a standard deviation of 1
+there, on purpose: a few equal values are no evidence of a difference. Between clusters
+0 and 1 of PBMC 3k it is two genes of 13,714. ZSCAN5A is in four cells of one group and
+two of the other, and those two have the same value; CTD-2201I18.1 is in two cells with
+the same value and in one. Seurat gives both p = 0 and truecell gives both p = 1.
+
+**`mast`'s p-values agree to about 1e-4, and depend on which genes are tested.** Seurat
+runs MAST with its defaults: each gene's variance is shrunk towards one estimated from
+every gene tested, and the logistic coefficients have a weak prior. truecell does the
+same, written from the published methods, MAST's help pages and its output, not its GPL
+source (#374). On PBMC 3k every p-value is within 5.2e-5 of Seurat's, relative; the rest
+comes from where MAST's optimiser stops. These cases can differ by more:
+
+- **SCT data: not comparable gene by gene.** A gene whose detected values are all equal has
+  no variance to learn from, and truecell leaves it out of the prior. MAST does so only when
+  the variance it computes is exactly 0, which depends on rounding. In log-normalised data
+  such genes are rare; on an SCT assay about 2,000 of the 8,000 genes tested hold one value,
+  log(2). They pull MAST's prior towards no variance at all, and genes with hardly any
+  spread then get far smaller p-values in Seurat. On PBMC 3k's SCT assay, each of 12
+  clusters against the rest with the default filters, the largest gap was over 15 decades
+  in 8 (RNFT1, cluster 10: 1e-76 in truecell, 6e-135 in Seurat) and 0.2 to 0.8 in the other
+  4. Up to 4 genes per cluster were significant in Seurat only. The typical gene differs by less
+  than 0.1 %. With those genes left out, the two agree to 4e-4 on cluster 10.
+- **Small units.** truecell's p-values do not depend on the unit of the data. Seurat's do when
+  the values are small: PBMC 3k's divided by 10 agree as before, but divided by 100 MAST's
+  optimiser stops at another prior, and p-values end up to 20 decades from truecell's.
+- **A few genes.** When the genes' variances are no more spread than chance makes them, the
+  prior has no finite best weight, and each tool returns the large number it stopped at. In
+  random panels of PBMC 3k's genes, a p-value differed by more than 1 % in 17 of 199 panels
+  of three genes and 5 of 199 of five or ten (37 % and 42 % at most), and in none of 80 of
+  thirty. In 2 panels of 480 MAST stopped with an error instead.
+- With one gene left to test, `FindMarkers` stops with an error and truecell gives its
+  p-value.
+
+**`latent_vars` stops where Seurat's p-values mean nothing.** Text and categorical
+covariates are fitted as in R, one effect per level, and the p-values are Seurat's (#382).
+When every batch is in one group only, the groups cannot be told from the batches: Seurat
+returns p = 1 for every gene with `LR`, and with `negbinom`, `poisson` and MAST a p-value
+that changes with the order of the levels. truecell raises an error. It also raises one for a
+name it cannot find when others are found; Seurat warns and fits without it. A gene or
+column name with a dash (`HLA-A`) works here, and stops Seurat, which pastes it into a formula.
+A missing value is an error for `negbinom` and `poisson`; Seurat stops on it with one covariate,
+and with two or more fits without the cell.
+
+Only `mast` depends on the first level, which for text is the first in R's C locale. On panc8,
+alpha against beta cells (600 each, 3,001 genes) with `tech` or `dataset` as the covariate,
+each other choice of first level moved the p-values by a median of 0.1 to 1.2 % and by 4 to 80 %
+at the 99th percentile, 8.7 times at most. At most 2 genes changed significance. On 20 made-up
+genes, the order of an en_US locale moved them by up to 3 %.
+
+When one covariate gives another, as `dataset` gives `tech`, the second adds nothing, and
+truecell's p-values are Seurat's with the first left out. Seurat's own `negbinom` and `poisson`
+can differ for a gene that some batch does not express: rounding lets R keep the repeated
+column. With `["tech", "dataset"]` there, `negbinom` moved for 11 of 149 genes, 8 times at most.
 
 **Anything with an RNG differs by its RNG, and only by that.** `add_module_score`
 draws control genes at random: per-cell phase calls come out 96.0 % concordant,
@@ -321,20 +398,32 @@ around 22 of 50 here" — and prose does not fail a build. A regression landing
 inside the expected spread read as normal variation.
 
 `tutorials/bands.py` replaces those caveats with `Band` objects carrying a range
-**and the reason for it**. `--report` prints a verdict per band and exits
-non-zero outside one. Two rules make them worth having:
+**and the reason for it**. Every tutorial declares one for each number it publishes, and
+its `--report` prints a verdict per band and exits non-zero outside one. A number that is
+printed without a band is in the script's `NOT_BANDED` table, with the reason. Three rules
+make them worth having:
 
 - **A band on a number that moves came from a sweep, not from one run.** The
-  JackStraw band is 60 seeds.
+  JackStraw band is 60 seeds. The band ends a little outside the sweep, and its reason
+  quotes the sweep.
+- **A number no seed moves gets the narrowest band its cause allows**: a single value for a
+  count, 1e-11 where only rounding is left, and otherwise the measured value with the cause
+  of the difference.
 - **A missing measurement fails.** `Band.holds(nan)` is `False`, because a
   measurement that quietly vanished is exactly how a stale reference goes
-  unnoticed.
+  unnoticed. So does a lost row: how much was compared has a band of its own.
 
 | Band | Range | Why it is where it is |
 |---|---|---|
 | JackStraw PC cutoff | \|truecell − R\| ≤ 5 | R's `JackRandom` seeds each replicate from its loop index, so R's reference is one fixed draw (14). With those seeds offset 60 ways, R keeps 10/13/14/15/16 PCs for 1/5/19/30/5 runs. truecell over 60 seeds keeps them for 2/9/16/29/4 (Mann-Whitney p = 0.46). Both reach a gap of 4 from the reference, and the band adds one PC. |
 | The eight DE p-value tests | exactly 50 | One dropped gene is a regression. All eight gave 50 of 50 both before and after `find_clusters` began running Seurat's optimiser, which moved cells between the two clusters. At `deseq2`'s cut the 50th and 51st genes sit 1.2 decades apart in both tools (5.0 and 4.9 on the earlier 703/480 clusters); within three ranks of it IFI6 differs by 1.8 decades and SPI1 by 0.2. |
 | `roc` max ∆AUC | ≤ 5e-4 | Half a unit in Seurat's third decimal. Measured 5.0e-4 (0.0005000000000000004) against both Seurat 5.5.1 and 6.0.1 — bands are inclusive by design, and this one sits on its boundary. |
+| PBMC 3k clusters, ARI | ≥ 0.85 to ≥ 0.91, by resolution | Louvain's seed. The floor sits below the lowest of seeds 0-29; see `CLUSTER_BANDS`. |
+| Harmony clusters, ARI, the best of five `find_clusters` seeds | ≥ 0.95 | 0.974-0.977 over 30 seeds taken five at a time. RPCA's clusters would score 0.77 and CCA's 0.94. At four of Harmony's own seeds 0-10 its embedding gives another near-equal clustering, which splits CD14 Mono on batch, at every clustering seed (0.76-0.78); the default is not one of them. RPCA's embedding has the same two answers and `find_clusters`' seed picks (7 of 30 at 0.79), so its band, ≥ 0.93, is on the best of five as well. |
+| Module scores, Pearson | ≥ 0.996 to ≥ 0.999 | The control genes are drawn at random. truecell is as far from Seurat (0.9972-0.9975 for the S score over 31 seeds) as Seurat is from itself (0.9971-0.9975 over 20). |
+| SCTransform's theta, Pearson | ≥ 0.994 | sctransform fits 2,000 genes it draws: 0.9956-0.9991 over 21 seeds. |
+| ICA components, mean and lowest matched \|r\| | ≥ 0.999999 | `run_ica` takes `icafast`'s steps from `icafast`'s start (#270), so no seed moves it: 1 to 4e-15, and at most 2.9e-10 in a cell's value. |
+| Cells, genes, proteins or anchors compared | one value, or a few either side where a p-value underflows | A row one tool lost, or a NaN, is left out of every correlation, share and largest difference, so each script counts what those rest on. |
 
 `max |Δlog2FC|` is one band over every test, `deseq2` included: all of them
 report Seurat's fold change on the same matrix, so all of them agree to 1.8e-15 against Seurat 5.5.1 and exactly against 6.0.1,

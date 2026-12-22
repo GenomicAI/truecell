@@ -124,7 +124,8 @@ from truecell.preprocessing import normalize_data, find_variable_features, scale
 from truecell.reduction import run_pca, run_ica, run_tsne
 from truecell.jackstraw import jack_straw, score_jackstraw
 from tutorials.bands import (
-    Band, check_bands, check_same_cells, check_same_features, render_verdicts,
+    REPORT_HELP, Band, check_bands, check_same_cells, check_same_features, compared,
+    enforce_bands, in_both,
 )
 from tutorials.r_versions import check_r_versions
 
@@ -169,6 +170,11 @@ KNN_K = 30                   # neighbourhood size for the structure comparisons
 # The guard is test_jackstraw_refit_is_run_pcas_estimator. The bands only state
 # how far one run may scatter from the R reference.
 BANDS = {
+    "cells_compared": compared(
+        2700, "Every cell, with a value in each of R's PCA, ICA and t-SNE"),
+    "pcs_compared": compared(20, "Every PC JackStraw scores"),
+    "features_compared": compared(2000, "Every variable feature, with a p-value on every PC"),
+    "ica_components_compared": compared(20, "Every component"),
     "jackstraw_keep_gap": Band(
         0, 5,
         "|truecell - R| over the PC cutoff. R's JackRandom seeds each replicate "
@@ -191,10 +197,43 @@ BANDS = {
         "in order; it has to reach at least R's cutoff of 14 or the cutoff "
         "itself is being read off components the two tools number differently."),
     "pca_basis_median_r": Band(
-        0.95, 1.0,
-        "Median |Pearson r| across the 20 diagonal PC pairs. The noise tail may "
-        "permute — that is what aligned_through is for — but a median below "
-        "0.95 means the two runs did not start from the same matrix."),
+        0.999999, 1.0,
+        "Median |Pearson r| across the 20 diagonal PC pairs: 1 to 1e-15 on both "
+        "Seurats, with no seed in it. The noise tail may permute, which is what "
+        "aligned_through is for; a lower median means the two runs did not start "
+        "from the same matrix.", ".7g"),
+    "feature_p_spearman_min": Band(
+        0.98, 1.0,
+        "The lowest, over 20 PCs, rank correlation of the features' empirical p-values. "
+        "0.988-0.996 over seeds 0-19 of jack_straw; the reference is R's one draw."),
+    "ica_mean_abs_r": Band(
+        0.999999, 1.0,
+        "run_ica takes the same steps as Seurat's icafast, from the same start (#270), so no "
+        "seed moves it: 1 to 1e-15 on both Seurats. With FastICA's logcosh and random start, "
+        "as before, it was 0.921-0.9997 over seeds 0-19; with fun = \"cube\", 0.94.", ".7g"),
+    "ica_min_abs_r": Band(
+        0.999999, 1.0,
+        "The component that agrees least: 1 to 4e-15. It was 0.564-0.998 before #270.",
+        ".7g"),
+    "ica_max_abs_diff": Band(
+        0.0, 1e-6,
+        "The largest difference in a cell's value, each component up to its sign: 2.9e-10, of "
+        "values up to 29. Neither tool converges in the 100 iterations, so the last digits "
+        "depend on the BLAS.", ".1e"),
+    "tsne_cross_knn": Band(
+        0.87, 1.0,
+        "Both start from the PCA, so no seed moves it: 0.890 against Seurat 5.5.1 and 0.886 "
+        "against 6.0.1. Seurat's two layouts share 0.911 with each other."),
+    "tsne_kept_gap": Band(
+        0.0, 0.02,
+        "|truecell - R| in the share of PCA neighbours a t-SNE keeps: 0.0052 and 0.0039 "
+        "(0.477 against 0.482 on 5.5.1 and 0.481 on 6.0.1)."),
+}
+
+#: Printed and not judged.
+NOT_BANDED = {
+    "the score of each PC": "a permutation p-value of one draw on each side; what is read "
+    "off it, which PCs are significant and how many to keep, has bands.",
 }
 
 
@@ -273,6 +312,9 @@ def matched_component_correlation(a, b) -> dict:
     return {
         "mean_abs_r": float(matched.mean()),
         "min_abs_r": float(matched.min()),
+        "max_abs_diff": max(
+            min(np.abs(a[:, i] - b[:, j]).max(), np.abs(a[:, i] + b[:, j]).max())
+            for i, j in zip(rows, cols)),
         "matched_r": matched,
         "pairs": list(zip((rows + 1).tolist(), (cols + 1).tolist())),
     }
@@ -556,6 +598,10 @@ def report_concordance(obj, summary, verbose=True) -> dict | None:
     # --- step 0: the shared basis -----------------------------------------
     out = basis_agreement(py_pca, r_pca.to_numpy())
     out["pca_basis_median_r"] = float(np.median(out["pca_basis_abs_r"]))
+    read = [r_pca, _read("r_ica.csv"), _read("r_tsne.csv")]
+    if all(frame is not None for frame in read):
+        # a cell with a NaN in any column is not whole
+        out["cells_compared"] = in_both(*(frame[c] for frame in read for c in frame.columns))
 
     # --- JackStraw ---------------------------------------------------------
     pcs_path = FIGURES / "r_jackstraw_pcs.csv"
@@ -584,16 +630,24 @@ def report_concordance(obj, summary, verbose=True) -> dict | None:
             n = min(r_emp.shape[1], obj.reductions["pca"].jackstraw
                     .empirical_p_values.shape[1])
             py_emp = obj.reductions["pca"].jackstraw.empirical_p_values
+            out["pcs_compared"] = n
+            out["features_compared"] = in_both(*(emp[:, j] for emp in (py_emp, r_emp)
+                                                 for j in range(n)))
             out["feature_p_spearman"] = np.array([
                 float(spearmanr(py_emp[:, j], r_emp[:, j]).statistic)
                 for j in range(n)
             ])
+            out["feature_p_spearman_min"] = float(out["feature_p_spearman"].min())
 
     # --- ICA ---------------------------------------------------------------
     r_ica = _read("r_ica.csv")
     if r_ica is not None and "ica" in obj.reductions:
         out["ica"] = matched_component_correlation(
             obj.reductions["ica"].cell_embeddings, r_ica.to_numpy())
+        out["ica_mean_abs_r"] = out["ica"]["mean_abs_r"]
+        out["ica_min_abs_r"] = out["ica"]["min_abs_r"]
+        out["ica_max_abs_diff"] = float(out["ica"]["max_abs_diff"])
+        out["ica_components_compared"] = len(out["ica"]["pairs"])
 
     # --- t-SNE -------------------------------------------------------------
     r_tsne = _read("r_tsne.csv")
@@ -602,6 +656,8 @@ def report_concordance(obj, summary, verbose=True) -> dict | None:
         out["tsne_cross_knn"] = knn_overlap(py_tsne, r_tsne.to_numpy(), k=KNN_K)
         out["tsne_r_knn_vs_pca"] = knn_overlap(
             r_tsne.to_numpy(), r_pca.to_numpy()[:, :TSNE_DIMS], k=KNN_K)
+        if "tsne_knn_vs_pca" in summary:
+            out["tsne_kept_gap"] = abs(summary["tsne_knn_vs_pca"] - out["tsne_r_knn_vs_pca"])
 
     # --- the declared bands ------------------------------------------------
     out["band_verdicts"] = check_bands(BANDS, out)
@@ -679,11 +735,6 @@ def _print_concordance(out, summary) -> None:
         print("  'kept from PCA' is each tool judged against its own input, so")
         print("  the two columns are directly comparable to each other.")
 
-    if "band_verdicts" in out:
-        section("Declared bands")
-        render_verdicts(out["band_verdicts"],
-                        "Each number that is allowed to move, and how far.")
-
 
 def run_full(data_dir=None, verbose=True, seed=42,
              num_replicate=JS_REPLICATES, do_reductions=True):
@@ -714,10 +765,8 @@ def run_full(data_dir=None, verbose=True, seed=42,
 
     summary = summarize(obj, scores, js, verbose=verbose)
     concordance = report_concordance(obj, summary, verbose=verbose)
-    # Carried on the summary so a caller — the __main__ block below, or a test —
-    # can act on a band failure instead of having to read the printout.
-    summary["bands_hold"] = (
-        True if concordance is None else concordance.get("bands_hold", True))
+    # Carried on the summary so that main(), or a test, can act on it.
+    summary["concordance"] = concordance
 
     if verbose:
         section("Summary")
@@ -725,13 +774,20 @@ def run_full(data_dir=None, verbose=True, seed=42,
     return obj, summary
 
 
-if __name__ == "__main__":
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(
         description="PBMC 3k dimensional-reduction extras tutorial")
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--replicates", type=int, default=JS_REPLICATES,
                         help="JackStraw permutation replicates (Seurat default 100)")
-    args = parser.parse_args()
-    _, _summary = run_full(data_dir=args.data_dir, num_replicate=args.replicates)
-    if not _summary.get("bands_hold", True):
-        raise SystemExit(1)
+    parser.add_argument("--report", action="store_true", help=REPORT_HELP)
+    args = parser.parse_args(argv)
+    _, summary = run_full(data_dir=args.data_dir, num_replicate=args.replicates)
+    measured = summary["concordance"] or {}
+    enforce_bands(BANDS, {k: measured[k] for k in BANDS if k in measured},
+                  "The reductions against their declared bands",
+                  not_banded=NOT_BANDED, required=args.report)
+
+
+if __name__ == "__main__":
+    main()

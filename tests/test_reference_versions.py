@@ -36,6 +36,7 @@ NOT_REFERENCES = {
     "negbinom_reference_counts.json": "the counts make_negbinom_reference.R reads",
     "seurat_arguments_not_ported.json": "written by tools/compare_defaults.py",
     "seurat_parity.json": "written by hand; tests/test_seurat_parity.py checks its version",
+    "tutorial_report_values.json": "what the tutorials' --report measured, on both Seurats",
     "visium_h5/spatial/scalefactors_json.json": "part of a made-up Space Ranger folder",
 }
 #: The tables in the folders of inputs: made-up data that the generators and tests read.

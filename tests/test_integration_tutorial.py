@@ -233,3 +233,45 @@ def test_report_concordance_absent_returns_none(integrated):
     _tut, obj, _summary, tmp = integrated
     missing = tmp / "does_not_exist.csv"
     assert tut.report_concordance(obj, r_calls_path=missing, verbose=False) is None
+
+
+def _r_calls(folder, obj, **columns):
+    """Write R's saved clusters as truecell's own, with ``columns`` in place of some."""
+    frame = pd.DataFrame({"cell": obj.cell_names(), **{
+        f"R_{m}": np.asarray(obj.meta_data[f"clusters_{m}"]) for m in ("pca", *tut.METHODS)}})
+    frame.assign(**columns).to_csv(folder / "r_calls.csv", index=False)
+    record_r_versions(folder)
+    return folder / "r_calls.csv"
+
+
+def test_the_partitions_are_compared_at_the_best_of_the_cluster_seeds(integrated, tmp_path):
+    """Seurat's seed and truecell's need not pick the same of two near-equal answers."""
+    _tut, obj, _summary, _tmp = integrated
+    for method in ("pca", *tut.METHODS):
+        assert {f"clusters_{method}", *(f"clusters_{method}_seed{s}"
+                                        for s in tut.CLUSTER_SEEDS[1:])} <= set(obj.meta_data)
+    halves = np.arange(len(obj.cell_names())) % 2
+    saved = obj.meta_data["clusters_harmony_seed3"].copy()
+    try:
+        obj.meta_data["clusters_harmony_seed3"] = halves.astype(str)
+        path = _r_calls(tmp_path, obj, R_harmony=halves)
+        out = tut.report_concordance(obj, r_calls_path=path, verbose=False)["harmony"]
+    finally:
+        obj.meta_data["clusters_harmony_seed3"] = saved
+    assert out["best_seed"] == 3
+    assert out["best_ari_partitions"] == 1.0
+    assert out["ari_partitions"] < 0.5
+    # The other two numbers are of that same partition
+    assert out["py_ari_celltype"] == out["r_ari_celltype"]
+    assert out["py_batch_entropy"] == out["r_batch_entropy"]
+
+
+def test_cells_missing_from_r_are_counted(integrated, tmp_path):
+    _tut, obj, _summary, _tmp = integrated
+    path = _r_calls(tmp_path, obj)
+    assert tut.measure_bands(tut.report_concordance(obj, r_calls_path=path, verbose=False))[
+        "cells compared, fewest of the methods"] == len(obj.cell_names())
+    pd.read_csv(path).iloc[20:].to_csv(path, index=False)
+    record_r_versions(tmp_path)
+    measured = tut.measure_bands(tut.report_concordance(obj, r_calls_path=path, verbose=False))
+    assert measured["cells compared, fewest of the methods"] == len(obj.cell_names()) - 20

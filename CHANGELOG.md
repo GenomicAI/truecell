@@ -48,8 +48,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the multimodal skill quoted 97.68 % agreement on Mixscape calls, a figure from
   before `GetMissingPerturb` was ported. All 20,729 THP-1 cells now get Seurat's call,
   as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
-  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.917, and all three are within
-  0.001 of Seurat's, as the README says.
+  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.915, and all three are within
+  0.003 of Seurat's, as the README says.
+- **Every Python example in the README, the docs, the skills and the tutorials is
+  tested (#216).** `tests/test_doc_examples.py` runs each page's blocks in order on
+  small synthetic data. Calls in the Scanpy, SpatialData, geopandas and shapely
+  recipes, which need packages truecell does not install, have their arguments
+  checked against the signatures instead, and so do the vignettes' blocks. The tour's
+  code cells run on PBMC 3k in `tests/test_tutorial_smoke.py`, which CI's tutorial job
+  selects. The examples that failed are corrected:
+  - README: the object is created with its gene and cell names, and the DESeq2 example
+    sets the identities it compares.
+  - The workflow skill computed `percent.mt` with the human pattern and then
+    overwrote it with the mouse one, which is 0 in every cell of human data.
+  - The differential-expression and integration skills used `...` for values that
+    have to be given, and the integration skill's RPCA example reused the name `obj`.
+  - `docs/saving.md` used `truecell` without importing it.
+- **Advice in the docs and skills that no longer held (#216).**
+  - The skills said to rebind only for `subset`, `merge`, `sketch_data` and
+    `integrate_data`. `rename_cells`, `diet_truecell`, `split_object` and an assay's
+    `split_layers` and `join_layers` return new objects too; `rename_idents` and
+    `stash_ident` work in place.
+  - `docs/api/io.md` said the dataset loaders return a `Truecell` object. They return
+    matrices and names, or a folder; a table says which.
+  - The object-model reference said the integration functions need split layers.
+    `integrate_layers` gives the same result on joined ones.
+  - The differential-expression skill says what `max_cells_per_ident` changes besides
+    the p-values, and that groups of one or two cells are tested.
+  - Counts of public names, generics, modules and tests are gone from the texts, and
+    counts of lint and type errors from the comments in `pyproject.toml`.
+  - The reference-mapping vignette gave two figures for `ref.pca` against Seurat 6.0.1.
+    Both now read 1.1e-7, which its script prints. The share of query cells with the
+    same reference type around them is 99.71 % (99.75 % against 5.5.1), and the three
+    UMAP figures are rendered again: #236's rounding gives the UMAP another layout.
+- **`docs/fidelity.md` lists the known differences from Seurat that are still open
+  (#216)**, each with its issue. Its note on what the tutorials do not show named
+  `ProjectData`'s factor levels, SCT re-correction, the PCA feature cap and the image
+  orientation as unchecked; the table above it records all four as checked.
 - **`seed` is documented as having no effect where it has none.**
   `find_neighbors`, `find_integration_anchors` and `find_multi_modal_neighbors`
   described `seed` as seeding their PCA or neighbour steps, but only handed it to
@@ -467,6 +502,106 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_markers(latent_vars=)` fits text and categorical covariates as factors,
+  as Seurat does (#382).** Categories that are numbers, and text of digits only, were fitted
+  as one number without a warning, so batches 1, 2 and 3 got a straight line instead of an
+  effect each. Other text raised "could not convert string to float". This is for `LR`,
+  `negbinom`, `poisson` and `mast`. Each level in use but the first now has its own 0/1 column,
+  as in `scale_data(vars_to_regress=)`, which shares the code. Results with numbers,
+  logicals and dates change only where noted below. The p-values are those of Seurat 6.0.1, `mast`'s to about 1e-4
+  (`tests/data/make_latent_vars_r_reference.R`). Also:
+  - `mast` alone depends on the coding. It takes the first category, or the first text value
+    in the C locale, as the level the others are compared with, counts categories no tested
+    cell has, and uses R's polynomial contrasts for an ordered categorical.
+    Another first level moves most p-values by 1 % or less, a few by several times
+    (`docs/fidelity.md`).
+  - `LR` was wrong, without a warning, when one covariate gives another (`tech` and `dataset`,
+    or a batch under two names) or hardly varies for its size: date-times minutes apart gave
+    p-values up to 18 % off on made-up data. They are now Seurat's.
+  - `mast` leaves such date-times out, with a warning, as MAST does.
+  - A cell with a missing value is left out of the `LR` fits, with a warning, as in Seurat.
+    For `negbinom` and `poisson` it is an error, as it was for `mast`; Seurat's stop with one
+    covariate, and with two or more leave the cell out. `LR`, `negbinom`
+    and `poisson` gave every gene p = 1.
+  - A text or categorical covariate with one value in the cells tested, and an infinite value,
+    are errors, as in Seurat.
+  - Covariates that tell the two groups apart, as when each batch is in one group only, are an
+    error. Seurat's p-values mean nothing there. One that splits the cells exactly as the
+    groups do is left out with a warning, except for `LR`, where it is an error.
+  - Genes and components (`"PC_1"`) can be covariates, and one name can be given as a string.
+  - `scale_data` and `sctransform` read a column of `datetime.date` objects as numbers, as R
+    does. They took each day for a level.
+
+- **BREAKING: genes with one value in every cell of an image no longer rank first as
+  spatially variable (#381).** `find_spatially_variable_features` gave some of them
+  the best possible score, because rounding left them a tiny variance. A gene
+  undetected in one of two slices that were scaled together is such a gene. They get
+  `NaN` and rank last, for `markvariogram` and for `moransi` with either `weights`.
+  Seurat's `markvariogram` drops the genes whose variance comes out as exactly 0 and
+  stops with an error on the others, and its `moransi` can rank them first.
+
+- **BREAKING: `test_use="mast"` runs MAST with its default priors, as Seurat does (#374).**
+  Both parts of the hurdle model were fitted by plain maximum likelihood, so on PBMC 3k,
+  cluster 0 against 1, 11,886 of 13,714 p-values were more than 1 % off, 33 genes were
+  significant (adjusted p < 0.05) in truecell only, and very rare genes could get tiny
+  p-values: 3e-7 for a gene in three cells where Seurat gives 0.55. Now:
+  - Each gene's variance is shrunk towards one estimated from all genes tested. The
+    filters and `features` therefore move every p-value a little, in Seurat too.
+  - The logistic coefficients have a weak prior around 0.
+  - The detected values are tested only with two or more residual degrees of freedom, so
+    not for a gene in three cells.
+  - Every p-value there is within 5.2e-5 of Seurat's, relative, on 5.5.1 and 6.0.1, and
+    the same genes are significant. With two covariates, on another comparison, they are
+    within 7.8e-5. A random split of one cluster gives no p below 1e-4; 0.2 % of the
+    genes had one before.
+  - It takes 0.3 s for 13,714 genes instead of 24 s, in about the memory the old code needed,
+    and no longer needs statsmodels.
+  - A missing value in a covariate is an error for this test. It used to give every gene
+    p = 1.
+  - `docs/fidelity.md` lists what can still differ, with sizes. On an SCT assay, where many
+    genes hold one repeated value, p-values are not comparable gene by gene with Seurat's.
+    The code is written from the published
+    methods and MAST's output, not from its source, which is GPL.
+
+- **BREAKING: `test_use="bimod"` no longer depends on the value when a group's detected
+  values are all equal (#375).** Such values have a standard deviation of 0 and truecell
+  uses 1 instead, but it compared NumPy's result with exactly 0. For three or more equal
+  values that is sometimes about 1e-16, so the likelihood became enormous: with the gene
+  in 20 and 2 of 50 cells, p was 9.2e-5 when every value was 1.5 and 1.0 when it was 1.7.
+  In other cases p came out near 0. The values themselves are now compared. P-values
+  change only for genes whose detected values, three or more, are all equal in one group
+  or over both.
+
+- **Every tutorial's `--report` can fail (part of #219).** Three of the scripts that compare
+  truecell with Seurat stopped when a number left its range. The others printed whatever
+  they measured and exited 0, also when R's output was not there.
+  - All 18 now declare a range for each number they publish (`BANDS`, 224 numbers), with
+    the reason for it, and exit with an error when one is outside its range or missing. A
+    number printed without a range is listed with the reason (`NOT_BANDED`).
+  - How many cells, genes, proteins or anchors were compared has a range too. The tables are
+    joined by name and values that are not finite are left out, so a tool that lost 1,000
+    genes, or gave no p-value for them, had the same correlations as before.
+  - A range on a number that moves with a seed comes from a sweep: 20 to 50 runs, against
+    Seurat 5.5.1 and 6.0.1. truecell's results did not change.
+  - A difference is judged beside each rank correlation of the DE tests and of the PBMC 3k
+    markers, which stay at 1 when every p-value is ten times too large.
+  - SCTransform's fitted model is judged by its differences from R's since #263 and #363:
+    theta within 1e-9, the 3,000 variable features in R's order, and the corrected counts
+    equal. On a computer whose FFT rounds otherwise than R's the report can stop there; the
+    range's reason says so.
+  - The eight tutorials that run and compare in one go take `--report` too, which makes the
+    comparison with R required. Without it they still run before R has, but a number outside
+    its range is an error either way.
+  - The integration tutorial clusters at seeds 0-4 of `find_clusters` and compares the one
+    that agrees best with Seurat. RPCA's embedding has two near-equal clusterings, and the
+    seed picks: over seeds 0-29 the ARI with Seurat is 0.93-0.96 in 23 runs and 0.79 in
+    seven. The best of five is 0.942-0.964, and the page gives it beside seed 0's.
+  - The spatially variable genes tutorial compares Moran's I of all 248 genes, not only the
+    top ten: 1.6e-14 apart at most.
+  - The out-of-core tutorial judges the out-of-core run. truecell's in-memory numbers stood
+    in for it.
+  - The Xenium comparison judges log10 of the p-values, which were held to an absolute 1e-4,
+    and fails when one tool's niche table lacks a cell type.
 - **BREAKING: `rename_idents` orders the identities as Seurat 6.0.1's `RenameIdents`
   does (#364).** The new names come first, in the order given, then the identities not
   renamed, in the order they had. truecell sorted them as text, so clusters 0, 1, 2 and
