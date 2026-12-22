@@ -48,8 +48,11 @@ ignores `uns["truecell"]`.
   zeros for the rest, as in Scanpy. They come back for the features the PCA used.
 - **`X`.** It becomes the layer it was. In a file from elsewhere it is the counts, unless
   `layers["counts"]` holds something else, Scanpy's usual place for the raw counts. Then
-  `X` becomes `data`. A file that kept only a normalised `X` still gives a layer called
-  `counts`, so don't normalise it again.
+  `X` becomes `data`. A file that kept only a log-normalised `X`, as after Scanpy's
+  `log1p`, still gives a layer called `counts`. Don't normalise it again: store it as
+  `data` first, because `find_markers`, `add_module_score`, `scale_data` and most plots
+  stop without that layer:
+  `rna = obj.assays["RNA"]; rna.set_layer_data("data", rna.layers["counts"])`.
 - **Keys.** A reduction in a file from elsewhere gets the key truecell's own function
   would give it: `PC_`, `umap_`, `tSNE_`.
 - **Changes made in Scanpy.** A PCA run there since, or a new choice of variable genes,
@@ -59,6 +62,9 @@ A file with no `obs["ident"]`, such as one from Scanpy, gets its identities from
 names, as `create_truecell_object` does: `S1_AAAC` gives `S1`, and plain barcodes give
 the project name. `obs` without an `orig.ident` column gets one the same way. Pass
 `names_field=` and `names_delim=` for names laid out differently.
+
+Scanpy's clusters stay in `meta_data`. To find markers for them, make them the
+identities first: `obj.idents = obj.meta_data["leiden"]`.
 
 An AnnData layer is as wide as `var`, so a layer with fewer features than the assay
 stays behind, and `as_anndata` warns and names it. That is `scale.data` after

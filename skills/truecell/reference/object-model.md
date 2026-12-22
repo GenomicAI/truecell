@@ -224,8 +224,10 @@ slim = truecell.diet_truecell(obj, layers="counts", dimreducs="pca")
 ```
 
 Keeps chosen assays / layers / features / reductions / graphs and drops the
-rest. Returns a **new** object and leaves the input alone; the surviving layers
-are *shared*, not copied, so it frees memory rather than doubling it.
+rest. Returns a **new** object and leaves the input alone; the surviving matrices
+are *shared*, not copied, so it frees memory rather than doubling it. Running any
+truecell function on the copy is safe. Writing into a matrix yourself
+(`slim.reductions["pca"].cell_embeddings[0, 0] = 1`) changes both.
 
 **`dimreducs` and `graphs` are keep-LISTS.** `diet_truecell(obj)` with no
 arguments deletes **every** reduction and graph — that is Seurat's behaviour,

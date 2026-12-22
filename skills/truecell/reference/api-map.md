@@ -203,15 +203,15 @@ find_multi_modal_neighbors(seurat, reduction_list=("pca", "apca"), dims_list=Non
 find_markers(seurat, ident_1, ident_2=None, assay=None, layer=None, test_use="wilcox",
              only_pos=False, min_pct=0.01, logfc_threshold=0.1, features=None,
              latent_vars=None, sample_col=None, max_cells_per_ident=None,
-             random_seed=1, fc_layer="data") -> pd.DataFrame
+             random_seed=1, fc_layer="data", recorrect_umi=True) -> pd.DataFrame
 find_all_markers(seurat, assay=None, layer=None, test_use="wilcox", only_pos=False,
                  min_pct=0.01, logfc_threshold=0.1, sample_col=None,
                  max_cells_per_ident=None, random_seed=1, return_thresh=0.01,
-                 fc_layer="data") -> pd.DataFrame
+                 fc_layer="data", recorrect_umi=True) -> pd.DataFrame
 find_conserved_markers(seurat, ident_1, grouping_var, ident_2=None, assay=None,
                        layer=None, test_use="wilcox", only_pos=False, min_pct=0.01,
                        logfc_threshold=0.1, features=None, fc_layer="data",
-                       meta_method="minimump") -> pd.DataFrame
+                       meta_method="minimump", recorrect_umi=True) -> pd.DataFrame
 aggregate_expression(seurat, group_by="ident", assays=None, features=None,
                      layer="counts", return_object=False,
                      normalization_method="LogNormalize", scale_factor=10000.0)
@@ -225,7 +225,7 @@ always test `counts`). `fc_layer` is Seurat's `fc.slot`: the fold change and
 
 `PrepSCTFindMarkers` → `prep_sct_find_markers(obj, assay="SCT")`. Required before
 `find_markers` on an SCT assay carrying **more than one** model (several objects
-SCTransformed separately, then merged).
+SCTransformed separately, then merged): `find_markers` raises without it.
 
 ## Integration and mapping → `truecell-integration`
 
@@ -327,10 +327,10 @@ spatial_knn(coords, k=10, query=None) -> (distances, indices)
 nearest_neighbor_distance(seurat, group_by, reference, target=None, image=None) -> pd.DataFrame
 local_neighborhood(seurat, group_by, reference=None, k=10, image=None) -> pd.DataFrame
 build_niche_assay(seurat, group_by, image=None, k=20, niches=4, assay_name="niche",
-                  cluster=True, seed=0)
-find_spatially_variable_features(seurat, features=None, method="moransi", k=10,
+                  cluster=True, seed=0, cluster_name="niches")
+find_spatially_variable_features(seurat, features=None, method="markvariogram", k=10,
                                  weights="inverse_square", assay=None, layer="scale.data",
-                                 image=None, r_metric=5.0, bandwidth=1.0) -> pd.DataFrame
+                                 image=None, r_metric=5.0, bandwidth=None) -> pd.DataFrame
 composition_test(seurat, group_by, split_by, reference=None, sample_col=None) -> pd.DataFrame
 ```
 
