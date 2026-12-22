@@ -376,6 +376,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`project_data` takes split `data` layers, and says what is wrong with its input**
+  (#231). Results for calls that worked before are unchanged.
+  - The full object's `data`, the sketch's, or both may be split into layers
+    (`data.<batch>`), which it refused. Each layer of the full object is projected with
+    the means and SDs over all of the sketch's cells, as `ProjectCellEmbeddings` does.
+    On the transfer bundle the projection and labels are Seurat 6.0.1's, which are the
+    same split or not. Layers that together lack some cells (Seurat stops there too), or
+    hold some twice, are refused. A gene missing from one layer is left out with the
+    warning a gene missing from the full object gives, where Seurat stops.
+  - `refdata` takes a list of sketch columns, each written under its own name. It raised
+    `unhashable type: 'list'`. Seurat's help describes such a list, but 6.0.1 stops on
+    one without names. Labels given in place of a column name are refused with a message
+    that says what to pass.
+  - `dims=30` is refused with a message that suggests `range(30)`, in `project_umap` too;
+    it raised `'int' object is not iterable`. `sd_weight` must be a positive number: 0
+    divided by zero.
+  - Errors and warnings name the full object and the sketch, the arguments the caller
+    passed, where they said query, reference and reference mapping.
 - **BREAKING: `find_integration_anchors(reduction="rpca")` projects with each object's
   own `pca`, as Seurat 6.0.1 does** (#230). It ran a PCA of its own on the anchor
   features, whatever `pca` the objects had. On the planted batches in

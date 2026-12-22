@@ -836,7 +836,8 @@ variogram has no closed-form null, and R does not offer one either.
   inverse of `sketch_data`. Scales every full-dataset cell's `data` with the
   *sketch's* means and SDs and projects it through the sketch's PCA loadings
   (`full.reductions["pca.full"]`), as `ProjectCellEmbeddings` does (#205).
-  Optional `refdata` (`{new_col: sketch_col}` or a column name) carries the
+  Either `data` may be split into layers (#231).
+  Optional `refdata` (`{new_col: sketch_col}`, a column name or a list of them) carries the
   sketch's labels to the full data by a weighted k-nearest-neighbour vote in the
   projected PCA, with the sketch's cells as the reference (Seurat's
   `TransferSketchLabels`; the anchor route of the first version was replaced).

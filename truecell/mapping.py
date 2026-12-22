@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import copy
 import warnings
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
@@ -458,15 +459,18 @@ def _umap_model(reference, umap_reduction: str):
     return model
 
 
-def _umap_cells(reference, umap_reduction: str, model) -> list[str]:
-    """The cells the UMAP model was trained on, in its row order."""
+def _umap_cells(reference, umap_reduction: str, model, role: str = "reference") -> list[str]:
+    """The cells the UMAP model was trained on, in its row order.
+
+    ``role`` is what the caller's user knows ``reference`` as, for the message.
+    """
     umap_cells = list(reference.reductions[umap_reduction].cells())
     n_train = int(np.asarray(model.embedding_).shape[0])
     if len(umap_cells) != n_train:
         raise ValueError(
             f"The UMAP model in {umap_reduction!r} was trained on {n_train} "
-            f"cells, but the reduction holds {len(umap_cells)}: the reference "
-            "was subset after run_umap. Run run_umap(reference, dims=...) again."
+            f"cells, but the reduction holds {len(umap_cells)}: the {role} "
+            f"was subset after run_umap. Run run_umap({role}, dims=...) again."
         )
     return umap_cells
 
@@ -494,13 +498,20 @@ def _embeddings_by_cell(obj, reduction: str, cells) -> np.ndarray:
     return emb[[pos[c] for c in cells]]
 
 
-def _checked_dims(dims, n_components: int, reduction: str) -> list[int]:
+def _checked_dims(dims, n_components: int, reduction: str,
+                  role: str = "reference") -> list[int]:
+    if not isinstance(dims, Iterable):
+        hint = (f"; the first {dims} are range({dims})"
+                if isinstance(dims, (int, np.integer)) else "")
+        raise TypeError(
+            f"dims must be a list or range of 0-based dimensions, not {dims}{hint}."
+        )
     dims = [int(d) for d in dims]
     if not dims:
         raise ValueError("dims is empty.")
     if min(dims) < 0 or max(dims) >= n_components:
         raise ValueError(
-            f"dims must be 0-based dimensions of the reference's {reduction!r}, "
+            f"dims must be 0-based dimensions of the {role}'s {reduction!r}, "
             f"which has {n_components}."
         )
     return dims
@@ -612,6 +623,7 @@ def _place_from_neighbours(
     umap_reduction: str,
     hint: str,
     stacklevel: int,
+    role: str = "reference",
 ) -> np.ndarray:
     """Place cells with a UMAP model from given neighbours (``RunUMAP``'s ``uwot-predict``).
 
@@ -624,7 +636,7 @@ def _place_from_neighbours(
     trained_k = _trained_k(model)
     if k != trained_k:
         warnings.warn(
-            f"Cells are placed from their {k} nearest reference cells, but the "
+            f"Cells are placed from their {k} nearest {role} cells, but the "
             f"UMAP model in {umap_reduction!r} was trained with {trained_k} "
             f"neighbours. Seurat warns about this too and places from {k}; "
             f"{hint}.",
