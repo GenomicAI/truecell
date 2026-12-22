@@ -310,15 +310,35 @@ def _mutual_nn_from(nbrs: dict[str, np.ndarray], k_anchor: int) -> list[tuple[in
     ``FindNN`` searches at ``max(k_anchor, k_score)`` so the same neighbour
     tables serve both the pairing and the scoring; only the leading
     ``k_anchor`` of them decide an anchor.
+
+    The pairs come in Seurat's order: by A-cell, and for one A-cell by its rank
+    among each B-cell's neighbours, then by the B-cell's rank among its own.
+    The order matters where a cell's anchors are cut to ``k_weight``
+    (:func:`_anchor_weights`).
     """
     ab = nbrs["ab"][:, :k_anchor]
-    ba_sets = [set(row) for row in nbrs["ba"][:, :k_anchor]]
-    return [
-        (int(i), int(j))
-        for i, neigh in enumerate(ab)
-        for j in neigh
-        if i in ba_sets[j]
-    ]
+    rank_in_b = [{int(i): r for r, i in enumerate(row)} for row in nbrs["ba"][:, :k_anchor]]
+    pairs = []
+    for i, neigh in enumerate(ab):
+        mutual = [int(j) for j in neigh if i in rank_in_b[j]]
+        mutual.sort(key=lambda j: rank_in_b[j][i])          # stable, as which() is
+        pairs += [(i, j) for j in mutual]
+    return pairs
+
+
+def _anchors_in_list_order(
+    nbrs: dict[str, np.ndarray], k_anchor: int, reference_first: bool
+) -> list[tuple[int, int]]:
+    """``(reference cell, query cell)`` pairs, found as Seurat finds them.
+
+    ``FindIntegrationAnchors`` takes each pair of objects in list order and
+    mirrors the result, so with the reference later in the list the pairs come
+    by query cell. ``nbrs`` has the reference as A.
+    """
+    if reference_first:
+        return _mutual_nn_from(nbrs, k_anchor)
+    turned = {"ab": nbrs["ba"], "ba": nbrs["ab"]}
+    return [(i, j) for j, i in _mutual_nn_from(turned, k_anchor)]
 
 
 # ----------------------------------------------------------------------
@@ -641,11 +661,13 @@ def _own_pca(obj, index: int, dims: int) -> tuple[np.ndarray, pd.DataFrame]:
     if len(obj.cell_names()) <= dims:
         raise ValueError(
             f"Object {index} has {len(obj.cell_names())} cells, too few for dims={dims}: "
-            "reduction=\"rpca\" needs more cells than dimensions in every object."
+            "reduction=\"rpca\" needs more cells than dimensions in every object; pass a "
+            "smaller `dims`."
         )
     if emb.shape[1] < dims:
         raise ValueError(
-            f"Object {index}'s 'pca' has {emb.shape[1]} components, fewer than dims={dims}."
+            f"Object {index}'s 'pca' has {emb.shape[1]} components, fewer than dims={dims}. "
+            "Pass a smaller `dims`, or run run_pca() with more components."
         )
     cells = obj.cell_names()
     if list(dr.cells()) != cells:
@@ -830,7 +852,7 @@ def find_integration_anchors(
             keep = _check_features([ref_raw, query_raw])
             emb_ref, emb_query, loadings = _cca(ref_raw[keep], query_raw[keep], used)
             nbrs = _neighbor_sets(emb_ref, emb_query, max(k_anchor, k_score))
-            pairs = _mutual_nn_from(nbrs, k_anchor)
+            pairs = _anchors_in_list_order(nbrs, k_anchor, reference < d)
             filter_feats = [pair_feats[keep[t]] for t in _top_dim_features(loadings)]
             weight_emb = emb_query
         else:  # rpca — reciprocal PCA projections (Seurat's ReciprocalProject)
@@ -872,7 +894,7 @@ def find_integration_anchors(
                 "ab": _nearest(ref_in_query, query_in_query, k_neighbor),
                 "ba": _nearest(query_in_ref, ref_in_ref, k_neighbor),
             }
-            pairs = _mutual_nn_from(nbrs, k_anchor)
+            pairs = _anchors_in_list_order(nbrs, k_anchor, reference < d)
             filter_feats = None
             weight_emb = query_in_ref
 
@@ -886,13 +908,19 @@ def find_integration_anchors(
         # reciprocal projection is itself an expression-space check, and
         # filtering on the shared anchor features here drops good anchors and
         # leaves RPCA under-integrating. Only CCA keeps the filter.
+        #
+        # The filter has a direction: the first object's cells look for their
+        # partners among the second's, in list order, whichever is the reference.
         if k_filter and filter_feats:
-            pairs = _filter_anchors(
-                pairs,
-                _data_matrix(objects[reference], filter_feats),
-                _data_matrix(objects[d], filter_feats),
-                k_filter,
-            )
+            ref_data = _data_matrix(objects[reference], filter_feats)
+            query_data = _data_matrix(objects[d], filter_feats)
+            if reference < d:
+                pairs = _filter_anchors(pairs, ref_data, query_data, k_filter)
+            else:
+                turned = _filter_anchors(
+                    [(j, i) for i, j in pairs], query_data, ref_data, k_filter
+                )
+                pairs = [(i, j) for j, i in turned]
         scores = _score_anchors(pairs, nbrs, n_ref, k_score)
 
         weight_embeddings[d] = weight_emb
