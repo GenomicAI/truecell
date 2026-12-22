@@ -437,7 +437,7 @@ off and 2,999 of 3,000 variable features shared, in another order (#263). Like S
 `sctransform` defaults to `vst_flavor="v2"`. Both arms land on R's cluster
 counts: 12 under SCTransform and 11 under LogNormalize.
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 6228d31, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at f2eb8de, 22 Dec 2026).**
 
 | Step | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|

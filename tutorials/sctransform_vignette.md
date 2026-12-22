@@ -155,8 +155,11 @@ platelets. Annotating by relative marker enrichment gives:
 >
 > The dendritic cells are the same 34 cells on both sides, labelled DC by R and pDC
 > here. The two labels are all but tied for this cluster: R scores them 2.5502 and
-> 2.5501, truecell 2.555 and 2.562, because a few T cells fall in other clusters
-> and move the averages the scores are relative to.
+> 2.5501, truecell 2.555 and 2.562. Seurat searches for neighbours approximately and
+> truecell exactly, so 838 cells have other neighbours and 29 are in another cluster;
+> on R's graph truecell gives R's clusters exactly. Three of the 29, one of them with
+> ITM2C, a pDC marker, are B cells in R and in a CD8 cluster here. With those three
+> put back the label is DC here too.
 
 ---
 
@@ -275,7 +278,7 @@ of the resolution difference:
 | `vst.flavor` default | v2 | v2 | ✅ |
 | Resolves more than log-norm | yes (the vignette's claim) | yes — 12 vs 11 | ✅ |
 
-**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at 6228d31, 22 Dec 2026).**
+**Measured against R Seurat 5.5.1 and 6.0.1 (truecell at f2eb8de, 22 Dec 2026).**
 
 | Step (truecell vs a live R run) | Seurat 5.5.1 | Seurat 6.0.1 |
 |---|---|---|
