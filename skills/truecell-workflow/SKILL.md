@@ -146,6 +146,8 @@ truecell.find_markers(merged, "0", "1", assay="SCT")
 ```
 
 It is a no-op on a single-model object, so it is safe to call unconditionally.
+The merged `scale.data` keeps the genes any sample scaled, if every sample's model fitted
+them. The missing residuals come from the raw counts, so merge before dropping those.
 Without it `find_markers` raises, as Seurat's does.
 Bit-exact to Seurat's `PrepSCTFindMarkers`.
 

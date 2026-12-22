@@ -688,10 +688,10 @@ class StdAssay(KeyMixin, ABC):
         everything, its variable features included, with its cells renamed.
 
         Two or more SCTransform assays (each holds SCT models) follow Seurat's
-        ``merge.SCTAssay``: ``scale.data`` keeps the genes every assay scaled,
-        and the merge has no variable features. Seurat also recomputes the
-        residuals of a gene some assays did not scale, from their models, and
-        keeps it; truecell cannot yet, so it drops such genes.
+        ``merge.SCTAssay``: ``scale.data`` keeps the genes every assay scaled, by
+        name, and the merge has no variable features. A gene only some assays
+        scaled needs the raw counts for its residuals in the others, which only
+        the objects have: :meth:`Truecell.merge` computes them, as Seurat's does.
 
         ``add_cell_ids`` prefixes each assay's cells (``"{id}_{cell}"``);
         ``cell_maps`` (one ``{old: new}`` per assay, used by
@@ -751,7 +751,9 @@ class StdAssay(KeyMixin, ABC):
                 # merge.SCTAssay keeps only the genes in every scale.data: a
                 # residual is not 0 where a model did not scale a gene.
                 shared = set.intersection(*(set(lf) for lf in per_feats))
-                layer_features = [f for f in per_feats[0] if f in shared]
+                layer_features = sorted(shared)     # table()'s order
+                if not layer_features:
+                    continue                        # Seurat's has no scale.data then
             else:
                 layer_features = list(dict.fromkeys(f for lf in per_feats for f in lf))
             blocks, cells = [], []

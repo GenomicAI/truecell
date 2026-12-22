@@ -725,7 +725,10 @@ class Truecell:
         Every assay any object has is kept, over the cells of the objects that
         have it, and each assay keeps the union of its features (0 where an
         object lacks one); see :meth:`Assay5.merge`, which also says which
-        layers, variable features and feature metadata are kept. Images are
+        layers, variable features and feature metadata are kept. An SCTransform
+        assay's ``scale.data`` keeps the genes any object scaled, if every object's
+        model fitted them; an object that did not scale one gets its residuals
+        from its model and raw counts, as in Seurat. Images are
         kept; one whose name is taken gets the object's project name added
         (``"fov.B"``), as Seurat names it. Reductions and graphs are dropped,
         as Seurat's ``merge.dr = FALSE`` default drops them. The identities
@@ -784,6 +787,11 @@ class Truecell:
                     f"Rebuild one side so both match — the `use_v5=` argument "
                     f"to `create_truecell_object` chooses the class."
                 )
+            if rest and all(getattr(a, "misc", {}).get("SCTModel.list") for a in [base, *rest]):
+                from .sctransform import _sct_assays_to_merge
+
+                base, *rest = _sct_assays_to_merge([all_objects[i] for i in holders], aname)
+
             # `rest` is now all `type(base)`, which only the check above makes
             # true. mypy cannot carry that fact through a list, and filtering
             # the list to prove it would read as a silent drop.

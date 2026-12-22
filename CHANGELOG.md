@@ -239,10 +239,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variable features, and each feature-metadata column, are the last object's
   that has them, as Seurat's are; a v3 merge has none, as Seurat's
   `merge.Assay`. Two or more SCTransform assays follow `merge.SCTAssay`:
-  `scale.data` keeps the genes every object scaled, the merge has no variable
-  features, and a repeated model name becomes `model1.1` (it was `model2`).
-  Seurat also recomputes the residuals of a gene only some objects scaled and
-  keeps it; truecell drops it until residuals can be recomputed. Images are
+  `scale.data` keeps the genes any object scaled and every model fitted (#248,
+  below), the merge has no variable features, and a repeated model name becomes
+  `model1.1` (it was `model2`). Images are
   kept; a name already taken gets the object's project added (`"fov.B"`), as
   Seurat names it. Cell names that repeat are renamed `"<cell>_<i>"` in every
   object, with Seurat's warning, after any `add_cell_ids` prefix. The
@@ -358,6 +357,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: merging SCTransform assays keeps the genes only some objects scaled
+  (#248).** `merge` dropped them from `scale.data`. As Seurat 6.0.1's, it now gives an object the
+  residuals of a gene it did not scale, from its own model, clip and raw counts, and
+  keeps every gene that all the models fitted. `scale.data` is in name order, as there.
+  - A model records its clip and variance floor for this. An object fitted before this
+    version, or without its raw counts, has only the genes it scaled; a warning says so.
+  - The raw counts are read from the assay the model names. Seurat looks only in one
+    called `RNA`, so there a merge of objects fitted on `Spatial` loses these genes.
+  - A merge of a merge works with `RNA` joined, where Seurat stops.
 - **BREAKING: split layers (`counts.x`, `counts.y`) are read as Seurat 6.0.1 reads
   them (#191).** After `split_layers`, `normalize_data` and
   `fetch_data(layer="counts")` raised a `KeyError`, or asked for a join.
