@@ -47,7 +47,7 @@ agree to the last bits then change places, and other genes are drawn. On the fir
 2,500 cells of PBMC 8k, 95 of the 2,000 genes drawn differ from R's: theta is up to
 5.9 % off, and 2,999 of the 3,000 variable features are shared, in another order.
 Whether it happens depends on the counts, and on the computer too. v1 follows R less
-closely (PBMC 3k: median theta error 12 %, 2,992 variable features shared).
+closely (PBMC 3k: median theta error 12 %, about 2,990 variable features shared).
 
 Those numbers are **reproduced by the tutorial**, not measured by hand:
 ``python tutorials/pbmc3k_sctransform_tutorial.py --report`` after running
@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import os
 import warnings
+from fractions import Fraction
 from typing import Any, Optional
 
 import numpy as np
@@ -146,12 +147,27 @@ def _cells_detected(counts_csr: sp.csr_matrix, *, strict_zero: bool) -> np.ndarr
     return np.bincount(per_entry[hit], minlength=counts_csr.shape[0])
 
 
-def _row_var(counts_csr: sp.csr_matrix) -> np.ndarray:
-    """Per-gene sample variance (ddof=1) of a sparse matrix, without densifying."""
-    N = counts_csr.shape[1]
-    mean = np.asarray(counts_csr.mean(axis=1)).ravel()
-    sq = np.asarray(counts_csr.multiply(counts_csr).sum(axis=1)).ravel()
-    return (sq - N * mean ** 2) / (N - 1)
+def _row_mean_var(counts_csr: sp.csr_matrix) -> tuple[np.ndarray, np.ndarray]:
+    """Per-gene mean and sample variance of a sparse matrix, rounded as R rounds them.
+
+    v2 models a gene as Poisson unless its variance is above its mean. The two can be
+    equal, and then the last bit decides, so the order of the sums matters. It was read
+    off the variances that ``sctransform::vst`` returns: the squared deviations of the
+    nonzero counts are added cell by cell, and those of the zeros together, at the end.
+    An ARM processor rounds once in that last step, which is done here for the genes
+    where it can matter; R on an x86 processor may round twice.
+    """
+    G, N = counts_csr.shape
+    counts_csr = _canonical(counts_csr)
+    held = np.diff(counts_csr.indptr)
+    gene = np.repeat(np.arange(G), held)
+    mean = np.bincount(gene, weights=counts_csr.data, minlength=G) / N
+    squares = np.bincount(gene, weights=(counts_csr.data - mean[gene]) ** 2, minlength=G)
+    of_zero, zeros = mean * mean, N - held
+    total = squares + of_zero * zeros
+    for i in np.flatnonzero(np.abs(total / (N - 1) - mean) <= 1e-9 * mean):
+        total[i] = float(Fraction(squares[i]) + Fraction(of_zero[i]) * int(zeros[i]))
+    return mean, total / (N - 1)
 
 
 # ---------------------------------------------------------------------------
@@ -935,8 +951,7 @@ def sctransform(
         cells_step1 = np.arange(N)
         genes_step1 = np.arange(G)
 
-    gene_amean = np.asarray(counts_csr.mean(axis=1)).ravel()
-    gene_var = _row_var(counts_csr)
+    gene_amean, gene_var = _row_mean_var(counts_csr)
     overdispersion = gene_var - gene_amean
     poisson_genes = np.zeros(G, dtype=bool)
 

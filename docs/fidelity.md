@@ -243,6 +243,15 @@ The computer matters as well: where its FFT rounds the other way, 90 genes
 change on PBMC 3k, which moves theta by up to 1.2 %. With 2,000 candidate genes
 or fewer nothing is drawn, and this does not arise.
 
+A gene whose variance equals its mean exactly is modelled as Poisson or not by the
+last bit of the two. truecell rounds them as R does on an ARM Mac, where 2,000
+planted genes of this kind all fall on R's side. An x86 processor can round R's sum
+once more, so R there may decide some of them differently; that was not measured.
+
+Where a small panel leaves a wide gap in expression between the genes the model is
+estimated on, Seurat returns no model for the genes in the gap, and then no corrected
+counts or variable features at all. truecell interpolates their model and warns.
+
 **R's `clara` is architecture-dependent.** It gives different answers on arm64
 and x86_64. The port targets IEEE/x86_64 semantics on purpose rather than
 emulating whichever one a given laptop produces.
