@@ -359,7 +359,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
     ("truecell.spatial_feature_plot", "alpha"):
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
-
 }
 
 #: (function, argument) -> what a Seurat default written as an expression this
