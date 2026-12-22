@@ -91,7 +91,7 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 387 Seurat arguments, many of which exist under another
+same-named parameter for 384 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
@@ -358,6 +358,11 @@ F, B0, M4, M5 and the engineering items share no files and can start together.
   reference's means and SDs, L2 normalisation comes after the projection, the
   anchor filter is off by default, and `cca` takes `dims` before normalising
   (`tests/test_transfer_vs_seurat.py`).
+  #225 added `reference_reduction` (the reference's stored PCA) and
+  `normalization_method="SCT"` with `recompute_residuals`
+  (`tests/test_transfer_reduction_vs_seurat.py`). Not offered: `lsiproject`,
+  `rpca`, `cca` with `"SCT"`, `project.query`; set `active_assay` in place of
+  `reference.assay` / `query.assay`.
 - **R:** `FindTransferAnchors(reference, query, dims = 1:30)`
 - **Dep:** CCA/RPCA anchors from v0.2.0 (`truecell/anchors.py`)
 

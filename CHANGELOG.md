@@ -63,6 +63,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`find_transfer_anchors(reference_reduction=)` and `normalization_method="SCT"`,
+  Seurat's `reference.reduction` and `normalization.method`** (#225).
+  - `reference_reduction="pca"` keeps the PCA the reference has and projects the query
+    through its loadings, in place of a PCA computed for the anchors. `map_query` then
+    corrects in the space the anchors were found in, as `MapQuery` requires, also for a
+    query that lacks some of the PCA's genes. Those are left out with a warning, where
+    Seurat says nothing.
+  - `normalization_method="SCT"` maps onto a `sctransform` reference: the query's
+    residuals are computed from its raw counts under the reference's model.
+    `recompute_residuals=False` keeps an SCTransform query's own. Two SCTransform assays
+    switch the default to `"SCT"` with a warning, as in Seurat; they were refused.
+  - `map_query(reference_reduction=)` now defaults to the reduction the anchors were found
+    in, or `"pca"`. SCTransform anchors found without one are refused, as in Seurat.
+  - The model `sctransform` stores gains `residual_mean`, its clip range and its variance
+    floor. A reference normalised by an older truecell needs `sctransform` again to be
+    mapped onto with `"SCT"`; results of `sctransform` are unchanged.
+  - Anchors are the same as Seurat 6.0.1's, and scores, projections, transferred labels
+    and `ref.pca` agree to 1e-7, in eight runs on the transfer bundle, the SCT ones given
+    R's model parameters (`tests/test_transfer_reduction_vs_seurat.py`).
+  - Refused with a message: `reduction="lsiproject"` or `"rpca"`, `reduction="cca"` with
+    `"SCT"` or `reference_reduction`. `reference.assay` and `query.assay` are the objects'
+    `active_assay`.
 - **Seurat's object helpers** (M1): `split_object` (`SplitObject`),
   `cells_by_identities` (`CellsByIdentities`), `regroup_idents` (`RegroupIdents`),
   `top_features`, `top_cells` and `top_neighbors` (`TopFeatures`, `TopCells`,
@@ -201,9 +223,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 387
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 384
   Seurat arguments truecell has no parameter for, under any name, are listed by
-  function in `tests/data/seurat_arguments_not_ported.json`, 31 with a reason.
+  function in `tests/data/seurat_arguments_not_ported.json`, 32 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
   release that adds an argument shows up. It fails as well on a listed
   argument truecell has since ported, until `--write-not-ported` removes its

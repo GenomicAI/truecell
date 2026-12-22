@@ -45,6 +45,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
+from ._sparse import as_dense
 from .anchors import (
     _anchor_weights,
     _cca,
@@ -57,8 +58,11 @@ from .anchors import (
     _score_anchors,
     _top_dim_features,
 )
+from .assay5 import read_layer
+from .sctransform import _new_residuals, _pearson_residuals, _raw_for_residuals
 
 REDUCTIONS = ("pcaproject", "cca")
+NORMALIZATION_METHODS = ("LogNormalize", "SCT")
 
 # ScaleData's and FastSparseRowScaleWithKnownStats' default: scaled values are
 # clipped from above at 10, and the negative tail is left alone.
@@ -105,7 +109,12 @@ class TransferAnchors:
       loadings (``"pcaproject"`` only, else ``None``).
     - ``feature_mean`` / ``feature_sd`` — what the query's ``data`` was scaled
       with: the reference's per-feature mean, and its SD (all 1 when
-      ``scale=False``). ``"pcaproject"`` only.
+      ``scale=False``). ``"pcaproject"`` with ``"LogNormalize"`` only.
+    - ``normalization_method`` — ``"LogNormalize"`` or ``"SCT"``.
+    - ``reference_reduction`` — the reference's stored reduction the query was
+      projected into, or ``None`` when the anchors run in a PCA computed for
+      them. With one, ``projection_features`` are the genes of that reduction
+      the projection used.
     """
 
     __slots__ = (
@@ -116,12 +125,14 @@ class TransferAnchors:
         "feature_mean",
         "feature_sd",
         "loadings",
+        "normalization_method",
         "projection_features",
         "query",
         "query_embedding",
         "reduction",
         "reference",
         "reference_embedding",
+        "reference_reduction",
         "scale",
     )
 
@@ -141,6 +152,8 @@ class TransferAnchors:
         feature_sd: np.ndarray | None = None,
         dim_indices: list[int] | None = None,
         scale: bool = True,
+        normalization_method: str = "LogNormalize",
+        reference_reduction: str | None = None,
     ) -> None:
         self.anchors = anchors
         self.reference = reference
@@ -161,6 +174,8 @@ class TransferAnchors:
             list(dim_indices) if dim_indices is not None else list(range(dims))
         )
         self.scale = scale
+        self.normalization_method = normalization_method
+        self.reference_reduction = reference_reduction
 
     def __repr__(self) -> str:  # pragma: no cover - cosmetic
         return (
@@ -191,6 +206,9 @@ def find_transfer_anchors(
     scale: bool = True,
     l2_norm: bool = True,
     max_features: int = 200,
+    normalization_method: str = "LogNormalize",
+    reference_reduction: str | None = None,
+    recompute_residuals: bool = True,
 ) -> TransferAnchors:
     """Find transfer anchors from a reference to a query (Seurat's ``FindTransferAnchors``).
 
@@ -220,14 +238,38 @@ def find_transfer_anchors(
     then L2-normalised, and :func:`transfer_data` weights on the raw canonical
     vectors, as Seurat does with ``weight.reduction = "cca"``.
 
-    A reference or a query whose active assay is an SCTransform assay is
-    refused, as Seurat refuses either without ``normalization.method = "SCT"``
-    (for a query: "An SCT assay (SCT) was provided for query.assay but
-    normalization.method was set as LogNormalize"): its ``data`` is not
-    log-normalised expression. truecell has no SCT mode for mapping. A query
-    SCTransformed after ``normalize_data`` is mapped from its log-normalised
-    assay once that is its active assay (``query.active_assay = "RNA"``), as
-    Seurat maps it with ``query.assay = "RNA"``.
+    **A PCA the reference already has.** With ``reference_reduction="pca"``
+    (Seurat's ``reference.reduction``) step 2 is skipped: the reference keeps
+    its stored embeddings, and the query is projected through the stored
+    loadings. This is the space :func:`truecell.map_query` places the query in,
+    so Seurat's ``MapQuery`` requires it. The query is projected on the genes
+    of that reduction that are among the anchor features; the others are left
+    out, as in Seurat, with a warning that names them.
+
+    **SCTransform.** With ``normalization_method="SCT"`` the reference's active
+    assay is one :func:`truecell.sctransform` made, and the anchors run on
+    Pearson residuals. The query needs only raw counts: its residuals are
+    computed under the *reference's* model from its counts and its ``nCount``
+    column (the column of the counts' assay; the counts' own sums when there is
+    none), centred on the reference's ``residual_mean`` and clipped as the
+    reference's ``scale.data`` was. A query whose active assay is an SCTransform
+    assay goes back to the counts that assay was made from; with
+    ``recompute_residuals=False`` its own ``scale.data`` is used as it is. When
+    the reference has several models (a merge), the one fitted on the most
+    cells is used. Without ``reference_reduction`` the reference's PCA is run
+    on its residuals, computed for anchor features its ``scale.data`` lacks.
+    ``scale`` and ``k_filter`` have no effect, as in Seurat.
+
+    When both active assays are SCTransform assays, ``"LogNormalize"`` is
+    switched to ``"SCT"`` with a warning, as in Seurat. One SCTransform assay
+    alone is refused under ``"LogNormalize"``: its ``data`` is not
+    log-normalised expression. A query SCTransformed after ``normalize_data``
+    can be mapped from its log-normalised assay once that is its active assay
+    (``query.active_assay = "RNA"``), as Seurat maps it with
+    ``query.assay = "RNA"``.
+
+    Not offered, and refused: ``reduction="lsiproject"`` and ``"rpca"``, and
+    ``reduction="cca"`` with ``"SCT"``. ``project.query`` has no counterpart.
 
     Parameters
     ----------
@@ -262,6 +304,13 @@ def find_transfer_anchors(
                       (Seurat's ``l2.norm``).
     max_features    : most genes the anchor filter uses (Seurat's
                       ``max.features``).
+    normalization_method : ``"LogNormalize"`` or ``"SCT"`` (above).
+    reference_reduction : a reduction of the reference to project the query
+                      into, instead of a PCA computed here. ``dims`` must be
+                      among its dimensions. ``"pcaproject"`` only.
+    recompute_residuals : ``"SCT"`` only: whether a query whose active assay is
+                      an SCTransform assay gets new residuals under the
+                      reference's model (``True``) or keeps its own.
 
     Returns
     -------
@@ -269,8 +318,15 @@ def find_transfer_anchors(
     """
     reduction = reduction.lower()
     if reduction not in REDUCTIONS:
+        known = (" Seurat's FindTransferAnchors has it; truecell does not."
+                 if reduction in ("lsiproject", "rpca") else "")
         raise ValueError(
-            f"Unknown reduction {reduction!r}. Supported: {REDUCTIONS}."
+            f"Unknown reduction {reduction!r}. Supported: {REDUCTIONS}.{known}"
+        )
+    if reference_reduction is not None and reduction != "pcaproject":
+        raise ValueError(
+            "reference_reduction only goes with reduction='pcaproject', as in "
+            f"Seurat; {reduction!r} learns its own space from both objects."
         )
     if layer is not None:
         warnings.warn(
@@ -287,6 +343,22 @@ def find_transfer_anchors(
                 f"{name} ({k}) must be smaller than the number of cells in the "
                 f"query ({n_query_cells}) and the reference ({n_ref_cells})."
             )
+    normalization_method = _mapping_normalization(
+        reference, query, normalization_method, "find_transfer_anchors", stacklevel=3
+    )
+    sct = normalization_method == "SCT"
+    if sct and reduction != "pcaproject":
+        raise ValueError(
+            "normalization_method='SCT' needs reduction='pcaproject'. Seurat also "
+            "finds cca anchors on SCTransform residuals; truecell does not."
+        )
+    if sct and k_filter:
+        warnings.warn(
+            "k_filter is not used with normalization_method='SCT', as in Seurat: "
+            "the anchors are not filtered.",
+            stacklevel=2,
+        )
+        k_filter = None
     if k_filter and k_filter > n_query_cells:
         warnings.warn(
             f"k_filter ({k_filter}) is larger than the number of cells in the "
@@ -301,30 +373,38 @@ def find_transfer_anchors(
             stacklevel=2,
         )
 
-    _refuse_sct(reference, "reference", "find_transfer_anchors")
-    _refuse_sct(query, "query", "find_transfer_anchors")
-    features = _transfer_features(reference, query, anchor_features)
-    ref_data = _dense_rows(reference, features)
+    residuals = _SCTQuery(reference, query, recompute_residuals) if sct else None
+    features = _transfer_features(
+        reference, query, anchor_features, residuals.features if residuals else None
+    )
 
     loadings = feature_mean = feature_sd = None
     if reduction == "pcaproject":
-        pca = _reference_pca(ref_data, features, dims, scale)
+        if reference_reduction is not None:
+            pca = _stored_pca(reference, reference_reduction, features, dims, scale, sct)
+        elif sct:
+            features, ref_scaled = _reference_residuals(reference, features)
+            pca = _reference_pca(ref_scaled, features, dims, scale, residuals=True)
+        else:
+            pca = _reference_pca(_dense_rows(reference, features), features, dims, scale)
         used_features, loadings = pca["features"], pca["loadings"]
         feature_mean, feature_sd = pca["mean"], pca["sd"]
-        ref_data = ref_data[pca["kept"]]
         ref_raw = pca["embeddings"]
         dim_indices = pca["dims"]
-        query_raw = _project_with_stats(
-            query, used_features, feature_mean, feature_sd, loadings
+        query_raw = (
+            residuals.project(used_features, loadings) if residuals else
+            _project_with_stats(query, used_features, feature_mean, feature_sd, loadings)
         )
-        filter_loadings = loadings
+        # TopDimFeatures ranks every gene of a stored reduction, also the ones
+        # the projection leaves out.
+        filter_names, filter_loadings = pca.get("all", (used_features, loadings))
     else:  # cca: each object scaled on its own, then a jointly learned space
+        ref_data = _dense_rows(reference, features)
         query_data = _dense_rows(query, features)
         ref_scaled = _scale_rows(ref_data, scale)[0]
         query_scaled = _scale_rows(query_data, scale)[0]
         keep = _check_features([ref_scaled, query_scaled])
         used_features = [features[i] for i in keep]
-        ref_data = ref_data[keep]
         n_dims = _dims_list(dims, min(len(keep), n_ref_cells, n_query_cells) - 1,
                             stacklevel=3)
         # RunCCA computes max(dims) canonical vectors; FindTransferAnchors keeps
@@ -335,7 +415,7 @@ def find_transfer_anchors(
         )
         ref_raw, query_raw = ref_cc[:, n_dims], query_cc[:, n_dims]
         dim_indices = n_dims
-        filter_loadings = cca_loadings[:, n_dims]
+        filter_names, filter_loadings = used_features, cca_loadings[:, n_dims]
 
     if l2_norm:
         ref_nn, query_nn = _l2_normalize_rows(ref_raw), _l2_normalize_rows(query_raw)
@@ -351,9 +431,16 @@ def find_transfer_anchors(
     # is handed, so scoring before filtering shifts every surviving score.
     if k_filter:
         top = _top_dim_features(filter_loadings, max_features=max_features)
-        top_names = [used_features[t] for t in top]
+        shared = set(features)
+        top_names = [filter_names[t] for t in top if filter_names[t] in shared]
+        if not top_names:
+            raise ValueError(
+                "None of the reduction's top genes is an anchor feature, so there "
+                "is nothing to filter the anchors on. Use k_filter=None."
+            )
         pairs = _filter_anchors(
-            pairs, ref_data[top], _dense_rows(query, top_names), k_filter
+            pairs, _dense_rows(reference, top_names), _dense_rows(query, top_names),
+            k_filter,
         )
     scores = _score_anchors(pairs, nbrs, ref_nn.shape[0], k_score)
 
@@ -375,6 +462,8 @@ def find_transfer_anchors(
         feature_sd=feature_sd,
         dim_indices=dim_indices,
         scale=scale,
+        normalization_method=normalization_method,
+        reference_reduction=reference_reduction,
     )
 
 
@@ -472,26 +561,83 @@ def _transfer(
     )
 
 
+def _sct_models(obj) -> dict:
+    """The active assay's SCTransform models; empty for any other assay."""
+    return (getattr(obj.get_assay(), "misc", None) or {}).get("SCTModel.list") or {}
+
+
 def _refuse_sct(obj, role: str, what: str) -> None:
     """Stop on an SCTransform assay, as Seurat's ``FindTransferAnchors`` does.
 
     Its ``data`` is not log-normalised expression (it is log1p of the
     corrected counts), and a reference's PCA was run on Pearson residuals.
     Seurat 6.0.1 stops on an SCT reference or an SCT query unless
-    ``normalization.method = "SCT"`` (the query's residuals under the
-    reference's model), which truecell does not offer. ``role`` is
-    ``"reference"`` or ``"query"``.
+    ``normalization.method = "SCT"``. ``role`` is ``"reference"`` or
+    ``"query"``.
     """
-    assay = obj.get_assay()
-    if (getattr(assay, "misc", None) or {}).get("SCTModel.list"):
+    if _sct_models(obj):
         raise ValueError(
             f"The {role}'s active assay ({obj.active_assay!r}) is an SCTransform "
             f"assay. {what} scales its 'data' as log-normalised expression, which "
-            "it is not; Seurat's FindTransferAnchors stops here too unless "
-            "normalization.method = \"SCT\", which truecell does not offer. Map "
-            "from an assay normalised with normalize_data() (set the "
-            f"{role}'s active_assay to it)."
+            "it is not; Seurat's FindTransferAnchors stops here too. For a "
+            "reference that sctransform() normalised, pass "
+            "normalization_method='SCT' to find_transfer_anchors; otherwise map "
+            f"from an assay normalised with normalize_data() (set the {role}'s "
+            "active_assay to it)."
         )
+
+
+def _mapping_normalization(reference, query, method: str, what: str, stacklevel: int) -> str:
+    """The normalisation to map with, checked against both active assays.
+
+    As ``ValidateParams_FindTransferAnchors``: two SCTransform assays switch
+    ``"LogNormalize"`` to ``"SCT"`` with a warning, one alone stops it, and
+    ``"SCT"`` needs a reference that SCTransform normalised.
+    """
+    if method not in NORMALIZATION_METHODS:
+        raise ValueError(
+            f"normalization_method must be one of {', '.join(NORMALIZATION_METHODS)}, "
+            f"not {method!r}."
+        )
+    ref_sct = bool(_sct_models(reference))
+    if method == "LogNormalize":
+        if ref_sct and _sct_models(query):
+            warnings.warn(
+                "The active assays of the reference and the query are both "
+                "SCTransform assays; continuing with normalization_method='SCT', "
+                "as Seurat does.",
+                stacklevel=stacklevel,
+            )
+            return "SCT"
+        _refuse_sct(reference, "reference", what)
+        _refuse_sct(query, "query", what)
+    elif not ref_sct:
+        raise ValueError(
+            f"normalization_method='SCT' needs a reference that sctransform() "
+            f"normalised, and the reference's active assay "
+            f"({reference.active_assay!r}) is not such an assay. Run "
+            "sctransform(reference), set its active_assay to the SCTransform "
+            "assay, or use normalization_method='LogNormalize'."
+        )
+    return method
+
+
+def _embeddings_by_cell(obj, reduction: str, cells) -> np.ndarray:
+    """A reduction's embeddings with its rows in the order of ``cells``."""
+    dr = obj.reductions[reduction]
+    emb = np.asarray(dr.cell_embeddings)
+    have = list(dr.cells())
+    cells = list(cells)
+    if have == cells:
+        return emb
+    pos = {c: i for i, c in enumerate(have)}
+    missing = [c for c in cells if c not in pos]
+    if missing:
+        raise ValueError(
+            f"The {reduction!r} reduction has no row for {len(missing)} of the "
+            f"object's cells: {_named(missing)}."
+        )
+    return emb[[pos[c] for c in cells]]
 
 
 def _data_feature_names(obj, role: str) -> set[str]:
@@ -521,7 +667,9 @@ def _named(features: list[str], limit: int = 5) -> str:
     return shown + (", ..." if len(features) > limit else "")
 
 
-def _transfer_features(reference, query, anchor_features) -> list[str]:
+def _transfer_features(
+    reference, query, anchor_features, query_features: set[str] | None = None
+) -> list[str]:
     """The anchor features, chosen as ``ValidateParams_FindTransferAnchors`` does.
 
     By default the reference's variable features that the query also has
@@ -529,10 +677,12 @@ def _transfer_features(reference, query, anchor_features) -> list[str]:
     both objects have, with a warning that says how many went. Either way, a
     feature an object has but whose ``data`` layer lacks (a v5 layer can hold
     a subset) is left out with a warning that names it: the projection reads
-    ``data``, and Seurat would stop there.
+    ``data``, and Seurat would stop there. ``query_features`` are the ones the
+    query can give residuals for (``"SCT"``), whatever its ``data`` holds.
     """
     in_ref = set(reference.get_assay().features())
-    in_query = set(query.get_assay().features())
+    in_query = (set(query.get_assay().features()) if query_features is None
+                else query_features)
     if anchor_features is None:
         variable = list(dict.fromkeys(reference.get_assay().variable_features))
         if not variable:
@@ -552,7 +702,8 @@ def _transfer_features(reference, query, anchor_features) -> list[str]:
                 stacklevel=3,
             )
     data_ref = _data_feature_names(reference, "reference")
-    data_query = _data_feature_names(query, "query")
+    data_query = (_data_feature_names(query, "query") if query_features is None
+                  else query_features)
     features = [f for f in candidates if f in data_ref and f in data_query]
     if len(features) < len(candidates):
         missing = [f for f in candidates if f not in features]
@@ -632,21 +783,54 @@ def _scale_rows(mat: np.ndarray, scale: bool) -> tuple[np.ndarray, np.ndarray, n
     return np.minimum((mat - mu[:, None]) / div[:, None], _SCALE_MAX), mu, sd
 
 
+def _row_mean_sd(mat, scale: bool) -> tuple[np.ndarray, np.ndarray]:
+    """Per-row mean and SD (n − 1), as Seurat's ``RowMeanSparse`` / ``RowVarSparse``.
+
+    Sparse input stays sparse: the sum of squared deviations is taken over the
+    stored values plus ``mean²`` for every implicit zero. An SD that is 0 or
+    undefined becomes 1, and with ``scale`` off every SD is 1.
+    """
+    n = mat.shape[1]
+    if sp.issparse(mat):
+        csr = sp.csr_matrix(mat, dtype=np.float64, copy=True)
+        csr.sum_duplicates()
+        mean = np.asarray(csr.sum(axis=1)).ravel() / n
+        nnz = np.diff(csr.indptr)
+        rows = np.repeat(np.arange(csr.shape[0]), nnz)
+        dev = csr.data - mean[rows]
+        ss = np.bincount(rows, weights=dev ** 2, minlength=csr.shape[0])
+        ss = ss + (n - nnz) * mean ** 2
+    else:
+        dense = np.asarray(mat, dtype=np.float64)
+        mean = dense.mean(axis=1)
+        ss = ((dense - mean[:, None]) ** 2).sum(axis=1)
+    if not scale:
+        return mean, np.ones_like(mean)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        sd = np.sqrt(ss / (n - 1)) if n > 1 else np.full_like(mean, np.nan)
+    sd = np.where(np.isfinite(sd) & (sd > 0), sd, 1.0)
+    return mean, sd
+
+
 def _reference_pca(
     ref_data: np.ndarray,
     features: list[str],
     dims: int | Sequence[int],
     scale: bool,
+    residuals: bool = False,
 ) -> dict:
     """``ScaleData`` + ``RunPCA`` on the reference, as ``FindTransferAnchors`` runs them.
 
     Features with no variance in the reference are dropped first, as
-    ``RunPCA`` drops them. Returns the kept features (and their row positions),
-    the loadings and cell embeddings over ``dims``, and the reference mean and
-    SD that ``ProjectCellEmbeddings`` scales the query with (SD 1 everywhere
-    when ``scale`` is off).
+    ``RunPCA`` drops them. Returns the kept features, the loadings and cell
+    embeddings over ``dims``, and the reference mean and SD that
+    ``ProjectCellEmbeddings`` scales the query with (SD 1 everywhere when
+    ``scale`` is off). With ``residuals``, ``ref_data`` holds SCTransform
+    residuals, which go into the PCA as they are, and there is no mean or SD.
     """
     scaled, mu, sd = _scale_rows(ref_data, scale)
+    if residuals:
+        scaled = ref_data
     kept = np.where(np.isfinite(sd) & (sd > 0))[0]
     if len(kept) == 0:
         raise ValueError("None of the anchor features varies in the reference.")
@@ -656,13 +840,259 @@ def _reference_pca(
     proj_sd = sd[kept] if scale else np.ones(len(kept))
     return {
         "features": [features[i] for i in kept],
-        "kept": kept,
         "loadings": loadings,
         "embeddings": scaled.T @ loadings,
-        "mean": mu[kept],
-        "sd": proj_sd,
+        "mean": None if residuals else mu[kept],
+        "sd": None if residuals else proj_sd,
         "dims": use,
     }
+
+
+def _projection_loadings(
+    reference, reduction: str, usable: set[str], where: str, stacklevel: int
+) -> tuple[list[str], np.ndarray, list[str], np.ndarray]:
+    """The rows of a reference reduction's loadings a query can be projected on.
+
+    Those of the genes in ``usable``. Seurat drops the others without a
+    warning, which is how a projection on a fraction of its genes went
+    unnoticed, so a warning says how many go; ``where`` says what they are
+    missing from. Returns the genes and rows kept, then all of them.
+    """
+    dr = reference.reductions[reduction]
+    names = list(dr.features())
+    loadings = np.asarray(dr.feature_loadings)      # (genes × components)
+    if loadings.ndim != 2 or loadings.shape[0] != len(names) or not names:
+        raise ValueError(
+            f"Reference reduction {reduction!r} carries no feature loadings; it "
+            "cannot project a query. Use run_pca(reference)."
+        )
+    keep = [i for i, f in enumerate(names) if f in usable]
+    if not keep:
+        raise ValueError(
+            f"None of the {len(names)} genes of the reference's {reduction!r} is "
+            f"in {where}."
+        )
+    if len(keep) < len(names):
+        missing = [f for f in names if f not in usable]
+        warnings.warn(
+            f"{len(missing)} of the {len(names)} genes of the reference's "
+            f"{reduction!r} are not in {where} and are left out of the query's "
+            f"projection: {_named(missing)}.",
+            stacklevel=stacklevel,
+        )
+    return [names[i] for i in keep], loadings[keep], names, loadings
+
+
+def _stored_pca(
+    reference, reduction: str, features: list[str], dims: int | Sequence[int],
+    scale: bool, sct: bool,
+) -> dict:
+    """:func:`_reference_pca`'s answer from a reduction the reference has.
+
+    ``FindTransferAnchors(reference.reduction = )``: the stored embeddings, the
+    stored loadings on the anchor features, and (``LogNormalize``) the means
+    and SDs of the reference's ``data``. Called from
+    :func:`find_transfer_anchors` only; its warnings point at the caller.
+    """
+    if reduction not in reference.reductions:
+        raise KeyError(
+            f"Reference reduction {reduction!r} not found; run run_pca(reference) "
+            "first."
+        )
+    dr = reference.reductions[reduction]
+    embeddings = _embeddings_by_cell(reference, reduction, reference.cell_names())
+    n_components = embeddings.shape[1]
+    asked = dims if isinstance(dims, (int, np.integer)) else max(dims, default=0) + 1
+    if asked > n_components:
+        raise ValueError(
+            f"The reference's {reduction!r} has {n_components} dimensions, not all "
+            f"the ones dims asks for. Pass dims={n_components} or fewer, or run "
+            "run_pca(reference) with more components."
+        )
+    use = _dims_list(dims, n_components, stacklevel=4)
+    made_on = getattr(dr, "assay_used", None)
+    if made_on in reference.assays and made_on != reference.active_assay:
+        warnings.warn(
+            f"The reference's {reduction!r} was computed on its {made_on!r} assay, "
+            f"but its active assay is {reference.active_assay!r}: the query is "
+            "projected from values that reduction was not computed on.",
+            stacklevel=3,
+        )
+    names, loadings, all_names, all_loadings = _projection_loadings(
+        reference, reduction, set(features),
+        "the anchor features (the reference's variable features, or "
+        "anchor_features, that the query has)", stacklevel=4,
+    )
+    mean = sd = None
+    if not sct:
+        mean, sd = _row_mean_sd(_data_rows(reference, names), scale)
+    return {
+        "features": names,
+        "loadings": loadings[:, use],
+        "embeddings": embeddings[:, use],
+        "mean": mean,
+        "sd": sd,
+        "dims": use,
+        "all": (all_names, all_loadings[:, use]),
+    }
+
+
+_MAPPING = "find_transfer_anchors(normalization_method='SCT')"
+
+
+# ---- SCTransform -------------------------------------------------------------
+
+
+def _mapping_model(reference) -> dict:
+    """The reference's SCTransform model, the one with the most cells if several."""
+    model = max(_sct_models(reference).values(), key=lambda m: len(m["cell_attributes"]))
+    if "clip_range" not in model or "residual_mean" not in model["feature_attributes"]:
+        raise ValueError(
+            "The reference's SCTransform model was fitted by an older truecell, "
+            "which did not keep its residual means and clip range. Run "
+            "sctransform(reference), and its PCA, again."
+        )
+    return model
+
+
+class _SCTQuery:
+    """The query's Pearson residuals under the reference's SCTransform model.
+
+    ``FetchResiduals_reference``, or the query's own ``scale.data`` when it is
+    an SCTransform assay and ``recompute_residuals`` is off
+    (``ProjectCellEmbeddings.SCTAssay``). ``features`` are the genes it has
+    residuals for.
+    """
+
+    def __init__(self, reference, query, recompute_residuals: bool = True) -> None:
+        self.query = query
+        self.name = query.active_assay
+        self.model = None
+        models = _sct_models(query)
+        if models and not recompute_residuals:
+            self.assay = query.get_assay()
+            read_layer(self.assay, "scale.data", _MAPPING, self.name)
+            self.features = set(self.assay.features("scale.data"))
+            return
+        if models:
+            made_from = {m.get("umi_assay") for m in models.values()}
+            if len(made_from) > 1:
+                raise ValueError(
+                    "The query's SCTransform models were fitted on different assays "
+                    f"({', '.join(sorted(map(str, made_from)))}), so there is no one "
+                    "set of counts to compute residuals from."
+                )
+            self.name = made_from.pop()
+            if self.name not in query.assays:
+                raise ValueError(
+                    f"The query's SCTransform assay was made from {self.name!r}, "
+                    "which the query no longer has, so its residuals cannot be "
+                    "computed under the reference's model. "
+                    "recompute_residuals=False maps from the query's own."
+                )
+        self.assay = query.assays[self.name]
+        self.model = _mapping_model(reference)
+        read_layer(self.assay, "counts", _MAPPING, self.name)
+        self.features = set(layer_names(self.assay, "counts")[0]) & set(
+            self.model["feature_attributes"].index
+        )
+
+    def _rows(self, layer: str, features: list[str]):
+        """``features`` of a layer, its columns the query's cells in their order."""
+        return in_order(
+            self.assay.layer_data(layer, features=list(features)),
+            layer_names(self.assay, layer), cells=self.query.cell_names(),
+            what=f"The {layer!r} layer of assay {self.name!r}",
+        )
+
+    def _depth(self) -> np.ndarray:
+        """Each cell's total UMIs: ``nCount_<assay>``, else the counts' sums."""
+        column = f"nCount_{self.name}"
+        if column in self.query.meta_data.columns:
+            depth = self.query.meta_data.loc[self.query.cell_names(), column].to_numpy(float)
+        else:
+            counts = in_order(
+                self.assay.layer_data("counts"), layer_names(self.assay, "counts"),
+                cells=self.query.cell_names(), what=f"The 'counts' layer of assay {self.name!r}")
+            depth = np.asarray(counts.sum(axis=0), float).ravel()
+        return np.where(depth > 0, depth, 1.0)         # as sctransform() takes them
+
+    def project(
+        self, features: list[str], loadings: np.ndarray, block: int = _PROJECTION_BLOCK
+    ) -> np.ndarray:
+        """The residuals through ``loadings``: cells × dimensions."""
+        if self.model is None:
+            return as_dense(self._rows("scale.data", features)).astype(float).T @ loadings
+        counts = self._rows("counts", features)
+        if sp.issparse(counts):
+            counts = counts.tocsc()
+        log_umi = np.log10(self._depth())
+        attrs = self.model["feature_attributes"].loc[list(features)]
+        theta, intercept, slope, mean = (
+            attrs[c].to_numpy(float)
+            for c in ("theta", "(Intercept)", "log_umi", "residual_mean")
+        )
+        # Seurat takes the median UMI as 1 for a query, whatever it is.
+        floor = self.model["min_variance_original"]
+        floor = (1 / 5) ** 2 if floor == "umi_median" else floor
+        n = counts.shape[1]
+        # sctransform::get_residuals clips at ±sqrt(cells) before the centring;
+        # the reference's own clip comes after it.
+        first_clip = np.sqrt(n)
+        low, high = self.model["clip_range"]
+        out = np.empty((n, loadings.shape[1]))
+        for start in range(0, n, block):
+            stop = min(start + block, n)
+            z = _pearson_residuals(
+                as_dense(counts[:, start:stop]).astype(float), intercept, slope,
+                theta, log_umi[start:stop], floor,
+            )
+            z = np.clip(z, -first_clip, first_clip) - mean[:, None]
+            out[start:stop] = np.clip(z, low, high).T @ loadings
+        return out
+
+
+def _reference_residuals(reference, features: list[str]) -> tuple[list[str], np.ndarray]:
+    """The reference's residuals for ``features``: ``scale.data``, completed.
+
+    ``scale.data`` holds the variable features only. The others are computed
+    from the raw counts (:func:`truecell.sctransform._new_residuals`, which a
+    merge uses too), as Seurat's ``GetResidual`` does.
+    A feature without residuals for every cell is left out, with a warning.
+    """
+    assay = reference.get_assay()
+    cells = reference.cell_names()
+    what = f"assay {reference.active_assay!r}"
+    held = set(assay.features("scale.data")) if "scale.data" in assay.layers else set()
+    rows: dict[str, np.ndarray] = {}
+    stored = [f for f in features if f in held]
+    if stored:
+        block = in_order(assay.layer_data("scale.data", features=stored),
+                         layer_names(assay, "scale.data"), cells=cells,
+                         what=f"The 'scale.data' layer of {what}")
+        rows = dict(zip(stored, as_dense(block).astype(float)))
+    raw = _raw_for_residuals(reference, assay)
+    if raw is not None:
+        fits = [m["feature_attributes"] for m in _sct_models(reference).values()]
+        missing = [f for f in features
+                   if f not in rows and f in raw[2] and all(f in fit.index for fit in fits)]
+        if missing:
+            fresh = in_order(_new_residuals(assay, raw[0], raw[1], missing),
+                             (missing, assay.cells()), cells=cells, what=what.capitalize())
+            rows.update(zip(missing, as_dense(fresh).astype(float)))
+    rows = {f: row for f, row in rows.items() if np.isfinite(row).all()}
+    kept = [f for f in features if f in rows]
+    if len(kept) < len(features):
+        gone = [f for f in features if f not in rows]
+        warnings.warn(
+            f"Left out {len(gone)} anchor feature(s) the reference has no residuals "
+            "for: they are not in its 'scale.data' and could not be computed from "
+            f"its raw counts: {_named(gone)}.",
+            stacklevel=3,
+        )
+    if not kept:
+        raise ValueError("The reference has no residuals for any anchor feature.")
+    return kept, np.vstack([rows[f] for f in kept])
 
 
 def _project_with_stats(

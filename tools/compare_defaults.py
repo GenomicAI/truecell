@@ -286,9 +286,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "consider'; truecell supplies the vignette's 20.",
     ("truecell.mixscape_lda", "de_assay"):
         "Seurat's assay = NULL means DefaultAssay(object); truecell names 'RNA'.",
-    ("truecell.map_query", "reference_reduction"):
-        "Seurat reads it from the anchor set's command log, which truecell's "
-        "TransferAnchors does not keep; 'pca' is the default reduction.",
     ("truecell.map_query", "reduction_model"):
         "Seurat's NULL skips the UMAP projection; truecell projects onto 'umap' "
         "unless told otherwise.",

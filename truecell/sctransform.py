@@ -880,7 +880,8 @@ def sctransform(
     sct.misc["SCTModel.list"] = {
         "model1": {
             "feature_attributes": pd.DataFrame(
-                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r},
+                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r,
+                 "residual_mean": res_mean},
                 index=list(genes),
             ),
             "cell_attributes": pd.DataFrame(
@@ -892,9 +893,13 @@ def sctransform(
             "median_umi": float(np.median(total_umi)),
             "umi_assay": umi_assay_name,
             # Seurat's `clips$sct` and `arguments$min_variance`, as fitted: what
-            # a gene outside scale.data needs to get its residuals later.
+            # a gene outside scale.data needs to get its residuals later, and,
+            # with the rule the floor came from (`min_variance_original`), which
+            # Seurat applies afresh to a query, what
+            # find_transfer_anchors(normalization_method="SCT") gives a query.
             "clip_range": (float(clip_lo), float(clip_hi)),
             "min_variance": float(min_var),
+            "min_variance_original": "umi_median" if vst_flavor == "v2" else float(min_var),
         }
     }
 

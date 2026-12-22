@@ -108,7 +108,8 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | Harmony | `RunHarmony(obj, "batch")` | `run_harmony(obj, "batch")` or `integrate_layers(obj, method="harmony", group_by="batch")` |
 | v5 integration | `IntegrateLayers(obj, method=CCAIntegration)` | `integrate_layers(obj, method="cca", group_by="batch")` |
 | v4 anchors | `FindIntegrationAnchors(list)` → `IntegrateData(anchors)` | `find_integration_anchors(objs)` → `integrate_data(anchors)` |
-| Transfer anchors | `FindTransferAnchors(reference, query)` | `find_transfer_anchors(reference, query)` |
+| Transfer anchors | `FindTransferAnchors(reference, query, reference.reduction="pca")` | `find_transfer_anchors(reference, query, reference_reduction="pca")` |
+| Transfer anchors, SCT | `FindTransferAnchors(..., normalization.method="SCT")` | `find_transfer_anchors(..., normalization_method="SCT")`, SCT assay active on the reference |
 | Transfer labels | `TransferData(anchors, refdata=ref$celltype)` | `transfer_data(anchors, refdata="celltype")` |
 | Map query | `MapQuery(anchors, query, reference, refdata=list(...))` | `map_query(anchors, refdata="celltype")` |
 | Project UMAP | `ProjectUMAP(query, reference, reduction.model="umap")` | `project_umap(query, reference)` |
