@@ -302,8 +302,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `subset(cells=["c5"], idents="A")` when c5 is not an A returned an object
     with no cells, which then failed later, in normalisation, PCA or a plot.
     They now raise `ValueError("No cells found")`, as Seurat's `subset` stops.
-    The internal callers (markers, plotting, mixscape, integration,
-    `split_object`, sketch, diet) never ask for an empty subset on valid input.
+    One caller can still reach it: `integrate_layers` with a missing value in
+    `group_by`, which failed before too, later and less clearly.
   - A cell with no identity came out of a subset with a real `"nan"` level, so
     `which_cells("nan")` raised on the object but selected cells after any
     subset of it. The identity now stays missing, as `NA` stays `NA` in R,
