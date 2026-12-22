@@ -1017,7 +1017,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each panel has its own colour bar, since the limits can differ.
   - An image whose cells have one value gets Seurat's warning from
     `image_feature_plot`, and is drawn in the bottom colour for a 0 and in the
-    middle one otherwise. `spatial_feature_plot` draws a feature with one value in
+    middle one otherwise (Seurat misses this when another cell of the image has no
+    value; truecell does not). `spatial_feature_plot` draws a feature with one value in
     the middle colour, 0 included, and warns only when the cutoffs are the cause,
     where Seurat says nothing.
   - A NaN is left out by `image_feature_plot`, now with Seurat's warning, and drawn

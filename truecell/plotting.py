@@ -941,7 +941,8 @@ def _set_quantile(cutoff, values: np.ndarray) -> float | None:
         if expressed.size == 0:
             return None
         return float(np.percentile(expressed, int(cutoff[1:])))
-    return float(cutoff)
+    cutoff = float(cutoff)
+    return None if np.isnan(cutoff) else cutoff          # R's NA cutoff clips nothing
 
 
 def _clip_to_cutoffs(values, min_cutoff, max_cutoff) -> np.ndarray:
@@ -2429,7 +2430,9 @@ def image_feature_plot(
                           UserWarning, stacklevel=2)
             if lo == 0:
                 # Seurat gives a constant 0 a scale of its first colour alone, and
-                # here, unlike in FeaturePlot, nothing replaces it.
+                # here, unlike in FeaturePlot, nothing replaces it. (Where another
+                # cell of the image is missing, Seurat counts the NA as a second
+                # value: no warning, and the middle colour. That is not copied.)
                 vmin, vmax = 0.0, 1.0
         sc = ax.scatter(d["x"], d["y"], s=size, c=values, cmap=colours,
                         vmin=vmin, vmax=vmax, linewidths=0, plotnonfinite=True,
