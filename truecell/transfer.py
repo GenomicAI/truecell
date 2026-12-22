@@ -251,7 +251,10 @@ def find_transfer_anchors(
     k_score         : neighbourhood size for anchor scoring.
     layer           : no longer used; the projection reads ``data`` as Seurat
                       does. Passing it gives a ``FutureWarning``.
-    seed            : unused; the PCA and the neighbour searches are exact.
+    seed            : has no effect. The PCA and the neighbour searches are
+                      exact, so every seed gives the same anchors; Seurat's
+                      ``FindTransferAnchors`` takes no seed. Kept so that calls
+                      passing it still run.
     scale           : divide by the reference's SDs as well as subtracting its
                       means (Seurat's ``scale``).
     l2_norm         : L2-normalise the embeddings before the anchor search

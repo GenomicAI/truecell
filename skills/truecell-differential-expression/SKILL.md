@@ -238,7 +238,9 @@ conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="cond
 
 Runs the test separately within each level of `grouping_var` and combines the
 p-values with Fisher's method. Use it when a marker must hold in every
-condition/batch, not just on average across them.
+condition/batch, not just on average across them. As in Seurat, the level with
+the fewest cells is tested first and its columns come first, so read columns by
+name (`"<level>_p_val"`), not by position.
 
 ## Interpreting results honestly
 
