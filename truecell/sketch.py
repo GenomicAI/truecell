@@ -62,6 +62,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import in_order, layer_names
 from .dimreduc import DimReduc
 from .reduction import _default_features, _get_scaled_data, _layer_feature_names
 
@@ -122,7 +123,9 @@ def leverage_score(
 
     # (n_features × n_cells), left sparse when it already is: sketching exists to
     # keep large data cheap, and densifying here would give that away up front.
-    A = _leverage_matrix(assay_obj, feats, layer)
+    A = in_order(_leverage_matrix(assay_obj, feats, layer, assay_name),
+                 layer_names(assay_obj, layer),
+                 cells=obj.cell_names(), what=f"Layer {layer!r} of assay {assay_name!r}")
     n_cells = A.shape[1]
 
     if n_cells < nsketch * 1.5:
@@ -475,9 +478,9 @@ def project_data(
 _EXACT_NDIMS = 50
 
 
-def _leverage_matrix(assay_obj, features: list[str], layer: str):
+def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | None = None):
     """The ``(features × cells)`` matrix to score, sparse if the layer is sparse."""
-    from .assay5 import Assay5
+    from .assay5 import Assay5, read_layer
     from .reduction import _select_features
 
     # Which names label the layer's rows is `_layer_feature_names`'s business —
@@ -489,12 +492,13 @@ def _leverage_matrix(assay_obj, features: list[str], layer: str):
         mat = assay_obj.layers[layer]
         stored = _layer_feature_names(assay_obj, layer, "leverage_score")
     elif not isinstance(assay_obj, Assay5) and layer in ("data", "counts"):
-        mat = assay_obj.data if layer == "data" else assay_obj.counts
+        mat = read_layer(assay_obj, layer, "leverage_score", assay)[1]
         stored = list(assay_obj._feature_names)
     else:
         # Anything else (notably "scale.data") goes through the shared accessor,
         # which stops when the layer is missing and returns dense.
-        return np.asarray(_get_scaled_data(assay_obj, features, layer, "leverage_score"), dtype=float)
+        return np.asarray(
+            _get_scaled_data(assay_obj, features, layer, "leverage_score", assay), dtype=float)
 
     idx, _ = _select_features(stored, features, layer, action="score")
     if sp.issparse(mat):

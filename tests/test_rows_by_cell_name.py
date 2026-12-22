@@ -175,3 +175,13 @@ def test_as_anndata_places_each_graph_by_cell_name():
     missing = sorted(set(range(80)) - set(on_them))
     assert not snn[missing].any() and not snn[:, missing].any()
     np.testing.assert_array_equal(ad.obsp["reversed"].toarray(), g.toarray())
+
+
+def test_by_cell_name_is_the_one_lookup():
+    """Reductions and graphs share ``_layers``' lookup by name (#291, #250)."""
+    from truecell._layers import by_cell_name
+
+    assert by_cell_name(["a", "b", "c"], ["a", "b", "c"], "x") == (None, ["a", "b", "c"])
+    assert by_cell_name(["c", "a"], ["a", "b", "c"], "x") == ([1, 0], ["a", "c"])
+    with pytest.raises(ValueError, match=r"Graph 'g' holds 1 cells the object does not have"):
+        by_cell_name(["a", "z"], ["a", "b"], "Graph 'g'")

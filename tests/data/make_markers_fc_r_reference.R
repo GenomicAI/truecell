@@ -32,6 +32,13 @@
 #   all_scale      FindAllMarkers(slot = "scale.data", logfc.threshold = 1):
 #                  presto's fast path tests only the genes scale.data holds
 #                  and runs no fold-change filter on scale.data
+#
+# The `roc` tables, test.use = "roc" (#180), are kept apart because they have no
+# p-value: avg_diff is the difference of the groups' ExpMean, log(mean(expm1(x)) + 1),
+# of the layer tested, whatever that layer is.
+#   data           the default call
+#   scale_data     slot = "scale.data", features = the variable features
+#   clr            the CLR object
 
 suppressPackageStartupMessages({
   library(Seurat)
@@ -99,12 +106,24 @@ runs <- list(
                    gene = I(all_clr$gene), params = list()))
 )
 
+roc_of <- function(o, ...) {
+  r <- FindMarkers(o, ident.1 = "Tc", ident.2 = "Mono", test.use = "roc", verbose = FALSE, ...)
+  list(genes = I(rownames(r)), myAUC = I(r$myAUC), avg_diff = I(signif(r$avg_diff, 12)),
+       avg_log2FC = I(signif(r$avg_log2FC, 12)))
+}
+roc <- list(
+  data = roc_of(lognorm),
+  scale_data = roc_of(lognorm, slot = "scale.data", features = vf),
+  clr = roc_of(clr)
+)
+
 out <- list(
   seurat_version = as.character(packageVersion("Seurat")),
   normalization = lapply(list(lognormalize = lognorm, clr = clr, rc = rc), function(o)
     Command(o, "NormalizeData.RNA", "normalization.method")),
   variable_features = I(vf),
-  runs = runs
+  runs = runs,
+  roc = roc
 )
 write_json(out, file.path(here, "markers_fc_r_reference.json"), digits = NA,
            auto_unbox = TRUE, null = "null", pretty = FALSE)

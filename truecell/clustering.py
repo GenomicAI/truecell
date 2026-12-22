@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._layers import by_cell_name
+
 
 def _res_label(r: float) -> str:
     """Format a resolution as R's ``as.character()`` would, for the column name.
@@ -139,15 +141,8 @@ def find_clusters(
     # and the others get no cluster, as Seurat leaves them NA.
     graph_cells = graph.cells()
     object_cells = seurat.cell_names()
+    by_cell_name(graph_cells, object_cells, f"Graph {graph_name!r}")  # foreign cells raise
     in_order = graph_cells == object_cells
-    if not in_order:
-        known = set(object_cells)
-        foreign = [c for c in graph_cells if c not in known]
-        if foreign:
-            raise ValueError(
-                f"Graph {graph_name!r} holds {len(foreign)} cells the object does "
-                f"not have, e.g. {foreign[:3]}."
-            )
 
     # Every argument is checked before the first resolution is clustered, so a
     # bad one raises before any clustering runs; a failure inside a later

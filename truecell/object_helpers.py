@@ -276,7 +276,7 @@ def hvf_info(
     Parameters
     ----------
     obj    : a :class:`~truecell.Truecell` (its ``assay``, default the active one) or
-             an :class:`~truecell.Assay5` directly.
+             an :class:`~truecell.Assay5` or v3 :class:`~truecell.Assay` directly.
     method : ``"vst"``, ``"mvp"`` (or ``"mean.var.plot"``), ``"disp"`` (or
              ``"dispersion"``), or ``"sct"`` (or ``"sctransform"``). Default: the
              method that produced the assay's statistics.
@@ -298,11 +298,12 @@ def hvf_info(
     truecell keeps only the most recent selection's, so asking for a method that
     has since been replaced raises ``ValueError`` where Seurat would answer.
     """
+    from .assay import Assay
     from .assay5 import Assay5
 
     target = obj.get_assay(assay) if hasattr(obj, "get_assay") else obj
-    if not isinstance(target, Assay5):
-        raise TypeError("hvf_info reads an Assay5's statistics; this assay keeps none.")
+    if not isinstance(target, (Assay, Assay5)):
+        raise TypeError(f"hvf_info reads an assay's statistics, not a {type(target).__name__}'s.")
     stored = _stored_hvf_method(obj, target, assay)
     if stored is None:
         raise ValueError("Please run either 'find_variable_features' or 'sctransform' first.")
@@ -319,7 +320,7 @@ def hvf_info(
             f"selection_method={wanted!r} again to get them.")
 
     columns = _HVF_COLUMNS[wanted]
-    table = target.meta_data.reindex(columns=columns).copy()
+    table = _feature_table(target).reindex(columns=columns).copy()
     if status:
         selected = target.variable_features
         table["variable"] = table.index.isin(selected)
@@ -330,9 +331,14 @@ def hvf_info(
     return table
 
 
+def _feature_table(assay) -> pd.DataFrame:
+    """One row per feature: ``meta_data``, or ``meta_features`` on a v3 assay."""
+    return assay.meta_data if hasattr(assay, "meta_data") else assay.meta_features
+
+
 def _stored_hvf_method(obj, target, assay: str | None) -> str | None:
     """Which method's statistics the assay holds."""
-    meta = target.meta_data.columns
+    meta = _feature_table(target).columns
     if "residual_variance" in meta and "gmean" in meta:
         return "sct"
     logged = _logged_method(obj, assay)
