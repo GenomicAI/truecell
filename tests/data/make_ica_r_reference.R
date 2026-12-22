@@ -1,5 +1,6 @@
 # Seurat reference for tests/test_run_ica_loadings.py (#199): RunICA's
-# loadings on the test's scaled matrix.
+# loadings on the test's scaled matrix, and for tests/test_run_ica_icafast.py
+# (#270): its embeddings, and those of rev.ica = TRUE with nics = 4.
 #
 # From the repository root, write the matrix outside the repository and pass
 # it to this script, run from tests/data:
@@ -15,7 +16,12 @@ x <- as.matrix(read.csv(args[1], row.names = 1, check.names = FALSE))
 set.seed(42)
 ica <- Seurat:::RunICA.default(x, nics = 5, verbose = FALSE, seed.use = 42)
 L <- Loadings(ica)
+E <- Embeddings(ica)
+rev <- Embeddings(Seurat:::RunICA.default(x, nics = 4, rev.ica = TRUE,
+                                          verbose = FALSE, seed.use = 42))
 write_json(list(seurat = as.character(packageVersion("Seurat")),
                 ica = as.character(packageVersion("ica")),
-                features = rownames(L), loadings = unname(split(L, col(L)))),
+                features = rownames(L), loadings = unname(split(L, col(L))),
+                cells = rownames(E), embeddings = unname(split(E, col(E))),
+                rev_embeddings = unname(split(rev, col(rev)))),
            "ica_r_reference.json", digits = NA, auto_unbox = TRUE)

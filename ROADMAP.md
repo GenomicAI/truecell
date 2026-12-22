@@ -91,7 +91,7 @@ and the user-facing `SeuratObject` exports that `Seurat` does not re-export
 (`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 384 Seurat arguments, many of which exist under another
+same-named parameter for 382 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.cells.group` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
 `split.by` and `model.use` in `ScaleData`.
@@ -538,7 +538,8 @@ relied on the defaults are unaffected.
   embeddings + loadings)`; `find_neighbors`/`run_umap` accept `reduction="ica"`.
   Tested in `tests/test_reductions_extra.py`.
 - **R:** `RunICA(obj, nics = 30)`
-- **Python dep:** `sklearn.decomposition.FastICA`
+- **Python dep:** `sklearn.decomposition.FastICA`, set up as Seurat's default
+  `icafast` runs (#270)
 
 ### `run_spca` (supervised PCA) — ✅ delivered
 - Implemented in `truecell/reduction.py` as `run_spca(obj, graph="wsnn")`

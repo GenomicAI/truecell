@@ -500,7 +500,7 @@ def test_integrate_layers_makes_the_largest_batch_the_reference():
     merged = small.merge([objs[1]])
     merged.meta_data["batch"] = (["a"] * 40) + (["b"] * 90)
     scale_data(merged)
-    run_pca(merged, n_pcs=10)
+    run_pca(merged, n_pcs=10, features=merged.feature_names())
 
     A.find_integration_anchors = spy
     try:
@@ -559,7 +559,8 @@ def _batched(n_a=90, n_b=140, n_pcs=10):
     merged = a.merge([b])
     merged.meta_data["batch"] = (["a"] * n_a) + (["b"] * n_b)
     scale_data(merged)
-    run_pca(merged, n_pcs=n_pcs)
+    # No variable features here, so name every gene, as Seurat's RunPCA needs.
+    run_pca(merged, n_pcs=n_pcs, features=merged.feature_names())
     return merged, n_a, n_b
 
 

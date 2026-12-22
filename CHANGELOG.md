@@ -172,6 +172,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: `run_umap(graph=)` lays out the graph as Seurat's `RunUMAP.Graph`
+  does (#274).** The graph is laid out as given, where truecell laid out
+  `max(G, Gᵀ)`, so an asymmetric graph such as `RNA_nn` gives another layout; a
+  symmetric one such as `wsnn` or `RNA_snn` keeps it. The embedding is centred,
+  each coordinate's mean taken off, as `RunUMAP.Graph` centres it, so every graph
+  layout moves. A graph with no edges raises a clear error, where umap-learn
+  failed on a zero-size array. New `n_epochs`, Seurat's `n.epochs`:
+  `n_epochs=0` gives Seurat's layout: in the installed umap-learn 0.5.12, 0
+  epochs means no optimisation, so it is the spectral start alone. It was checked by calling
+  umap-learn's `simplicial_set_embedding` with Seurat's arguments from Python,
+  since Seurat 6.0.1's own call does not run on umap-learn 0.5.12. The default stays an optimised layout of
+  200 epochs, a deliberate difference written up in the fidelity page. In
+  reduction mode `n_epochs=None` leaves it to umap-learn, as before. The
+  docstring notes the memory a graph of many components takes (#274).
+
+- **BREAKING: `run_ica` runs its ICA as Seurat's `RunICA` does (#270).** It
+  ran scikit-learn's `FastICA` from a random start, with 200 iterations and a
+  tolerance of 1e-4, so its embeddings agreed with Seurat's at |r| 0.998 to
+  1.000. It still runs `FastICA`, now set up as Seurat's default `icafast` runs:
+  parallel updates from the identity, unit-variance sources, `max_iter=100` and
+  `tol=1e-6`, the components ordered by the variance they account for. Against
+  Seurat 6.0.1, where both converge, the embeddings agree to 9e-14 (5 components)
+  and, with `rev_ica`, 6e-15 (4 components), each up to its sign. On PBMC 3k (20
+  components) neither tool converges in 100 iterations, and they agree to 3e-10
+  against both 5.5.1 and 6.0.1 because they take the same steps; an unconverged
+  run can part from R's, so `run_ica` now warns when it uses every iteration.
+  `seed` changes nothing, as `set.seed` changes nothing in R. `icaimax` and `icajade` are not offered. **`run_pca` and `run_spca`
+  now stop without variable features, as `run_ica` does** ("No variable
+  features"), where they ran on every feature, as Seurat's `PrepDR5` stops: run
+  `find_variable_features` first, or pass `features=` (for a protein PCA, every
+  protein). All three also follow `PrepDR5` in dropping a requested feature with
+  no variance, with a warning, where it stayed in the reduction with a loadings
+  row of zeros, so the feature list can be shorter. Also as in Seurat 6.0.1:
+  - no feature with any variance stops;
+  - in `run_ica`, more components than features stops, as in R,
+    where truecell gave fewer components silently; `nics` is capped at the
+    cells only;
+  - `rev_ica`, Seurat's `rev.ica`, is new, and the call is logged as
+    `RunICA.<assay>`, as `run_spca` now logs `RunSPCA.<assay>` (#270).
+
+- **BREAKING: `find_neighbors` names its graphs after the reduction's assay
+  (#299).** It named them after the active assay, or `assay=`. Seurat's
+  `FindNeighbors` with `dims` takes the assay the reduction was made from and does
+  not use `assay`: neighbours on a protein PCA (`apca`, run on `ADT`) with RNA
+  active give `ADT_nn` and `ADT_snn`, and a `Neighbor` named `ADT.nn`, each with
+  `ADT` as its assay, where truecell wrote `RNA_nn` and `RNA_snn`. So code ported
+  from R that names the protein graph (`FindClusters(graph.name = "ADT_snn")`)
+  failed; neighbours on `apca` and then `pca` kept only the RNA graphs; and
+  `find_clusters()` clustered the protein graph under the RNA name, where Seurat's
+  `FindClusters()` stops because `RNA_snn` is not there (truecell now stops the
+  same way: pass `graph_name="ADT_snn"`). All checked in Seurat 6.0.1. An `assay=`
+  that differs from the reduction's warns that it is not used; it still names the
+  graphs of a reduction with no assay recorded. `run_harmony`, `run_umap(dims=)`
+  and `run_tsne` now record the assay of the reduction they ran on, as Seurat's
+  do, where they recorded the active assay: so neighbours on a Harmony run on
+  `apca` are `ADT_nn` and `ADT_snn` and leave `RNA_snn` alone, where they replaced
+  it and `find_clusters()` clustered the protein graph. `find_multi_modal_neighbors`
+  gives `wknn` and `wsnn` the first reduction's assay, as Seurat does. When its
+  graph is missing, `find_clusters` names the graphs the object has. Graphs built
+  on a reduction of the active assay, as in the usual RNA, SCT, sketch and
+  integration workflows, keep their names.
+
 - **BREAKING: the `dims` defaults are Seurat's (#198).** `find_neighbors` used
   every computed dimension where Seurat's `FindNeighbors` uses `dims = 1:10`, and
   `run_tsne` every one where `RunTSNE` uses `1:5`: with the usual 50 PCs, a
@@ -225,7 +287,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written reason for `variable_feature_plot(log)` was false and now says what
   truecell does (#211). The seven defaults it still cannot read are named, each
   with what it resolves to; two of them, the colour scales of `feature_plot`
-  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 384
+  and `image_feature_plot`, differ from Seurat's as a plotting choice. The 382
   Seurat arguments truecell has no parameter for, under any name, are listed by
   function in `tests/data/seurat_arguments_not_ported.json`, 32 with a reason.
   `tests/test_default_parity.py` fails on a new one of either, so a Seurat
@@ -399,6 +461,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **What reads a reduction or a graph takes each cell's own row, by name
+  (#291).** Seurat puts a reduction in the object's order when it is assigned,
+  so every cell keeps its own coordinates whatever order the reduction was built
+  in, as `integrate_embeddings` returns its cells (reference first) or a
+  `DimReduc` brought in from elsewhere holds them. `find_neighbors`, `run_umap`,
+  `run_tsne`, `run_harmony`, `find_multi_modal_neighbors`, `dim_plot` and
+  `feature_plot` stopped on such a reduction since #295 (before it they gave
+  each cell another cell's neighbours, coordinates or colour); they now read its
+  rows by cell name and give what the reduction in the object's order gives.
+  `find_clusters` reads its graph by name too: a graph in another order gave
+  each cell another cell's cluster. `run_umap(graph=)` names the coordinates
+  with the graph's cells. On a reduction over some of the cells, as `run_pca`
+  makes on an assay only some cells have, `find_neighbors`, `run_umap` and
+  `run_harmony` now run on those cells alone, as Seurat 6.0.1's `FindNeighbors`
+  and `RunUMAP` and Harmony's `RunHarmony` do, where they stopped; `find_clusters`
+  on that graph leaves the other cells without a cluster, as Seurat leaves them
+  NA. `run_tsne`, WNN and the plots still stop there, as `RunTSNE` does.
+  `integrate_data`'s weight PCA of each merged pair is read by its own cells,
+  not the merge's order, which it matched only while the layer's order did.
+  `as_anndata` places each graph in `obsp` by cell name, with empty rows for
+  cells it lacks, as it places reductions in `obsm`: a graph over some of the
+  cells raised, and one in another order was written misaligned. Reductions and
+  graphs over every cell, in the object's order, give the same results as before.
+
+- **BREAKING: `scale_data` stores the rows of `scale.data` in the assay's gene order**
+  (#244), whatever order `features` are in, and a repeated gene once, as Seurat does on
+  v3 and v5 assays. They were in the order of `features`, by default the variable
+  features by rank. The values are the same. Code that paired the rows of the matrix
+  with `variable_features` should read `assay.features("scale.data")`, or
+  `layer_data("scale.data", features=...)`. A PCA's loadings keep the order of the
+  variable features, also as in Seurat, and its numbers do not change. A v3 assay's
+  `subset(features=)` keeps `scale_data` in the order of the new assay. `merge` and
+  `join_layers` put every layer's rows in the assay's order as well.
+- **A v3 assay made from `data` alone has no `counts`** (#265), as Seurat's
+  `CreateAssayObject(data = )`; it had zeros the size of `data`, which every function
+  took for counts.
+  - `find_variable_features` now uses `data` there, with Seurat's warning. The vst fit
+    on zeros stopped with "span is too small".
+  - Asking for the missing counts is an error that names the layer, in `find_markers`,
+    `add_module_score`, `leverage_score` and `hto_demux` too. `normalize_data` replaced
+    `data` with zeros; Seurat empties it without a word.
+  - `merge` still gives such an assay zeros in `counts` next to one that has counts, as
+    Seurat does. One without `data` gets zeros too; the merge dropped the others' `data`.
+  - `diet_truecell(layers=...)` raises when a v3 assay has none of the layers asked for.
+- **`variable_feature_plot` and `hvf_info` work on a v3 assay** (#265). The first raised
+  `AttributeError`, the second `TypeError`: `find_variable_features` now stores its
+  statistics in a v3 assay's `meta_features`, as Seurat does, under the v5 names.
 - **BREAKING: merging SCTransform assays keeps the genes only some objects scaled
   (#248).** `merge` dropped them from `scale.data`. As Seurat 6.0.1's, it now gives an
   object the residuals of a gene it did not scale, from its own model, clip and raw
