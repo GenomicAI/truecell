@@ -24,7 +24,7 @@ slope and regularizes every gene.
 Fidelity
 --------
 This is a pure-Python/NumPy implementation, verified against R's sctransform 0.4.3
-on PBMC 3k. Under v2 it fits the same model: the step-1 cells and genes are the ones
+on PBMC 3k. There v2 fits the same model: the step-1 cells and genes are the ones
 R draws, and each stage starts and stops where R's does. Largest differences from
 Seurat 5.5.1 and 6.0.1 (the same under both) over all 12,572 modelled genes, with
 R's side read from a table of 15 digits:
@@ -40,10 +40,13 @@ R's side read from a table of 15 digits:
 variable features      all 3,000, in the same order
 =====================  ==========================================
 
-One step can turn on the last bit. The step-1 genes are weighted by a density that
-comes out of an FFT, and on PBMC 3k two groups of genes have weights that close:
-where a computer's FFT rounds the other way, 90 of the 2,000 genes drawn differ and
-theta moves by up to 1.2 %. v1 follows R less closely (theta: Spearman 0.96).
+That is not so on every data set. The step-1 genes are weighted by a density that
+comes out of an FFT, and R's FFT rounds differently from NumPy's. Genes whose weights
+agree to the last bits then change places, and other genes are drawn. On the first
+2,500 cells of PBMC 8k, 95 of the 2,000 genes drawn differ from R's: theta is up to
+5.9 % off, and 2,999 of the 3,000 variable features are shared, in another order.
+Whether it happens depends on the counts, and on the computer too. v1 follows R less
+closely (PBMC 3k: median theta error 12 %, 2,992 variable features shared).
 
 Those numbers are **reproduced by the tutorial**, not measured by hand:
 ``python tutorials/pbmc3k_sctransform_tutorial.py --report`` after running
@@ -823,8 +826,9 @@ def sctransform(
                   ``vars_to_regress`` the regression centres them either way,
                   as in Seurat.
     vst_flavor  : "v2" (default, as Seurat 5) or "v1". See the module docstring.
-    seed        : seeds the draw of the step-1 cells and genes, which are the ones R's
-                  ``sample()`` picks after ``set.seed(seed)``; Seurat's ``seed.use``.
+    seed        : seeds the draw of the step-1 cells and genes, made as R's ``sample()``
+                  makes it after ``set.seed(seed)``; Seurat's ``seed.use``. The cells
+                  are R's, the genes not always (see Fidelity in the module docstring).
     bw_adjust   : multiplier on the Sheather-Jones smoothing bandwidth (R's 3).
     set_default : make the new assay the active assay.
 

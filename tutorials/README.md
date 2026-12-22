@@ -429,9 +429,10 @@ python tutorials/generate_sctransform_plots.py    # writes tutorials/figures_sct
 **Accuracy vs R:** verified against live Seurat 5.5.1 and 6.0.1 runs
 (sctransform 0.4.3) on the same cells, which fit the same model to 7e-13 absolute (1.3e-9 relative). The
 regularized theta agrees to 4.5e-11, the intercept to 6.5e-14 and residual variance to
-9.8e-12, and **all 3,000 variable features** are R's, in R's order. The step-1 genes are
-drawn as R's `sample()` draws them; a computer whose FFT rounds differently can draw 90
-of the 2,000 differently, which moves theta by up to 1.2 % (#263). Like Seurat 5,
+9.8e-12, and **all 3,000 variable features** are R's, in R's order. The step-1 genes
+drawn are R's here, but not on every data set: R's FFT rounds their weights differently,
+and on the first 2,500 cells of PBMC 8k 95 of the 2,000 differ, with theta up to 5.9 %
+off and 2,999 of 3,000 variable features shared, in another order (#263). Like Seurat 5,
 `sctransform` defaults to `vst_flavor="v2"`. Both arms land on R's cluster
 counts: 12 under SCTransform and 11 under LogNormalize.
 

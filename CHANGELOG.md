@@ -389,15 +389,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the Sheather-Jones bandwidth is the point where R's root search stops, not the exact
     root (up to 0.3 % away), and samples above 500 genes are binned first, as in R;
   - a cell's depth counts every gene, including those `min_cells` drops;
-  - the step-1 cells and genes are the ones R's `sample()` draws; `seed` is Seurat's
+  - the step-1 cells and genes are drawn as R's `sample()` draws them; `seed` is Seurat's
     `seed.use` and defaults to 1448145 (it was NumPy's, 42).
 
   Against Seurat 6.0.1, on the issue's counts theta now agrees to 3e-9 and the PCA to
   1e-10. On PBMC 3k, against 5.5.1 too, theta agrees to 5e-11 (it was up to 1.87 times
-  R's) and the 3,000 variable features are R's, in R's order (2,913 before). On a
-  computer whose FFT rounds differently, 90 of PBMC 3k's 2,000 step-1 genes can differ,
-  which moves theta by up to 1.2 %. SCTransform on PBMC 8k takes 19 to 22 s, down from
-  68 to 75 s. The default draw changed for `vst_flavor="v1"` as well.
+  R's) and the 3,000 variable features are R's, in R's order (2,913 before). Other
+  data can draw different step-1 genes from R's, because R's FFT rounds the genes' weights
+  differently from NumPy's: on the first 2,500 cells of PBMC 8k 95 of the 2,000 genes
+  differ, theta is up to 5.9 % off, and 2,999 of the 3,000 variable features are shared,
+  in another order; most planted sets differ too, by up to 123 genes. The computer
+  matters as well (90 genes on PBMC 3k, and theta by up to 1.2 %). SCTransform on PBMC 8k
+  takes 19 to 22 s, down from 68 to 75 s.
+
+  `vst_flavor="v1"` changes too: its draw, its cell depths and its bandwidth are the new
+  ones. On PBMC 3k its theta moves by up to 62 %. It shares 2,992 variable features with
+  R (2,961 before), but its median theta error is 12 % (9 % before).
 - **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
   Seurat runs its default test through `presto::wilcoxauc` when presto is
   installed, as it is for every reference here. truecell computed base R's

@@ -205,11 +205,20 @@ sketch composition.
 
 SCTransform is the exception that follows R's generator: it draws its step-1
 cells and genes as R's `sample()` does after Seurat's `set.seed(1448145)`
-(#263). On PBMC 3k, PBMC 8k and ifnb it draws the same ones as Seurat 6.0.1, and
-theta, the intercept and the residual variance then agree to 2e-9 relative or better. One case can turn on the last bit: the
-genes are weighted by a density that comes out of an FFT, and on PBMC 3k two
-groups of genes have weights so close that an FFT rounding the other way changes
-90 of the 2,000 genes drawn. That leaves theta within 1.2 % of R's.
+(#263). The cells are always R's. **The genes are not, on many data sets.** They
+are weighted by a density that comes out of an FFT, and R's FFT rounds
+differently from NumPy's, so genes whose weights agree to the last bits can
+change places. Measured on one Mac against Seurat 6.0.1:
+
+| Counts | Step-1 genes that differ, of 2,000 | Theta, largest difference | Variable features shared |
+|---|---|---|---|
+| PBMC 3k, PBMC 8k, ifnb | 0 | 2e-9 relative | 3,000 of 3,000, same order |
+| PBMC 8k, first 2,500 cells | 95 | 5.9 % | 2,999 of 3,000, another order |
+| Two rounds of 24 planted sets | more than 0 in 13 and in 23 sets, up to 123 | not measured | not measured |
+
+The computer matters as well: where its FFT rounds the other way, 90 genes
+change on PBMC 3k, which moves theta by up to 1.2 %. With 2,000 candidate genes
+or fewer nothing is drawn, and this does not arise.
 
 **R's `clara` is architecture-dependent.** It gives different answers on arm64
 and x86_64. The port targets IEEE/x86_64 semantics on purpose rather than

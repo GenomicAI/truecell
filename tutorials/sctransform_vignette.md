@@ -319,10 +319,13 @@ cluster counts — **12** under SCTransform, **11** under LogNormalize.
 **Where it can differ, and why.** `vst` estimates its model on 2,000 genes drawn
 at random, weighted by a density estimate. truecell draws them as R's
 `sample()` does after Seurat's `set.seed(1448145)`, and in the runs above they are
-R's 2,000 genes. The density comes out of an FFT, though, and on this dataset
-two groups of genes have weights so close that the last bit decides which comes
-first. On a computer whose FFT rounds the other way, 90 of the 2,000 genes
-differ, and theta moves by up to 1.2 %.
+R's 2,000 genes. **On other data they may not be.** The density comes out of an
+FFT, R's FFT rounds differently from NumPy's, and genes whose weights agree to
+the last bits then change places. On the first 2,500 cells of PBMC 8k, 95 of the
+2,000 genes differ from R's: theta is up to 5.9 % off, and 2,999 of the 3,000
+variable features are shared, in another order. The computer matters as well:
+where its FFT rounds the other way, 90 genes differ on this dataset, and theta
+moves by up to 1.2 %.
 
 > **This was wrong until #263.** The step-1 fit stopped by its own rules, the genes
 > whose moment estimate of theta is under 1e-3 of the fitted one were not set to
