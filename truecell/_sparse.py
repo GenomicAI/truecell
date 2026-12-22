@@ -28,8 +28,11 @@ def is_matrix_empty(x) -> bool:
     """Mirrors R IsMatrixEmpty — True when any dimension is 0."""
     if x is None:
         return True
-    if sp.issparse(x):
-        return x.shape[0] == 0 or x.shape[1] == 0
+    # By shape alone where there is one: np.asarray would read a LazyMatrix's
+    # whole store into memory to look at it.
+    shape = getattr(x, "shape", None)
+    if shape is not None and len(shape) == 2:
+        return 0 in shape
     arr = np.asarray(x)
     return arr.size == 0 or 0 in arr.shape
 

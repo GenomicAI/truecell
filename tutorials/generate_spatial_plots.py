@@ -159,6 +159,11 @@ def main(data_dir: str | None):
 
     # --- 8. Niche discovery (unsupervised spatial domains) -------------------
     build_niche_assay(obj, "cell_type", k=NICHE_K, niches=NICHES, seed=0)
+    obj.active_assay = "Xenium"         # build_niche_assay left it at "niche"
+    niche = obj.assays["niche"]
+    per_cell = pd.DataFrame(niche.layer_data("counts").toarray().T.astype(int),
+                            index=niche.cells(), columns=niche.features())
+    per_cell.assign(niches=obj.meta_data["niches"]).to_csv(FIG / "py_niches.csv")
     n_niche = obj.meta_data["niches"].nunique()
     print(f"niches: {n_niche}")
 

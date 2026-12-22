@@ -9,9 +9,6 @@
   "truecell.average_expression": {
     "add.ident": null
   },
-  "truecell.build_niche_assay": {
-    "cluster.name": null
-  },
   "truecell.create_assay5_object": {
     "csum": null,
     "fsum": null
