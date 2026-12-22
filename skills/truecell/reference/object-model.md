@@ -101,6 +101,8 @@ column order — that was a real defect once, and is now a pinned anchor.
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
 Any other size raises `ValueError` and changes nothing.
+Pass `cell_names=` when the value's columns come from another layer, whose order may
+differ: `normalize_data`, `scale_data` and `sctransform` do.
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,

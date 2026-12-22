@@ -358,6 +358,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A layer computed from another keeps the right cell names** (#250). When a v5
+  assay's layers held the cells in different orders, `normalize_data` (all three
+  methods) stored the new values under the old `data` layer's order, so cells got each
+  other's values. `scale_data`, `sctransform`, `prep_sct_find_markers` and
+  `integrate_data` had the same fault, and genes in another order were mixed up too.
+  - The new layer now takes the cells and features of the layer it was computed from,
+    as Seurat 6.0.1's `NormalizeData` and `ScaleData` do, also when that layer holds
+    only some of them.
+  - An assay whose layers all follow the assay's order gives the same results as before.
 - **`Assay5.set_layer_data` can replace a layer over some cells by one over every
   cell** (#250), checked against SeuratObject 5.4.0's `LayerData<-`.
   - Given no cell names it kept the old layer's cells, so for a layer from
