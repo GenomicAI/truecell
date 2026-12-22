@@ -1125,7 +1125,7 @@
   "SetQuantile": {
    "status": "ported",
    "truecell": "plotting._set_quantile",
-   "note": "internal; the \"q05\" / \"q95\" cutoffs work in feature_plot"
+   "note": "internal; the \"q05\" / \"q95\" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot"
   },
   "SeuratAxes": {
    "status": "not_applicable",

@@ -82,7 +82,7 @@ fig = truecell.dot_plot(obj, canonical_markers, group_by="cell_type",
 fig = truecell.feature_scatter(obj, "nCount_RNA", "percent.mt")
 fig = truecell.variable_feature_plot(obj, n_label=10, repel=True)
 fig = truecell.elbow_plot(obj, ndims=50)
-fig = truecell.viz_dim_loadings(obj, dims=[1, 2], n_features=15)
+fig = truecell.viz_dim_loadings(obj, dims=[1, 2])   # 30 genes by |loading|; balanced=True: 15 per end
 fig = truecell.dim_heatmap(obj, dims=list(range(1, 10)), cells=500, balanced=True)   # PCs 1-9
 
 # Markers
@@ -128,11 +128,17 @@ fig = truecell.image_dim_plot(obj, group_by="cell_type", size=1.0, flip_y=True)
 fig = truecell.image_feature_plot(obj, feature="Slc17a7", cmap="viridis")
 fig = truecell.spatial_dim_plot(obj, group_by="seurat_clusters", pt_size_factor=1.6,
                               image_alpha=1.0, crop=True)
-fig = truecell.spatial_feature_plot(obj, feature="Hpca")
+fig = truecell.spatial_feature_plot(obj, feature="Hpca", min_cutoff="q05", max_cutoff="q95")
 
 fig = truecell.plot_perturb_score(obj, target_gene_ident="IFNGR2", assay="PRTB")
 fig = truecell.mixscape_heatmap(obj, ident_1="IFNGR2 KO", ident_2="NT", max_genes=100)
 ```
+
+`image_feature_plot` and `spatial_feature_plot` take `min_cutoff` / `max_cutoff` as
+`feature_plot` does, and their scale starts at the feature's minimum too. With several
+images each panel has its own colour bar, as in Seurat: `image_feature_plot` scales each
+image to its own cells, and `spatial_feature_plot` runs from each panel's minimum to a
+maximum shared by all, so read the bars before comparing colours between panels.
 
 ## Customising
 

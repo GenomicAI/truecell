@@ -240,6 +240,16 @@ EQUIVALENT: dict[tuple[str, str], str] = {
         "Seurat's NA does (#209).",
     ("truecell.feature_plot", "max_cutoff"):
         "None sets no upper cutoff, which is what Seurat's NA means.",
+    ("truecell.image_feature_plot", "min_cutoff"):
+        "None sets no lower cutoff: each image's scale starts at its cells' minimum, as "
+        "Seurat's NA does (#278).",
+    ("truecell.image_feature_plot", "max_cutoff"):
+        "None sets no upper cutoff, which is what Seurat's NA means.",
+    ("truecell.spatial_feature_plot", "min_cutoff"):
+        "None sets no lower cutoff: each panel's scale starts at its spots' minimum, as "
+        "Seurat's NA does (#278).",
+    ("truecell.spatial_feature_plot", "max_cutoff"):
+        "None sets no upper cutoff, which is what Seurat's NA means.",
     ("truecell.find_transfer_anchors", "k_filter"):
         "None skips the anchor filter, as Seurat's NA does (FindAnchors tests "
         "!is.na(k.filter)).",
@@ -351,10 +361,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Seurat's c(1, 1) is a range for alpha scaled by value; truecell takes one alpha.",
 
     # -- Not yet fixed.
-    ("truecell.viz_dim_loadings", "n_features"):
-        "Not yet fixed (#281): truecell's 15 counts per direction, 15 most positive and 15 "
-        "most negative, which is Seurat's balanced = TRUE; Seurat's default "
-        "(balanced = FALSE) shows the 30 largest by magnitude.",
     ("truecell.find_spatially_variable_features", "method"):
         "Not yet fixed (#282): match.arg makes Seurat's default 'markvariogram', the first "
         "choice; truecell defaults to 'moransi'.",
