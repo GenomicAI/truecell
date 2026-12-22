@@ -682,7 +682,17 @@ def _project_with_stats(
     depend on which other cells are in the query. Cells go through in blocks so
     a large sparse query is never densified whole.
     """
-    raw = _data_rows(query, features)
+    return _project_rows(_data_rows(query, features), mean, sd, loadings, block)
+
+
+def _project_rows(
+    raw,
+    mean: np.ndarray,
+    sd: np.ndarray,
+    loadings: np.ndarray,
+    block: int = _PROJECTION_BLOCK,
+) -> np.ndarray:
+    """:func:`_project_with_stats` on a (features × cells) matrix, cells × dimensions."""
     csc = sp.csc_matrix(raw) if sp.issparse(raw) else None
     full = None if csc is not None else np.asarray(raw, dtype=np.float64)
     n = raw.shape[1]
