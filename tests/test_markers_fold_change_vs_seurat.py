@@ -125,16 +125,14 @@ def test_the_bonferroni_n_is_seurats(objects, run):
 
 @pytest.mark.parametrize("run", WILCOX)
 def test_the_wilcoxon_p_values_are_seurats(objects, run):
-    """Seurat runs the test through presto, whose p-values differ from base R's
-    wilcox.test, which truecell follows, where values tie (#236): G044 is
-    3.2180e-12 here, 3.2179e-12 in wilcox.test and 3.2296e-12 in presto, 0.36 %.
-    RC data are Seurat's bit for bit (#237), and on them, as on CLR data, the
-    p-values agree to 1e-11."""
+    """Seurat runs the test through presto, and truecell computes it as presto
+    does (#236): values ranked as floats, and no tie correction for the group at
+    the top. With base R's wilcox.test G044 was 0.36 % away (3.2180e-12 against
+    presto's 3.2296e-12). The reference keeps 12 significant digits."""
     ref = R["runs"][run]
     ours = _call(run, objects)
     theirs = pd.Series(ref["p_val"], index=ref["genes"]).loc[ours.index]
-    rtol = {"clr": 1e-11, "rc": 1e-11}.get(run, 5e-3)
-    np.testing.assert_allclose(ours["p_val"], theirs, rtol=rtol, atol=0)
+    np.testing.assert_allclose(ours["p_val"], theirs, rtol=1e-11, atol=0)
 
 
 def test_the_negative_binomial_runs_on_counts_whatever_layer_is_asked(objects):
@@ -207,8 +205,8 @@ def test_find_all_markers_on_clr_data_is_seurats_p_values_too(objects):
     merged = ours.reset_index(drop=True).merge(theirs, on=["cluster", "gene"])
     assert len(merged) == len(ref["gene"])
     np.testing.assert_array_equal(merged["pct.2_x"], merged["pct.2_y"])
-    # FindAllMarkers tests through presto (#236): 3 of the 142 differ, by 7e-6 at most.
-    np.testing.assert_allclose(merged["p_val"], merged["p"], rtol=1e-4, atol=0)
+    # FindAllMarkers tests through presto, as truecell does (#236).
+    np.testing.assert_allclose(merged["p_val"], merged["p"], rtol=1e-11, atol=0)
 
 
 def test_find_all_markers_on_scale_data_is_seurats(objects):
@@ -230,4 +228,4 @@ def test_find_all_markers_on_scale_data_is_seurats(objects):
     np.testing.assert_allclose(merged["avg_log2FC"], merged["fc"], rtol=1e-9, atol=1e-11)
     np.testing.assert_array_equal(merged["pct.1_x"], merged["pct.1_y"])
     np.testing.assert_array_equal(merged["pct.2_x"], merged["pct.2_y"])
-    np.testing.assert_allclose(merged["p_val"], merged["p"], rtol=1e-2, atol=0)   # presto, #236
+    np.testing.assert_allclose(merged["p_val"], merged["p"], rtol=1e-11, atol=0)  # presto, #236

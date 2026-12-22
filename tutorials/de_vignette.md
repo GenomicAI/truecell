@@ -470,8 +470,12 @@ is preserved exactly for all nine tests.
 **Do identical adjusted p-values occur?** Mostly not, and the reason is worth
 stating rather than the rate. The *correction* is identical — both tools compute
 `min(p × 13,714, 1)`, which holds bit-exactly on both sides — but the raw
-p-values feeding it differ by up to **0.63 % relative** on `wilcox`, a real
-difference between SciPy's Wilcoxon and Seurat's, so the product rarely lands on
+p-values feeding it differed by up to **0.63 % relative** on `wilcox` when this
+table was made, because truecell then computed base R's `wilcox.test` and Seurat
+uses presto, which ranks values as floats and leaves the top tie group out of its
+tie correction. truecell now computes it as presto does (#236; 5e-12 against
+Seurat on the test bundle; this table has not been re-run since), and the other
+tests' p-values still differ in their last digits, so the product rarely lands on
 the same double. What survives that is what matters: the ordering is exact, and
 **every gene** falls on the same side of 0.05 for `wilcox`, `t`, `LR`, `negbinom`
 and `poisson`; `deseq2` differs on 2 genes sitting at 0.049–0.051.

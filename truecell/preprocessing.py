@@ -236,11 +236,19 @@ def _log_normalize_lazy(counts, scale_factor: float, block_size: int = _CELL_BLO
 
 
 def _log_normalize(counts, scale_factor: float = 10000.0):
-    """Normalize counts per cell to scale_factor, then log1p."""
+    """Normalize counts per cell to scale_factor, then log1p.
+
+    Mirrors Seurat 6.0.1's ``LogNormalize``, which for a dgCMatrix (v3 and v5
+    assays alike) runs its C++ ``LogNorm``: each cell's total added in stored
+    order, then ``log1p(x * (scale_factor / total))`` -- the scale factor over
+    the total first, then one multiplication per value (checked bit for bit, see
+    ``tests/test_log_normalize_vs_seurat.py``). Seurat coerces dense counts to a
+    dgCMatrix first, so a dense layer takes the same arithmetic.
+    """
     if is_lazy(counts):
         return _log_normalize_lazy(counts, scale_factor)
     if sp.issparse(counts):
-        cell_totals = np.array(counts.sum(axis=0)).flatten().astype(float)
+        cell_totals = _column_totals_in_order(_canonical_csc(counts))
         cell_totals[cell_totals == 0] = 1.0
         # Column-wise scaling via diagonal matrix
         scaler = sp.diags(scale_factor / cell_totals)
@@ -250,10 +258,9 @@ def _log_normalize(counts, scale_factor: float = 10000.0):
         return normed
     else:
         counts = np.asarray(counts, dtype=float)
-        cell_totals = counts.sum(axis=0)
+        cell_totals = _column_totals_in_order(sp.csc_matrix(counts))
         cell_totals[cell_totals == 0] = 1.0
-        normed = counts / cell_totals[np.newaxis, :] * scale_factor
-        return np.log1p(normed)
+        return np.log1p(counts * (scale_factor / cell_totals)[np.newaxis, :])
 
 
 def _clr_normalize(counts, margin: int = 1):
@@ -297,10 +304,27 @@ def _column_totals_in_order(csc) -> np.ndarray:
     order in a double. scipy's ``sum(axis=0)`` and numpy's ``sum`` reduce
     pairwise, which rounds differently once the counts are not whole numbers.
     ``np.bincount`` with weights accumulates in input order.
+
+    Whole-number counts, the usual case, add exactly in any order while every
+    partial sum stays below 2**53, so they take scipy's faster sum.
     """
+    data = csc.data
+    if (np.issubdtype(data.dtype, np.integer) or np.array_equal(data, np.rint(data))) \
+            and float(np.abs(data).sum()) < 2.0 ** 53:
+        return np.asarray(csc.sum(axis=0), dtype=float).ravel()
     per_column = np.diff(csc.indptr)
     return np.bincount(np.repeat(np.arange(csc.shape[1]), per_column),
-                       weights=csc.data, minlength=csc.shape[1])
+                       weights=data, minlength=csc.shape[1])
+
+
+def _canonical_csc(counts):
+    """``counts`` as CSC with sorted row indices and no duplicates, as a
+    dgCMatrix always is; copied only when it is not already."""
+    csc = counts if counts.format == "csc" else counts.tocsc()
+    if not csc.has_canonical_format:
+        csc = csc.copy()
+        csc.sum_duplicates()
+    return csc
 
 
 def _rc_sparse(counts, scale_factor: float):

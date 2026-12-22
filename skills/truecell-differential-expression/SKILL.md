@@ -41,7 +41,7 @@ with `avg_log2FC` agreeing to 1.8e-15.
 
 | `test_use` | What it is | Reach for it when |
 |---|---|---|
-| `"wilcox"` | Tie-corrected rank-sum. **Default.** | Almost always. Fast, non-parametric, the field's convention. |
+| `"wilcox"` | Tie-corrected rank-sum, computed as presto (which Seurat uses) does. **Default.** | Almost always. Fast, non-parametric, the field's convention. |
 | `"t"` | Student's t on log-normalized data | A parametric cross-check on `wilcox`. |
 | `"bimod"` | McDavid 2013 bimodal likelihood-ratio test | Genes that are bimodal rather than shifted — on/off rather than up/down. |
 | `"LR"` | Logistic-regression LRT | You need covariates: pass `latent_vars=["percent.mt"]`. |

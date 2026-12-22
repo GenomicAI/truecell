@@ -296,6 +296,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: Wilcoxon p-values are presto's, as Seurat 6.0.1's are** (#236).
+  Seurat runs its default test through `presto::wilcoxauc` when presto is
+  installed, as it is for every reference here. truecell computed base R's
+  `wilcox.test`, which presto differs from in two ways, measured by feeding both
+  the same values:
+  - presto ranks each gene's values as single-precision floats, so doubles that
+    round to the same float tie (G044 on the transfer bundle: 0x1.36b9522d1bae1p+2
+    and 0x1.36b9522d1bae2p+2 share rank 334.5);
+  - its tie correction leaves out the group of tied values at the top of the
+    ranking (on counts, 29 of 90 genes).
+  `find_markers`, `find_all_markers` and `find_conserved_markers` now compute the
+  test as presto does. Every Wilcoxon run against Seurat 6.0.1 on the transfer
+  bundle (log-normalised, counts, scale.data, CLR and RC data, FindAllMarkers)
+  agrees to 5e-12, the reference's own rounding; it was up to 0.36 % apart (5e-5
+  on counts). On PBMC 3k's `find_all_markers` 1,243 of 3,440 p-values move, 54 by
+  more than 0.1 % and none by more than 0.29 %; the genes, their order, the fold
+  changes and the percentages are unchanged, as are the variable features, PCA and
+  clusters. A marker table is also faster (PBMC 3k, cluster 1 against 0: 1.4 s to
+  0.4 s), with the same peak memory. The cause was not LogNormalize: truecell's
+  sparse path is already Seurat's C++ `LogNorm` bit for bit on whole-number counts.
+  Two input forms were not, and now are:
+  - dense counts divided by the total before scaling; `LogNorm` scales by
+    `scale_factor / total` (2,083 of 36,823 values on the transfer bundle, one
+    unit in the last place);
+  - fractional counts were totalled pairwise, where `LogNorm` adds in stored
+    order (CSC and dense; CSR and on-disk counts already did).
 - **RC normalisation is Seurat's `RelativeCounts` bit for bit** (#237). Seurat
   6.0.1 adds each cell's counts in stored order (`Matrix::colSums`), divides each
   value by that total, then multiplies by `scale.factor`. truecell differed in two
@@ -1364,10 +1390,11 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
     Seurat's 162 rows, where truecell returned 28.
   - Every other call on log-normalised data at the default layer is unchanged.
   The same runs found three differences: the negative-binomial p-values differ
-  from Seurat's `glm.nb` on rare genes (#235); Wilcoxon p-values follow base
+  from Seurat's `glm.nb` on rare genes (#235); Wilcoxon p-values followed base
   R's `wilcox.test` where Seurat uses presto, up to 0.36 % apart where values
-  tie (#236); and RC normalisation rounded differently from Seurat's, which
-  moved tied Wilcoxon p-values by up to 0.72 % (#237, since fixed: see above).
+  tie (#236, since fixed: see above); and RC normalisation rounded differently
+  from Seurat's, which moved tied Wilcoxon p-values by up to 0.72 % (#237, since
+  fixed: see above).
   `max_cells_per_ident` still subsamples before the fold change and the
   percentages, where Seurat subsamples only for the test (#177).
 
