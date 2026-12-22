@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from .._layers import in_order, layer_names
+from .._layers import by_cell_name, in_order, layer_names
 from ..lazy import is_lazy
 from ..mixins.key_mixin import update_key
 from ._plain import from_plain, plain_entries, to_plain
@@ -127,18 +127,15 @@ def as_anndata(
 
     # ---- X ----
     if isinstance(assay_obj, StdAssay):
-        default_layer = assay_obj.default_layer
         split = [name for name in assay_obj.layers if assay_obj._stem_of(name) is not None]
         if split:
-            stems = [assay_obj._stem_of(name) for name in split]
             assay_obj = assay_obj.join_layers()
-            # Splitting took the counts out of first place, which is all a default is.
-            default_layer = "counts" if "counts" in stems else assay_obj.default_layer
             warnings.warn(
                 f"as_anndata joined the split layers {split}, because an AnnData layer "
                 f"covers every cell. split_layers() on the assay splits them again.",
                 stacklevel=2,
             )
+        default_layer = assay_obj.default_layer
         source_layers = dict(assay_obj.layers)
         var_df = assay_obj.meta_data.copy() if assay_obj.meta_data is not None else pd.DataFrame()
         feature_names = assay_obj._all_feature_names
@@ -748,7 +745,7 @@ def _read_sct_models(stored_misc: Mapping, record: Mapping, features: list[str],
     # adata[mask] with new obs_names the counts alone do not say which. What is left does.
     if models and not dropped:
         was = np.atleast_1d(record.get("sct_uncovered", ()))
-        was = was if was.shape == (2,) and was.dtype.kind in "iu" else (0, 0)
+        was = was if was.shape == (2,) and was.dtype.kind in "iu" else np.zeros(2, dtype=int)
         for field, what, now, then in zip(
                 _SCT_TABLES, ("genes", "cells"), _uncovered(models, features, cells), was,
                 strict=True):
@@ -804,6 +801,14 @@ def _sct_model_fault(model, size, known: dict, gone: dict) -> str | None:
         return f"its median_umi is {median!r}"
     if not isinstance(model["umi_assay"], str) or not model["umi_assay"]:
         return f"its umi_assay is {model['umi_assay']!r}"
+    # What a merge recomputes residuals with. Models from before it did have neither.
+    try:
+        low, high = (float(v) for v in model.get("clip_range", (-1, 1)))
+        floor = float(model.get("min_variance", 0))
+    except (TypeError, ValueError):
+        return "its clip_range or min_variance does not hold numbers"
+    if not low < high or np.isnan(floor):
+        return f"its clip_range is {low, high} and its min_variance {floor}"
     return None
 
 
@@ -1029,7 +1034,7 @@ def _layer_of_x(X, layers: Mapping, record: Mapping, features: list[str],
     if same:
         found, name = f"it holds the {same[0]!r} layer now", same[0]
     else:
-        found, name = changed, unnamed
+        found, name = str(changed), unnamed
     warnings.warn(
         f"X was the {recorded!r} layer when as_anndata wrote it, but {found}. It comes back "
         f"as {name!r}, and the assay has no {recorded!r} layer. To keep that layer, copy X "
@@ -1172,14 +1177,12 @@ def _graph_by_cell(graph, name: str, cells: list[str]):
     placed by cell name, and a cell it lacks gets an empty row and column.
     """
     held = list(graph.cells())
-    if held == cells:
-        return graph._matrix
+    if len(held) == len(cells) and set(held) == set(cells):
+        # Every cell, perhaps in another order: put it in the object's (#250).
+        return in_order(graph._matrix, (held, held), features=cells, cells=cells,
+                        what=f"Graph {name!r}")
+    by_cell_name(held, cells, f"as_anndata: graph {name!r}")  # foreign cells raise
     pos = {c: i for i, c in enumerate(cells)}
-    foreign = [c for c in held if c not in pos]
-    if foreign:
-        raise ValueError(
-            f"as_anndata: graph {name!r} holds {len(foreign)} cells the object "
-            f"does not have, e.g. {foreign[:3]}")
     at = np.fromiter((pos[c] for c in held), dtype=np.int64, count=len(held))
     m = sp.coo_matrix(graph._matrix)
     return sp.csr_matrix((m.data, (at[m.row], at[m.col])),

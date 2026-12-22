@@ -85,7 +85,7 @@ a.variable_features                  # property
 a.default_layer                      # property
 a.key                                # property, e.g. "rna_"
 a.calc_n()                           -> pd.DataFrame     # nCount / nFeature
-a.split_layers(f, layer=None)        -> Assay5           # split counts by a factor
+a.split_layers(f, layer=None)        -> Assay5           # split counts and data by a factor
 a.join_layers(layers=None)           -> Assay5           # JoinLayers()
 a.subset(cells=None, features=None)  -> Assay5
 a.merge(y, add_cell_ids=None)        -> Assay5           # union of features, 0 where one lacks it
@@ -94,9 +94,15 @@ a.rename_cells(new_names)            -> Assay5           # a list, or {old: new}
 ```
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
-`counts.<level>` per level of `f`; `join_layers()` puts them back. The
-integration functions expect a split object. A split/join round trip preserves
-column order — that was a real defect once, and is now a pinned anchor.
+`counts.<level>` per level of `f`, and `data` likewise, as `split()` does (`layer=` for one
+of them); `join_layers()` puts them back. Group names are used as they are, where Seurat
+rewrites some (`"day 1 (x)"` becomes `day_1_x`).
+As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
+part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
+`find_markers`, `do_heatmap` and `hto_demux` ask for a join. So does `sctransform`, where
+Seurat fits a model per part. The integration functions expect a split object. A
+split/join round trip preserves column order — that was a real defect once, and is now a
+pinned anchor.
 
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
@@ -104,7 +110,8 @@ Any other size raises `ValueError` and changes nothing.
 Pass `cell_names=` when the value's columns come from another layer, whose order may
 differ: `normalize_data`, `scale_data` and `sctransform` do.
 Read `a.layers[name]` with `a.features(name)` and `a.cells(name)`, never with the
-assay's own lists: `scale.data` holds the variable features by rank.
+assay's own lists: `scale.data` holds the scaled genes only, in the assay's gene
+order. A PCA's loadings follow `variable_features` instead (both as in Seurat).
 
 `Assay` (v3, `use_v5=False`) is still supported and has `scale_data` as a slot
 rather than a layer; `layer_data` reads it as `"scale_data"` or `"scale.data"`,

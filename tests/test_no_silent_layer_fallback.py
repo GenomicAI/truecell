@@ -47,15 +47,6 @@ def test_vst_with_no_counts_stops_and_names_the_layer():
         tc.find_variable_features(o, nfeatures=30)
 
 
-def test_vst_on_split_counts_says_they_are_split():
-    o = _obj()
-    o.assays["RNA"] = o.assays["RNA"].split_layers(np.array(["x", "y"])[np.arange(60) % 2], layer="counts")
-    with pytest.raises(ValueError, match=r"split into \['counts\.x', 'counts\.y'\]; join them") as e:
-        tc.find_variable_features(o, nfeatures=30)
-    # Seurat runs per layer on split counts; it does select features there
-    assert "selects no features" not in str(e.value)
-
-
 def test_vst_on_a_v3_assay_with_no_counts_warns_and_uses_data_as_seurat():
     """Seurat's FindVariableFeatures.Assay: "count slot is empty; will use data
     slot instead"."""
@@ -98,13 +89,6 @@ def test_do_heatmap_with_no_scale_data_stops(use_v5):
     with pytest.raises(ValueError, match=r"'scale\.data' layer.*run scale_data\(.*\) first"):
         tc.do_heatmap(o, features=["g1", "g2"])
     tc.do_heatmap(o, features=["g1", "g2"], layer="data")  # named on purpose: drawn
-
-
-def test_vln_plot_of_split_counts_stops_rather_than_drawing_data():
-    o = _obj()
-    o.assays["RNA"] = o.assays["RNA"].split_layers(np.array(["x", "y"])[np.arange(60) % 2], layer="counts")
-    with pytest.raises(ValueError, match=r"'counts' is split"):
-        tc.vln_plot(o, ["g1"], layer="counts")
 
 
 def test_a_plot_with_no_data_layer_warns_and_uses_counts():

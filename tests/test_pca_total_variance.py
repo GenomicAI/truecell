@@ -25,10 +25,6 @@ def test_the_total_variance_is_seurats():
     pca = obj.reductions["pca"]
     np.testing.assert_allclose(pca.misc["total.variance"], REF["misc"]["total.variance"],
                                rtol=1e-12)
-    # g5 is constant, so it adds nothing to the total. RunPCA leaves such a gene out
-    # before the PCA too, so it is left out here to compare the SDs.
-    truecell.run_pca(obj, n_pcs=4, features=[g for g in genes if g != "g5"])
-    pca = obj.reductions["pca"]
-    np.testing.assert_allclose(pca.misc["total.variance"], REF["misc"]["total.variance"],
-                               rtol=1e-12)
+    # g5 is constant. Both leave it out, and it adds nothing to the total.
+    assert "g5" not in pca.features()
     np.testing.assert_allclose(pca.stdev, REF["stdev"], rtol=1e-6)

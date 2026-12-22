@@ -447,7 +447,8 @@ def _same_models(now, was):
         for field in ("feature_attributes", "cell_attributes"):
             pd.testing.assert_frame_equal(now[name][field], model[field],
                                           check_index_type=False, check_column_type=False)
-        assert now[name]["median_umi"] == model["median_umi"]
+        for field in ("median_umi", "clip_range", "min_variance"):
+            assert now[name][field] == model[field]
         assert now[name]["umi_assay"] == model["umi_assay"] == "RNA"
 
 
@@ -541,6 +542,8 @@ def _twice(table):
     ("cell_attributes", lambda t: np.arange(3), "is not a table"),
     ("median_umi", lambda m: "many", "median_umi is 'many'"),
     ("umi_assay", lambda m: 3, "umi_assay is 3"),
+    ("min_variance", lambda m: "low", "min_variance does not hold numbers"),
+    ("clip_range", lambda m: np.array([2.0, -2.0]), "clip_range is"),
 ])
 def test_an_sct_model_that_is_not_whole_is_dropped_by_name(trip, sct_objects, field, to, why):
     """With one of two models gone, the re-correction said "only one model" and stopped."""

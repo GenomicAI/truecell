@@ -531,8 +531,10 @@ def find_spatially_variable_features(
     # A cell can appear once per image; keep its first placement.
     coords = coords.drop_duplicates(subset="cell")
 
+    from ..assay5 import split_parts
+
     assay_obj = seurat.assays[assay_name]
-    if not _has_layer(assay_obj, layer):
+    if not _has_layer(assay_obj, layer) and not split_parts(assay_obj, layer):
         raise ValueError(
             f"Layer {layer!r} not found in assay {assay_name!r}. Like Seurat, this "
             f"reads scale.data by default: run scale_data(obj, assay={assay_name!r}) first, or pass "

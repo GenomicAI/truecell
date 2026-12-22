@@ -1499,11 +1499,9 @@ def _get_expression_layer(assay_obj, layer: str | None, needed_by: str = "This c
     A missing layer raises, naming ``needed_by``: this used to read ``data``, then
     ``counts``, in its place (#289).
     """
-    from .assay5 import Assay5, read_layer
+    from ._layers import layer_names
+    from .assay5 import read_layer
 
     name, mat = read_layer(assay_obj, layer, needed_by, assay)
-    if isinstance(assay_obj, Assay5):
-        features = assay_obj._layer_features.get(name, assay_obj._all_feature_names)
-        cells = assay_obj._layer_cells.get(name, assay_obj._all_cell_names)
-        return mat, list(features), list(cells)
-    return mat, assay_obj.features(name), list(assay_obj._cell_names)
+    features, cells = layer_names(assay_obj, name)
+    return mat, features, cells

@@ -40,6 +40,31 @@ def positions(held: Sequence[str], wanted: Sequence[str], what: str) -> list[int
     return [at[name] for name in wanted]
 
 
+def by_cell_name(held: Sequence[str], object_cells: Sequence[str], what: str,
+                 ) -> tuple[list[int] | None, list[str]]:
+    """``(positions, cells)``: the object's cells that ``held`` has, in the object's
+    order, and where each of them is in ``held``.
+
+    For a reduction's or a graph's cells, which follow the layer they were made
+    from, not the object (#291). ``positions`` is ``None`` when ``held`` is the
+    object's cells in the object's order. A cell the object does not have raises.
+    """
+    held = list(held)
+    object_cells = list(object_cells)
+    if held == object_cells:
+        return None, object_cells
+    known = set(object_cells)
+    foreign = [c for c in held if c not in known]
+    if foreign:
+        raise ValueError(
+            f"{what} holds {len(foreign)} cells the object does not have, "
+            f"e.g. {foreign[:3]}."
+        )
+    have = set(held)
+    cells = [c for c in object_cells if c in have]
+    return positions(held, cells, what), cells
+
+
 def in_order(mat, held: tuple[Sequence[str], Sequence[str]], *,
              features: Sequence[str] | None = None, cells: Sequence[str] | None = None,
              what: str = "The layer"):
