@@ -281,6 +281,12 @@ argument. Its result is DESeq2's on the counts `aggregate_expression` gives: sum
 and sample, rounded after summing, without the cells that have no sample. All genes that pass
 the filters are tested, whatever `only_pos` and `features` ask for.
 
+With 2 against 2 or 2 against 3 donors, DESeq2 finds the variance of its dispersion prior by
+simulation. truecell finds the same quantity by maximum likelihood, without random numbers. On
+40 simulated sets of dispersions with a known variance, truecell's estimate was off by 0.04 on
+average and DESeq2's by 0.07. In 21 small comparisons made from ifnb, panc8 and THP-1 donors, 0 to
+8 % of the genes at a 5 % false discovery rate were called by one of the two only.
+
 **`latent_vars` stops where Seurat's p-values mean nothing.** Text and categorical
 covariates are fitted as in R, one effect per level, and the p-values are Seurat's (#382).
 When every batch is in one group only, the groups cannot be told from the batches: Seurat
