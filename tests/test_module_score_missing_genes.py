@@ -19,6 +19,7 @@ import warnings
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.sparse as sp
 
@@ -184,3 +185,30 @@ def test_cell_cycle_scoring_warns_at_the_caller_and_stops_without_genes():
 def test_all_genes_present_says_nothing():
     _, w = _score({"a": ["g10", "g11"], "b": ["Cd3e", "HLA-A"]})
     assert not w
+
+
+def test_a_set_of_genes_is_scored_in_sorted_order():
+    """A set's own order changes from one Python process to the next, and with it the
+    controls drawn for each gene, so the same call gave other scores each time."""
+    genes = [f"g{i}" for i in range(20, 60)]
+    want, _ = _score(genes)
+    for features in (set(genes), [set(genes)], [frozenset(genes)], {"Cluster1": set(genes)}):
+        got, _ = _score(features)
+        np.testing.assert_array_equal(got["Cluster1"], want["Cluster1"])
+
+
+@pytest.mark.parametrize("kind", [np.array, pd.Index, pd.Series, tuple])
+def test_programmes_in_any_kind_of_list(kind):
+    """A list of arrays was taken for one programme, and stopped with "unhashable type"."""
+    want, _ = _score([["g10", "g11"], ["g20", "g21"]])
+    got, _ = _score([kind(["g10", "g11"]), kind(["g20", "g21"])])
+    np.testing.assert_array_equal(got[["Cluster1", "Cluster2"]], want[["Cluster1", "Cluster2"]])
+    one, _ = _score(kind(["g10", "g11"]))
+    np.testing.assert_array_equal(one["Cluster1"], want["Cluster1"])
+
+
+def test_one_gene_may_be_given_as_a_string():
+    """It was read letter by letter."""
+    want, _ = _score({"p": ["g10"]})
+    np.testing.assert_array_equal(_score({"p": "g10"})[0]["p"], want["p"])
+    np.testing.assert_array_equal(_score("g10")[0]["Cluster1"], want["p"])

@@ -641,6 +641,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   array to reduction operation". It now names the covariates.
 - **`mast` on `scale.data` warns (#434).** The hurdle model needs zeros that mean "not detected", and
   scaled values have none. The p-values mean little, and are not Seurat's.
+- **BREAKING: `sctransform(vst_flavor="v1")` gives Seurat's model (#436).** Four things differed. The
+  search for theta took one step more than R's `theta.ml`, so theta came out too large for
+  genes near Poisson. The lowest theta was 1e-10 where sctransform's is 1e-7. Regularized
+  thetas under 0.01 were raised to 0.01. And genes with equal residual variance were ranked in
+  reverse, in v2 too. On PBMC 8k v1 shared 2,947 of Seurat's 3,000 variable features, and
+  residuals were up to 0.46 off. On PBMC 8k and K562 theta is now within 1e-11 of Seurat's,
+  and the variable features are the same, in the same order. On ifnb, where rounding makes
+  18 of the 2,000 genes drawn for the fit differ, 2,983 are shared, against 2,928 before. The
+  default, v2, changes only in the order of tied genes.
+- **`sctransform(vst_flavor="v1")` works on cells of one depth (#436).** After downsampling every cell
+  to the same total, the fit had no answer and wandered off, so fitted means were far from the
+  genes' averages, without a word. The slope on depth is now 0 there, and a gene's mean is its
+  average. A gene whose fit does not settle is now reported in a warning.
+- **Stored zeros no longer change `sctransform` (#436).** If a counts matrix stored more zeros than
+  counts, the median UMI came out 0, and with it the lowest variance that v2 divides a residual
+  by. Seurat has the same problem. Counts in single precision now give the same residuals as in
+  double.
+- **BREAKING: `add_module_score(layer="counts")` draws Seurat's control genes (#436).** Genes with
+  equal totals, which counts often have, got averages that differed in the last bit when the
+  layer was sparse or on disk. They went to other bins, other controls were drawn, and the scores
+  had little to do with Seurat's. Scores from the default `data` layer do not change.
+- **`add_module_score` takes gene sets, arrays and single names (#436).** A Python `set` has an order
+  that changes from run to run, and the scores changed with it; it is now sorted. A list of
+  NumPy arrays or pandas Indexes stopped with "unhashable type", a flat `set` with "not
+  subscriptable", and a single name was read letter by letter.
+- **BREAKING: a cell without counts has a percentage of NaN (#436).** `percentage_feature_set` gave it 0,
+  so an empty cell passed `percent.mt < 5`. NaN is Seurat's answer, and fails the filter.
+- **BREAKING: `scale_data(features=)` stops when the assay has none of the genes (#436).** It wrote an
+  empty `scale.data`, also when one gene was given as a string, which was read letter by letter.
+  A string now works, no match raises `ValueError` as Seurat stops, and genes left out are
+  named in a warning.
+- **BREAKING: `normalize_data(normalization_method="CLR")` checks `margin` (#436).** Any value but 2 was
+  taken for 1. Values other than 1 and 2 now raise `ValueError`; Seurat stops too.
 - **BREAKING: `only_pos=True` no longer weakens the donor-level DESeq2 test (#430).** With
   `test_use="deseq2"` and `sample_col=`, `find_markers` and `find_all_markers` dropped the
   falling genes before the test. DESeq2 then scaled the samples on the rising genes alone and

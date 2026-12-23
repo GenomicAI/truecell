@@ -331,6 +331,14 @@ The computer matters as well: where its FFT rounds the other way, 90 genes
 change on PBMC 3k, which moves theta by up to 1.2 %. With 2,000 candidate genes
 or fewer nothing is drawn, and this does not arise.
 
+The table is for the default model, `vst_flavor="v2"`. `"v1"` draws its genes the same way. On
+PBMC 8k and K562 it draws Seurat's: theta is within 1e-11 (relative), and the 3,000 variable
+features are the same, in the same order. On ifnb 18 of the 2,000 differ, and 2,983 variable
+features are shared. Two things are better than Seurat's on purpose. On
+cells that all have one depth, v1 gives a gene its average as the fitted mean, where Seurat's
+slopes are noise. And zeros stored in a sparse counts matrix change nothing, where Seurat counts
+them as UMIs when it takes the median.
+
 A gene whose variance equals its mean exactly is modelled as Poisson or not by the
 last bit of the two. truecell rounds them as R does on an ARM Mac, where 2,000
 planted genes of this kind all fall on R's side. An x86 processor can round R's sum

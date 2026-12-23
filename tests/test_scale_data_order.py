@@ -147,3 +147,24 @@ def test_joining_a_split_scale_data_uses_the_assays_order():
     assert joined.features("scale.data") == ["G050", "G020", "G005"]
     np.testing.assert_array_equal(joined.layer_data("scale.data", features=rows).toarray(),
                                   assay.layer_data("scale.data").toarray())
+
+
+def test_one_gene_may_be_given_as_a_string(obj):
+    """It was read letter by letter, and scale.data came out empty."""
+    tc.scale_data(obj, features="G005")
+    assert obj.get_assay().features("scale.data") == ["G005"]
+
+
+def test_genes_the_assay_lacks(obj):
+    """Seurat stops with "features are not found" when it has none of them. With some, it
+    scales the rest and says nothing; truecell names those it left out."""
+    with pytest.raises(ValueError, match=r"features are not found: none of the 2 genes given "
+                                         r"\(nope1, nope2\) is in assay 'RNA'"):
+        tc.scale_data(obj, features=["nope2", "nope1"])
+    with pytest.raises(ValueError, match="features is empty"):
+        tc.scale_data(obj, features=[])
+    with pytest.warns(UserWarning, match="1 of the 2 features are not in assay 'RNA' and are "
+                                         "left out: nope1") as w:
+        tc.scale_data(obj, features=["G005", "nope1"])
+    assert w[0].filename == __file__
+    assert obj.get_assay().features("scale.data") == ["G005"]
