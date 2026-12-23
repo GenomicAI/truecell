@@ -999,6 +999,18 @@ def test_a_column_called_ident_is_kept(trip):
         assert "ident_meta_data" not in as_anndata(obj).obs
 
 
+@pytest.mark.parametrize("dtype", ["string", "Int64", object])
+def test_a_column_called_ident_with_missing_values(dtype):
+    obj = _standard()
+    values = pd.array([1, None, 2] * (N_CELLS // 3) + [1] * (N_CELLS % 3), dtype="Int64")
+    obj.meta_data["ident"] = values if dtype == "Int64" else pd.Series(values).astype("string").astype(dtype).array
+    with pytest.warns(UserWarning, match=r"so the column goes to obs\['ident_meta_data'\]"):
+        obs = as_anndata(obj).obs
+    assert obs["ident_meta_data"].isna().sum() == N_CELLS // 3
+    obj.idents = [None if pd.isna(v) else str(v) for v in values]      # the same: nothing is lost
+    assert "ident_meta_data" not in as_anndata(obj).obs
+
+
 def test_raw_is_named_as_not_read():
     """Scanpy's pbmc3k has the scaled values of 1,838 genes in X, and the rest in raw."""
     full = anndata.AnnData(_counts().T.tocsr(), obs=pd.DataFrame(index=CELLS),

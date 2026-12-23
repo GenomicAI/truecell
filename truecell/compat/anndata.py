@@ -219,7 +219,8 @@ def as_anndata(
     obs = seurat.meta_data.copy()
     if "ident" in obs.columns:
         given, idents = named_values(obs["ident"]), ident_labels(seurat.idents)
-        if not ((given == idents) | (pd.isna(given) & pd.isna(idents))).all():
+        given[pd.isna(given)] = None                    # pd.NA equals nothing, not even itself
+        if not (given == idents).all():
             renamed = "ident_meta_data"
             while renamed in obs.columns:
                 renamed += "_"

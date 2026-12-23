@@ -134,7 +134,8 @@ class Graph:
                 f"Not all cells have an equal number of neighbors: {self._cell_names[fewest]!r} "
                 f"has {held[fewest]} and {self._cell_names[most]!r} has {held[most]}. Use a "
                 f"nearest-neighbour graph, such as find_neighbors' \"RNA_nn\"; an SNN graph has "
-                f"no fixed number.")
+                f"no fixed number. subset() takes neighbours away, so run find_neighbors again "
+                f"after it.")
         k = int(held[0]) if n else 0
         nn_idx, nn_dist = mat.indices.reshape(n, k), mat.data.reshape(n, k)
         order = np.argsort(nn_dist, axis=1, kind="stable")
