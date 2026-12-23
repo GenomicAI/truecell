@@ -345,6 +345,7 @@ def map_query(
     if layer is not None:
         warnings.warn(_LAYER_IGNORED.format(fn="map_query"), FutureWarning,
                       stacklevel=2)
+    anchors._check_cells()
     query = anchors.query
     reference = anchors.reference
     search = dict(projectumap_args or {})

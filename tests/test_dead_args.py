@@ -10,6 +10,7 @@ R-derived expectations are marked "R:" and were read off a live Seurat 5.5.1
 session, not from truecell's own output.
 """
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.sparse as sp
 
@@ -215,6 +216,15 @@ def test_reorder_ident_honours_afxn(four_idents):
     by_max = list(obj.reorder_ident("score", afxn=np.max).idents.categories)
     assert by_mean != by_max
     assert by_max[-1] == "B"
+
+
+def test_reorder_ident_leaves_ties_in_their_order(four_idents):
+    """Medians of a sparse gene are often all 0. R's sort() keeps the levels' order; here
+    they went back to the alphabet's, or to any."""
+    before = list(four_idents.idents.categories)[::-1]
+    four_idents.idents = pd.Categorical(four_idents.idents.astype(str), categories=before)
+    got = four_idents.reorder_ident("score", afxn=lambda x: 0.0).idents.categories
+    assert list(got) == before
 
 
 def test_reorder_ident_accepts_a_gene(four_idents):

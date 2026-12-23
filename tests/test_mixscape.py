@@ -188,6 +188,28 @@ def test_calc_perturb_sig_defaults_to_variable_features():
 # ----------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("change", ["reordered", "merged"])
+def test_the_guide_labels_go_to_their_own_cells(change):
+    """The labels are in the signature's order of cells, and were given to the object's
+    cells in turn: every guide lost its genes and every cell was called NP."""
+    obj, _, _ = _screen_object()
+    calc_perturb_sig(obj)
+    run_mixscape(obj)
+    expected = obj.meta_data["mixscape_class"].copy()
+    if change == "reordered":
+        obj.meta_data.sort_index(ascending=False, inplace=True)
+    else:
+        other = create_truecell_object(obj.get_assay().layer_data("counts")[:, :50],
+                                       feature_names=obj.feature_names(),
+                                       cell_names=[f"other{i}" for i in range(50)])
+        other.meta_data["gene"] = "NT"                  # not in the signature, so no control
+        normalize_data(other)
+        obj = other.merge(obj)
+    run_mixscape(obj)
+    pd.testing.assert_series_equal(obj.meta_data.loc[expected.index, "mixscape_class"], expected)
+    mixscape_lda(obj, npcs=2)
+
+
 def test_calc_perturb_sig_uses_a_feature_named_twice_once():
     obj, _, _ = _screen_object()
     genes = obj.feature_names()[:20]
@@ -414,6 +436,17 @@ def test_posterior_column():
     assert np.isnan(p[truth == "NT"]).all()          # NT cells get no posterior
     gene_p = p[truth != "NT"]
     assert np.all((gene_p >= -1e-9) & (gene_p <= 1 + 1e-9))
+
+
+def test_a_run_of_another_type_leaves_no_old_posterior():
+    obj, _, _ = _screen_object()
+    calc_perturb_sig(obj)
+    run_mixscape(obj)
+    run_mixscape(obj, new_class="mixscape_class_p_two")               # another analysis, kept
+    run_mixscape(obj, prtb_type="KD")
+    assert [c for c in obj.meta_data if c.startswith("mixscape_class_p_")] == [
+        "mixscape_class_p_two", "mixscape_class_p_two.global", "mixscape_class_p_two_p_ko",
+        "mixscape_class_p_kd"]
 
 
 def test_bookkeeping_in_misc():

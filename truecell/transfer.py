@@ -46,7 +46,7 @@ import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
 from ._sparse import as_dense
-from ._utils import ident_names
+from ._utils import ident_names, stop_if_reordered
 from .anchors import (
     _anchor_weights,
     _cca,
@@ -119,6 +119,7 @@ class TransferAnchors:
     """
 
     __slots__ = (
+        "_cells",
         "anchor_features",
         "anchors",
         "dim_indices",
@@ -177,6 +178,10 @@ class TransferAnchors:
         self.scale = scale
         self.normalization_method = normalization_method
         self.reference_reduction = reference_reduction
+        self._cells = [("the reference", reference.meta_data.index), ("the query", query.meta_data.index)]
+
+    def _check_cells(self) -> None:
+        stop_if_reordered(getattr(self, "_cells", None), [self.reference, self.query])
 
     def __repr__(self) -> str:  # pragma: no cover - cosmetic
         return (
@@ -544,6 +549,7 @@ def _transfer_weights(
 
     ``TransferData``'s, and the ones ``MapQuery`` hands ``IntegrateEmbeddings``.
     """
+    anchors._check_cells()
     anchor_df = anchors.anchors
     if len(anchor_df) == 0:
         raise ValueError(

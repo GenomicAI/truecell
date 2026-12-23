@@ -1,5 +1,6 @@
 import copy
 import pickle
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -373,6 +374,57 @@ def test_identities_stay_with_their_cells_when_the_metadata_is_sorted(small_seur
         labels = pd.Series(labels, index=small_seurat.cell_names())
     split = small_seurat.get_assay().split_layers(labels)
     assert set(truth[split.cells("counts.A")]) == {"A"}
+
+
+def test_a_sort_in_place_can_be_undone(small_seurat):
+    """A table in the matrices' order was put back into the sorted one."""
+    cells = small_seurat.cell_names()
+    small_seurat.meta_data.index.name = "barcode"
+    small_seurat.idents = ["A"] * 10 + ["B"] * 10
+    for undo in ("assign", "in place"):
+        small_seurat.meta_data.sort_index(key=lambda i: -i.map(cells.index), inplace=True)
+        with pytest.warns(UserWarning, match="To put them back"):
+            assert small_seurat.idents[0] == "B"
+        if undo == "assign":
+            meta = small_seurat.meta_data
+            small_seurat.meta_data = meta.sample(frac=1, random_state=1)
+            assert small_seurat.cell_names() == list(meta.index)           # any other order
+            small_seurat.meta_data = meta.loc[small_seurat.get_assay().cells()]
+        else:
+            small_seurat.meta_data.sort_index(key=lambda i: i.map(cells.index), inplace=True)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert list(small_seurat.idents) == ["A"] * 10 + ["B"] * 10
+        assert small_seurat.cell_names() == cells
+        assert small_seurat.meta_data.index.name == "barcode"
+
+
+@pytest.mark.parametrize("own", [slice(None, None, -1), slice(0, 12)])
+def test_a_sort_is_undone_by_the_assay_that_holds_every_cell(small_seurat, own):
+    """An `ADT` assay in another order, or over some of the cells, is not the one to follow."""
+    cells, counts = small_seurat.cell_names(), small_seurat.get_assay().layer_data("counts")
+    small_seurat.assays["ADT"] = create_assay5_object(
+        counts[:, own], feature_names=small_seurat.feature_names(), cell_names=cells[own])
+    small_seurat.active_assay = "ADT"
+    small_seurat.idents = ["A"] * 10 + ["B"] * 10
+    small_seurat.meta_data.sort_index(key=lambda i: -i.map(cells.index), inplace=True)
+    with pytest.warns(UserWarning, match=r"obj.assays\['RNA'\].cells\(\)"):
+        assert list(small_seurat.idents) == ["B"] * 10 + ["A"] * 10
+    small_seurat.meta_data = small_seurat.meta_data.loc[small_seurat.assays["RNA"].cells()]
+    assert small_seurat.cell_names() == cells
+    assert list(small_seurat.idents) == ["A"] * 10 + ["B"] * 10
+
+
+def test_one_name_can_be_given_as_a_string(small_seurat):
+    cell, gene = small_seurat.cell_names()[3], small_seurat.feature_names()[2]
+    assert small_seurat.subset(cells=cell).cell_names() == [cell]
+    assert small_seurat.which_cells(cells=cell) == [cell]
+    assert small_seurat.which_cells(cells=[cell, "no such cell"]) == [cell]
+    assert small_seurat.get_assay().subset(cells=cell, features=gene).cells() == [cell]
+    v3 = create_assay_object(small_seurat.get_assay().layer_data("counts"),
+                             feature_names=small_seurat.feature_names(),
+                             cell_names=small_seurat.cell_names())
+    assert v3.subset(cells=cell, features=gene).features() == [gene]
 
 
 def test_metadata_over_other_cells_is_refused(small_seurat):

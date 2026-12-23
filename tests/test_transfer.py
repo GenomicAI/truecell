@@ -530,3 +530,41 @@ def test_k_weight_below_2_is_refused():
     pair = find_integration_anchors([reference, query], dims=10)
     with pytest.raises(ValueError, match="k_weight must be at least 2, not 1"):
         integrate_data(pair, k_weight=1)
+
+
+def test_one_anchor_is_refused():
+    """`k_weight` was lowered to 1 for it, so every weight was 0 and every label missing."""
+    from truecell.anchors import find_integration_anchors, integrate_data
+
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    pair = find_integration_anchors([reference, query], dims=10)
+    for found, use in ((anchors, lambda: transfer_data(anchors, refdata="celltype")),
+                       (pair, lambda: integrate_data(pair))):
+        found.anchors = found.anchors.iloc[:1]
+        with pytest.raises(ValueError, match="Only 1 anchor was found"):
+            use()
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_anchors_are_refused_once_the_cells_are_in_another_order(which):
+    """Anchors name cells by position: after sorting the metadata in place, two query cells
+    in three got another cell's label, without a message."""
+    from truecell.anchors import find_integration_anchors, integrate_data
+    from truecell.mapping import map_query
+
+    objects = _ref_query()[:2]
+    anchors = find_transfer_anchors(*objects)
+    pair = find_integration_anchors(list(objects), dims=10)
+    before = transfer_data(anchors, refdata="celltype")
+    objects[which].meta_data = objects[which].meta_data.iloc[::-1]      # back in its own order
+    pd.testing.assert_frame_equal(transfer_data(anchors, refdata="celltype"), before)
+
+    objects[which].meta_data.sort_index(ascending=False, inplace=True)
+    role = ("the reference", "the query")[which]
+    for call in (lambda: transfer_data(anchors, refdata="celltype"),
+                 lambda: map_query(anchors, refdata="celltype")):
+        with pytest.raises(ValueError, match=f"The cells of {role} are not .* Find the anchors again"):
+            call()
+    with pytest.raises(ValueError, match=f"The cells of object {which} are not"):
+        integrate_data(pair)

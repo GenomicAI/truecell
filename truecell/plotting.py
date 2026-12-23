@@ -1252,19 +1252,16 @@ def feature_plot(
             # scale, but keep.scale = "feature", the default, replaces that with
             # the whole gradient over limits (0, 0), and ggplot draws a value on
             # a scale with no range in its middle.
-            warnings.warn(f"All cells have the same value ({lo:.15g}) of \u201c{feat}\u201d",
-                          UserWarning, stacklevel=2)
+            _warn_user(f"All cells have the same value ({lo:.15g}) of \u201c{feat}\u201d")
             vmin, vmax = lo - 1.0, lo + 1.0
         elif not vmax > vmin and hi > lo:
             # The feature varies, so it is the cutoffs that left the scale no range:
             # one colour for every cell, and nothing to tell the plot is wrong.
-            warnings.warn(
+            _warn_user(
                 f"feature_plot: for {feat!r}, min_cutoff={min_cutoff!r} and "
                 f"max_cutoff={max_cutoff!r} give {vmin:.3g} and {vmax:.3g}, which leaves "
                 f"the colour scale no range. Drawing it over the feature's own range, "
-                f"{lo:.3g} to {hi:.3g}, instead.",
-                stacklevel=2,
-            )
+                f"{lo:.3g} to {hi:.3g}, instead.")
             vmin, vmax = lo, hi
         vmax = max(vmax, vmin + 1e-9)
 
@@ -2112,13 +2109,10 @@ def do_heatmap(
     if missing:
         # Named last to first, as Seurat names them (it reverses the features
         # before looking them up).
-        warnings.warn(
+        _warn_user(
             f"The following features were omitted as they were not found in the "
             f"{layer} layer for the {assay_name} assay: "
-            f"{', '.join(map(str, reversed(missing)))}",
-            UserWarning,
-            stacklevel=2,
-        )
+            f"{', '.join(map(str, reversed(missing)))}")
 
     groups = _get_groups(obj, group_by)
     at = {c: i for i, c in enumerate(obj.cell_names())}
@@ -2386,13 +2380,10 @@ def _warn_if_panels_collide(fig, func: str, default_figsize: tuple) -> None:
     # some function of the overlap. The overlap fraction does not map linearly
     # onto the inches needed, so a scaled guess can still collide — and the
     # default is the one size measured collision-free across the whole sweep.
-    warnings.warn(
+    _warn_user(
         f"{func}: panels overlap at figsize=({w:.1f}, {h:.1f}) — the group "
         f"labels need more room than this canvas has. Use figsize=({dw}, {dh}), "
-        f"omit figsize to get that automatically, or raise ncol.",
-        UserWarning,
-        stacklevel=3,
-    )
+        f"omit figsize to get that automatically, or raise ncol.")
 
 
 # ---------------------------------------------------------------------------
@@ -2463,8 +2454,7 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
                 pct[fi, gi] = float((cell_vals > 0).mean())
 
     if len(unique) == 1:
-        warnings.warn("Only one identity present, the expression values will be not scaled",
-                      UserWarning, stacklevel=3)
+        _warn_user("Only one identity present, the expression values will be not scaled")
         scale = False
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         color_vals = np.log1p(avg) if logged else avg.copy()
@@ -2721,8 +2711,7 @@ def image_feature_plot(
     if missing.all():
         raise ValueError(f"No cells left to plot: {feature!r} is missing in every cell.")
     if missing.any():
-        warnings.warn(f"Removing {int(missing.sum())} cells missing data for vars requested",
-                      UserWarning, stacklevel=2)
+        _warn_user(f"Removing {int(missing.sum())} cells missing data for vars requested")
     clipped = _clip_to_cutoffs(expr, min_cutoff, max_cutoff)
     drawn = {c: v for c, v, m in zip(obj.cell_names(), clipped, missing) if not m}
 
@@ -2743,8 +2732,7 @@ def image_feature_plot(
         lo, hi = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 0.0)
         vmin, vmax = _colour_limits(lo, hi)
         if finite.size and lo == hi:
-            warnings.warn(f"All cells have the same value ({lo:.15g}) of \u201c{feature}\u201d",
-                          UserWarning, stacklevel=2)
+            _warn_user(f"All cells have the same value ({lo:.15g}) of \u201c{feature}\u201d")
             if lo == 0:
                 # Seurat gives a constant 0 a scale of its first colour alone, and
                 # here, unlike in FeaturePlot, nothing replaces it. (Where another
@@ -3049,11 +3037,9 @@ def spatial_feature_plot(
     if finite.size and finite.min() == top and before.size and before.min() < before.max():
         # Seurat says nothing here, but one colour for a feature that varies should
         # not go unexplained.
-        warnings.warn(
+        _warn_user(
             f"spatial_feature_plot: min_cutoff={min_cutoff!r} and max_cutoff={max_cutoff!r} "
-            f"clip every value of {feature!r} to {top:.3g}, so all spots have one colour.",
-            UserWarning, stacklevel=2,
-        )
+            f"clip every value of {feature!r} to {top:.3g}, so all spots have one colour.")
     colours = _cmap_with_na(cmap)
 
     nrow, ncol = _subplot_grid(len(panels), ncol)

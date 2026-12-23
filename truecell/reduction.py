@@ -125,7 +125,6 @@ def run_pca(
             f"{data_t.shape[0]} cell(s) with the n_pcs given; it needs n_pcs of 1 or more, "
             "2 features and 2 cells.")
 
-    np.random.seed(seed)
     u, d, vt = _truncated_svd(data_t, n_pcs, seed)
     embeddings = u * d                    # RunPCA.default: u %*% diag(d)
     loadings = vt.T                       # (features × n_pcs), pca.results$v
@@ -239,7 +238,6 @@ def run_spca(
         raise ValueError(
             f"Need at least 2 features to run sPCA; got {n_features}.")
 
-    np.random.seed(seed)
     hsic = np.asarray(X.T @ (G @ X))                        # features × features
     singular, loadings = _top_left_singular_vectors(hsic, npcs, seed=seed)
     loadings = _flip_signs(loadings)                        # reproducible signs

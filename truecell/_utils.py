@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._sparse import numbers
 
 
 def count_detected(matrix, margin: int = 2,
@@ -303,7 +304,7 @@ def frame_by_name(frame: pd.DataFrame, features: list[str] | None, cells: list[s
     if features is not None and not isinstance(rows, pd.RangeIndex) and not (
             {str(name) for name in rows} <= set(features)):
         rows = pd.Index(sanitize_feature_names(rows))     # as the assay's own were
-    matrix = frame.to_numpy(copy=True)          # not a view the caller can still change
+    matrix = np.array(numbers(frame))          # not a view the caller can still change
     own: list[list[str] | None] = []
     for axis, (index, every, kind) in enumerate(((rows, features, "feature"),
                                                  (frame.columns, cells, "cell"))):
@@ -426,6 +427,20 @@ def drop_meta_columns(obj, prefix: str) -> None:
     """
     stale = [c for c in obj.meta_data.columns if str(c).startswith(prefix)]
     obj.meta_data.drop(columns=stale, inplace=True)
+
+
+def stop_if_reordered(kept: list[tuple[str, pd.Index]] | None, objects: list) -> None:
+    """Raise if the cells of ``objects`` are not in the order anchors were found in.
+
+    Anchors name their cells by position, and sorting an object's metadata in place moves
+    its cells, so each anchor would be another cell's. ``kept`` is a name for each object
+    and its cells at the time; anchors saved by an older version have ``None``.
+    """
+    for (role, cells), obj in zip(kept or [], objects):
+        if not obj.meta_data.index.equals(cells):
+            raise ValueError(
+                f"The cells of {role} are not those the anchors were found with, or not in that "
+                "order, as after sorting its meta_data in place. Find the anchors again.")
 
 
 def unknown_idents_message(names: list[str], known) -> str | None:

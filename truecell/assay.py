@@ -13,6 +13,8 @@ from ._sparse import (
     empty_dense,
     empty_sparse,
     is_matrix_empty,
+    numbers,
+    warn_if_not_finite,
     without_repeats,
 )
 from ._utils import (
@@ -255,7 +257,8 @@ class Assay(KeyMixin):
 
     def _set_layer(self, layer: str, value, features: Optional[list[str]] = None) -> None:
         self._get_layer(layer)  # stops for a layer this class does not have
-        if isinstance(value, pd.DataFrame):
+        table = isinstance(value, pd.DataFrame)
+        if table:
             value, rows, _ = frame_by_name(
                 value, self._feature_names if features is None else None, self._cell_names)
             features = rows if features is None else features
@@ -267,6 +270,7 @@ class Assay(KeyMixin):
                 f"The new {layer!r} is {np.shape(value)[0]} x {np.shape(value)[1]}, but the assay "
                 f"has {n_features} features and {n_cells} cells.")
         if layer == "counts":
+            warn_if_not_finite(value, layer, table)
             self.counts = value
         elif layer == "data":
             self.data = value
@@ -511,8 +515,8 @@ def _positions(names: list[str], within: list[str], kind: str, layer: str) -> li
 
 def _held(names: list[str], within: list[str], kind: str) -> list[str]:
     """The ``names`` that are in ``within``, for ``subset``: SeuratObject leaves out
-    a name the assay lacks, and stops when it lacks all of them."""
-    names = list(names)
+    a name the assay lacks, and stops when it lacks all of them. A string is one name."""
+    names = [names] if isinstance(names, str) else list(names)
     known = set(within)
     held = [n for n in names if n in known]
     if names and not held:
@@ -556,7 +560,9 @@ def create_assay_object(
     if sp.issparse(matrix):
         mat_csc = without_repeats(matrix.tocsc())
     else:
-        mat_csc = sp.csc_matrix(np.asarray(matrix))
+        mat_csc = sp.csc_matrix(numbers(matrix))
+    warn_if_not_finite(mat_csc, "counts" if counts is not None else "data",
+                       isinstance(matrix, pd.DataFrame))
 
     n_features, n_cells = mat_csc.shape
 

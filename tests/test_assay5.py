@@ -236,10 +236,12 @@ def test_indexing_takes_names_in_any_list(make):
 
 
 @pytest.mark.parametrize("make", [create_assay5_object, create_assay_object])
-@pytest.mark.parametrize("kind", [sp.csc_matrix, sp.csr_matrix])
+@pytest.mark.parametrize("kind", [sp.csc_matrix, sp.csr_matrix, sp.coo_matrix])
 def test_entries_stored_in_parts_are_added_up(make, kind):
     """Variable genes were picked from a variance over the parts."""
-    parts = kind((np.array([1.0, 2, 4, 1]), np.array([0, 0, 1, 1]), np.array([0, 2, 4])), shape=(2, 2))
+    values, rows = np.array([1.0, 2, 4, 1]), np.array([0, 0, 1, 1])
+    parts = kind((values, (rows, rows)) if kind is sp.coo_matrix else
+                 (values, rows, np.array([0, 2, 4])), shape=(2, 2))
     whole = kind(parts.toarray())
     kwargs = {"feature_names": ["a", "b"], "cell_names": ["w", "x"]}
     for assay in (make(parts, **kwargs), Assay5({"counts": parts}, **kwargs), Assay(parts, **kwargs)):

@@ -91,6 +91,48 @@ The other fixes, per-feature `RunMarkVario` among them, have no recorded result,
 truecell may still differ from 6.0.1 there. "M0 leftovers" in
 [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md) lists them.
 
+### Every function on three datasets { #three-datasets }
+
+The tutorials check most methods on one dataset each. In December 2026 the ported functions
+were compared once more with Seurat 6.0.1, on three or more datasets. Each function got Seurat's
+own result from the step before, so that a difference could not come from an earlier step, and
+Seurat's neighbour search was set to exact. "Exact" means a relative difference of 1e-8 at most,
+or the same labels.
+
+| Functions | Datasets | Result |
+|---|---|---|
+| Readers, normalisation, variable genes, scaling, PCA, neighbours, clusters | PBMC 8k, ifnb, panc8, THP-1 CITE-seq | Exact, but for regression (3e-8) and PCA (at most 5e-7). With each tool's own neighbour search, clusters agree at ARI 0.92 to 0.99. `percent.mt` differs by up to 0.3 % relative when the object holds totals you supplied: Seurat divides by those, truecell by the matrix's own |
+| ICA, supervised PCA, t-SNE, JackStraw | PBMC 8k, ifnb, panc8 | ICA and supervised PCA the same up to sign, within 2e-9. The same significant components in JackStraw. t-SNE keeps as many of each cell's neighbours as Seurat's, and so does UMAP |
+| SCTransform v2 | PBMC 8k, ifnb, K562 | Same variable genes. Same corrected counts on two; on K562, 10 of 12.6 million differ, by 1 |
+| SCTransform v1 | PBMC 8k, ifnb, K562 | Same corrected counts everywhere. Same variable genes on two; 2,983 of 3,000 on ifnb |
+| The nine marker tests, with and without covariates; conserved markers | PBMC 8k, ifnb, panc8 | p-values equal, except `mast` (at most 1.4e-4 decades) and `deseq2` on single cells (at most 0.15 on ifnb and, at p = 1e-85, 1.7 on PBMC 8k; panc8 has fractional counts, on which both stop). Seurat rounds the AUC of `roc`, and leaves out up to 5 genes that its `negbinom` and `poisson` cannot fit; here they have p = 1 |
+| Pseudobulk sums and means | ifnb (8 donors), panc8 (4 donors), THP-1 (3 replicates) | Exact |
+| Donor-level `deseq2` against DESeq2 | the same | 99.5 % of the calls at a 5 % false discovery rate. The p-value of a gene at the limit where DESeq2 calls its dispersion an outlier can differ by up to 9 decades |
+| Module and cell-cycle scores | PBMC 8k, panc8, K562 | Exact, with the control genes the same seed gives Seurat |
+| Harmony, CCA, RPCA, v4 anchors | ifnb, panc8, PBMC 3k + 8k | Anchors, RPCA and `integrate_data` exact. Harmony r ≥ 0.989, same mixing. CCA: see [below](#what-actually-differs) |
+| Label transfer and `map_query` | ifnb, panc8, PBMC 3k → 8k | Same anchors and labels, scores within 7e-9 |
+| Leverage scores, sketches, on-disk matrices | PBMC 8k, panc8, Xenium breast (164,000 cells) | Same sketches, leverage and projections |
+| WNN | CBMC, THP-1 CITE-seq, PBMC 5k protein | Same weights, graphs and clusters, from the same PCA |
+| `hto_demux`, `multiseq_demux` | PBMC hashing, hashed cell lines, THP-1 CITE-seq | Same calls, but for 0.4 % on THP-1 with `kfunc="kmeans"`, and the names of doublets with `autothresh`, which Seurat takes from the wrong rows |
+| Mixscape | THP-1 pooled and arrayed, K562 | Same classes, probabilities within 2e-14 |
+| Coordinates, Moran's I, mark variogram, niches | Visium brain, kidney and lymph node, Xenium brain and breast | Exact; mark variogram 2e-8. 5 to 527 Visium cells per slide have a tie between neighbours, and the two tools take another one |
+| Merge, subset, layers, `fetch_data`, identities, renaming, `diet_truecell`, `top_features`, export to AnnData and back | PBMC 8k, ifnb, panc8 | Exact, but for two deliberate differences: `reorder_ident(reverse=True)` reverses, which does nothing in Seurat, and identities given as text are sorted, where Seurat takes them as they first appear |
+| The values drawn by the violin, ridge, dot, scatter, reduction, loading, elbow and heatmap plots | PBMC 8k, ifnb, panc8 | Exact |
+
+It found ten groups of defects, most of them in odd inputs the tutorials do not have. All are fixed
+([#432](https://github.com/GenomicAI/truecell/issues/432),
+[#434](https://github.com/GenomicAI/truecell/issues/434),
+[#436](https://github.com/GenomicAI/truecell/issues/436),
+[#438](https://github.com/GenomicAI/truecell/issues/438),
+[#440](https://github.com/GenomicAI/truecell/issues/440),
+[#442](https://github.com/GenomicAI/truecell/issues/442),
+[#444](https://github.com/GenomicAI/truecell/issues/444),
+[#446](https://github.com/GenomicAI/truecell/issues/446),
+[#448](https://github.com/GenomicAI/truecell/issues/448),
+[#450](https://github.com/GenomicAI/truecell/issues/450)). It did not
+cover CosMx, MERSCOPE, STARsolo and Parse files, the spatial and Mixscape plots, or GLM-PCA and
+Leiden, whose R packages were not at hand.
+
 ### Two kinds of comparison, deliberately
 
 Some tutorials pin nothing: both sides start from the same 10x bytes and run
@@ -171,8 +213,10 @@ the gene out if its computed variance is exactly 0, which hangs on the value's l
 digits, and those depend on the processor Seurat was built for. truecell keeps every
 such gene, so its result is the same on every machine. With
 `integrate_layers(method="cca")` on a planted case, one gene absent from a batch of 75
-cells moved that batch, and most of a batch combined with it, by up to 0.4. ifnb is not
-affected ([#361](https://github.com/GenomicAI/truecell/issues/361)).
+cells moved that batch, and most of a batch combined with it, by up to 0.4. The whole
+of ifnb is not affected. With 1,500 cells of each of its two conditions, and with up to 1,500 of
+each of panc8's five technologies, some cells moved by up to 0.46 and 1.5 (median 4e-8 and
+5e-3). The batches mixed, and the cell types stayed together, as in Seurat to 0.001 ([#361](https://github.com/GenomicAI/truecell/issues/361)).
 
 **`run_umap(graph=)` optimises the layout; Seurat's `RunUMAP.Graph` does
 not.** It passes `n.epochs %||% 0` to umap-learn. In the installed umap-learn
