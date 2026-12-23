@@ -717,10 +717,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Series given to `obj.idents`, `split_layers` or `rename_cells`, and a DataFrame given to
   `set_layer_data` or `set_assay_data`, were read by position. A label table in another order
   than the object gave cells each other's labels, and `find_markers` other genes, without a
-  message. They are now matched by their index, as in Seurat. A Series that names some cells sets only
-  those identities, and a DataFrame may cover some genes or cells. A name the object lacks
-  raises `ValueError`. Lists, arrays and a Series pandas numbered itself still go by
-  position.
+  message. They are now matched by their index, as in Seurat. A Series that names some cells
+  sets only those identities, and a DataFrame may cover some genes or cells. A name the
+  object lacks raises `ValueError`. Lists, arrays and a Series pandas numbered itself still
+  go by position.
 - **BREAKING: identities stay with their cells (#440).** `obj.meta_data = obj.meta_data.sort_values(...)`,
   or sorting it in place, left the identities in the old order, so `which_cells("A")` gave
   other cells. An assigned table is now put in the object's order by cell name. After sorting

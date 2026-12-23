@@ -188,7 +188,7 @@ def test_a_data_frame_layer_is_matched_by_its_names():
     assay.set_layer_data("data", frame.loc[["g2"], ["c6", "c2"]])
     assert (assay.features("data"), assay.cells("data")) == (["g2"], ["c2", "c6"])
     np.testing.assert_array_equal(assay.layer_data("data"), [[4, 12]])
-    frame = pd.DataFrame(counts)                                            # without names
+    frame = pd.DataFrame(counts.copy())                                     # without names
     assay.set_layer_data("data", frame)
     frame.loc[0] = 1000                                     # the assay has a copy of its own
     np.testing.assert_array_equal(assay.layer_data("data"), counts)
