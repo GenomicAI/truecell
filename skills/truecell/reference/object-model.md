@@ -58,7 +58,19 @@ obj[key]      # assay by name
 levels are text, as in Seurat. Wherever an identity is asked for, a number stands for
 its name: `idents=[0, 3]` is `idents=["0", "3"]`. To compare by hand, use the text:
 `obj.idents == "0"`.
+Set it with a Series and each value goes to the cell its index names, whatever the order,
+as in Seurat; one that names some cells changes only those, and a name the object lacks
+raises `ValueError`. A list, an array or a Series pandas numbered itself goes by position
+and needs one value per cell.
 `obj.default_assay` is a property too.
+
+`obj.meta_data` keeps the object's cells as its index. Reorder it or assign a new table and
+the identities follow their cells; a table over other cells raises `ValueError`. pandas'
+`merge()` and `reset_index()` number the rows anew, so add columns with `join()`,
+`obj.add_meta_data(df)` or `obj.meta_data["col"] = ...`.
+
+`obj.assays["ADT"] = a` raises `ValueError` when `a` has a cell the object lacks, as Seurat
+stops: store `a.subset(cells=obj.cell_names())`. An assay over fewer cells is fine.
 
 `fetch_data` accepts metadata columns, feature names, and reduction columns
 (`"PC_1"`, `"umap_2"`) in one call, and returns plain numbers — not sparse
@@ -110,7 +122,9 @@ a.rename_cells(new_names)            -> Assay5           # a list, or {old: new}
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
 `counts.<level>` per level of `f`, and `data` likewise, as `split()` does (`layer=` for one
-of them); `join_layers()` puts them back. Group names are used as they are, where Seurat
+of them); `join_layers()` puts them back. A Series is matched to the cells by name, and
+cells with a missing value make the group `na`, both as in Seurat. `join_layers(["counts"])`
+joins that layer alone. You can name its parts instead, but all of them. Group names are used as they are, where Seurat
 rewrites some (`"day 1 (x)"` becomes `day_1_x`).
 As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
 part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
@@ -123,6 +137,8 @@ anchor.
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
 Any other size raises `ValueError` and changes nothing.
+A DataFrame is matched by its gene and cell names, as in Seurat, and may cover some of them;
+a name the assay lacks raises `ValueError`.
 Pass `cell_names=` when the value's columns come from another layer, whose order may
 differ: `normalize_data`, `scale_data` and `sctransform` do.
 Read `a.layers[name]` with `a.features(name)` and `a.cells(name)`, never with the
