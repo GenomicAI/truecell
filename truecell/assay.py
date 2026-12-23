@@ -319,7 +319,6 @@ class Assay(KeyMixin):
         obj.counts = detached(self.counts)
         # An assay that was never normalized has its counts as `data`.
         obj.data = obj.counts if self.data is self.counts else detached(self.data)
-        obj.misc = detached(self.misc)
         obj._cell_names = new_names
         return obj
 
@@ -334,7 +333,7 @@ class Assay(KeyMixin):
             assay_orig=self.assay_orig,
             var_features=list(self.var_features),
             meta_features=self.meta_features.copy(),
-            misc=dict(self.misc),
+            misc=detached(self.misc),
             key=self._key,
         )
 
@@ -518,7 +517,7 @@ def _held(names: list[str], within: list[str], kind: str) -> list[str]:
     a name the assay lacks, and stops when it lacks all of them. A string is one name."""
     names = [names] if isinstance(names, str) else list(names)
     known = set(within)
-    held = [n for n in names if n in known]
+    held = list(dict.fromkeys(n for n in names if n in known))
     if names and not held:
         raise KeyError(f"None of the {kind} provided found in this assay, e.g. {names[:3]}.")
     return held

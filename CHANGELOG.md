@@ -569,6 +569,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `subset(features=)` removes an assay that has none of the features (#452).** Such an
+  assay stayed in the object with no features. Merging then took the union of features and
+  gave this object's cells zeros for the other's: cells with 100 counts each of three proteins
+  had 0 of all three. As in Seurat, the assay goes, and after the merge those cells are not
+  in it. The active assay having none of the features is an error, as before. Reductions follow
+  Seurat too: loadings keep the features asked for, and a reduction with loadings for none
+  of them goes. UMAP and others without loadings stay. A warning names what is removed, which
+  Seurat does without one. In a v3 assay a feature named twice is taken once; it was an error.
+- **A change to a merged or subsetted object no longer reaches the ones it came from (#457).** After
+  `m = a.merge(b)`, a value changed in `m.images["i"].centroids` or in
+  `m.images["i"].image` changed in `a` too. The same went for a reduction's
+  projected loadings and `misc`, an assay's `misc` and the recorded commands, after `subset` as
+  well. All are copied now. A Visium image's pixels are copied by `merge` only: `subset` gives
+  a read-only view of them, so splitting an object takes no more memory. Matrices on disk and
+  a fitted UMAP model stay shared, and `diet_truecell` shares as its documentation says.
 - **BREAKING: anchors are refused once an object's cells are in another order (#450).** Anchors name cells by
   position. After `obj.meta_data.sort_values(..., inplace=True)`, `transfer_data`, `map_query` and
   `integrate_data` gave about two cells in three another cell's label or correction, without a
