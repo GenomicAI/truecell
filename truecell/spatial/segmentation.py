@@ -196,7 +196,7 @@ class Segmentation(SpatialImage):
             coords=self._coords[mask].copy(),
             assay=self.assay,
             key=self._key,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
         )
 
     def as_centroids(self) -> Centroids:
@@ -212,7 +212,7 @@ class Segmentation(SpatialImage):
         arithmetic does not.
         """
         return Centroids(coords=_ring_centroids(self._coords), assay=self.assay,
-                         misc=dict(self.misc))
+                         misc=detached(self.misc))
 
     def _contains(self, xy: np.ndarray) -> np.ndarray:
         """Which points are in any of the polygons, their edges included."""
@@ -247,7 +247,7 @@ class Segmentation(SpatialImage):
             coords=self._coords[keep].reset_index(drop=True),
             assay=self.assay,
             key=self._key,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
         )
 
 

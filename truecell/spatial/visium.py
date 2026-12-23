@@ -240,26 +240,30 @@ class VisiumV2(FOV):
         return float(self.scale_factors.spot) / 2.0
 
     def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "VisiumV2":
-        out = self._with(super().rename_cells(new_names))
-        out.image = detached(self.image)
-        out.scale_factors = detached(self.scale_factors)
-        return out
+        return self._with(super().rename_cells(new_names), detached(self.image))
 
     def subset(self, cells: str | list[str]) -> "VisiumV2":
-        return self._with(super().subset(cells))
+        """The spots ``cells``. The image is not copied, as it is large and every part of
+        a split object has it: the result has a read-only view of it. To change its
+        pixels, give it a copy first: ``v.image = v.image.copy()``."""
+        shown = self.image
+        if isinstance(shown, np.ndarray):
+            shown = shown.view()
+            shown.flags.writeable = False
+        return self._with(super().subset(cells), shown)
 
-    def _with(self, fov: FOV) -> "VisiumV2":
-        """Re-attach image + scale factors to an FOV produced by the base class."""
+    def _with(self, fov: FOV, image) -> "VisiumV2":
+        """``fov``, made by the base class, with ``image`` and a copy of the scale factors."""
         out = VisiumV2(
             boundaries=fov.boundaries,
             molecules=fov.molecules,
-            image=self.image,
-            scale_factors=self.scale_factors,
+            image=image,
+            scale_factors=detached(self.scale_factors),
             image_resolution=self.image_resolution,
             coords_x_orientation=fov.coords_x_orientation,
             assay=fov.assay,
             key=fov._key,
-            misc=dict(fov.misc),
+            misc=fov.misc,
         )
         out._default_boundary = fov._default_boundary
         return out

@@ -234,17 +234,17 @@ def test_subset_takes_the_features_each_assay_has(use_v5):
     both = merged.subset(features=["g2", "P1"])
     assert both.assays["RNA"].features() == ["g2"]
     assert both.assays["ADT"].features() == ["P1"]
-    rna = merged.subset(features=["g2", "g1"])
+    # An assay with none of the features goes, as in Seurat. This test once wanted it kept
+    # empty, and its cells at 0 for every protein after the merge below (#452).
+    with pytest.warns(UserWarning, match="ADT assay has none of the features asked for"):
+        rna = merged.subset(features=["g2", "g1"])
     assert sorted(rna.assays["RNA"].features()) == ["g1", "g2"]
-    assert rna.assays["ADT"].features() == []
-    assert rna.assays["ADT"].cells() == R["cells_with"]
-    fewer = rna.subset(cells=merged.cell_names()[15:60])
-    assert fewer.assays["ADT"].cells() == R["cells_with"][:35]
-    assert fewer.assays["ADT"].layer_data("counts").shape == (0, 35)
+    assert list(rna.assays) == ["RNA"]
     again = rna.merge(_with_protein(use_v5).rename_cells([f"n{i}" for i in range(80)]))
-    counts = again.assays["ADT"].layer_data("counts").toarray()
-    assert again.assays["ADT"].features() == PROTEINS
-    np.testing.assert_array_equal(counts, np.hstack([np.zeros((6, 80)), np.asarray(R["counts"])]))
+    protein = again.assays["ADT"]
+    assert protein.features() == PROTEINS
+    assert protein.cells() == [f"n{i}" for i in range(80)]
+    np.testing.assert_array_equal(protein.layer_data("counts").toarray(), np.asarray(R["counts"]))
 
 
 @pytest.mark.parametrize("use_v5", [True, False])

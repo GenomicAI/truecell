@@ -183,7 +183,7 @@ class FOV(SpatialImage):
             coords_x_orientation=self.coords_x_orientation,
             assay=self.assay,
             key=self._key,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
         )
         if self._default_boundary in boundaries:
             out._default_boundary = self._default_boundary
@@ -233,7 +233,7 @@ class FOV(SpatialImage):
         out = self.subset(list(all_cells))
         out.molecules = {
             k: Molecules(coords=m._coords[_in_box(m._coords, x_range, y_range)],
-                         assay=m.assay, key=m._key, misc=dict(m.misc))
+                         assay=m.assay, key=m._key, misc=detached(m.misc))
             for k, m in self.molecules.items()
         }
         return out

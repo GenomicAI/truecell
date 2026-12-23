@@ -40,7 +40,8 @@ obj.get_assay(assay=None)            -> Assay5
 obj.embeddings(reduction, dims=None) -> np.ndarray       # Embeddings()
 obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
-obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object
+obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object; features= removes other assays, and
+                                     # reductions with loadings, that have none of them, with a warning
 obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; union of genes, assays, images (Seurat's merge)
 obj.rename_cells(new_names=None, add_cell_id=None) -> Truecell   # RenameCells(); NEW object, unique names; a list, {old: new}, or a prefix
 obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
