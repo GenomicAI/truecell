@@ -352,7 +352,7 @@ composition_test(seurat, group_by, split_by, reference=None, sample_col=None) ->
 
 The loaders' `fov` names the one image they build, as Seurat's `fov` argument does
 (`load_visium` calls it `slice_name`); `fov_column` splits the cells into one image
-per value of that column instead.
+per value of that column instead, and raises `KeyError` when the file has no such column.
 
 Spatial classes: `SpatialImage`, `Centroids`, `Segmentation`, `Molecules`, `FOV`,
 `VisiumV2`, `ScaleFactors`.

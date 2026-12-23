@@ -31,7 +31,8 @@ Each loader builds the object Seurat's reader builds from the same files: the sa
 cells under the same names, the same features, and one image named by `fov`,
 Seurat's argument. So a CosMx cell is `<cell_ID>_<fov>`, the `cell_ID` 0
 background rows and empty cells are gone, and `obj.images["fov"]` is R's
-`obj[["fov"]]`. `fov_column="fov"` gives one image per field of view instead.
+`obj[["fov"]]`. `fov_column="fov"` gives one image per field of view instead; a
+column the file lacks raises `KeyError`.
 The imaging loaders read centroids only, not the polygons or transcripts Seurat
 also loads. `load_visium` and `load_xenium` have been checked against R on real
 slides; `load_cosmx` and `load_merscope` only on synthetic bundles in each layout.
@@ -70,7 +71,7 @@ spatial functions are what you add on top.
 
 ```python
 obj.image_names()
-coords = truecell.get_tissue_coordinates(obj, image=None)     # DataFrame: x, y, cell
+coords = truecell.get_tissue_coordinates(obj, image=None)     # centroids: x, y, cell, image
 img    = obj.images["slice1"]
 truecell.generics.radius(img)
 truecell.generics.get_image(img)                              # VisiumV2 only
@@ -87,6 +88,12 @@ fovs = truecell.create_fovs(coords_df, fov="fov_column")      # one FOV per leve
 
 `coords` frames are `x`, `y` (plus `cell`), indexed or columned to match the
 object's barcodes.
+
+`fov.crop((x0, x1), (y0, y1))` keeps the cells and the molecules in a box.
+`fov.overlay(seg)` lists the cells whose centroids are inside a `Segmentation`, which can
+be one region you drew: `create_segmentation` of its corners. Given a `FOV` it takes the box
+around it, as Seurat does. `seg.simplify(tol)` drops vertices without moving an outline by
+more than `tol`, in the units of the coordinates.
 
 ### The Visium radius, which is a real divergence
 
@@ -115,7 +122,11 @@ c = truecell.composition_test(obj, group_by="cell_type", split_by="condition",
                               sample_col="donor")
 ```
 
-All three return DataFrames and leave the object alone.
+All three return DataFrames and leave the object alone. The first two work per image and
+warn when they leave one out, for want of a cell to measure to or of `k + 1` cells; a
+`reference` or `target` no cell has raises `ValueError`. `composition_test` leaves out
+cells with no `group_by` or `split_by` value, with a warning, and gives a type that only
+one condition has a `log2_ratio` of `inf` or `-inf`.
 
 `composition_test`'s p-values need `sample_col` whenever a condition has more than one
 donor. Without it every cell is a replicate, so with thousands of cells nearly every

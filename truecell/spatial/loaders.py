@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import gzip
 import re
+import warnings
 from pathlib import Path
 from typing import Optional, Union
 
@@ -89,6 +90,16 @@ def _file_like_r(directory: Path, pattern: str) -> Optional[Path]:
     matches = sorted((p for p in directory.iterdir()
                       if p.is_file() and re.search(pattern, p.name)), reverse=True)
     return matches[0] if matches else None
+
+
+def _split_column(fov_column: str | None, table: pd.DataFrame, what: str) -> list[str]:
+    """``[fov_column]``, or ``[]`` when the run is not split. One ``table`` lacks is an error."""
+    if fov_column is None:
+        return []
+    if fov_column not in table.columns:
+        raise KeyError(f"fov_column {fov_column!r} is not in the {what}. "
+                       f"Its columns: {list(table.columns)}.")
+    return [fov_column]
 
 
 def _build_spatial_object(
@@ -177,7 +188,7 @@ def load_xenium(
       the table has none, as ``LoadXenium`` fills it.
 
     truecell also carries the cells table's other columns into ``meta_data``.
-    ``fov_column``, if given and present in the cells table, splits the cells into
+    ``fov_column``, a column of the cells table, splits the cells into
     one image per value instead, named by the value.
 
     Checked against ``LoadXenium`` on 10x's Xenium Onboard Analysis 1.0.1 mouse
@@ -227,11 +238,10 @@ def load_xenium(
     if "segmentation_method" not in cdf.columns:
         cdf["segmentation_method"] = "cell"
 
-    split = fov_column if (fov_column and fov_column in cdf.columns) else None
-    coords = cdf[["cell", "x", "y"] + ([split] if split else [])]
+    coords = cdf[["cell", "x", "y", *_split_column(fov_column, cdf, "cells table")]]
     meta = cdf.set_index("cell").drop(columns=["x", "y"], errors="ignore")
     return _build_spatial_object(counts, feats, [str(c) for c in cells], coords,
-                                 assay, project, fov=split, meta_data=meta,
+                                 assay, project, fov=fov_column, meta_data=meta,
                                  image_name=fov, radius=_auto_radius(coords))
 
 
@@ -292,7 +302,9 @@ def load_visium(
     ``spatial/tissue_{hires,lowres}_image.png`` and ``spatial/scalefactors_json.json``,
     producing a :class:`~truecell.spatial.visium.VisiumV2` image that carries the H&E
     tissue photo — what ``spatial_dim_plot`` / ``spatial_feature_plot`` draw on. A
-    bundle with no PNG still loads; you just get a plain FOV, as before.
+    bundle with no PNG still loads; you just get a plain FOV, as before. A photo with
+    no scale factor of its own resolution is kept, with a warning: the spots cannot be
+    placed on it, so the plots leave it out.
 
     Parameters
     ----------
@@ -365,6 +377,10 @@ def load_visium(
     if read is None and sf is None:
         return obj                      # nothing image-ish on disk; plain FOV is right
     img, res = read if read is not None else (None, image_resolution)
+    if img is not None and not (sf is not None and np.isfinite(sf.scale_factor(res))):
+        warnings.warn(f"{sf_file} is missing or has no scale factor for the {res} photo, so the "
+                      "spots cannot be placed on it and the plots will not draw it.",
+                      UserWarning, stacklevel=2)
     obj.images = {
         name: VisiumV2.from_fov(fov, image=img, scale_factors=sf, image_resolution=res)
         for name, fov in obj.images.items()
@@ -445,10 +461,10 @@ def load_cosmx(
     if not {"x", "y"} <= set(mcoord.columns):
         raise ValueError("The CosMx metadata file has no CenterX_global_px / "
                          "CenterY_global_px columns.")
-    split = fov_column if (fov_column and fov_column in mcoord.columns) else None
-    coords = mcoord[["cell", "x", "y"] + ([split] if split else [])]
+    coords = mcoord[["cell", "x", "y",
+                     *_split_column(fov_column, mcoord, "CosMx metadata file")]]
     return _build_spatial_object(counts, gene_cols, list(cell_ids), coords,
-                                 assay, project, fov=split,
+                                 assay, project, fov=fov_column,
                                  meta_data=mdf.set_index("cell"),
                                  image_name=fov, radius=_auto_radius(coords))
 
@@ -526,9 +542,8 @@ def load_merscope(
     mcoord = mdf.rename(columns={"center_x": "x", "center_y": "y"})
     if not {"x", "y"} <= set(mcoord.columns):
         raise ValueError("cell_metadata must contain center_x / center_y columns.")
-    split = fov_column if (fov_column and fov_column in mcoord.columns) else None
-    coords = mcoord[["cell", "x", "y"] + ([split] if split else [])]
+    coords = mcoord[["cell", "x", "y", *_split_column(fov_column, mcoord, "cell_metadata file")]]
     meta_data = mdf.set_index("cell").drop(columns=[id_column], errors="ignore")
     return _build_spatial_object(counts, gene_cols, list(cell_ids), coords,
-                                 assay, project, fov=split, meta_data=meta_data,
+                                 assay, project, fov=fov_column, meta_data=meta_data,
                                  image_name=fov, radius=_auto_radius(coords))

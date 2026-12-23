@@ -16,7 +16,7 @@ from truecell import (
     nearest_neighbor_distance,
     spatial_knn,
 )
-from truecell.spatial import create_fovs, load_xenium
+from truecell.spatial import create_fovs, create_segmentation, load_xenium
 
 
 # ---------------------------------------------------------------------------
@@ -107,6 +107,76 @@ def test_local_neighborhood_density(spatial_seurat):
     # each row sums k neighbours
     ncols = [c for c in nb.columns if c.startswith("n_")]
     assert (nb[ncols].sum(axis=1) == 5).all()
+
+
+def _with_polygons(obj, keep_centroids=True):
+    """Every image given square outlines, which become its default boundary."""
+    for fov in obj.images.values():
+        points = fov.get_tissue_coordinates()
+        corners = pd.concat([points.assign(x=points.x + dx, y=points.y + dy)
+                             for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        fov.boundaries["segmentation"] = create_segmentation(corners.reset_index(drop=True))
+        fov.set_default_boundary("segmentation")
+        if not keep_centroids:
+            del fov.boundaries["centroids"]
+    return obj
+
+
+@pytest.mark.parametrize("keep_centroids", [True, False])
+def test_a_cell_is_one_point_when_the_polygons_are_the_default_boundary(spatial_seurat,
+                                                                        keep_centroids):
+    """The corners were taken for cells: five rows a cell, and a cell's nearest
+    neighbours were its own corners."""
+    want = [get_tissue_coordinates(spatial_seurat),
+            nearest_neighbor_distance(spatial_seurat, "cell_type", "Mast", target="Other"),
+            nearest_neighbor_distance(spatial_seurat, "cell_type", "Mast"),
+            local_neighborhood(spatial_seurat, "cell_type", k=5)]
+    obj = _with_polygons(spatial_seurat, keep_centroids)
+    got = [get_tissue_coordinates(obj),
+           nearest_neighbor_distance(obj, "cell_type", "Mast", target="Other"),
+           nearest_neighbor_distance(obj, "cell_type", "Mast"),
+           local_neighborhood(obj, "cell_type", k=5)]
+    for g, w in zip(got, want):
+        pd.testing.assert_frame_equal(g, w)
+    assert len(obj.images["fov0"].get_tissue_coordinates()) == 100       # the image's own: corners
+
+
+def test_images_left_out_are_named(spatial_seurat):
+    md = spatial_seurat.meta_data
+    with pytest.warns(UserWarning, match=r"\['fov0', 'fov1'\] have fewer than k \+ 1 = 21 cells"):
+        assert local_neighborhood(spatial_seurat, "cell_type", k=20).empty
+    md["one_side"] = ["Mast"] * 21 + ["Other"] * 19                       # fov0 has no Other cell
+    with pytest.warns(UserWarning, match=r"\['fov0'\] have 'Mast' cells and no 'Other' cell"):
+        near = nearest_neighbor_distance(spatial_seurat, "one_side", "Mast", target="Other")
+    assert list(near["image"]) == ["fov1"]
+    with pytest.warns(UserWarning, match=r"\['fov1'\] have 'Mast' cells and no other cell"):
+        near = nearest_neighbor_distance(spatial_seurat, "one_side", "Mast")   # one in fov1
+    assert set(near["image"]) == {"fov0"}
+
+
+def test_a_label_no_cell_has_is_an_error(spatial_seurat):
+    message = r"No cell has cell_type 'mast'\. Present: \['Mast', 'Other'\]"
+    with pytest.raises(ValueError, match=message):
+        nearest_neighbor_distance(spatial_seurat, "cell_type", "mast")
+    with pytest.raises(ValueError, match=message):
+        nearest_neighbor_distance(spatial_seurat, "cell_type", "Mast", target="mast")
+    with pytest.raises(ValueError, match=message):
+        local_neighborhood(spatial_seurat, "cell_type", reference="mast", k=5)
+
+
+def test_two_labels_for_one_image_name_are_an_error():
+    """The second took the first one's place, and its cells were in no image."""
+    coords = pd.DataFrame({"x": [0.0, 1, 2], "y": [0.0, 1, 2], "cell": ["a", "b", "c"]})
+    with pytest.raises(ValueError, match="'s 1' and 's_1' would both name the image 's_1'"):
+        create_fovs(coords, fov=["s 1", "s_1", "s 1"])
+    assert list(create_fovs(coords, fov=["s 1", "s 2", "s 1"])) == ["s_1", "s_2"]
+
+
+def test_a_cell_with_no_fov_label_is_in_no_image():
+    coords = pd.DataFrame({"x": [0.0, 1, 2], "y": [0.0, 1, 2], "cell": ["a", "b", "c"]})
+    with pytest.warns(UserWarning, match="1 cells have no fov label"):
+        images = create_fovs(coords, fov=["p", None, "p"])
+    assert {name: fov.cells() for name, fov in images.items()} == {"p": ["a", "c"]}
 
 
 # ---------------------------------------------------------------------------

@@ -785,6 +785,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`tests/test_deseq2_pseudobulk.py`). About 5 % of those calls are false, where almost none
   were, and more when most real changes are falling. `deseq2` without `sample_col`, and every
   other test, drop them first, as Seurat does.
+- **BREAKING: `composition_test` calls a group that only one level has enriched there (#444).** With no
+  such cell in the reference its `log2_ratio` was NaN, and `enriched_in` then named the reference,
+  the level without any. The ratio is now `inf`, so the group is first in the table, not last. A
+  cell with no `group_by` or `split_by` value is left out with a warning; on pandas 2 it was
+  counted as a group "nan", and on pandas 3 it was left out without a word.
+- **BREAKING: spatial functions count a cell once when a segmentation is the image's default
+  boundary (#444).** `get_tissue_coordinates`, `nearest_neighbor_distance` and `local_neighborhood`
+  took every corner of every polygon for a cell, so a cell's nearest neighbours were its own
+  corners, and `find_spatially_variable_features` placed a cell at its first corner. They now use
+  the centroids, or the polygons' own centroids when the image has no others.
+- **BREAKING: `nearest_neighbor_distance` and `local_neighborhood` say what they leave out (#444).** A
+  `reference` or `target` that no cell has raises `ValueError`; it gave an empty table. A
+  warning names the images left out because they have too few cells or no `target` cell.
+- **BREAKING: `Segmentation.simplify` simplifies the outline (#444).** It dropped each vertex closer than
+  `tol` to the one before, however far that moved the outline: of a circle of radius 10 drawn
+  with 100 vertices it kept all at `tol=0.5` and one point at `tol=0.7`. It is now the
+  Douglas–Peucker algorithm, which leaves no vertex further than `tol` from the new outline,
+  and a cell keeps at least a triangle.
+- **BREAKING: `FOV.crop` and `FOV.overlay` select by position (#444).** `crop` kept the molecules of the
+  cells it kept, wherever they were, and every molecule when the table has no `cell` column. It
+  now keeps those in the box, as Seurat's `Crop` does. `overlay` with a segmentation took the
+  box around the polygons and now takes the polygons, as Seurat does. With a FOV it still takes
+  the box, as Seurat does.
+- **BREAKING: a `fov_column` that the file lacks raises `KeyError` (#444).** `load_xenium`, `load_cosmx`
+  and `load_merscope` put the whole run in one image and said nothing.
+- **BREAKING: `create_fovs` refuses two labels that give one image name (#444).** For "s 1" and "s_1" the
+  second image replaced the first. It now raises `ValueError`. It also warns about cells with no
+  label, which are in no image; on pandas 3 they left an empty image named "nan".
+- **`load_visium` warns about a photo that the spots cannot be placed on (#444)**, one with no
+  `scalefactors_json.json` or whose own scale factor is missing.
 - **A test that ignores `sample_col` says so (#430).** Only `deseq2` uses it. With another
   test, `find_markers` and `find_all_markers` returned per-cell p-values and no message. They
   now warn that every cell counts as a replicate.

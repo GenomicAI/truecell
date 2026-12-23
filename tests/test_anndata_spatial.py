@@ -155,6 +155,18 @@ PLATFORMS = {
 }
 
 
+@pytest.mark.parametrize("loader", ["xenium", "cosmx", "merscope"])
+def test_a_fov_column_the_table_lacks_is_an_error(tmp_path, loader):
+    """The run came back in one image, as if none had been asked for."""
+    run = tmp_path / "run"
+    if loader == "xenium":
+        _write_xenium(run, fovs=False)
+    else:
+        {"cosmx": _write_cosmx, "merscope": _write_merscope}[loader](run)
+    with pytest.raises(KeyError, match="fov_column 'field' is not in the .*Its columns: "):
+        getattr(truecell, f"load_{loader}")(run, fov_column="field")
+
+
 def _assert_same_space(back, obj):
     assert back.cell_names() == obj.cell_names()
     assert list(back.images) == list(obj.images)
