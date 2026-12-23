@@ -6,7 +6,7 @@ from typing import Optional, Sequence, Union
 
 import pandas as pd
 
-from .._utils import detached, new_cell_names
+from .._utils import detached, name_list, new_cell_names
 from ..io import _make_unique
 from .base import SpatialImage
 from .centroids import Centroids, create_centroids
@@ -111,7 +111,24 @@ class FOV(SpatialImage):
         cells: str | list[str] | None = None,
         boundary: Optional[str] = None,
     ) -> pd.DataFrame:
+        """Coordinates of a boundary, the default one unless ``boundary`` names another.
+
+        ``boundary`` may name a set of molecules too, as Seurat's ``which`` may. A name
+        the image does not have is a ``KeyError``, and so is one in ``cells`` that no
+        boundary has. A cell of the image with no polygon, or no molecule, has no rows
+        there.
+        """
+        if boundary not in (None, *self.boundaries, *self.molecules):
+            raise KeyError(f"Boundary {boundary!r} not found. This image has "
+                           f"{[*self.boundaries, *self.molecules]}.")
         bname = boundary or self._default_boundary
+        if cells is not None and self.boundaries:
+            known = set(self.all_cells())
+            unknown = [c for c in dict.fromkeys(name_list(cells)) if c not in known]
+            if unknown:
+                raise KeyError(f"This image has no cell {', '.join(map(repr, unknown[:3]))}.")
+        if boundary is not None and boundary not in self.boundaries:
+            return self.molecules[boundary].get_tissue_coordinates(cells=cells)
         if bname and bname in self.boundaries:
             return self.boundaries[bname].get_tissue_coordinates(cells=cells)
         return pd.DataFrame(columns=["x", "y", "cell"])

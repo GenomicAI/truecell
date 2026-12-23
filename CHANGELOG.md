@@ -575,6 +575,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `glm_pca` recovers from a gene seen in one or two cells (#464).** Such a gene put the starting
+  factors so far off that the fit never came back. On PBMC 3k (1,000 variable genes, 10
+  components) the Poisson deviance was 2.7e14 after the default 100 rounds, against 2.1e6 for a
+  model without factors, and the negative-binomial fit expected more than 1e60 counts of a gene
+  in one cell. The start is now halved until it is no worse than that model. The Poisson fit ends
+  at 1.28e6, and both expect at most about 320 counts, where the largest is 419. The Poisson fits
+  of ifnb and panc8 failed and recover in the same way. With `family="nb"` a gene that makes up
+  most of a cell, or one in a very deep cell, can still be given a mean far above the counts, as
+  in panc8; a `RuntimeWarning` now names it. A step is also judged by what the fit lowers, the
+  deviance plus the ridge, not by the deviance alone, which ended a fit with a large `penalty`
+  before its optimum. A fit still improving after `max_iter` rounds gives a `RuntimeWarning`. Very
+  shallow counts no longer stop it with `ArpackNoConvergence`.
+- **BREAKING: `glm_pca(family="nb")` finds the most likely `theta` (#464).** Newton's method started from the
+  method of moments and gave that guess back where the likelihood was not concave around it. In
+  panc8 it kept 1, where 0.19 is the most likely. It is searched for now.
+- **BREAKING: `run_mixscape` writes your control label in `mixscape_class.global` (#464).** It wrote
+  `"NT"` whatever `nt_class` was; Seurat writes `nt.class.name`. Nothing changes where the
+  controls are called `"NT"`.
+- **`get_tissue_coordinates` of an image stops for a name it does not have (#464).** An unknown `boundary=`
+  gave an empty table, where Seurat stops, and unknown `cells=` of a segmentation were left out
+  without a word. A cell of the image that has no polygon is still left out. `boundary=` may now name a
+  set of molecules, as in Seurat, and their table has the gene, in `molecule`. With `cells=`,
+  molecules that record no cell were all returned; that is an error now.
+- **`from_anndata` warns when `obsm` lacks the `spatial_key` you name (#464).** The object had no image and
+  nothing said why.
+- **`as_graph(assay_used=)` works on a `Graph` (#464).** It returned the graph as it was, with its old assay.
+  `generics.as_graph` takes `assay_used` too.
 - **BREAKING: `local_neighborhood` never counts a cell as its own neighbour (#456).** Where cells share
   coordinates, after rounding or binning, the first of the nearest was left out, which could be
   another cell: the only cell of its type had one of that type around it. The cell itself is

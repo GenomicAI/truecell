@@ -222,8 +222,9 @@ object had the assay, subset to its cells first:
 - `run_mixscape` and `mixscape_lda` stop when a cell has no value in `labels`. Drop those
   cells: `obj.subset(cells=list(obj.meta_data.index[obj.meta_data["gene"].notna()]))`.
 
-`run_mixscape` writes `mixscape_class` (`"<gene> KO"` / `"NP"` / `"NT"`, also the
-active identity), `mixscape_class.global`, and `mixscape_class_p_ko`; per-gene
+`run_mixscape` writes `mixscape_class` (`"<gene> KO"` / `"<gene> NP"` / `"NP"` / your
+`nt_class` label, also the active identity), `mixscape_class.global` (`"KO"` / `"NP"` /
+that label), and `mixscape_class_p_ko`; per-gene
 bookkeeping goes to `obj.misc["mixscape"]`. It also **adds rows to `PRTB`**: a DE
 gene outside the signature's features gets its signature computed on the NT
 neighbours `calc_perturb_sig` stored in `obj.misc["calc_perturb_sig"]`, as

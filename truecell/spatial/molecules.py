@@ -58,8 +58,16 @@ class Molecules(SpatialImage):
         self,
         cells: str | list[str] | None = None,
     ) -> pd.DataFrame:
+        """x, y and gene of every molecule, or of those in ``cells``; a cell may have none.
+
+        The gene's column is ``molecule``, as Seurat's ``GetTissueCoordinates`` names it.
+        The rows keep their order here; Seurat puts each gene's together.
+        """
         df = self._coords[["x", "y"]].copy()
-        if cells is not None and "cell" in self._coords.columns:
+        df["molecule"] = self._coords["gene"]
+        if cells is not None:
+            if "cell" not in self._coords.columns:
+                raise ValueError("This Molecules object has no 'cell' column to choose by.")
             mask = self._coords["cell"].isin(name_list(cells))
             df = df[mask]
         return df

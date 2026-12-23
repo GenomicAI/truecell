@@ -428,7 +428,10 @@ def _register_all() -> None:
 
     # --- as_graph ---
     @as_graph.register(Neighbor)
-    def _ag_n(x, weighted=True): return x.as_graph(weighted)
+    def _ag_n(x, weighted=True, assay_used=None):
+        from .graph import as_graph as convert
+
+        return convert(x, assay_used=assay_used, weighted=weighted)
 
     # --- as_neighbor ---
     @as_neighbor.register(Graph)

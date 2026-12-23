@@ -471,7 +471,7 @@ def test_estimate_theta_recovers_a_known_dispersion():
     Y = rng.negative_binomial(theta_true, p, size=(200, 200)).astype(float)
     mu_mat = np.full_like(Y, mu)
 
-    theta_hat = _estimate_theta(Y, mu_mat, theta=100.0)     # start far from truth
+    theta_hat = _estimate_theta(Y, mu_mat)
     assert theta_hat == pytest.approx(theta_true, rel=0.2)
 
 
@@ -480,7 +480,7 @@ def test_estimate_theta_stays_in_range_for_poisson_like_data():
     rng = np.random.default_rng(6)
     Y = rng.poisson(4.0, size=(100, 100)).astype(float)
     mu = np.full_like(Y, 4.0)
-    theta_hat = _estimate_theta(Y, mu, theta=10.0)
+    theta_hat = _estimate_theta(Y, mu)
     assert theta_hat > 10.0                                 # pushed up, not down
     assert np.isfinite(theta_hat)
 

@@ -1497,15 +1497,17 @@ copies of one cell state still varies more than the mean — and a handful of su
 genes will dominate a Poisson fit. `family="nb"` swaps in a negative binomial,
 `Var = μ + μ²/θ`, with a single shared dispersion `θ` estimated by maximum
 likelihood alongside the factors (pass `optimize_theta=False` and a `theta=` to
-pin it). As `θ → ∞` it collapses back onto Poisson, so NB never fits worse — only
-more forgivingly. The fitted `θ` lands in `misc["theta"]`.
+pin it). As `θ → ∞` it collapses back onto Poisson. The fitted `θ` lands in
+`misc["theta"]`.
 
 > Two things to know. `glm_pca` fits densely in genes × cells, so pass a few
-> thousand variable features, as you would to `run_pca`. And check
-> `misc["converged"]`; if it is `False`, or `misc["deviance"]` is still falling
-> steeply at the end, raise `max_iter`. (With `family="nb"` and `θ` being
-> estimated, the deviance is re-scaled as `θ` moves, so it is only strictly
-> monotone when you pin `θ` with `optimize_theta=False`.)
+> thousand variable features, as you would to `run_pca`. And it warns when it was
+> still improving after `max_iter` rounds, with `misc["converged"]` `False`: raise
+> `max_iter`. (With `family="nb"` and `θ` being estimated, the deviance is re-scaled
+> as `θ` moves, so `misc["deviance"]` can only be compared from one round to the next
+> when you pin `θ` with `optimize_theta=False`.) With `family="nb"` a second warning
+> names a gene and a cell when the fit expects far more counts there than any gene has;
+> don't trust the factors of such cells, or fit them with `family="poisson"`.
 
 ### Integrating datasets — Harmony, CCA, RPCA
 
@@ -1879,7 +1881,7 @@ calc_perturb_sig(obj, assay="RNA", labels="gene", nt_class="NT",
 run_mixscape(obj, assay="PRTB", labels="gene", nt_class="NT", de_assay="RNA")
 
 obj.meta_data["mixscape_class"]           # "IFNGR2 KO" / "IFNGR2 NP" / "NT"
-obj.meta_data["mixscape_class.global"]    # "KO" / "NP" / "NT"
+obj.meta_data["mixscape_class.global"]    # "KO" / "NP" / the control label, "NT"
 obj.meta_data["mixscape_class_p_ko"]      # KO posterior per guide cell (NaN for NT)
 obj.misc["mixscape"]["PRTB"]["genes"]     # per-gene DE-gene / iteration / KO counts
 ```

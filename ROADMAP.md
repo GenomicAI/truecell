@@ -578,8 +578,8 @@ relied on the defaults are unaffected.
 - **Fitting:** Fisher scoring, alternating over intercept → loadings → factors.
   Each block gets a diagonal Newton step (score ÷ Fisher information); under a log
   link and Poisson noise both are one matrix product. Any step that fails to lower
-  the deviance is rejected and retried at half the step size, so the deviance falls
-  monotonically by construction; the trace is kept in `misc["deviance"]`.
+  the deviance plus the ridge is rejected and retried at half the step size, so that
+  sum falls monotonically by construction; the deviance is kept in `misc["deviance"]`.
 - **Initialisation is load-bearing, not a detail.** `U = V = 0` is an *exact saddle*
   of the log-likelihood — each block's score is a product with the other, so both
   vanish there. Starting near zero (the obvious choice, and `glmpca`'s own default)
@@ -588,17 +588,22 @@ relied on the defaults are unaffected.
   *convincingly*: one step is enough to orient the factors, so clusters separate
   cleanly in a plot while the deviance sits at its null value. So the factors are
   seeded from the SVD of the intercept-only model's residuals instead, as Townes
-  recommends. `test_glmpca_actually_fits_rather_than_stalling` guards it.
+  recommends. `test_glmpca_actually_fits_rather_than_stalling` guards it. Those
+  residuals are unbounded, so a gene seen in one or two cells can put the start far
+  outside anything the counts allow: the factors are halved until they explain the
+  counts at least as well as no factors do.
 - **Negative binomial:** `family="nb"` fits `Y ~ NB(μ, θ)`, `Var = μ + μ²/θ`.
   Poisson understates the overdispersion in most scRNA-seq, and a few noisy genes
   then dominate a Poisson fit; NB down-weights them. The Fisher scoring loop is the
   Poisson one with a single divisor `1 + μ/θ` on both the residual and the working
   weight — as `θ → ∞` it collapses back onto Poisson exactly. The shared dispersion
-  `θ` is estimated by maximum likelihood between factor updates (`optimize_theta`,
-  MASS `theta.ml`-style Newton seeded from a method-of-moments estimate) or pinned
-  at a value you pass. Stored in `misc["theta"]` (`inf` for a Poisson fit). A moving
-  `θ` re-scales the deviance, so the monotone-deviance guarantee holds only when `θ`
-  is held fixed (`optimize_theta=False`).
+  `θ` is estimated by maximum likelihood between factor updates (`optimize_theta`, a
+  bounded search) or pinned at a value you pass. Stored in
+  `misc["theta"]` (`inf` for a Poisson fit). A moving `θ` re-scales the deviance, so the
+  sum is only sure to fall from round to round when `θ` is held fixed
+  (`optimize_theta=False`). This likelihood hardly minds a mean far above the counts, so
+  a gene that makes up most of a cell, or one in a very deep cell, can still be given
+  one; a warning names it.
 - **Scale:** the fit is dense in genes × cells. Pass a few thousand variable
   features, as you would to `run_pca`.
 - **R:** `RunGLMPCA(obj, L = 10)` (via SeuratWrappers + glmpca)

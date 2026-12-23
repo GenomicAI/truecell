@@ -168,17 +168,20 @@ def as_graph(
     assay_used: Optional[str] = None,
     weighted: bool = True,
 ) -> Graph:
-    """Convert a matrix or Neighbor to a Graph.  Mirrors R as.Graph()."""
+    """Convert a matrix or Neighbor to a Graph.  Mirrors R as.Graph().
+
+    ``cell_names`` names the rows of a matrix; a Neighbor and a Graph have their own.
+    ``weighted=False`` turns a Neighbor's distances into ones, and changes nothing else.
+    A Graph is returned as it is, or, when ``assay_used`` is given, as a new one made
+    from that assay.
+    """
     from .neighbor import Neighbor
 
     if isinstance(x, Graph):
-        return x
+        return x if assay_used is None else Graph(x.tocsc().copy(), x.cells(), assay_used)
 
     if isinstance(x, Neighbor):
-        g = x.as_graph(weighted=weighted)
-        if assay_used is not None:
-            g.assay_used = assay_used
-        return g
+        return Graph(x.as_graph(weighted=weighted).tocsc(), x.cell_names, assay_used)
 
     if sp.issparse(x) or isinstance(x, np.ndarray):
         if cell_names is None:
