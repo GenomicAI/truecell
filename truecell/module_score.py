@@ -9,6 +9,7 @@ import warnings
 from typing import Optional, Sequence, Union
 
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 
 from ._r_random import RRandom
@@ -83,9 +84,10 @@ def _mean_over_rows(mat, rows: list[int]) -> np.ndarray:
     if sp.issparse(sub):
         # sum(axis=0)/k rather than mean(axis=0): scipy's mean divides
         # elementwise on the way through and lands a few ulps away.
-        return np.asarray(sub.tocsr().sum(axis=0)).ravel() / len(rows)
+        # In double, whatever the layer is stored in.
+        return np.asarray(sub.tocsr().astype(float, copy=False).sum(axis=0)).ravel() / len(rows)
     # np.mean over a list of rows *is* this, once the list is stacked.
-    return np.asarray(sub).mean(axis=0)
+    return np.asarray(sub).mean(axis=0, dtype=float)
 
 
 def _alnum(s: str) -> str:
@@ -217,6 +219,15 @@ def _equal_count_bins(values: np.ndarray, nbin: int) -> np.ndarray:
     return np.minimum(np.searchsorted(breaks, values, side="right"), max(len(breaks) - 1, 1)) - 1
 
 
+def _gene_list(genes) -> list:
+    """A gene program as a list: one gene may be given as a string. A set is sorted, since
+    its own order changes from one Python process to the next, and the controls drawn for
+    each gene depend on the order."""
+    if isinstance(genes, str):
+        return [genes]
+    return sorted(genes) if isinstance(genes, (set, frozenset)) else list(genes)
+
+
 def _program_scores(mat, feat_names: list[str], programs, labels, pool, nbin: int,
                     ctrl: int, rng: RRandom, search: bool) -> list[np.ndarray]:
     """Each program's score in the cells of one layer, or one part of a split one."""
@@ -225,11 +236,14 @@ def _program_scores(mat, feat_names: list[str], programs, labels, pool, nbin: in
     pool = [g for g in pool if g in feat_idx]
 
     # Average expression per pooled gene, then equal-frequency bins.
+    # Averages are sums divided by the number of cells, as R's rowMeans takes them. scipy's
+    # sparse mean multiplies each value by 1/n first, so genes with equal totals, as counts
+    # often have, came out a last bit apart and in other bins.
     pool_rows = [feat_idx[g] for g in pool]
     if sp.issparse(mat) or is_lazy(mat):
-        data_avg = np.asarray(mat[pool_rows, :].mean(axis=1)).flatten()
+        data_avg = np.asarray(mat[pool_rows, :] @ np.ones(mat.shape[1])).ravel() / mat.shape[1]
     else:
-        data_avg = np.asarray(mat)[pool_rows, :].mean(axis=1)
+        data_avg = np.asarray(mat)[pool_rows, :].sum(axis=1, dtype=float) / mat.shape[1]
     by_average = np.argsort(data_avg, kind="stable")
     # Seurat's rnorm()/1e30 breaks ties, though only among averages of 0.
     bins = _equal_count_bins(data_avg[by_average] + rng.normals(len(pool)) / 1e30,
@@ -311,7 +325,9 @@ def add_module_score(
 
     Parameters
     ----------
-    features : a single gene list, a list of gene lists, or a name->list dict.
+    features : a single gene list, a list of gene lists, or a name->list dict. The
+               controls are drawn gene by gene, so the order matters; a set, which has
+               none, is sorted.
     pool     : genes to sample controls from (default: all features).
     nbin     : number of average-expression bins (Seurat default 24).
     ctrl     : control genes sampled per program gene (Seurat default 100).
@@ -329,13 +345,14 @@ def add_module_score(
     # Normalise `features` into (labels, list-of-lists).
     if isinstance(features, dict):
         labels = list(features.keys())
-        programs = [list(v) for v in features.values()]
-    elif len(features) > 0 and isinstance(features[0], (list, tuple, set)):
-        programs = [list(p) for p in features]
-        labels = [f"{name}{i + 1}" for i in range(len(programs))]
+        programs = [_gene_list(v) for v in features.values()]
     else:
-        programs = [list(features)]
-        labels = [f"{name}1"]
+        programs = _gene_list(features)
+        if programs and pd.api.types.is_list_like(programs[0]):
+            programs = [_gene_list(p) for p in programs]
+        else:
+            programs = [programs]
+        labels = [f"{name}{i + 1}" for i in range(len(programs))]
 
     layers = _assay_data(seurat, assay, layer, "add_module_score")
     by_cell = _scores_by_cell(seurat, assay, [c for *_, cells in layers for c in cells])

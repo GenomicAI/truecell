@@ -80,6 +80,8 @@ Check it caught something before filtering on it:
 assert obj.meta_data["percent.mt"].max() > 0, "pattern matched no genes — wrong case/species?"
 ```
 
+A cell with no counts at all gets NaN, as in Seurat, so it fails a filter such as `< 5`.
+
 There is no `subset(subset = expr)` string form. Build a mask over `meta_data`
 and pass barcodes:
 
