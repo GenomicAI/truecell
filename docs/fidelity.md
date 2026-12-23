@@ -265,6 +265,21 @@ comes from where MAST's optimiser stops. These cases can differ by more:
   thirty. In 2 panels of 480 MAST stopped with an error instead.
 - With one gene left to test, `FindMarkers` stops with an error and truecell gives its
   p-value.
+- **`scale.data`: not comparable.** The hurdle model needs zeros that mean "not detected", and
+  scaled values have none. MAST fits its variance prior to every value that is not exactly 0,
+  truecell to the positive ones, and p-values were up to 28 decades apart on made-up data.
+  Neither means much, so truecell warns.
+
+**`t` gives p = 0, with a warning, where Seurat stops on a gene with one value per group.**
+If every cell of group 1 has one value and every cell of group 2 another, there is no spread
+to judge the difference by. R's `t.test` stops with "data are essentially constant", and
+`FindMarkers` with it, whatever the other genes. truecell tests the others, gives this one the
+p-value of an infinite t statistic, and names it.
+
+**Donor-level `deseq2` (`sample_col`) is truecell's own.** Seurat's `FindMarkers` has no such
+argument. Its result is DESeq2's on the counts `aggregate_expression` gives: summed per group
+and sample, rounded after summing, without the cells that have no sample. All genes that pass
+the filters are tested, whatever `only_pos` and `features` ask for.
 
 **`latent_vars` stops where Seurat's p-values mean nothing.** Text and categorical
 covariates are fitted as in R, one effect per level, and the p-values are Seurat's (#382).

@@ -51,24 +51,25 @@ def expm1_keeping_sparsity(m):
     """
     if sp.issparse(m):
         transformed = m.copy()
-        transformed.data = np.expm1(transformed.data)
+        transformed.data = np.expm1(transformed.data, dtype=float)
         return transformed
-    return np.expm1(m)
+    return np.expm1(m, dtype=float)
 
 
 def _row_expm1_sum(m) -> np.ndarray:
     """Row sums of ``expm1(m)``, without densifying a sparse ``m``."""
-    transformed = expm1_keeping_sparsity(m)
-    if sp.issparse(transformed):
-        return np.asarray(transformed.sum(axis=1)).ravel()
-    return transformed.sum(axis=1)
+    return _row_sum(expm1_keeping_sparsity(m))
 
 
 def _row_sum(m) -> np.ndarray:
-    """Row sums, without densifying a sparse ``m``."""
+    """Row sums in double precision, without densifying a sparse ``m``.
+
+    ``m.sum(axis=1)`` adds up a float32 layer in float32, which loses whole counts
+    once a gene's sum passes 2^24 (16.8 million).
+    """
     if sp.issparse(m):
-        return np.asarray(m.sum(axis=1)).ravel()
-    return np.asarray(m).sum(axis=1)
+        return np.asarray(m @ np.ones(m.shape[1])).ravel()
+    return np.asarray(m).sum(axis=1, dtype=float)
 
 
 # Seurat's DEmethods_counts(): these tests run on the counts layer, whatever
@@ -212,7 +213,9 @@ def _presto_wilcox_pvalue(x1: np.ndarray, x2: np.ndarray) -> float:
     from ._tails import normal_two_sided
 
     n1, n2 = len(x1), len(x2)
-    values = np.concatenate([x1, x2]).astype(np.float32)
+    # Back to double before ranking: scipy >= 1.18 returns the ranks in the values'
+    # own precision, and a single-precision rank sum is off from 2^24 on.
+    values = np.concatenate([x1, x2]).astype(np.float32).astype(float)
     ranks = rankdata(values)
     ustat = ranks[:n1].sum() - n1 * (n1 + 1) / 2
     ties = np.unique(values, return_counts=True)[1][:-1].astype(float)
@@ -338,9 +341,10 @@ def _latent_columns(
                 UserWarning, stacklevel=3,
             )
     group = np.repeat([1.0, 0.0], [len(cells_1), len(cells_2)])[used]
-    if group.min() == group.max():
-        raise ValueError("latent_vars has a missing value in every cell of one group, so "
-                         "there is nothing to compare.")
+    if len(np.unique(group)) < 2:
+        raise ValueError(f"latent_vars ({', '.join(map(str, names))}) has a missing value in "
+                         f"every cell{' of one group' if len(group) else ''}, so there is "
+                         "nothing to compare.")
     one = np.ones((len(group), 1))
 
     def tells_groups(columns) -> tuple[bool, int]:
@@ -581,6 +585,17 @@ def _check_group_sizes(cells_1: list, cells_2: list, min_cells_group: int) -> No
             )
 
 
+def _check_groups_apart(names_1: list[str], names_2: list[str] | None) -> None:
+    """Stop when an identity is in both groups: its cells would be compared with
+    themselves. Seurat stops too, with "duplicate 'row.names' are not allowed"."""
+    shared = [n for n in dict.fromkeys(names_1) if n in (names_2 or [])]
+    if shared:
+        raise ValueError(
+            f"ident_1 and ident_2 both hold {', '.join(map(repr, shared))}. The groups "
+            "compared must not share cells: leave it out of one of them."
+        )
+
+
 def _check_test_use(test_use: str) -> None:
     """Stop on a test truecell does not have, before any work is done (#182)."""
     if test_use not in _TESTS:
@@ -619,7 +634,7 @@ def find_markers(
                       stands for the cluster of that name, as in Seurat:
                       ``1`` and ``"1"`` are the same cluster
     ident_2         : cluster label(s) for group 2 (None = all others). A label
-                      in either that no cell has is an error
+                      in either that no cell has is an error, and so is one in both
     assay           : the assay to test (default: the active one). If it holds
                       only some of the object's cells, as after a merge where
                       only one object had it, only those are compared, as in
@@ -671,8 +686,11 @@ def find_markers(
     logfc_threshold : minimum absolute fold change (``avg_log2FC``, or
                       ``avg_diff`` from ``scale.data``); with ``only_pos``, the
                       minimum fold change. Seurat 5's default, 0.1.
-    features        : restrict to these genes (default: all). Genes that
-                      ``fc_layer`` does not hold are left out; Seurat stops.
+    features        : restrict to these genes, one or a list (default: all).
+                      Genes that ``fc_layer`` does not hold are left out; Seurat
+                      stops. 'deseq2' with ``sample_col`` tests every gene all the
+                      same and returns these: DESeq2 needs the others to scale the
+                      samples and to fit its dispersion trend.
     latent_vars     : covariates for the 'LR', 'negbinom', 'poisson' and 'mast'
                       models — the same four Seurat's ``DEmethods_latent()``
                       names for its ``latent.vars``, and like Seurat the other
@@ -706,10 +724,10 @@ def find_markers(
                       also has ``p_val_adj_bh`` (see Returns). To compare
                       conditions, subset to one cell type first: over all cells, a
                       change in cell proportions looks like one in expression.
-                      Leave ``features`` out and pick its genes from the table
-                      afterwards: DESeq2 scales the samples on the genes it is
-                      given, and on a short list that changes in one direction it
-                      misses most of the changes.
+                      A cell with no value here is in no sample: it is left out of
+                      the whole table, with a warning, as ``aggregate_expression``
+                      leaves it out. Counts need not be whole (ambient-corrected
+                      ones are not): each sample's sums are rounded.
     max_cells_per_ident : test on at most this many cells of each group, drawn at
                       random with ``random_seed`` (Seurat's
                       ``max.cells.per.ident``, and the cells it draws). Only the
@@ -733,7 +751,8 @@ def find_markers(
     correction over the genes tested, which limits the share of false genes among
     those called and finds more of the real changes. It is computed as DESeq2's
     ``padj`` with ``independentFiltering = FALSE``; a gene DESeq2 gives no p-value
-    has 1. ``min_pct`` and ``features`` change it, since they change what is tested.
+    has 1. ``min_pct`` changes it, since it changes what is tested, and with ``features``
+    it is the correction over those genes alone, which ``p_val`` does not depend on.
     ``only_pos`` does not: the falling genes are tested too, and the limit holds for
     the calls in both directions together. When most real changes are falling, far more
     of the rising calls are false.
@@ -751,10 +770,11 @@ def find_markers(
         (An ``Assay`` made from counts is tested on them, since Seurat's
         ``CreateAssayObject`` copies counts to data.) Also when an SCT assay holds
         several models with unequal median depths, as after a merge: run
-        ``prep_sct_find_markers`` first, or see ``recorrect_umi``. And when
-        ``latent_vars`` has a text or categorical column with one value in the
-        cells tested, an infinite value, or columns that tell the two groups apart
-        (each batch in one group only), where Seurat's p-values mean nothing.
+        ``prep_sct_find_markers`` first, or see ``recorrect_umi``. When an identity is
+        in both groups. For 'deseq2' without ``sample_col``, when the counts are not
+        whole numbers. And when ``latent_vars`` has a text or categorical column with
+        one value in the cells tested, an infinite value, or columns that tell the two
+        groups apart (each batch in one group only), where Seurat's p-values mean nothing.
 
     Notes
     -----
@@ -775,6 +795,14 @@ def find_markers(
     decades on PBMC 3k), and a few genes change significance. Log-normalised data is not
     affected.
 
+    **'mast' on scale.data.** MAST's model splits a gene into undetected (0) and detected
+    values, and scaled data has neither. truecell warns: the p-values mean little, and are
+    not Seurat's.
+
+    **Divergence, 't' on a gene with one value per group.** With one value in every cell of
+    group 1 and another in every cell of group 2, the t statistic is infinite. Seurat stops
+    ("data are essentially constant"); truecell gives p = 0 and a warning naming the genes.
+
     **Divergence, a tested layer without every gene.** ``scale.data`` usually
     holds only the variable features. Genes that pass the filters (computed
     from ``fc_layer``) but are not in the tested layer are left out with a
@@ -789,6 +817,13 @@ def find_markers(
             UserWarning, stacklevel=2,
         )
     _warn_sample_col_ignored(test_use, sample_col)
+    if test_use == "mast" and _is_scale_layer(layer):
+        warnings.warn(
+            "test_use='mast' models a gene as either undetected (0) or detected, and scaled "
+            "values are neither, so its p-values on 'scale.data' mean little and are not "
+            "Seurat's (up to 28 decades apart in a check). Use layer='data'.",
+            UserWarning, stacklevel=2,
+        )
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
@@ -803,10 +838,34 @@ def find_markers(
     message = unknown_idents_message(names_1 + (names_2 or []), set(idents) - {None})
     if message:
         raise ValueError(message)
+    _check_groups_apart(names_1, names_2)
     in_1 = set(names_1)
     in_2 = set(idents) - in_1 if names_2 is None else set(names_2)
     cells_1 = [c for c, i in zip(cells, idents) if i in in_1]
     cells_2 = [c for c, i in zip(cells, idents) if i in in_2]
+
+    # The donor-level test, which Seurat does not have: a cell with no donor is in
+    # no sample, so it is left out of everything below, as if it had been subset.
+    by_sample = test_use == "deseq2" and sample_col is not None
+    if by_sample:
+        if sample_col not in seurat.meta_data.columns:
+            raise KeyError(f"sample_col {sample_col!r} not found in meta_data.")
+        no_sample = set(seurat.meta_data.index[seurat.meta_data[sample_col].isna()])
+        lost = no_sample.intersection(cells_1 + cells_2)
+        if lost:
+            warnings.warn(
+                "Removing cells with NA for 1 or more grouping variables: "
+                f"{len(lost)} of the {len(cells_1) + len(cells_2)} cells have no "
+                f"{sample_col!r}.", UserWarning, stacklevel=2,
+            )
+            kept_1, kept_2 = ([c for c in group if c not in lost]
+                              for group in (cells_1, cells_2))
+            if not kept_1 or (cells_2 and not kept_2):
+                raise ValueError(
+                    f"sample_col {sample_col!r} has no value in any cell of group "
+                    f"{2 if kept_1 else 1}, so there is no sample to compare."
+                )
+            cells_1, cells_2 = kept_1, kept_2
 
     if not cells_2:
         # `ident_2=None` means "every other ident", so name what was searched
@@ -865,7 +924,9 @@ def find_markers(
 
     # Restrict features
     if features is not None:
-        feat_set = set(features)
+        from .preprocessing import _vars_list
+
+        feat_set = set(_vars_list(features))        # one gene may be given as a string
         feat_mask = np.array([f in feat_set for f in fc_features], dtype=bool)
     else:
         feat_mask = np.ones(len(fc_features), dtype=bool)
@@ -878,7 +939,10 @@ def find_markers(
 
     # Pre-filter: gene must be expressed in at least min_pct of either group
     pct_mask = (pct1 >= min_pct) | (pct2 >= min_pct)
-    combined_mask = feat_mask & pct_mask
+    # DESeq2 scales the samples, and fits its dispersion trend, on the genes it is
+    # given, so the donor-level test gets every gene and `features` picks from the
+    # result. (Per cell, as in Seurat, it gets `features` alone.)
+    combined_mask = pct_mask if by_sample else feat_mask & pct_mask
 
     # The fold change, as Seurat's FoldChange.Assay picks its mean function.
     how = _fold_change_mean(
@@ -892,7 +956,6 @@ def find_markers(
     # The donor-level test, which Seurat does not have, drops the falling genes
     # after the test instead: DESeq2 scales the samples on the genes it is given,
     # and on rising genes alone it takes part of the rise for depth (#430).
-    by_sample = test_use == "deseq2" and sample_col is not None
     threshold = 0.0 if test_use == "deseq2" else logfc_threshold
     with np.errstate(invalid="ignore"):
         fc_mask_arr = ((avg_fc >= threshold) if only_pos and not by_sample
@@ -902,11 +965,12 @@ def find_markers(
     # The genes that passed, in the tested layer's rows.
     passed = np.where(combined_mask)[0]
     test_row = {f: i for i, f in enumerate(feature_names)}
-    untested = [fc_features[i] for i in passed if fc_features[i] not in test_row]
+    asked = passed[feat_mask[passed]]
+    untested = [fc_features[i] for i in asked if fc_features[i] not in test_row]
     if untested:
         shown = ", ".join(untested[:5]) + (", ..." if len(untested) > 5 else "")
         warnings.warn(
-            f"{len(untested)} of the {len(passed)} genes that pass the filters are not "
+            f"{len(untested)} of the {len(asked)} genes that pass the filters are not "
             f"in the {test_layer or 'data'!r} layer tested and are left out "
             f"({shown}). Seurat stops here; pass features= to test only genes the "
             "layer holds.",
@@ -982,7 +1046,7 @@ def find_markers(
         order = np.lexsort((-roc_res["myAUC"].to_numpy(float), -roc_res["power"].to_numpy(float)))
         return roc_res.iloc[order]
 
-    if len(test_indices) == 0:
+    if not feat_mask[fc_rows].any():
         return pd.DataFrame(
             columns=["p_val", fc_col, "pct.1", "pct.2", "p_val_adj"]
             + (["p_val_adj_bh"] if by_sample else [])
@@ -1003,14 +1067,30 @@ def find_markers(
         from scipy.stats import ttest_ind
 
         from ._tails import t_two_sided
+        constant = []
         for i in range(len(test_indices)):
             x1 = mat1[i, :]
             x2 = mat2[i, :]
+            if np.ptp(x1) == 0 and np.ptp(x2) == 0:
+                if x1[0] != x2[0]:
+                    p_vals[i] = 0.0         # t is infinite
+                    constant.append(tested_names[i])
+                continue
             test = ttest_ind(x1, x2, equal_var=False)
             p = float(test.pvalue)
             if p < 1e-300:
                 p = t_two_sided(float(test.statistic), _welch_df(x1, x2))
             p_vals[i] = p if not np.isnan(p) else 1.0
+        if constant:
+            shown = ", ".join(constant[:5]) + (", ..." if len(constant) > 5 else "")
+            warnings.warn(
+                f"The t test gives p = 0 to {len(constant)} of the {len(test_indices)} genes "
+                f"tested ({shown}): one value in every cell of group 1 and another in every "
+                "cell of group 2, so there is no spread to judge the difference by. Seurat "
+                "stops with 'data are essentially constant'. test_use='wilcox' takes the "
+                "group sizes into account.",
+                UserWarning, stacklevel=2,
+            )
     elif test_use == "bimod":
         for i in range(len(test_indices)):
             p_vals[i] = _bimod_pvalue(mat1[i, :], mat2[i, :])
@@ -1061,7 +1141,8 @@ def find_markers(
         index=tested_names,
     )
     if by_sample:
-        results["p_val_adj_bh"] = _benjamini_hochberg(raw_p)
+        wanted = feat_mask[fc_rows]
+        results = results[wanted].assign(p_val_adj_bh=_benjamini_hochberg(raw_p[wanted]))
 
     if only_pos:
         results = results[results[fc_col] > 0]
@@ -1404,11 +1485,14 @@ def find_conserved_markers(
     _check_sct_depths(assay_obj, recorrect_umi)
     _check_layers_present(assay_obj, assay or seurat.active_assay, test_use, layer, fc_layer)
 
-    names = ident_names(ident_1) + (ident_names(ident_2) if ident_2 is not None else [])
+    names_1 = ident_names(ident_1)
+    names_2 = ident_names(ident_2) if ident_2 is not None else []
+    names = names_1 + names_2
     ident_of = dict(zip(seurat.cell_names(), ident_labels(seurat.idents)))
     message = unknown_idents_message(names, set(ident_of.values()))
     if message:
         raise ValueError(message)
+    _check_groups_apart(names_1, names_2)
 
     view = copy.copy(seurat)
     view.active_assay = assay or seurat.active_assay
@@ -1541,23 +1625,31 @@ def _deseq2_pvalues(
         sub = _dense_rows(counts_mat[:, columns], test_indices)
     else:
         sub = np.asarray(counts_mat)[np.ix_(test_indices, np.asarray(columns))]
-    sub = np.rint(sub).astype(np.int64)                  # tested genes × cells
-    genes = [feature_names[i] for i in test_indices]
+    genes = [feature_names[i] for i in test_indices]     # the rows of `sub`
     in_group1 = np.arange(len(cells)) < len(cells_1)
 
     if sample_col is None:
-        counts = pd.DataFrame(sub.T, index=cells, columns=genes)
+        fractional = (sub != np.rint(sub)).any(axis=1)
+        if fractional.any():
+            raise ValueError(
+                f"DESeq2 needs whole counts, and {int(fractional.sum())} of the {len(genes)} "
+                f"genes tested have other values in the counts layer, {genes[fractional.argmax()]!r} "
+                "for one. (DESeq2 stops too: \"some values in assay are not integers\".) Round "
+                "them, or pass sample_col, which sums each sample's counts before rounding."
+            )
+        counts = pd.DataFrame(sub.T.astype(np.int64), index=cells, columns=genes)
         group1 = in_group1
     else:
-        if sample_col not in seurat.meta_data.columns:
-            raise KeyError(f"sample_col {sample_col!r} not found in meta_data.")
         samples = seurat.meta_data[sample_col].astype(str)
         keys = [("group1" if g1 else "group2", samples[c]) for c, g1 in zip(cells, in_group1)]
         profiles = list(dict.fromkeys(keys))
         row_of = {key: i for i, key in enumerate(profiles)}
-        summed = np.zeros((len(profiles), len(genes)), dtype=np.int64)
+        summed = np.zeros((len(profiles), len(genes)))
         for col, key in enumerate(keys):
             summed[row_of[key]] += sub[:, col]
+        # Rounded once summed: rounding each cell first turns a corrected count of
+        # 0.45 into 0, and a donor's total with it.
+        summed = np.rint(summed).astype(np.int64)
         group1 = np.array([key[0] == "group1" for key in profiles])
         n1, n2 = int(group1.sum()), int((~group1).sum())
         if n1 < 2 or n2 < 2:
