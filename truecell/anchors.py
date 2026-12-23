@@ -1022,7 +1022,7 @@ def integrate_data(
         order.insert(0, ref)
     ids = None
     if add_cell_ids is not None:
-        add_cell_ids = name_list(add_cell_ids)
+        add_cell_ids = [add_cell_ids] if isinstance(add_cell_ids, str) else add_cell_ids
         if len(add_cell_ids) != len(objects):
             raise ValueError(f"add_cell_ids has {len(add_cell_ids)} entries for {len(objects)} "
                              "objects: give one for each.")

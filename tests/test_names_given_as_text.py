@@ -8,6 +8,7 @@ or the same error.
 from __future__ import annotations
 
 import copy
+import io
 import warnings
 
 import numpy as np
@@ -220,7 +221,28 @@ MORE = {
     "find_integration_anchors": lambda m, one: tc.find_integration_anchors(
         _two(m), anchor_features=one("nope")),
     "find_transfer_anchors": lambda m, one: tc.find_transfer_anchors(
-        *_two(m), anchor_features=one("nope")),
+        *_two(m), anchor_features=one("g1")),
+    "Assay5": lambda m, one: tc.Assay5({"counts": sp.csc_matrix([[1.0]])}, one("g1"),
+                                       one("c1")).features(),
+    "Assay": lambda m, one: (lambda a: (a.features(), a.cells(), a.variable_features))(tc.Assay(
+        counts=sp.csc_matrix([[1.0]]), feature_names=one("g1"), cell_names=one("c1"),
+        var_features=one("g1"))),
+    "projected loadings": lambda m, one: tc.DimReduc(
+        np.ones((1, 2)), one("c1"), feature_loadings_projected=np.ones((1, 2)),
+        feature_names_projected=one("g1")).features(projected=True),
+    "regress a gene": lambda m, one: (lambda o: (
+        tc.scale_data(o, features=["g1", "g3"], vars_to_regress=one("g3")),
+        o.get_assay().layer_data("scale.data")))(copy.deepcopy(m["v5"])),
+    "palette": lambda m, one: [
+        fig.savefig(io.BytesIO()) or [c.get_facecolor().tolist() for c in fig.axes[0].collections]
+        for fig in (tc.vln_plot(m["v5"].subset(idents=["aa"]), ["g1"], palette=one("teal")),)],
+    "do_heatmap palette": lambda m, one: [
+        fig.savefig(io.BytesIO()) or [p.get_facecolor() for p in fig.axes[0].patches]
+        + [i.get_array().tolist() for a in fig.axes for i in a.images]
+        for fig in (tc.do_heatmap(m["v5"], ["g1", "g2"], palette=one("teal")),)],
+    "set_theme palette": lambda m, one: (
+        lambda drawn: (tc.reset_theme(), drawn))((tc.set_theme(palette=one("teal")), tc.vln_plot(
+            m["v5"].subset(idents=["aa"]), ["g1"]).axes[0].collections[0].get_facecolor().tolist())),
     "integrate_layers": lambda m, one: tc.integrate_layers(
         copy.deepcopy(m["v5"]), method="rpca", group_by="group", anchor_features=one("g1")),
     "find_multi_modal_neighbors": lambda m, one: tc.find_multi_modal_neighbors(
@@ -231,8 +253,8 @@ MORE = {
         refdata_features=one("g1"), k_weight=10),
     "molecules": lambda m, one: create_molecules(
         pd.DataFrame({"x": [1, 2], "y": [1, 2], "gene": ["a", "b"], "cell": ["c1", "c2"]}))[
-            one("c1")].get_tissue_coordinates(),
-    "segmentation": lambda m, one: (lambda s: (s[one("c1")].cells(), s.get_tissue_coordinates(
+            one("c1")].subset(one("c1")).get_tissue_coordinates(cells=one("c1")),
+    "segmentation": lambda m, one: (lambda s: (s.subset(one("c1")).cells(), s.get_tissue_coordinates(
         cells=one("c1")).to_numpy().tolist()))(create_segmentation(
             pd.DataFrame({"x": [1, 2, 1], "y": [1, 2, 3], "cell": ["c1"] * 3}))),
     "dim_heatmap": lambda m, one: tc.dim_heatmap(m["v5"], dims=1, cells=one("c1")),
@@ -272,15 +294,15 @@ def test_the_message_names_the_feature_asked_for(made):
             call(copy.deepcopy(made["v5"]), features="nope")
 
 
-def test_find_markers_says_which_genes_it_does_not_have(made):
+def test_find_markers_stops_when_it_has_none_of_the_genes(made):
     """Seurat stops ("subscript out of bounds"). An empty table read as no difference."""
     def genes(features):
         return list(tc.find_markers(made["v5"], "aa", "bb", features=features, logfc_threshold=0,
                                     min_pct=0).index)
-    with pytest.raises(ValueError, match="1 of the 1 features are not in the data: nope"):
+    with pytest.raises(ValueError, match="none of the 1 features is in the data: nope"):
         genes("nope")
-    with pytest.warns(UserWarning, match="1 of the 2 features are not in the data: nope"):
-        assert genes(["g1", "nope"]) == ["g1"]
+    assert genes(["g1", "nope"]) == ["g1"]
+    assert genes([]) == []
 
 
 def test_a_string_is_one_id_or_one_new_name(made):

@@ -2149,7 +2149,7 @@ def do_heatmap(
     # first ones, and a shorter one is filled up from ggplot's, as DoHeatmap does with
     # group.colors.
     n_named = len(unique) - (_MISSING in unique)
-    colors = [] if palette is None else list(palette)[:n_named]
+    colors = [] if palette is None else name_list(palette)[:n_named]
     colors += _palette(n_named)[len(colors):]
     colors = list(_group_colours(unique, colors).values())
 

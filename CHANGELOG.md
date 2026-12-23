@@ -576,8 +576,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **BREAKING: `find_markers(features=)` stops when it has none of the genes (#453).** A misspelt gene
-  gave an empty table, which reads as no difference. Seurat stops as well. When only
-  some are missing, a warning names them and the others are tested.
+  gave an empty table, which reads as no difference. Seurat stops as well. So does
+  `find_conserved_markers`. Genes it lacks among others are left out, as before.
 - **BREAKING: one name can be given as text wherever a list of names is taken (#453).** Text is a sequence of
   letters, so `fetch_data("CD3E")` looked for `C`, `D`, `3` and `E`,
   `run_pca(features="CD3E")` said that no feature was found and advised to run
