@@ -602,6 +602,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the fix adds one edge to `wknn` and moves 60 of `wsnn`'s entries; where every profile is
   different nothing changes. `dims_list` is now checked, where a negative index took the last dimensions, and a `knn_range` too
   small for `k_nn` says so in place of a NumPy broadcast error.
+- **BREAKING: donor-level DESeq2 rounds after summing, not before (#434).** With `test_use="deseq2"`
+  and `sample_col=`, each cell's count was rounded and then summed. Ambient-corrected counts
+  are fractions, so a count of 0.45 became 0 and one of 0.6 became 1. On made-up data without
+  any real change, 115 to 158 of 800 genes were called. The counts are now
+  summed per group and sample, and the sums rounded, as `aggregate_expression` and DESeq2 do.
+- **BREAKING: per-cell `deseq2` stops on counts that are not whole (#434).** It rounded them without a
+  word. DESeq2 stops with "some values in assay are not integers"; truecell now raises
+  `ValueError`, names a gene, and says to round them or to pass `sample_col`.
+- **BREAKING: cells without a donor are left out of the donor-level test (#434).** A missing value in
+  `sample_col` was read as a donor called `nan`, which counted as a replicate: two donors and
+  some unassigned cells passed for three. These cells are now left out of the whole table, with
+  the warning `aggregate_expression` gives, and the donors are counted afterwards.
+- **BREAKING: `features=` no longer weakens the donor-level test (#434).** DESeq2 was given only those
+  genes, so it scaled the samples and fitted its dispersion trend on a handful of them, and took
+  most of a shared rise for sequencing depth: it found 3 to 7 of 30 rising genes, against 27 to
+  29. Every gene is now tested and those you asked for are returned. `p_val_adj_bh` is the
+  correction over them.
+- **BREAKING: an identity in both `ident_1` and `ident_2` is an error (#434).** `find_markers` and
+  `find_conserved_markers` compared its cells with themselves, which hides real differences.
+  Seurat stops too. The message names the shared identities.
+- **BREAKING: `seurat_annotations` is a metadata column like any other (#434).** `aggregate_expression`
+  and `average_expression` took `group_by="seurat_annotations"` for the active identities, so
+  after clustering they grouped by cluster under that name. They now use the column, and raise
+  `KeyError` if there is none.
+- **BREAKING: the `t` test on a gene with one value per group (#434).** If every cell of group 1 has
+  one value and every cell of group 2 another, `find_markers(test_use="t")` gave p = 1, or
+  nearly 0 where rounding left a trace of spread. It is now always 0, with a warning that
+  names the genes. Seurat stops there.
+- **Wilcoxon p-values keep every digit in large data (#434).** From version 1.18 SciPy returns ranks in
+  the precision of the values, and truecell ranks single-precision values as Seurat does, so
+  the rank sum lost its last digits above 16.8 million. With 13,999 cells p-values were up to
+  0.1 % off. The ranks are now added in double precision. So are the sums behind `avg_log2FC` and
+  `average_expression` when a layer is stored in single precision.
+- **One gene as a string works in `features=` (#434).** `find_markers`, `aggregate_expression` and
+  `average_expression` read `features="CD3E"` letter by letter and found no gene.
+- **`latent_vars` with no value in any cell says so (#434).** `find_markers` stopped with "zero-size
+  array to reduction operation". It now names the covariates.
+- **`mast` on `scale.data` warns (#434).** The hurdle model needs zeros that mean "not detected", and
+  scaled values have none. The p-values mean little, and are not Seurat's.
 - **BREAKING: `only_pos=True` no longer weakens the donor-level DESeq2 test (#430).** With
   `test_use="deseq2"` and `sample_col=`, `find_markers` and `find_all_markers` dropped the
   falling genes before the test. DESeq2 then scaled the samples on the rising genes alone and

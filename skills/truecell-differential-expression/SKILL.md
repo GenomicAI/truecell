@@ -27,7 +27,7 @@ conserved = truecell.find_conserved_markers(obj, ident_1="1", grouping_var="cond
 `ident_1` / `ident_2` match the **active identity** (`obj.idents`), which
 `find_clusters` sets to the cluster labels. A number stands for the cluster of that
 name, as in Seurat: `ident_1=1` is `ident_1="1"`, and `[0, 1]` works too. A label no
-cell has is an error that names it. To test something else, set the identity first:
+cell has is an error that names it, and so is a label in both groups. To test something else, set the identity first:
 
 ```python
 obj.stash_ident("clusters")                    # keep the clusters, as a metadata column
@@ -164,7 +164,8 @@ These are Seurat 5's defaults. Seurat 4 used `min_pct=0.1` and
   speed filter with statistical consequences: raise it and you lose genuinely
   significant small-effect genes.
 - `only_pos=True` — up in group 1 only. Standard for cluster markers.
-- `features=[...]` — restrict to a gene list, e.g. a pathway.
+- `features=[...]` — restrict to a gene list, e.g. a pathway, or to one gene
+  (`features="CD3E"`).
 - `max_cells_per_ident=N` — test on at most N cells of each group; use on huge
   objects and record that you did. It changes the p-values (for `roc`, `myAUC`,
   `avg_diff` and `power`) only: the fold change, the percentages and the genes that
@@ -209,7 +210,8 @@ in Seurat: their p-values are not adjusted. `find_all_markers` and
 one repeated value, and MAST's rounding decides whether they shape the prior every gene
 shares; truecell leaves them out. Seurat's p-values for genes with hardly any spread can be
 tens of decades smaller. To compare with Seurat, run `mast` on the log-normalised RNA
-assay (`assay="RNA"`).
+assay (`assay="RNA"`). On `layer="scale.data"` it warns: the hurdle model needs zeros that
+mean "not detected", and scaled data has none.
 
 **A deliberate MAST difference:** Seurat's `MASTDETest` fits `~ condition` alone
 and adds **no** cellular detection rate term. Leaving `latent_vars` empty is what
@@ -276,10 +278,16 @@ DESeq2 test. Every other test ignores it, with a warning.
   group, a cut at 0.05 finds 36 % of them, against 65 % on `p_val_adj_bh`. The price is
   some false calls, 7 % there, a little over the nominal 5 %. Say in the write-up which
   one you used.
-- **Leave `features=` out, and pick your genes from the table afterwards.** DESeq2 scales
-  the samples on the genes it is given. On a short list of genes that rise together it
-  takes most of the rise for sequencing depth, and misses it. `only_pos=True` does not have
-  this problem: with `sample_col` the falling genes are dropped after the test.
+- **`features=` is for a list you chose beforehand.** Every gene is still tested, because
+  DESeq2 needs them all to scale the samples; you get back the rows of your genes, and
+  `p_val_adj_bh` corrects over those alone. So do not take the list from the table of a
+  first run: false calls would then look real. With `only_pos=True` too, the falling genes
+  are dropped after the test.
+- **Cells with no value in `sample_col` are left out, with a warning**, as
+  `aggregate_expression` leaves them out. Check how many: cells a demultiplexing step could
+  not assign have no donor.
+- **Fractional counts are fine here.** Ambient-corrected counts are summed per sample and
+  the sums rounded. Without `sample_col` they raise, as DESeq2 stops on them.
 - **Look at both directions before you trust one.** The false calls gather in the direction
   with fewer real changes. In the same simulation with 90 % of the real changes falling,
   about 10 % of all calls were false, but 40 % of the rising ones. Be careful with a short
@@ -371,8 +379,8 @@ false) and giving one half 60 % of the depth, or 40 cells against 1,000:
   number tested, as Seurat's `FindMarkers` does. Raising `logfc_threshold` or
   passing `features=` leaves the correction alone. Changing the assay or its
   feature set changes it: an SCT assay and an RNA assay correct by different counts.
-  `p_val_adj_bh` is the other way round: it corrects over the genes tested, so `min_pct`
-  and `features=` change it.
+  `p_val_adj_bh` is the other way round: it corrects over the genes tested, or over
+  those in `features=`, so `min_pct` and `features=` change it.
 - Per-cell tests treat cells as independent replicates. They are not. Where the
   question is "does this differ between conditions", `deseq2` with `sample_col`
   is the defensible answer and `wilcox` is the exploratory one.
