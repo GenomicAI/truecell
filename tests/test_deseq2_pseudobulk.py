@@ -216,3 +216,106 @@ def test_benjamini_hochberg_finds_more_of_the_real_changes():
     assert np.mean(false["p_val_adj_bh"]) == pytest.approx(0.07, abs=0.02)
     # 0.375 while `only_pos` dropped the falling genes before the test (#430).
     assert np.mean(rising) == pytest.approx(0.73, abs=0.03)
+
+
+# ---------------------------------------------------------------------------
+# Fractional counts, cells without a donor, and `features`
+# ---------------------------------------------------------------------------
+
+DONOR = {"test_use": "deseq2", "sample_col": "donor", "min_pct": 0.0}
+
+
+def _donor_obj(scale=(1.0, 1.0), rising=0, genes=150, donors=4, per=30, seed=0):
+    """``donors`` a side, every gene the same in A and B but the first ``rising``, which are
+    three times higher in A. Each side's counts are multiplied by its ``scale``."""
+    rng = np.random.default_rng(seed)
+    mean = rng.lognormal(-0.7, 1.0, genes)
+    blocks, donor = [], []
+    for side, factor in zip("AB", scale):
+        for d in range(donors):
+            mu = mean * rng.lognormal(0, 0.15, genes)
+            mu[:rising] *= 3 if side == "A" else 1
+            blocks.append(rng.poisson(mu[:, None], (genes, per)) * factor)
+            donor += [f"{side}{d}"] * per
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(np.hstack(blocks).astype(float)),
+        feature_names=[f"g{i}" for i in range(genes)],
+        cell_names=[f"c{i}" for i in range(2 * donors * per)],
+    )
+    obj.meta_data["donor"] = donor
+    obj.idents = [d[0] for d in donor]
+    normalize_data(obj)
+    return obj
+
+
+def test_fractional_counts_are_summed_before_they_are_rounded():
+    """Rounding each cell made a corrected count of 0.45 a 0 and one of 0.6 a 1, so two sides
+    corrected by different factors differed in genes that do not change."""
+    called = [(find_markers(_donor_obj(scale), "A", "B", **DONOR)["p_val_adj_bh"] < 0.05).sum()
+              for scale in ((1, 1), (0.6, 0.45))]
+    assert called == [0, 0]
+    # The result is that of the donors' own rounded sums.
+    obj = _donor_obj((0.6, 0.45))
+    counts = obj.assays["RNA"].layer_data("counts").toarray()
+    donor = obj.meta_data["donor"].to_numpy()
+    sums = np.column_stack([counts[:, donor == d].sum(axis=1) for d in dict.fromkeys(donor)])
+    from truecell._deseq2 import wald_pvalues
+    want = wald_pvalues(pd.DataFrame(np.rint(sums).astype(int).T, index=list("abcdefgh"),
+                                     columns=obj.feature_names()),
+                        np.arange(8) < 4)
+    got = find_markers(obj, "A", "B", **DONOR)["p_val"]
+    np.testing.assert_allclose(got, want[got.index], rtol=1e-9)
+
+
+def test_per_cell_deseq2_refuses_counts_that_are_not_whole():
+    """DESeq2 stops: "some values in assay are not integers"."""
+    obj = _donor_obj((1, 0.5), genes=20, per=5)
+    with pytest.raises(ValueError, match=r"needs whole counts, and \d+ of the \d+ genes tested .*'g\d"):
+        find_markers(obj, "A", "B", test_use="deseq2", min_pct=0.0)
+
+
+def test_cells_without_a_donor_are_left_out():
+    """They were a donor of their own called "nan". The result is that of the cells that have
+    one, and the message is aggregate_expression's."""
+    obj = _donor_obj(rising=10)
+    donor = obj.meta_data["donor"].astype(object)
+    donor[np.arange(len(donor)) % 7 == 0] = None
+    obj.meta_data["donor"] = donor
+    with pytest.warns(UserWarning, match="Removing cells with NA for 1 or more grouping "
+                                         "variables: 35 of the 240 cells have no 'donor'"):
+        got = find_markers(obj, "A", "B", **DONOR)
+    named = obj.subset(cells=list(donor.index[donor.notna()]))
+    pd.testing.assert_frame_equal(got, find_markers(named, "A", "B", **DONOR))
+
+
+def test_cells_without_a_donor_do_not_count_as_a_replicate():
+    obj = _donor_obj(donors=1, per=60)
+    donor = obj.meta_data["donor"].astype(object)
+    donor[np.arange(len(donor)) % 3 == 0] = np.nan
+    obj.meta_data["donor"] = donor
+    with pytest.warns(RuntimeWarning, match="1 vs 1 replicate"), \
+            pytest.warns(UserWarning, match="Removing cells"), \
+            pytest.raises(ValueError, match="no replicates"):
+        find_markers(obj, "A", "B", **DONOR)
+    donor[[c for c, i in zip(donor.index, obj.idents) if i == "B"]] = np.nan
+    obj.meta_data["donor"] = donor
+    with pytest.warns(UserWarning, match="Removing cells"), \
+            pytest.raises(ValueError, match="'donor' has no value in any cell of group 2"):
+        find_markers(obj, "A", "B", **DONOR)
+
+
+def test_features_picks_from_the_donor_level_test_of_every_gene():
+    """Given the thirty rising genes alone, DESeq2 took their rise for depth and called few."""
+    obj = _donor_obj(rising=30, per=60)
+    rising = [f"g{i}" for i in range(30)]
+    every = find_markers(obj, "A", "B", **DONOR)
+    got = find_markers(obj, "A", "B", features=rising, **DONOR)
+    assert set(got.index) == set(rising)
+    shared = ["p_val", "avg_log2FC", "pct.1", "pct.2", "p_val_adj"]
+    pd.testing.assert_frame_equal(got[shared], every.loc[got.index, shared])
+    # The correction is over the genes asked for.
+    from scipy.stats import false_discovery_control
+    np.testing.assert_allclose(got["p_val_adj_bh"], false_discovery_control(got["p_val"]))
+    assert (got["p_val_adj_bh"] < 0.05).sum() >= 25
+    up = find_markers(obj, "A", "B", features=rising, only_pos=True, **DONOR)
+    pd.testing.assert_frame_equal(up, got[got["avg_log2FC"] > 0])

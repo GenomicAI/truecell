@@ -114,6 +114,22 @@ def test_stored_zeros_change_nothing():
     _assert_same_sct(a, b)
 
 
+def test_mostly_stored_zeros_change_nothing():
+    """With more zeros stored than counts, the median "UMI" was 0, and with it the lowest
+    variance a residual is divided by. Seurat's comes out 0 too. The variance of g25 is its
+    mean, 2/15: stored zeros moved its last bit, which made it a Poisson gene or not."""
+    mean = np.where(np.arange(G) < 10, 20.0, 0.2)              # median UMI near 15
+    counts = np.random.default_rng(3).poisson(mean[:, None], size=(G, N)).astype(float)
+    rows, cols = np.indices(counts.shape)
+    stored = sp.csr_matrix((counts.ravel(), (rows.ravel(), cols.ravel())), shape=(G, N))
+    assert (stored.data == 0).mean() > 0.5
+    a, b = _obj(stored), _obj(_dropped(stored))
+    assert (a.assays["RNA"].layers["counts"].data == 0).any()
+    for o in (a, b):
+        sctransform(o, min_cells=5, n_features=10, seed=0, verbose=False)
+    _assert_same_sct(a, b)
+
+
 def test_step1_genes_ignore_stored_zeros():
     """With n_cells < N the step-1 genes are those with >= min_cells values > 0
     among the sampled cells. g1 is stored in every cell but has a value in only

@@ -104,6 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`n_start` works for Leiden (#438).** `find_clusters(algorithm=4, n_start=10)` runs Leiden from
+  ten seeds and keeps the partition with the highest modularity; it was ignored without a
+  word. The clusters then depend less on the seed. On PBMC 8k, panc8 and ifnb (50 seeds),
+  two single runs agree at a mean ARI of 0.95 to 0.96 at resolution 0.8, and two bests of
+  ten at 0.98 to 1.00; at resolution 2, 0.86 to 0.97 against 0.89 to 0.98. They are no closer
+  to the published cell types of panc8 and ifnb, and ten runs take ten times as long.
+  The default is still one run, as Seurat does, so `n_start` is now `None`: 10 for
+  algorithms 1 to 3, one for Leiden.
 - **The donor-level DESeq2 test reports Benjamini-Hochberg p-values (#426).**
   `find_markers` and `find_all_markers` with `test_use="deseq2"` and `sample_col=` have a
   new last column of statistics, `p_val_adj_bh`: DESeq2's own `padj` with
@@ -558,6 +566,153 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `calc_perturb_sig` stops when a replicate has no control cells (#432).** With
+  `split_by=`, the cells of a replicate without non-targeting cells were compared with the
+  controls of all the others, with no message, so the difference between replicates was
+  read as a perturbation: in a test, a guide without any effect was called KO in every such
+  cell. It now raises `ValueError` and names the replicate, as Seurat stops. A replicate with
+  fewer controls than `num_neighbors` still uses all it has, and now warns with the count.
+- **BREAKING: `calc_perturb_sig` refuses more `ndims` than the reduction has (#432).** It used
+  those there were and recorded the number asked for. Seurat stops. The default is 15, so
+  a PCA with fewer components now needs `ndims=`.
+- **BREAKING: `run_mixscape` and `mixscape_lda` stop when a cell has no guide label (#432).** Such
+  cells became a class called `nan`: non-perturbed in one, a guide of its own with a
+  posterior column in the other. The error gives their number and how to drop them. Seurat
+  stops too.
+- **BREAKING: `transfer_data` and `map_query` match a named `Series` of labels by name (#432).** A
+  `refdata` `Series` was read in the order of its rows, so one that had been sorted or
+  shuffled gave the wrong cell types with no message. An index that is not the reference's
+  cells now raises `ValueError`; an array, a list or the default index is still read by
+  position.
+- **BREAKING: no `predicted.id` where nothing supports one (#432).** A query cell whose every score
+  is 0, as when its anchors are all reference cells without a label, was given the
+  reference's first cell type, as in Seurat. It is now missing (NaN), with a warning that
+  gives the number of cells.
+- **BREAKING: `k_weight` below 2 is refused (#432)** by `transfer_data`, `map_query`,
+  `integrate_data` and `integrate_embeddings`. One anchor always has weight 0, so labels
+  were the first cell type and integration changed nothing.
+- **`multiseq_demux` says when a hashtag gets no threshold (#432).** Every cell carrying such a
+  hashtag is called `Negative`, and nothing said so. A warning now names the hashtags and
+  suggests `hto_demux`. With `autothresh=True` it covers every round: a threshold found later
+  does not bring back the cells already dropped.
+- **`map_query` and `mixscape_lda` remove an earlier call's columns (#432).** A second call with
+  other labels left the first call's `prediction.score.*` or `LDAP_*` columns beside its own.
+- **`run_harmony` works below 45 cells, and leaves NumPy's random numbers alone (#432).** It stopped
+  with "object of type 'float' has no len()" on few cells. It also reset NumPy's global
+  random state, so random numbers drawn after it were the same in every run. Results for 45
+  cells or more are the same as before.
+- **BREAKING: `find_multi_modal_neighbors` keeps the weights of two reductions of one assay
+  apart (#432).** Both were written to `<assay>.weight`, the second over the first. They are now
+  named by reduction, as `pca.weight` and `ica.weight`. Other calls are unchanged.
+- **A cell is no longer its own neighbour in `find_multi_modal_neighbors` (#432).** Where cells have
+  the same protein profile, the search can list another one first, and that one was dropped
+  in place of the cell itself. On the THP-1 ECCITE-seq screen (four proteins, 20,729 cells)
+  the fix adds one edge to `wknn` and moves 60 of `wsnn`'s entries; where every profile is
+  different nothing changes. `dims_list` is now checked, where a negative index took the last dimensions, and a `knn_range` too
+  small for `k_nn` says so in place of a NumPy broadcast error.
+- **BREAKING: donor-level DESeq2 rounds after summing, not before (#434).** With `test_use="deseq2"`
+  and `sample_col=`, each cell's count was rounded and then summed. Ambient-corrected counts
+  are fractions, so a count of 0.45 became 0 and one of 0.6 became 1. On made-up data without
+  any real change, 115 to 158 of 800 genes were called. The counts are now
+  summed per group and sample, and the sums rounded, as `aggregate_expression` and DESeq2 do.
+- **BREAKING: per-cell `deseq2` stops on counts that are not whole (#434).** It rounded them without a
+  word. DESeq2 stops with "some values in assay are not integers"; truecell now raises
+  `ValueError`, names a gene, and says to round them or to pass `sample_col`.
+- **BREAKING: cells without a donor are left out of the donor-level test (#434).** A missing value in
+  `sample_col` was read as a donor called `nan`, which counted as a replicate: two donors and
+  some unassigned cells passed for three. These cells are now left out of the whole table, with
+  the warning `aggregate_expression` gives, and the donors are counted afterwards.
+- **BREAKING: `features=` no longer weakens the donor-level test (#434).** DESeq2 was given only those
+  genes, so it scaled the samples and fitted its dispersion trend on a handful of them, and took
+  most of a shared rise for sequencing depth: it found 3 to 7 of 30 rising genes, against 27 to
+  29. Every gene is now tested and those you asked for are returned. `p_val_adj_bh` is the
+  correction over them.
+- **BREAKING: an identity in both `ident_1` and `ident_2` is an error (#434).** `find_markers` and
+  `find_conserved_markers` compared its cells with themselves, which hides real differences.
+  Seurat stops too. The message names the shared identities.
+- **BREAKING: `seurat_annotations` is a metadata column like any other (#434).** `aggregate_expression`
+  and `average_expression` took `group_by="seurat_annotations"` for the active identities, so
+  after clustering they grouped by cluster under that name. They now use the column, and raise
+  `KeyError` if there is none.
+- **BREAKING: the `t` test on a gene with one value per group (#434).** If every cell of group 1 has
+  one value and every cell of group 2 another, `find_markers(test_use="t")` gave p = 1, or
+  nearly 0 where rounding left a trace of spread. It is now always 0, with a warning that
+  names the genes. Seurat stops there.
+- **Wilcoxon p-values keep every digit in large data (#434).** From version 1.18 SciPy returns ranks in
+  the precision of the values, and truecell ranks single-precision values as Seurat does, so
+  the rank sum lost its last digits above 16.8 million. With 13,999 cells p-values were up to
+  0.1 % off. The ranks are now added in double precision. So are the sums behind `avg_log2FC` and
+  `average_expression` when a layer is stored in single precision.
+- **One gene as a string works in `features=` (#434).** `find_markers`, `aggregate_expression` and
+  `average_expression` read `features="CD3E"` letter by letter and found no gene.
+- **`latent_vars` with no value in any cell says so (#434).** `find_markers` stopped with "zero-size
+  array to reduction operation". It now names the covariates.
+- **`mast` on `scale.data` warns (#434).** The hurdle model needs zeros that mean "not detected", and
+  scaled values have none. The p-values mean little, and are not Seurat's.
+- **BREAKING: `sctransform(vst_flavor="v1")` gives Seurat's model (#436).** Four things differed. The
+  search for theta took one step more than R's `theta.ml`, so theta came out too large for
+  genes near Poisson. The lowest theta was 1e-10 where sctransform's is 1e-7. Regularized
+  thetas under 0.01 were raised to 0.01. And genes with equal residual variance were ranked in
+  reverse, in v2 too. On PBMC 8k v1 shared 2,947 of Seurat's 3,000 variable features, and
+  residuals were up to 0.46 off. On PBMC 8k and K562 theta is now within 1e-11 of Seurat's,
+  and the variable features are the same, in the same order. On ifnb, where rounding makes
+  18 of the 2,000 genes drawn for the fit differ, 2,983 are shared, against 2,928 before. The
+  default, v2, changes only in the order of tied genes.
+- **`sctransform(vst_flavor="v1")` works on cells of one depth (#436).** After downsampling every cell
+  to the same total, the fit had no answer and wandered off, so fitted means were far from the
+  genes' averages, without a word. The slope on depth is now 0 there, and a gene's mean is its
+  average. A gene whose fit does not settle is now reported in a warning.
+- **Stored zeros no longer change `sctransform` (#436).** If a counts matrix stored more zeros than
+  counts, the median UMI came out 0, and with it the lowest variance that v2 divides a residual
+  by. Seurat has the same problem. Counts in single precision now give the same residuals as in
+  double.
+- **BREAKING: `add_module_score(layer="counts")` draws Seurat's control genes (#436).** Genes with
+  equal totals, which counts often have, got averages that differed in the last bit when the
+  layer was sparse or on disk. They went to other bins, other controls were drawn, and the scores
+  had little to do with Seurat's. Scores from the default `data` layer do not change.
+- **`add_module_score` takes gene sets, arrays and single names (#436).** A Python `set` has an order
+  that changes from run to run, and the scores changed with it; it is now sorted. A list of
+  NumPy arrays or pandas Indexes stopped with "unhashable type", a flat `set` with "not
+  subscriptable", and a single name was read letter by letter.
+- **BREAKING: a cell without counts has a percentage of NaN (#436).** `percentage_feature_set` gave it 0,
+  so an empty cell passed `percent.mt < 5`. NaN is Seurat's answer, and fails the filter.
+- **BREAKING: `scale_data(features=)` stops when the assay has none of the genes (#436).** It wrote an
+  empty `scale.data`, also when one gene was given as a string, which was read letter by letter.
+  A string now works, no match raises `ValueError` as Seurat stops, and genes left out are
+  named in a warning.
+- **BREAKING: `normalize_data(normalization_method="CLR")` checks `margin` (#436).** Any value but 2 was
+  taken for 1. Values other than 1 and 2 now raise `ValueError`; Seurat stops too.
+- **BREAKING: Leiden clusters the graph Seurat gives it (#438).** With `algorithm=4`,
+  `find_clusters` left out each cell's edge to itself, which Seurat keeps. Leiden then saw a
+  lower resolution and could merge clusters: on one made-up population it found 7 or 8
+  where Seurat's graph gives 9 or 10. It now takes every entry of the graph, in both
+  directions. Leiden labels change; algorithms 1 to 3 do not.
+- **BREAKING: `jack_straw` tests a PCA only (#438).** It compares loadings with those of PCAs of
+  permuted data, so on an ICA of pure noise it called every component significant
+  (p = 1e-131). It now raises on ICA, sPCA and corrected reductions, and on an SCT assay,
+  where Seurat stops. A PCA under any name still runs, also one read from AnnData if it is
+  a PCA of the scaled layer.
+- **BREAKING: a uniform sketch of split layers takes `ncells` from each layer (#438).**
+  `sketch_data(method="Uniform")` drew `ncells` cells in all. Seurat draws that many from each
+  `data` layer, starting its seed again each time, and truecell now draws the same cells.
+  `"LeverageScore"` still asks for `join_layers()`.
+- **BREAKING: `run_pca` raises when there is no component to compute (#438).** `n_pcs=0` or a
+  single feature stored an empty reduction, and `n_pcs=-3` stored a few components.
+- **BREAKING: a cluster column has the resolution as R writes it (#438).** `np.arange(0.1, 1, 0.1)`
+  gave a column `RNA_snn_res.0.30000000000000004`. It is now `RNA_snn_res.0.3`, R's 15
+  digits. The resolution used is the one given.
+- **`sketch_data` draws the same cells for the same seed (#438).** The leverage scores of a small
+  dataset started from numpy's global random stream and moved in their last digit. Where
+  cells tie, only 86 to 92 of 100 cells were the same in two calls. The scores now start from
+  a fixed vector. They also leave out directions the data does not have, so with fewer than
+  50 independent ones they sum to that number, not to 50.
+- **`leverage_score` reads only its genes from a layer on disk (#438).** It built the whole dense
+  matrix of a `LazyMatrix` first: 1,284 MB against 86 MB for 20,000 cells and 4,000 genes.
+- **`find_neighbors` runs on fewer cells than `k_param` (#438).** It stopped with scikit-learn's
+  error. As in Seurat, it now warns and uses the number of cells less one.
+- **A cell is at distance 0 from itself (#438).** With more than 15 dimensions, the distances of
+  `find_neighbors(return_neighbor=True)` were off by up to 3e-6. The neighbours and graphs
+  are the same.
 - **BREAKING: values that come with names go to the cells and genes they name (#440).** A pandas
   Series given to `obj.idents` or `split_layers`, and a DataFrame given to `set_layer_data`
   or `set_assay_data`, were read by position. A label table in another order than the object

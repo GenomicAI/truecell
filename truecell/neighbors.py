@@ -115,7 +115,9 @@ def find_neighbors(
                   the assay's variable features instead, a path truecell does
                   not have. Ten can be too few to separate rare or similar
                   cell types: compare with ``range(30)``
-    k_param     : number of nearest neighbors, **including the cell itself**
+    k_param     : number of nearest neighbors, **including the cell itself**. With
+                  fewer cells than that it warns and takes the number of cells - 1,
+                  as Seurat does
     assay       : not used when the reduction records its assay, as Seurat's
                   ``FindNeighbors`` does not use it when ``dims`` is given: the
                   graphs are named after the reduction's assay. A different
@@ -188,6 +190,16 @@ def find_neighbors(
     emb = embeddings[rows][:, dims_list]
 
     n_cells = len(cells)
+    if n_cells < 2:
+        raise ValueError(
+            f"find_neighbors needs 2 cells or more; reduction {reduction!r} has {n_cells}.")
+    if n_cells < k_param:
+        warnings.warn(
+            f"k_param ({k_param}) is larger than the number of cells ({n_cells}). "
+            f"Setting k_param to number of cells - 1 ({n_cells - 1}), as Seurat does.",
+            stacklevel=2,
+        )
+        k_param = n_cells - 1
 
     # Build KNN
     nn_idx, nn_dist = _build_knn(emb, k_param, seed)
@@ -237,13 +249,26 @@ def _build_knn(
     (column 0, at distance 0), i.e. k total entries / k-1 other cells.
     The search is exact, so ``seed`` is unused; it is kept for the callers
     whose own ``seed`` has no effect either (#214).
+
+    Above 15 dimensions scikit-learn takes distances from sqrt(|x|² - 2 x·y + |y|²),
+    which put a cell up to 3e-6 from itself. They are computed again from the
+    coordinates, as RANN's are; the neighbours are the search's.
     """
     from sklearn.neighbors import NearestNeighbors
 
     nn = NearestNeighbors(n_neighbors=k, metric="euclidean", n_jobs=-1)
     nn.fit(embeddings)
-    distances, indices = nn.kneighbors(embeddings)
-    return indices, distances
+    indices = nn.kneighbors(embeddings, return_distance=False)
+
+    points = np.asarray(embeddings, dtype=np.float64)
+    distances = np.empty(indices.shape)
+    step = max(1, 4_000_000 // max(1, k * points.shape[1]))
+    for start in range(0, len(points), step):
+        near = indices[start:start + step]
+        diff = points[near] - points[start:start + step, None, :]
+        distances[start:start + step] = np.sqrt(np.einsum("ijk,ijk->ij", diff, diff))
+    order = np.argsort(distances, axis=1, kind="stable")
+    return np.take_along_axis(indices, order, axis=1), np.take_along_axis(distances, order, axis=1)
 
 
 def _knn_to_sparse(nn_idx: np.ndarray, n_cells: int) -> sp.csc_matrix:

@@ -251,6 +251,19 @@ def test_the_plots_draw_split_layers_as_joined_ones(draw):
     assert np.array_equal(pixels(_split_obj()), pixels(joined))
 
 
+@pytest.mark.parametrize("ncells, cells", [
+    (6, [2, 4, 5, 19, 20, 27, 29, 49, 50, 55, 58, 59]),
+    (25, [1, 2, 3, 4, 5, 7, 8, 11, 13, 14, 17, 19, 20, 21, 23, 25, 26, 27, 28, 29, 31, 32, 33,
+          34, 35, 36, 37, 38, 40, 41, 42, 44, 47, 48, 49, 50, 52, 53, 54, 55, 56, 57, 58, 59, 60]),
+])
+def test_a_uniform_sketch_takes_ncells_from_each_part(ncells, cells):
+    """``SketchData(method = "Uniform")``, whose seed starts again for each part, and
+    which takes a part of fewer cells whole. ``ncells`` was drawn from all of them."""
+    sketch = tc.sketch_data(_split_obj(), ncells=ncells, method="Uniform")
+    assert sketch.cell_names() == [f"c{i}" for i in cells]
+    assert sketch.misc["sketch"]["ncells"] == len(cells)
+
+
 # ---------------------------------------------------------------------------
 # Where Seurat stops, or truecell asks for a join
 # ---------------------------------------------------------------------------

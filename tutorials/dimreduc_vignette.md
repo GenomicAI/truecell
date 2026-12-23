@@ -448,3 +448,5 @@ it also sets the p-value resolution: the smallest non-zero empirical p is
 - **`jack_straw` needs stored feature loadings** — it uses them as the observed
   statistic, exactly as R takes `Loadings(object[[reduction]], projected = FALSE)`.
   It raises rather than silently falling back if they are absent.
+- **It tests a PCA only**, whatever its name, because the null comes from PCAs of
+  permuted data. It raises on ICA, sPCA and SCT assays, where Seurat stops.

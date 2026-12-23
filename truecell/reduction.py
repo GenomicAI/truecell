@@ -119,6 +119,11 @@ def run_pca(
     data_t = scaled.T  # (cells × features)
 
     n_pcs = min(n_pcs, min(data_t.shape) - 1)
+    if n_pcs < 1:
+        raise ValueError(
+            f"run_pca: no component to compute from {data_t.shape[1]} feature(s) and "
+            f"{data_t.shape[0]} cell(s) with the n_pcs given; it needs n_pcs of 1 or more, "
+            "2 features and 2 cells.")
 
     np.random.seed(seed)
     u, d, vt = _truncated_svd(data_t, n_pcs, seed)
@@ -138,7 +143,7 @@ def run_pca(
         feature_loadings=loadings,
         assay_used=assay_name,
         stdev=stdev,
-        misc={"total.variance": total_variance},
+        misc={"total.variance": total_variance},  # jack_straw knows a PCA by it
         key=reduction_key,
         cell_names=cells,
         feature_names=used,
