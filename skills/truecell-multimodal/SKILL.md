@@ -66,7 +66,8 @@ truecell.run_umap(obj, graph="wsnn", reduction_name="wnn_umap", seed=42)
 - `n_pcs` must stay **below the protein count** — a 13-protein panel supports at
   most 12 components.
 - `find_multi_modal_neighbors` writes graphs `wknn` and `wsnn`, plus per-cell
-  weights `meta_data["RNA.weight"]` and `["ADT.weight"]`.
+  weights `meta_data["RNA.weight"]` and `["ADT.weight"]`. Two reductions of one assay
+  are named by reduction instead: `["pca.weight"]` and `["ica.weight"]`.
 - Cluster and embed on `wsnn` / `graph="wsnn"`, not on `"pca"`. That is the whole
   point of WNN, and skipping it is the usual mistake.
 - `find_neighbors(obj, reduction="apca", ...)` writes `ADT_nn` / `ADT_snn`, named
@@ -158,6 +159,11 @@ it changed little.
 threshold with the most singlets, so more cells that carry no tag get a sample. Use it on
 filtered barcodes when every cell was tagged; keep 0.7 when some were not.
 
+**Do not ignore "no threshold for ... hashtags".** A hashtag with a high background can lack
+a separate positive peak, and then every cell it labels is called `Negative`. Use
+`hto_demux` for that data. `autothresh=True` does not help: those cells are dropped as
+negative in its first round.
+
 Parameters worth knowing:
 
 - `kfunc="clara"` (default) is Seurat's k-medoids; `"kmeans"` is the alternative.
@@ -208,6 +214,13 @@ truecell.mixscape_lda(obj, labels="gene", nt_class="NT", assay="PRTB", npcs=10)
 the source assay and the reduction, as in Seurat; after a merge where only one
 object had the assay, subset to its cells first:
 `obj = obj.subset(cells=obj.assays["RNA"].cells())`.
+
+- Every `split_by` group needs its own NT cells, or `calc_perturb_sig` stops, as Seurat does.
+  With fewer than `num_neighbors` it warns, where Seurat stops: read that replicate's KO
+  calls with caution, since a handful of controls makes unaffected cells look perturbed.
+- `ndims` cannot be more than the reduction has.
+- `run_mixscape` and `mixscape_lda` stop when a cell has no value in `labels`. Drop those
+  cells: `obj.subset(cells=list(obj.meta_data.index[obj.meta_data["gene"].notna()]))`.
 
 `run_mixscape` writes `mixscape_class` (`"<gene> KO"` / `"NP"` / `"NT"`, also the
 active identity), `mixscape_class.global`, and `mixscape_class_p_ko`; per-gene

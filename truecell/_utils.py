@@ -340,6 +340,16 @@ def named_values(values) -> np.ndarray:
     return out
 
 
+def drop_meta_columns(obj, prefix: str) -> None:
+    """Remove the cell metadata columns whose names start with ``prefix``.
+
+    For a function that writes one column per class: those an earlier call wrote for
+    classes this one does not have would stay beside the new ones and be read with them.
+    """
+    stale = [c for c in obj.meta_data.columns if str(c).startswith(prefix)]
+    obj.meta_data.drop(columns=stale, inplace=True)
+
+
 def unknown_idents_message(names: list[str], known) -> str | None:
     """Seurat's error for the ``names`` not in ``known``; ``None`` if all are."""
     unknown = [n for n in dict.fromkeys(names) if n not in known]

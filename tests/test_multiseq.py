@@ -14,6 +14,7 @@ which ``multiseq_demux`` has to repeat cell for cell.
 """
 import json
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -319,3 +320,32 @@ def test_a_cell_on_the_threshold_is_positive():
     data[1, 30:] = 5
     calls, _ = _classify_cells(data, ["A", "B"], 1.0)
     assert list(calls) == ["Negative"] * 30 + ["B"] * 10 + ["Doublet"] * 10
+
+
+@pytest.mark.parametrize("autothresh", [False, True])
+def test_a_hashtag_without_a_threshold_is_named(autothresh):
+    # H1's background is so high that its own cells make no second peak, so all of
+    # them are Negative. Seurat prints "No threshold found for H1"; this said nothing.
+    # With autothresh the later rounds find one, once its cells are already gone.
+    rng = np.random.default_rng(0)
+    n = 600
+    tags = ["H0", "H1", "H2", "H3"]
+    background = np.array([3, 60, 8, 8.0])
+    counts = rng.poisson(background[:, None] * rng.gamma(5, 1 / 5, size=(4, n))).astype(float)
+    truth = rng.integers(0, 4, n)
+    for c in range(n):
+        counts[truth[c], c] += rng.poisson(120 * rng.gamma(5, 1 / 5))
+    obj = create_truecell_object(counts=sp.csc_matrix(counts), assay="HTO",
+                                 feature_names=tags, cell_names=[f"c{i}" for i in range(n)])
+    with pytest.warns(UserWarning, match="no threshold for 1 of the 4 hashtags .*: H1.*hto_demux"):
+        multiseq_demux(obj, autothresh=autothresh)
+    calls = obj.meta_data["MULTI_ID"].to_numpy()
+    assert (calls[truth == 1] == "Negative").mean() > 0.9
+    assert (calls[truth == 0] == "H0").mean() > 0.9
+
+
+def test_hashtags_that_all_have_a_threshold_give_no_warning():
+    obj, _ = _hashing_object()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        multiseq_demux(obj)

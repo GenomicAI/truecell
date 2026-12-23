@@ -982,8 +982,8 @@ def integrate_data(
     anchors      : an :class:`IntegrationAnchors` from
                    :func:`find_integration_anchors`.
     new_assay    : name for the corrected assay (default ``"integrated"``).
-    k_weight     : anchors used to weight each query cell's correction. Counts
-                   anchors, not anchor cells — see :func:`_anchor_weights`.
+    k_weight     : anchors used to weight each query cell's correction, at least 2.
+                   Counts anchors, not anchor cells — see :func:`_anchor_weights`.
     sd_weight    : bandwidth of the anchor kernel; enters as ``(2/sd_weight)²``.
     add_cell_ids : optional per-object prefixes for the merged cell names.
     seed         : random seed for the per-pair weight PCA.
@@ -1075,7 +1075,8 @@ def integrate_embeddings(
                         ``anchors.objects`` — the reduction to correct.
     new_reduction     : key for the returned reduction.
     dims_to_integrate : which dimensions to correct (0-indexed; default all).
-    k_weight          : anchors used to weight each query cell's correction.
+    k_weight          : anchors used to weight each query cell's correction, at
+                        least 2.
     sd_weight         : bandwidth of the anchor kernel; enters as ``(2/sd)²``.
     sample_tree, preserve_order : the order to combine the datasets in, as in
                         :func:`integrate_data`.
@@ -1309,6 +1310,14 @@ def _anchor_weights(
     """
     from sklearn.neighbors import NearestNeighbors
 
+    # The kernel is 0 at the furthest of the k_weight neighbours, so with one every
+    # weight is 0. Seurat's weights are then NaN.
+    if k_weight < 2:
+        raise ValueError(
+            f"k_weight must be at least 2, not {k_weight}: distances are measured "
+            "against the furthest of the k_weight anchors, so one anchor alone has "
+            "weight 0."
+        )
     # RunIntegration lowers k.weight to the anchor count first, and only then
     # does FindWeights refuse when there are fewer distinct anchor cells left.
     if len(anchor_cells) < k_weight:

@@ -34,7 +34,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from .graph import Graph
-from .neighbors import _build_knn, _build_snn
+from .neighbors import _build_knn, _build_snn, _dims_columns
 
 # R's `cross.contant.list` (sic) — guards the score's denominator when the
 # cross-modality kernel underflows to 0.
@@ -67,12 +67,13 @@ def find_multi_modal_neighbors(
     * ``seurat.graphs[knn_graph_name]`` — joint KNN graph
     * ``seurat.graphs[snn_graph_name]`` — joint SNN graph (feed to
       ``find_clusters(graph_name=...)`` or ``run_umap(graph=...)``)
-    * ``seurat.meta_data["<modality>.weight"]`` — per-cell modality weights
+    * ``seurat.meta_data["<assay>.weight"]`` — per-cell modality weights
 
     Parameters
     ----------
     reduction_list : reductions to combine, one per modality
-    dims_list      : dims (0-indexed) to use from each reduction; default all
+    dims_list      : dims (0-indexed) to use from each reduction; default all.
+                     One the reduction does not have raises ``ValueError``
     k_nn           : number of joint neighbours to keep per cell
     l2_norm        : L2-normalise each embedding first (R's ``l2.norm``)
     knn_range      : candidate neighbours each modality nominates before the
@@ -91,7 +92,9 @@ def find_multi_modal_neighbors(
     The weights are stored under each reduction's ``assay_used`` name, so an RNA
     ``"pca"`` and an ADT ``"apca"`` produce ``RNA.weight`` and ``ADT.weight`` —
     the same columns Seurat writes, and readable by the plotting functions as if
-    they were features.
+    they were features. Reductions that share an assay are told apart by their own
+    names instead (``pca.weight`` and ``ica.weight``, both RNA); in Seurat the last
+    one overwrites the others.
     """
     if len(reduction_list) < 2:
         raise ValueError("find_multi_modal_neighbors needs at least 2 reductions.")
@@ -125,7 +128,7 @@ def find_multi_modal_neighbors(
     for m, r in enumerate(reduction_list):
         e = np.asarray(seurat.reductions[r].cell_embeddings)[rows_of[r]]
         if dims_list is not None and dims_list[m] is not None:
-            e = e[:, list(dims_list[m])]
+            e = e[:, _dims_columns(dims_list[m], e.shape[1], "find_multi_modal_neighbors")]
         e = np.asarray(e, dtype=float)
         embs.append(_l2_norm(e) if l2_norm else e)
 
@@ -149,10 +152,12 @@ def find_multi_modal_neighbors(
     seurat.graphs[knn_graph_name] = Graph(matrix=wknn, cell_names=cells, assay_used=assay_name)
     seurat.graphs[snn_graph_name] = Graph(matrix=wsnn, cell_names=cells, assay_used=assay_name)
 
-    # Store per-cell modality weights in meta_data, named by each modality's assay.
+    # Store per-cell modality weights in meta_data, named by each modality's assay,
+    # or by its reduction where two share an assay: one would overwrite the other.
+    assays = [seurat.reductions[r].assay_used or r for r in reduction_list]
     for m, r in enumerate(reduction_list):
-        assay_used = seurat.reductions[r].assay_used or r
-        seurat.meta_data[f"{assay_used}.weight"] = weights[:, m]
+        name = assays[m] if assays.count(assays[m]) == 1 else r
+        seurat.meta_data[f"{name}.weight"] = weights[:, m]
 
 
 # ---------------------------------------------------------------------------
@@ -179,7 +184,7 @@ def _modality_weights(
     nn_idx: list[np.ndarray] = []
     nearest_dist: list[np.ndarray] = []
     for e in embs:
-        idx, dist = _build_knn(e, min(k_nn, n_cells), seed)
+        idx, dist = _knn_self_first(e, min(k_nn, n_cells), seed)
         nn_idx.append(idx)
         nearest_dist.append(dist[:, 1])   # distance to the first true neighbour
 
@@ -225,6 +230,24 @@ def _modality_weights(
     numerators = np.column_stack([np.exp(s).sum(axis=1) for s in scores])
     weights = numerators / numerators.sum(axis=1, keepdims=True)
     return weights, sigmas, nearest_dist
+
+
+def _knn_self_first(e: np.ndarray, k: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """:func:`_build_knn` with every cell in column 0 of its own row.
+
+    WNN takes column 0 for the cell itself and drops it. Cells with the same
+    embedding, which a panel of few proteins gives, are all at distance 0 and come
+    back in any order, so column 0 could be another cell and the cell stayed in as
+    its own neighbour.
+    """
+    idx, dist = _build_knn(e, k, seed)
+    for i in np.flatnonzero(idx[:, 0] != np.arange(len(idx))):
+        at = np.flatnonzero(idx[i] == i)
+        # Not among its own k when more cells than that share the embedding: the last goes.
+        j = int(at[0]) if at.size else k - 1
+        idx[i, 1:j + 1], idx[i, 0] = idx[i, :j].copy(), i
+        dist[i, 1:j + 1], dist[i, 0] = dist[i, :j].copy(), 0.0
+    return idx, dist
 
 
 def _l2_norm(mat: np.ndarray) -> np.ndarray:
@@ -309,12 +332,17 @@ def _multi_modal_nn(
     # Candidate pool per modality, self dropped (R: Indices(...)[, -1]).
     candidates: list[np.ndarray] = []
     for e in embs:
-        idx, _ = _build_knn(e, min(knn_range, n_cells), seed)
+        idx, _ = _knn_self_first(e, min(knn_range, n_cells), seed)
         candidates.append(idx[:, 1:])
 
     select_nn = np.empty((n_cells, k_nn), dtype=int)
     for i in range(n_cells):
         pool = np.unique(np.concatenate([c[i] for c in candidates]))
+        if pool.size < k_nn:
+            raise ValueError(
+                f"knn_range={knn_range} gives a cell only {pool.size} candidate neighbours, "
+                f"fewer than k_nn={k_nn}. Pass a knn_range above {k_nn}."
+            )
         affinity = np.zeros(pool.size, dtype=float)
         for m in range(n_mod):
             d = np.linalg.norm(embs[m][pool] - embs[m][i], axis=1) - nearest_dist[m][i]
