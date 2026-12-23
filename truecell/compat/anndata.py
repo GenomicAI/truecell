@@ -15,6 +15,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from .._layers import by_cell_name, in_order, layer_names
+from .._utils import detached, ident_labels, named_values
 from ..lazy import is_lazy
 from ..mixins.key_mixin import update_key
 from ._plain import from_plain, plain_entries, to_plain
@@ -62,6 +63,9 @@ def as_anndata(
     images                          → adata.obsm[spatial_key], adata.obs[fov_key],
                                       adata.uns[spatial_key]
 
+    The AnnData shares no array with the object, so steps that write into ``adata.X``,
+    as Scanpy's do, leave the object's counts as they were.
+
     These are Scanpy's names. ``varm`` has a row for every feature, so a reduction
     computed on some of them has zeros for the others, as Scanpy writes it. Another
     reduction's loadings go to ``varm["<NAME>s"]``. Loadings on features the assay
@@ -75,6 +79,9 @@ def as_anndata(
     ``prep_sct_find_markers``, ``merge`` and ``find_transfer_anchors`` read. Anything
     in ``misc`` that is not arrays, tables, numbers, text or dicts and lists of them is
     left out, with a warning that names it. Scanpy ignores the entry.
+
+    A ``meta_data`` column of the user's own called ``ident``, with other values than the
+    identities, goes to ``obs["ident_meta_data"]``, with a warning.
 
     Split layers are joined, with a warning, because an AnnData layer covers every
     cell. A :class:`~truecell.lazy.LazyMatrix` layer is read into memory whole, once:
@@ -201,12 +208,27 @@ def as_anndata(
     X = (full[x_layer] if x_layer is not None
          else sp.csc_matrix((len(feature_names), len(cells))))
 
-    # anndata wants obs × var (cells × features), so transpose
-    X_t = X.T
-    layers_out = {name: mat.T for name, mat in full.items() if name != x_layer}
+    # anndata wants obs × var (cells × features), so transpose. A transpose is a view:
+    # copied, or a step on X in Scanpy would change the object's own layer.
+    turned = {name: mat.T.copy() if mat is source_layers[name] else mat.T
+              for name, mat in full.items()}
+    X_t = X.T if x_layer is None else turned.pop(x_layer)
+    layers_out = turned
 
     # ---- obs ----
     obs = seurat.meta_data.copy()
+    if "ident" in obs.columns:
+        given, idents = named_values(obs["ident"]), ident_labels(seurat.idents)
+        if not ((given == idents) | (pd.isna(given) & pd.isna(idents))).all():
+            renamed = "ident_meta_data"
+            while renamed in obs.columns:
+                renamed += "_"
+            obs = obs.rename(columns={"ident": renamed})
+            warnings.warn(
+                f"meta_data has a column called 'ident', which is where as_anndata writes the "
+                f"identities, so the column goes to obs[{renamed!r}].",
+                stacklevel=2,
+            )
     # An h5ad turns strings into categoricals, so `from_anndata` is told which were
     # strings.
     string_columns = [
@@ -237,7 +259,7 @@ def as_anndata(
     for red_name, dr in seurat.reductions.items():
         unique = lowered.count(red_name.lower()) == 1
         key = f"X_{red_name.lower() if unique else red_name}"
-        obsm[key] = (dr.cell_embeddings if dr.cells() == cells
+        obsm[key] = (dr.cell_embeddings.copy() if dr.cells() == cells
                      else _embedding_rows(dr, cells))
         varm_key = _loadings_key(key, red_name if not unique else red_name.upper())
         entry = _reduction_entry(red_name, dr)
@@ -339,6 +361,7 @@ def as_anndata(
     libraries = _visium_libraries(seurat.images, uns.get(spatial_key))
     if libraries:
         uns[spatial_key] = libraries
+    uns = detached(uns)
 
     return anndata.AnnData(
         X=X_t,
@@ -379,6 +402,9 @@ def from_anndata(
     ``adata.uns["pca"]["variance"]`` → seurat.reductions["pca"].stdev, its square root
     adata.obsp["connectivities"] → seurat.graphs
     adata.uns                 → seurat.misc
+
+    The object shares no array with ``adata``. ``adata.raw`` is not read, with a warning:
+    ``from_anndata(adata.raw.to_adata())`` makes an object from it.
 
     ``assay`` names the assay. Left out, it is the name ``as_anndata`` wrote, or
     ``"RNA"`` for a file from elsewhere.
@@ -440,7 +466,14 @@ def from_anndata(
     from ..truecell import Truecell, _VERSION, _idents_from_names
 
     # ---- misc, and what as_anndata recorded ----
-    misc = dict(adata.uns) if adata.uns is not None else {}
+    if adata.raw is not None:
+        warnings.warn(
+            f"from_anndata does not read adata.raw ({adata.raw.shape[0]} cells x "
+            f"{adata.raw.shape[1]} features). If that is where the raw counts are, make the "
+            f"object from it: from_anndata(adata.raw.to_adata()).",
+            stacklevel=2,
+        )
+    misc = detached(dict(adata.uns)) if adata.uns is not None else {}
     record = misc.pop(_RECORD, None) if isinstance(misc.get(_RECORD), Mapping) else None
     record = record if record is not None else {}
     project_name = misc.pop("project_name", "SeuratProject")
@@ -547,7 +580,7 @@ def from_anndata(
             loaded["feature_names" + suffix] = named
         stdev, total_variance = _read_spread(adata, obsm_key, entry, emb.shape[1])
         reductions[red_name] = DimReduc(
-            cell_embeddings=emb if held is None else emb[held],
+            cell_embeddings=emb.copy() if held is None else emb[held],
             cell_names=cells if held is None else [cells[i] for i in held],
             assay_used=renamed_assay(entry),
             global_=bool(_one(entry, "global", bool)),
@@ -569,7 +602,8 @@ def from_anndata(
         for obsp_key, mat in adata.obsp.items():
             entry = graph_entries.get(obsp_key, {})
             g = Graph(
-                matrix=mat if sp.issparse(mat) else sp.csc_matrix(mat), cell_names=cells,
+                matrix=mat.tocsc(copy=True) if sp.issparse(mat) else sp.csc_matrix(mat),
+                cell_names=cells,
                 assay_used=renamed_assay(entry) if _one(entry, "assay_used") else None,
             )
             graphs[obsp_key] = g.subset(_names(entry, "cells")) if "cells" in entry else g
@@ -868,9 +902,9 @@ def _loadings_over(matrix: np.ndarray, named: list[str], features: list[str]):
     ``None`` when a row belongs to a feature that is not among them.
     """
     if not named:
-        return matrix if matrix.shape[0] == len(features) else None
+        return matrix.copy() if matrix.shape[0] == len(features) else None
     if named == list(features):
-        return matrix
+        return matrix.copy()
     rows = pd.Index(features).get_indexer(named)
     if (rows < 0).any():
         return None
@@ -898,11 +932,11 @@ def _read_loadings(adata, obsm_key: str, name: str, entry: Mapping, suffix: str,
         if matrix.ndim != 2 or matrix.shape[1] != n_dims:
             continue
         if recorded is None and varm_key == f"{name.upper()}s":
-            return matrix, features      # an older truecell: only ever every feature
+            return matrix.copy(), features    # an older truecell: only ever every feature
         loaded = (matrix != 0).any(axis=1)
         if recorded is not None:
             if "features" + suffix not in entry:
-                return matrix, features
+                return matrix.copy(), features
             named = _names(entry, "features" + suffix)
             rows = pd.Index(features).get_indexer(named)
             rows = rows[rows >= 0]
@@ -1013,7 +1047,11 @@ def _read_variable_features(var: pd.DataFrame) -> list[str]:
 
 
 def _features_by_cells(mat):
-    return mat.T.tocsc() if sp.issparse(mat) else np.asarray(mat).T
+    """The transpose, sharing nothing with ``mat``."""
+    if not sp.issparse(mat):
+        return np.asarray(mat).T.copy()
+    # The transpose of a CSR matrix is a CSC one over the same arrays.
+    return mat.T.copy() if mat.format == "csr" else mat.T.tocsc()
 
 
 def _layer_of_x(X, layers: Mapping, record: Mapping, features: list[str],
@@ -1186,8 +1224,9 @@ def _graph_by_cell(graph, name: str, cells: list[str]):
     held = list(graph.cells())
     if len(held) == len(cells) and set(held) == set(cells):
         # Every cell, perhaps in another order: put it in the object's (#250).
-        return in_order(graph._matrix, (held, held), features=cells, cells=cells,
-                        what=f"Graph {name!r}")
+        m = in_order(graph._matrix, (held, held), features=cells, cells=cells,
+                     what=f"Graph {name!r}")
+        return m.copy() if m is graph._matrix else m
     by_cell_name(held, cells, f"as_anndata: graph {name!r}")  # foreign cells raise
     pos = {c: i for i, c in enumerate(cells)}
     at = np.fromiter((pos[c] for c in held), dtype=np.int64, count=len(held))
@@ -1337,7 +1376,7 @@ def _spatial_images(adata, assay: str, spatial_key: str, fov_key: str,
         res = image_resolution if image_resolution in stored or other not in stored else other
         images[name] = VisiumV2.from_fov(
             fov,
-            image=np.asarray(stored[res]) if res in stored else None,
+            image=np.array(stored[res]) if res in stored else None,
             scale_factors=(ScaleFactors.from_dict(factors)
                            if isinstance(factors, Mapping) else None),
             image_resolution=res,

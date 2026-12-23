@@ -558,6 +558,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **AnnData and the object no longer share memory (#442).** `as_anndata` and `from_anndata` passed
+  matrices on without copying, so a step that writes into `adata.X`, such as `np.log1p(...,
+  out=...)`, changed the object's raw counts too, and the reverse. Before normalising, `X`
+  and `layers["counts"]` of a v3 assay were one matrix. Everything is now copied: the layers,
+  embeddings, loadings, graphs, `uns` and Visium images. For 30,000 genes and 20,000 cells
+  with 40 million entries this takes about 0.01 s and 480 MB, the size of the counts.
+- **BREAKING: `Graph.as_neighbor` puts the nearest neighbour first (#442)**, as Seurat's `as.Neighbor`
+  does. It kept the cells' order, so `top_neighbors` gave the wrong cells. A graph whose cells
+  have different numbers of neighbours, such as an SNN graph, now raises `ValueError`, as
+  Seurat stops. The short rows were filled up with the first cell at distance 0.
+- **`as_anndata` keeps a metadata column of yours called `ident` (#442).** The identities overwrote it.
+  It now goes to `obs["ident_meta_data"]`, with a warning.
+- **`from_anndata` says that it does not read `adata.raw` (#442).** A file with scaled values in `X` and
+  the counts in `raw` gave a `counts` layer of scaled values, without a message. It now warns;
+  `from_anndata(adata.raw.to_adata())` makes the object from `raw`.
 - **BREAKING: `only_pos=True` no longer weakens the donor-level DESeq2 test (#430).** With
   `test_use="deseq2"` and `sample_col=`, `find_markers` and `find_all_markers` dropped the
   falling genes before the test. DESeq2 then scaled the samples on the rising genes alone and

@@ -158,7 +158,9 @@ the default of `features` but not of `loadings`, as in Seurat. Without loadings
 ## Graph
 
 A cell × cell sparse matrix plus `assay_used` and cell names.
-`truecell.generics.cells(graph)`, `as_graph(x, ...)`, `as_neighbor(x)`.
+`truecell.generics.cells(graph)`, `as_graph(x, ...)`, `as_neighbor(x)`. `as_neighbor` takes
+the entries for distances, nearest first, and raises `ValueError` when the cells have
+different numbers of them, as an SNN graph's do (both as in Seurat).
 
 `find_neighbors` stores Seurat's **directed** KNN graph (not a symmetrized one)
 and keeps the SNN diagonal — both matched to Seurat deliberately.
@@ -202,6 +204,8 @@ obj   = from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov")
 
 **Orientation flips.** truecell/Seurat store features × cells; AnnData stores
 cells × features. The conversion handles it — don't transpose by hand on top.
+Both ways copy, so changing `adata.X` in place leaves the object alone. `adata.raw` is not
+read, with a warning: `from_anndata(adata.raw.to_adata())` reads it.
 
 **Space travels in Scanpy's layout.** `obsm["spatial"]` holds one (x, y) per cell,
 from the first image that places it (NaN if none does); `obs["fov"]` names that image;
