@@ -312,6 +312,22 @@ def test_glm_pca_theta(obj):
     assert fit.misc["deviance"][-1] == pytest.approx(deviance, rel=1e-8)
 
 
+def test_glm_pca_starts_without_arpack(obj, monkeypatch):
+    """ARPACK gives up on equal singular values: cells whose only gene no other cell has."""
+    import scipy.sparse.linalg as sla
+
+    def slab(fit):
+        return np.asarray(fit.feature_loadings) @ np.asarray(fit.cell_embeddings).T
+
+    usual = slab(_glm(obj, max_iter=5, tol=1.0))
+
+    def gives_up(*args, **kwargs):
+        raise sla.ArpackNoConvergence("No convergence", np.empty(0), np.empty((0, 0)))
+
+    monkeypatch.setattr(sla, "svds", gives_up)
+    np.testing.assert_allclose(slab(_glm(obj, max_iter=5, tol=1.0)), usual, atol=1e-6)
+
+
 def _nb_loss(y, mean, theta):
     from scipy.stats import nbinom
 
@@ -357,7 +373,7 @@ def test_glm_pca_names_an_impossible_mean():
     obj = tc.create_truecell_object(sp.csc_matrix(counts), feature_names=[f"g{i}" for i in range(100)],
                                     cell_names=[f"c{i}" for i in range(200)])
     obj.get_assay().variable_features = obj.feature_names()
-    with pytest.warns(RuntimeWarning, match="counts of g3 in cell c7, where the largest .* 2000"):
+    with pytest.warns(RuntimeWarning, match="counts of g3 in cell c7, where .* 2000,.*poisson"):
         tc.glm_pca(obj, n_components=5, family="nb", theta=0.5, optimize_theta=False)
     with warnings.catch_warnings():
         warnings.filterwarnings("error", message="glm_pca: the fit expects")

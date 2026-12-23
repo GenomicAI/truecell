@@ -598,11 +598,12 @@ relied on the defaults are unaffected.
   Poisson one with a single divisor `1 + μ/θ` on both the residual and the working
   weight — as `θ → ∞` it collapses back onto Poisson exactly. The shared dispersion
   `θ` is estimated by maximum likelihood between factor updates (`optimize_theta`, a
-  bounded search over a grid's best decade) or pinned at a value you pass. Stored in
+  bounded search) or pinned at a value you pass. Stored in
   `misc["theta"]` (`inf` for a Poisson fit). A moving `θ` re-scales the deviance, so the
   sum is only sure to fall from round to round when `θ` is held fixed
   (`optimize_theta=False`). This likelihood hardly minds a mean far above the counts, so
-  a gene that makes up most of a cell can still be given one; a warning names it.
+  a gene that makes up most of a cell, or one in a very deep cell, can still be given
+  one; a warning names it.
 - **Scale:** the fit is dense in genes × cells. Pass a few thousand variable
   features, as you would to `run_pca`.
 - **R:** `RunGLMPCA(obj, L = 10)` (via SeuratWrappers + glmpca)

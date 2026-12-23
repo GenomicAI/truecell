@@ -282,6 +282,10 @@ def test_get_tissue_coordinates_of_unknown_cells():
     with pytest.raises(KeyError, match="no cell 'nope'"):
         fov.get_tissue_coordinates(["a", "nope"], boundary="segmentation")
     molecules = POINTS.assign(gene="g")
+    fov.molecules["spots"] = Molecules(molecules[molecules["cell"] != "b"])
+    assert fov.get_tissue_coordinates(["b"], boundary="spots").empty
+    with pytest.raises(KeyError, match="no cell 'nope'"):
+        fov.get_tissue_coordinates(["nope"], boundary="spots")
     assert Molecules(molecules).get_tissue_coordinates(cells=["nope"]).empty    # it may have none
     with pytest.raises(ValueError, match="no 'cell' column"):
         Molecules(molecules.drop(columns="cell")).get_tissue_coordinates(cells=["a"])

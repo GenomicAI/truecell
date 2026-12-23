@@ -582,13 +582,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in one cell. The start is now halved until it is no worse than that model. The Poisson fit ends
   at 1.28e6, and both expect at most about 320 counts, where the largest is 419. The Poisson fits
   of ifnb and panc8 failed and recover in the same way. With `family="nb"` a gene that makes up
-  most of a cell can still be given a mean far above the counts, as in panc8; a `RuntimeWarning`
-  now names it. A step is also judged by what the fit lowers, the deviance plus the ridge, not by
-  the deviance alone, which ended a fit with a large `penalty` before its optimum. A fit still
-  improving after `max_iter` rounds gives a `RuntimeWarning`.
+  most of a cell, or one in a very deep cell, can still be given a mean far above the counts, as
+  in panc8; a `RuntimeWarning` now names it. A step is also judged by what the fit lowers, the
+  deviance plus the ridge, not by the deviance alone, which ended a fit with a large `penalty`
+  before its optimum. A fit still improving after `max_iter` rounds gives a `RuntimeWarning`. Very
+  shallow counts no longer stop it with `ArpackNoConvergence`.
 - **BREAKING: `glm_pca(family="nb")` finds the most likely `theta` (#464).** Newton's method started from the
   method of moments and gave that guess back where the likelihood was not concave around it. In
-  panc8 it kept 1, where 0.23 is the most likely. It is searched for now.
+  panc8 it kept 1, where 0.19 is the most likely. It is searched for now.
 - **BREAKING: `run_mixscape` writes your control label in `mixscape_class.global` (#464).** It wrote
   `"NT"` whatever `nt_class` was; Seurat writes `nt.class.name`. Nothing changes where the
   controls are called `"NT"`.

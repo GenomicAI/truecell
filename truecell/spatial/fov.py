@@ -115,11 +115,10 @@ class FOV(SpatialImage):
 
         ``boundary`` may name a set of molecules too, as Seurat's ``which`` may. A name
         the image does not have is a ``KeyError``, and so is one in ``cells`` that no
-        boundary has. A cell of the image without a polygon has no rows in a segmentation.
+        boundary has. A cell of the image with no polygon, or no molecule, has no rows
+        there.
         """
-        if boundary is not None and boundary not in self.boundaries:
-            if boundary in self.molecules:
-                return self.molecules[boundary].get_tissue_coordinates(cells=cells)
+        if boundary not in (None, *self.boundaries, *self.molecules):
             raise KeyError(f"Boundary {boundary!r} not found. This image has "
                            f"{[*self.boundaries, *self.molecules]}.")
         bname = boundary or self._default_boundary
@@ -128,6 +127,8 @@ class FOV(SpatialImage):
             unknown = [c for c in dict.fromkeys(name_list(cells)) if c not in known]
             if unknown:
                 raise KeyError(f"This image has no cell {', '.join(map(repr, unknown[:3]))}.")
+        if boundary is not None and boundary not in self.boundaries:
+            return self.molecules[boundary].get_tissue_coordinates(cells=cells)
         if bname and bname in self.boundaries:
             return self.boundaries[bname].get_tissue_coordinates(cells=cells)
         return pd.DataFrame(columns=["x", "y", "cell"])

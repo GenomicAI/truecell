@@ -29,8 +29,7 @@ swaps in a negative binomial::
     Y[g,c] ~ NB(μ[g,c], θ)      Var = μ + μ²/θ
 
 with a single shared dispersion ``θ``: as ``θ → ∞`` the extra ``μ²/θ`` term
-vanishes and NB collapses back onto Poisson, so NB never fits *worse* than
-Poisson, only more forgivingly. ``θ`` can be pinned or estimated from the data by
+vanishes and NB collapses back onto Poisson. ``θ`` can be pinned or estimated from the data by
 maximum likelihood alongside the factors (see ``glm_pca``'s ``theta`` /
 ``optimize_theta``).
 """
@@ -115,9 +114,10 @@ def glm_pca(
     iterations, which a ``RuntimeWarning`` says too: on a few thousand cells the default
     100 rounds are often not enough for ``tol``.
 
-    With ``family="nb"`` a gene that makes up most of a cell's counts can be given a mean
-    far above any count, since this likelihood hardly minds. A ``RuntimeWarning`` names
-    the worst one when it is more than 10 times the largest count.
+    With ``family="nb"`` a gene that makes up most of a cell's counts, or one in a cell
+    far deeper than the others, can be given a mean far above any count, since this
+    likelihood hardly minds. A ``RuntimeWarning`` names the worst one when it is more than
+    10 times the largest count.
 
     Fitting is dense in genes × cells. Pass a few thousand variable features
     rather than the whole transcriptome, as you would to `run_pca`.
@@ -173,11 +173,11 @@ def glm_pca(
     log_mean = intercept[:, None] + offsets[None, :] + U @ V.T
     gene, cell = np.unravel_index(np.argmax(log_mean), log_mean.shape)
     if log_mean[gene, cell] > np.log(10 * Y.max()):
+        advice = ' family="poisson" is held closer to the counts.' if family == "nb" else ""
         warnings.warn(
             f"glm_pca: the fit expects {np.exp(min(log_mean[gene, cell], 700)):.2g} counts of "
-            f"{features[gene]} in cell {cells[cell]}, where the largest count of any gene is "
-            f"{Y.max():.6g}, so the factors of such cells are not to be trusted. "
-            'family="poisson" is held closer to the counts.',
+            f"{features[gene]} in cell {cells[cell]}, where the largest count of any of its genes "
+            f"is {Y.max():.6g}, so the factors of such cells are not to be trusted.{advice}",
             RuntimeWarning, stacklevel=2)
     loadings, factors = _orthogonalize(U, V)
 
@@ -250,12 +250,16 @@ def _init_factors(Y, intercept, offsets, L, seed, target_spread: float = 0.5):
     residual = np.nan_to_num(residual, nan=0.0, posinf=0.0, neginf=0.0)
 
     k = min(L, min(residual.shape) - 1)
-    if k < min(residual.shape) // 2:
-        from scipy.sparse.linalg import svds
-        P, S, Qt = svds(residual, k=k, random_state=seed)
-        order = np.argsort(S)[::-1]                     # svds returns ascending
-        P, S, Qt = P[:, order], S[order], Qt[order]
-    else:
+    exact = k >= min(residual.shape) // 2
+    if not exact:
+        from scipy.sparse.linalg import ArpackNoConvergence, svds
+        try:
+            P, S, Qt = svds(residual, k=k, random_state=seed)
+            order = np.argsort(S)[::-1]                 # svds returns ascending
+            P, S, Qt = P[:, order], S[order], Qt[order]
+        except ArpackNoConvergence:                     # singular values that are equal, from
+            exact = True                                # cells whose only gene no other has
+    if exact:
         P, S, Qt = np.linalg.svd(residual, full_matrices=False)
 
     root = np.sqrt(S[:L])
@@ -402,8 +406,7 @@ def _nb_deviance(Y: np.ndarray, mu: np.ndarray, theta: float) -> float:
 def _estimate_theta(Y: np.ndarray, mu: np.ndarray) -> float:
     """ML estimate of the shared NB dispersion given the current means.
 
-    One number, so it is searched for: the best of a grid with a point per decade, then
-    a bounded search between that point's neighbours. Newton's method, which MASS's
+    One number, so it is searched for over its whole range. Newton's method, which MASS's
     ``theta.ml`` uses, needs a start near the optimum, and the method of moments does not
     give one when a few counts are far from their means: on PBMC 3k it said 5.5, where
     the likelihood is highest at 1.65, and the curvature there stopped Newton at once.
@@ -418,10 +421,7 @@ def _estimate_theta(Y: np.ndarray, mu: np.ndarray) -> float:
         counts = times @ (gammaln(values + th) - gammaln(th) - values * log_theta)
         return float(np.sum((Y + th) * np.log1p(mu / th)) - counts)
 
-    low, high = np.log(_THETA_MIN), np.log(_THETA_MAX)
-    grid = np.linspace(low, high, 9)
-    best = int(np.argmin([loss(x) for x in grid]))
-    found = minimize_scalar(loss, bounds=(grid[max(best - 1, 0)], grid[min(best + 1, 8)]),
+    found = minimize_scalar(loss, bounds=(np.log(_THETA_MIN), np.log(_THETA_MAX)),
                             method="bounded", options={"xatol": 1e-3})
     return float(np.exp(found.x))
 
