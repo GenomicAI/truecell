@@ -155,14 +155,16 @@ def unique_names(names: list[str]) -> bool:
 def detached(value):
     """An independent copy of ``value``: a change to one never shows in the other.
 
-    What R's copy on modify gives. Two things stay shared: a matrix on disk (a
+    What R's copy on modify gives. Three things stay shared: a matrix on disk (a
     :class:`~truecell.lazy.LazyMatrix` or a memory map), which would be read
-    into memory, and an object that cannot be copied, such as an open file or a
-    search index.
+    into memory; a fitted UMAP model, which holds its training data and is only
+    read; and an object that cannot be copied, such as an open file or a search index.
     """
     from .lazy import is_lazy
 
     if is_lazy(value) or isinstance(value, np.memmap):
+        return value
+    if type(value).__module__.partition(".")[0] == "umap":
         return value
     if type(value) is dict:
         return {k: detached(v) for k, v in value.items()}

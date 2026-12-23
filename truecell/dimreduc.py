@@ -191,8 +191,7 @@ class DimReduc(KeyMixin):
     def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "DimReduc":
         """A copy with ``new_names[i]`` for the i-th cell, or renamed by ``{old: new}``.
 
-        It shares nothing mutable with this one, so a reduction holding a UMAP model
-        copies that model's search index, which can take seconds the first time.
+        It shares nothing mutable with this one but a fitted UMAP model, which is only read.
         """
         new_names = new_cell_names(self._cell_names, new_names)
         obj = DimReduc(
@@ -215,12 +214,26 @@ class DimReduc(KeyMixin):
     # Subsetting
     # ------------------------------------------------------------------
 
+    def _lacks_loadings_for(self, features: set[str]) -> bool:
+        """Whether Seurat's ``subset(features = )`` removes this reduction: it has
+        loadings, and they, or the projected ones beside them, are for none of ``features``."""
+        # `features` and not the names stored: a UMAP names its dimensions there.
+        own, projected = self.features(projected=False), self.features(projected=True)
+        return bool(own) and (features.isdisjoint(own) or (
+            bool(projected) and features.isdisjoint(projected)))
+
     def subset(
         self,
         cells: Optional[list[str]] = None,
         dims: Optional[list[int]] = None,
+        features: str | list[str] | None = None,
     ) -> "DimReduc":
-        """Restrict the embedding to ``cells`` (in the order given) and ``dims``.
+        """Restrict the embedding to ``cells`` (in the order given) and ``dims``,
+        and the loadings to ``features``.
+
+        The loadings keep their own order, as in Seurat. ``ValueError`` is raised when
+        there are loadings and none of ``features`` is in them. A reduction without
+        loadings, or with only projected ones, is never refused.
 
         Rows follow ``cells`` exactly, which ``integrate_layers`` relies on to put
         a corrected embedding back into object order. Seurat's ``subset.DimReduc``
@@ -241,29 +254,37 @@ class DimReduc(KeyMixin):
         dim_idx = dims if dims is not None else list(range(self.cell_embeddings.shape[1]))
 
         new_emb = self.cell_embeddings[np.ix_(cell_idx, dim_idx)]
-        new_load = (
-            self.feature_loadings[:, dim_idx]
-            if self.feature_loadings.shape[0] > 0
-            else self.feature_loadings
-        )
-        new_proj = (
-            self.feature_loadings_projected[:, dim_idx]
-            if self.feature_loadings_projected.shape[0] > 0
-            else self.feature_loadings_projected
-        )
+        wanted = None if features is None else (
+            {features} if isinstance(features, str) else set(features))
+        if wanted is not None and self._lacks_loadings_for(wanted):
+            raise ValueError("Cannot find features provided: this reduction has loadings "
+                             "for none of them")
+
+        def restricted(loadings: np.ndarray, names: list[str]) -> tuple[np.ndarray, list[str]]:
+            if loadings.shape[0] == 0:
+                return loadings.copy(), list(names)
+            # Loadings set without names cannot be matched to a feature.
+            if wanted is None or len(names) != loadings.shape[0]:
+                return loadings[:, dim_idx], list(names)
+            rows = [i for i, name in enumerate(names) if name in wanted]
+            return loadings[np.ix_(rows, dim_idx)], [names[i] for i in rows]
+
+        new_load, load_names = restricted(self.feature_loadings, self._feature_names)
+        new_proj, proj_names = restricted(self.feature_loadings_projected,
+                                          self._feature_names_projected)
         new_stdev = self.stdev[dim_idx] if self.stdev.size > 0 else self.stdev
 
         return DimReduc(
             cell_embeddings=new_emb,
             cell_names=[self._cell_names[i] for i in cell_idx],
             feature_loadings=new_load,
-            feature_names=list(self._feature_names),
+            feature_names=load_names,
             feature_loadings_projected=new_proj,
-            feature_names_projected=list(self._feature_names_projected),
+            feature_names_projected=proj_names,
             assay_used=self.assay_used,
             global_=self.global_,
             stdev=new_stdev,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
             key=self._key,
         )
 

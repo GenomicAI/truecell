@@ -839,7 +839,8 @@ class Truecell:
 
         The copy shares nothing that can be changed in place with this object,
         except what cannot be copied: a :class:`~truecell.lazy.LazyMatrix` layer
-        (its store is read only) and a neighbour object's search index.
+        (its store is read only), a neighbour object's search index and a fitted UMAP
+        model.
 
         Parameters
         ----------
@@ -998,9 +999,16 @@ class Truecell:
 
         A name in ``features`` that no assay has is left out, as in Seurat;
         ``KeyError`` is raised when that is all of them, and ``ValueError`` when the
-        active assay has none of them, as Seurat stops. ``nCount`` and ``nFeature`` of a
+        active assay has none of them, as Seurat stops. Another assay that has none of
+        them is dropped. A reduction's loadings are cut to the features kept; one whose
+        loadings have none of them is dropped, and one without loadings, such as a UMAP,
+        stays. A warning names what was dropped. ``nCount`` and ``nFeature`` of a
         v3 assay are counted again over the features kept; those of a v5 assay stay those
-        of the whole assay. Both are as in Seurat.
+        of the whole assay. All of this is as in Seurat, but for the warnings.
+
+        The result can be changed without changing this object. It shares a fitted UMAP
+        model, layers on disk, and a Visium image's pixels, which are read only in the
+        result.
 
         A selection that leaves no cells — ``cells=[]``, ``idents=[]``, or cells
         none of which carry ``idents`` — raises ``ValueError("No cells found")``,
@@ -1050,19 +1058,20 @@ class Truecell:
                         "default assay (active_assay)")
                 _warn_user(f"{name} assay doesn't leave any cells, so it is removed")
                 continue
-            if name == self.active_assay and features is not None and not none_known and (
-                    own_features.isdisjoint(features)):
-                raise ValueError(
-                    f"The default assay, {name!r}, has none of the features asked for: please "
-                    "change them or the default assay (active_assay)")
+            if features is not None and not none_known and own_features.isdisjoint(features):
+                if name == self.active_assay:
+                    raise ValueError(
+                        f"The default assay, {name!r}, has none of the features asked for: please "
+                        "change them or the default assay (active_assay)")
+                # Kept with no features, it gave its cells zeros in a later merge.
+                _warn_user(f"{name} assay has none of the features asked for, so it is removed")
+                continue
             new_assays[name] = a.subset(
                 cells=cells if misnamed else [c for c in cells if c in own_cells],
                 features=None if features is None else
                 [f for f in features if f in own_features or none_known],
             )
-            # An assay with none of the features keeps its counts, as when Seurat drops it.
-            if (features is not None and isinstance(a, Assay) and a.has_layer("counts")
-                    and not own_features.isdisjoint(features)):
+            if features is not None and isinstance(a, Assay) and a.has_layer("counts"):
                 for column, values in new_assays[name].calc_n().items():
                     if f"{column}_{name}" in new_meta:
                         _set_named_cells(new_meta, f"{column}_{name}", values)
@@ -1079,8 +1088,13 @@ class Truecell:
                 new_reductions[name] = r.subset(cells=cells)
                 continue
             kept = [c for c in cells if c in own]
-            if kept:
-                new_reductions[name] = r.subset(cells=kept)
+            if not kept:
+                continue
+            if features is not None and r._lacks_loadings_for(set(features)):
+                _warn_user(f"{name} reduction has loadings for none of the features asked for, "
+                           "so it is removed")
+                continue
+            new_reductions[name] = r.subset(cells=kept, features=features)
         # An image none of the kept cells is on goes, as in R's subset.
         new_images = {name: img.subset(cells) for name, img in self.images.items()}
         new_images = {name: img for name, img in new_images.items() if len(img.cells())}
@@ -1105,7 +1119,7 @@ class Truecell:
             project_name=self.project_name,
             misc=detached(self.misc),
             version=self.version,
-            commands=list(self.commands),
+            commands=detached(self.commands),
             tools=detached(self.tools),
         )
 
@@ -1326,9 +1340,12 @@ def _embedding_rows(dr: DimReduc, cells: list[str]) -> np.ndarray:
 
 
 def _image_renamed(img, mapping: dict[str, str]):
-    """``img`` with its cells renamed by ``mapping`` (old name to new)."""
+    """A copy of ``img`` with its cells renamed by ``mapping`` (old name to new)."""
     if all(old == new for old, new in mapping.items()):
-        return img
+        copied = detached(img)          # quicker than naming every corner of a large image
+        if copied is not img:
+            return copied
+        # Something in it cannot be copied: below, that alone is shared.
     # An image's rename_cells takes one new name per cell in all_cells().
     return img.rename_cells([mapping.get(c, c) for c in img.all_cells()])
 

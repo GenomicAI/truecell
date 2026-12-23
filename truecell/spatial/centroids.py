@@ -116,7 +116,7 @@ class Centroids(SpatialImage):
             theta=self.theta_,
             assay=self.assay,
             key=self._key,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
         )
 
     # ------------------------------------------------------------------

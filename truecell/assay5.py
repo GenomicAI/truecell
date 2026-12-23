@@ -825,7 +825,6 @@ class StdAssay(KeyMixin, ABC):
         new_names = new_cell_names(self._all_cell_names, new_names)
         mapping = dict(zip(self._all_cell_names, new_names))
         obj = self._copy()
-        obj.misc = detached(self.misc)
         obj._all_cell_names = list(new_names)
         obj._layer_cells = {
             layer: [mapping.get(c, c) for c in cells]
@@ -959,7 +958,7 @@ class StdAssay(KeyMixin, ABC):
             if cells != new_cell_names:
                 new_layer_cells[layer_name] = cells
 
-        new_misc = dict(self.misc)
+        new_misc = detached(self.misc)
         sct_models = _merge_sct_models(all_assays, namers)
         if sct_models:
             new_misc["SCTModel.list"] = sct_models
@@ -1051,7 +1050,7 @@ class StdAssay(KeyMixin, ABC):
             cell_names=list(self._all_cell_names),
             assay_orig=self.assay_orig,
             meta_data=self.meta_data.copy(),
-            misc=dict(self.misc),
+            misc=detached(self.misc),
             key=self._key,
             default=self.default,
             layer_features={k: list(v) for k, v in self._layer_features.items()},

@@ -581,6 +581,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   An interrupted download, extraction or parse leaves nothing that a loader would read, and
   two calls for one dataset at once no longer get in each other's way. If a dataset you
   downloaded with an earlier version fails to load, call its loader once with `force_download=True`.
+- **BREAKING: `subset(features=)` removes an assay that has none of the features (#452).** Such an
+  assay stayed in the object with no features. Merging then took the union of features and
+  gave this object's cells zeros for the other's: cells with 100 counts each of three proteins
+  had 0 of all three. As in Seurat, the assay goes, and after the merge those cells are not
+  in it. The active assay having none of the features is an error, as before. Reductions follow
+  Seurat too: loadings keep the features asked for, and a reduction with loadings for none
+  of them goes. UMAP and others without loadings stay. A warning names what is removed, which
+  Seurat does without one. In a v3 assay a feature named twice is taken once; it was an error.
+- **A change to a merged or subsetted object no longer reaches the ones it came from (#457).** After
+  `m = a.merge(b)`, a value changed in `m.images["i"].centroids` or in
+  `m.images["i"].image` changed in `a` too. The same went for a reduction's
+  projected loadings and `misc`, an assay's `misc` and the recorded commands, after `subset` as
+  well. All are copied now. `subset` does not copy a Visium image's pixels, so that splitting an
+  object takes no more memory: it gives a view of them that cannot be written to. Matrices on disk
+  and a fitted UMAP model stay shared, and `diet_truecell` shares as its documentation says.
 - **BREAKING: anchors are refused once an object's cells are in another order (#450).** Anchors name cells by
   position. After `obj.meta_data.sort_values(..., inplace=True)`, `transfer_data`, `map_query` and
   `integrate_data` gave about two cells in three another cell's label or correction, without a
@@ -1508,7 +1523,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The renamed object shares nothing with its input that can be changed in place.
     Graph matrices, a v3 assay's `counts` and `data`, SCT model tables, JackStraw
     results, the tissue image and nested `misc` and `tools` values were the same
-    objects in both. Only a layer on disk and a neighbour search index stay shared.
+    objects in both. Only a layer on disk, a neighbour
+    search index and a fitted UMAP model stay shared.
 - **Functions that read a layer find its cells and genes by name** (#250). With `counts`
   or `data` stored in another order than the assay's, these gave cells or genes each
   other's values: `percentage_feature_set`, `calc_n`, `find_variable_features`,

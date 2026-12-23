@@ -78,14 +78,14 @@ class Molecules(SpatialImage):
     def subset(self, cells: list[str]) -> "Molecules":
         if "cell" not in self._coords.columns:
             return Molecules(
-                coords=self._coords.copy(), assay=self.assay, key=self._key, misc=dict(self.misc)
+                coords=self._coords.copy(), assay=self.assay, key=self._key, misc=detached(self.misc)
             )
         mask = self._coords["cell"].isin(cells)
         return Molecules(
             coords=self._coords[mask].copy(),
             assay=self.assay,
             key=self._key,
-            misc=dict(self.misc),
+            misc=detached(self.misc),
         )
 
 
