@@ -265,7 +265,7 @@ de = truecell.find_markers(one, ident_1="stim", ident_2="ctrl",
 
 `sample_col` names the metadata column identifying the biological replicates.
 Counts are summed per (group, sample), and those profiles go through the same
-DESeq2 test. Every other test ignores it.
+DESeq2 test. Every other test ignores it, with a warning.
 
 - **Subset to one cell type first.** Over all cells together, a change in cell
   proportions looks like a change in expression. With monocytes at 70 % in one group and
@@ -276,9 +276,14 @@ DESeq2 test. Every other test ignores it.
   group, a cut at 0.05 finds 36 % of them, against 65 % on `p_val_adj_bh`. The price is
   some false calls, 7 % there, a little over the nominal 5 %. Say in the write-up which
   one you used.
-- **Leave `only_pos=False` and drop the negative genes afterwards.** With
-  `only_pos=True`, DESeq2 scales the samples on the rising genes alone, as in Seurat. In
-  the same simulation it found about 40 % of them, against 70 % without it.
+- **Leave `features=` out, and pick your genes from the table afterwards.** DESeq2 scales
+  the samples on the genes it is given. On a short list of genes that rise together it
+  takes most of the rise for sequencing depth, and misses it. `only_pos=True` does not have
+  this problem: with `sample_col` the falling genes are dropped after the test.
+- **Look at both directions before you trust one.** The false calls gather in the direction
+  with fewer real changes. In the same simulation with 90 % of the real changes falling,
+  about 10 % of all calls were false, but 40 % of the rising ones. Be careful with a short
+  list of rising genes beside a long list of falling ones, or the reverse.
 - **`latent_vars` is not used here, and `find_markers` warns.** The model is
   `~ condition` alone. For paired donors (each donor in both conditions), export the
   counts with `aggregate_expression` and fit `~ donor + condition` in DESeq2.
