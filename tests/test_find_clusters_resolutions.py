@@ -79,6 +79,10 @@ def clustered(small_counts, feature_names, cell_names):
     (1e-7, "1e-07"),
     (1e5, "1e+05"),
     (1e6, "1e+06"),
+    # R writes 15 significant digits, so the noise of np.arange(0.1, 1, 0.1) is gone.
+    (0.1 + 0.2, "0.3"),
+    (0.1 * 7, "0.7"),
+    (1 / 3, "0.333333333333333"),
 ])
 def test_resolution_label_matches_r_as_character(value, expected):
     assert _res_label(value) == expected

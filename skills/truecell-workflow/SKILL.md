@@ -188,6 +188,9 @@ js = truecell.jack_straw(obj, dims=20, num_replicate=100)   # permutation test
 scores = truecell.score_jackstraw(obj, dims=20)               # default 5, Seurat's 1:5
 ```
 
+`jack_straw` takes a PCA only (any name), and raises on ICA, sPCA or a corrected
+reduction, and on an SCT assay, as Seurat does. After `sctransform`, use the elbow plot.
+
 On PBMC 3k both tools keep **14 PCs**: truecell's default `seed=0` makes the
 permutations Seurat makes. Do not read the number as exact. With other seeds Seurat
 lands on 10–16 PCs with mode 15, and truecell has the same spread over 60 seeds.
@@ -213,7 +216,9 @@ truecell.find_clusters(obj, resolution=0.5, algorithm=1, random_seed=0)
 
 - `dims=range(10)` is R's `1:10`.
 - `algorithm`: **1** Louvain (default) · **2** Louvain with multilevel refinement ·
-  **3** smart local moving · **4** Leiden.
+  **3** smart local moving · **4** Leiden. Leiden makes one run, as in Seurat; with
+  `n_start=10` it keeps the best of ten, and the clusters depend less on the seed (mean ARI
+  between two runs 0.98–1.00 against 0.95–0.96 on three datasets, at resolution 0.8).
 - `resolution` up → more clusters. Sweep it rather than defending one value:
 
 ```python

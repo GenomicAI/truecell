@@ -104,6 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`n_start` works for Leiden (#438).** `find_clusters(algorithm=4, n_start=10)` runs Leiden from
+  ten seeds and keeps the partition with the highest modularity; it was ignored without a
+  word. The clusters then depend less on the seed. On PBMC 8k, panc8 and ifnb (50 seeds),
+  two single runs agree at a mean ARI of 0.95 to 0.96 at resolution 0.8, and two bests of
+  ten at 0.98 to 1.00; at resolution 2, 0.86 to 0.97 against 0.89 to 0.98. They are no closer
+  to the published cell types of panc8 and ifnb, and ten runs take ten times as long.
+  The default is still one run, as Seurat does, so `n_start` is now `None`: 10 for
+  algorithms 1 to 3, one for Leiden.
 - **The donor-level DESeq2 test reports Benjamini-Hochberg p-values (#426).**
   `find_markers` and `find_all_markers` with `test_use="deseq2"` and `sample_col=` have a
   new last column of statistics, `p_val_adj_bh`: DESeq2's own `padj` with
@@ -674,6 +682,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named in a warning.
 - **BREAKING: `normalize_data(normalization_method="CLR")` checks `margin` (#436).** Any value but 2 was
   taken for 1. Values other than 1 and 2 now raise `ValueError`; Seurat stops too.
+- **BREAKING: Leiden clusters the graph Seurat gives it (#438).** With `algorithm=4`,
+  `find_clusters` left out each cell's edge to itself, which Seurat keeps. Leiden then saw a
+  lower resolution and could merge clusters: on one made-up population it found 7 or 8
+  where Seurat's graph gives 9 or 10. It now takes every entry of the graph, in both
+  directions. Leiden labels change; algorithms 1 to 3 do not.
+- **BREAKING: `jack_straw` tests a PCA only (#438).** It compares loadings with those of PCAs of
+  permuted data, so on an ICA of pure noise it called every component significant
+  (p = 1e-131). It now raises on ICA, sPCA and corrected reductions, and on an SCT assay,
+  where Seurat stops. A PCA under any name still runs, also one read from AnnData if it is
+  a PCA of the scaled layer.
+- **BREAKING: a uniform sketch of split layers takes `ncells` from each layer (#438).**
+  `sketch_data(method="Uniform")` drew `ncells` cells in all. Seurat draws that many from each
+  `data` layer, starting its seed again each time, and truecell now draws the same cells.
+  `"LeverageScore"` still asks for `join_layers()`.
+- **BREAKING: `run_pca` raises when there is no component to compute (#438).** `n_pcs=0` or a
+  single feature stored an empty reduction, and `n_pcs=-3` stored a few components.
+- **BREAKING: a cluster column has the resolution as R writes it (#438).** `np.arange(0.1, 1, 0.1)`
+  gave a column `RNA_snn_res.0.30000000000000004`. It is now `RNA_snn_res.0.3`, R's 15
+  digits. The resolution used is the one given.
+- **`sketch_data` draws the same cells for the same seed (#438).** The leverage scores of a small
+  dataset started from numpy's global random stream and moved in their last digit. Where
+  cells tie, only 86 to 92 of 100 cells were the same in two calls. The scores now start from
+  a fixed vector. They also leave out directions the data does not have, so with fewer than
+  50 independent ones they sum to that number, not to 50.
+- **`leverage_score` reads only its genes from a layer on disk (#438).** It built the whole dense
+  matrix of a `LazyMatrix` first: 1,284 MB against 86 MB for 20,000 cells and 4,000 genes.
+- **`find_neighbors` runs on fewer cells than `k_param` (#438).** It stopped with scikit-learn's
+  error. As in Seurat, it now warns and uses the number of cells less one.
+- **A cell is at distance 0 from itself (#438).** With more than 15 dimensions, the distances of
+  `find_neighbors(return_neighbor=True)` were off by up to 3e-6. The neighbours and graphs
+  are the same.
 - **BREAKING: `only_pos=True` no longer weakens the donor-level DESeq2 test (#430).** With
   `test_use="deseq2"` and `sample_col=`, `find_markers` and `find_all_markers` dropped the
   falling genes before the test. DESeq2 then scaled the samples on the rising genes alone and

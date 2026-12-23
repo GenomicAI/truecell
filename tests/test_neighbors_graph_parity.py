@@ -9,7 +9,7 @@ RPCA embedding (13,999 cells, ``k.param = 20``, ``prune.SNN = 1/15``,
 
 The suite was green across all four fixes below, so none of it was pinning
 these. The graphs are stored objects users read directly, and three of the four
-defects were invisible to ``find_clusters`` — ``_sparse_to_igraph`` takes the
+defects were invisible to ``find_clusters`` — ``_sparse_to_igraph`` then took the
 strict upper triangle, so it silently discarded the very diagonal that was
 missing.
 """
