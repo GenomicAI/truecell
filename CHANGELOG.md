@@ -569,6 +569,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `local_neighborhood` never counts a cell as its own neighbour (#456).** Where cells share
+  coordinates, after rounding or binning, the first of the nearest was left out, which could be
+  another cell: the only cell of its type had one of that type around it. The cell itself is
+  left out now. Results change only for cells that share their place with another; the Xenium brain and
+  breast sections have none. A `k` below 1, or not a whole number, is an error.
 - **BREAKING: anchors are refused once an object's cells are in another order (#450).** Anchors name cells by
   position. After `obj.meta_data.sort_values(..., inplace=True)`, `transfer_data`, `map_query` and
   `integrate_data` gave about two cells in three another cell's label or correction, without a
