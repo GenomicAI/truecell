@@ -480,3 +480,53 @@ def test_a_reference_without_any_label_raises():
     anchors = find_transfer_anchors(reference, query)
     with pytest.raises(ValueError, match="None of the .* reference cells has a label"):
         transfer_data(anchors, refdata=np.full(len(ct_ref), None))
+
+
+def test_a_named_series_of_labels_is_matched_by_name():
+    # It was read in the order of its rows, so a sorted one gave the wrong labels.
+    reference, query, _, ct_query = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    whole = transfer_data(anchors, refdata="celltype")
+    labels = reference.meta_data["celltype"]
+    mixed = labels.sample(frac=1, random_state=0)
+    pred = transfer_data(anchors, refdata=mixed)
+    assert _accuracy(pred["predicted.id"], ct_query) > 0.85
+    pd.testing.assert_series_equal(pred["predicted.id"], whole["predicted.id"])
+    # Without names of its own, by position, as an array is.
+    pd.testing.assert_frame_equal(transfer_data(anchors, labels.reset_index(drop=True)), whole)
+
+    other = labels.rename(index={labels.index[0]: "someone_else"})
+    with pytest.raises(ValueError, match="not the reference's cells .*'someone_else'"):
+        transfer_data(anchors, refdata=other)
+    # The default index, in another order: its numbers are not cell names.
+    with pytest.raises(ValueError, match="not the reference's cells"):
+        transfer_data(anchors, refdata=labels.reset_index(drop=True)[::-1])
+    with pytest.raises(ValueError, match="has 119 labels but the reference has 120"):
+        transfer_data(anchors, refdata=labels.iloc[1:])
+
+
+def test_a_cell_with_no_score_has_no_predicted_id():
+    # Seurat gives it the first class, a label with nothing behind it.
+    reference, query, ct_ref, ct_query = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    labels = np.array(ct_ref, dtype=object)
+    labels[ct_ref == "B"] = np.nan
+    labels[np.flatnonzero(ct_ref == "B")[-1]] = "B"
+    with pytest.warns(UserWarning, match="score of 0 for every label.*without a label"):
+        pred = transfer_data(anchors, refdata=labels, k_weight=5)
+    none = pred["prediction.score.max"].to_numpy() == 0
+    assert none.sum() > 10 and (ct_query[none] == "B").all()
+    np.testing.assert_array_equal(pred["predicted.id"].isna(), none)
+
+
+def test_k_weight_below_2_is_refused():
+    # Every weight is then 0: Seurat's TransferData stops, its IntegrateData gives NaN.
+    from truecell.anchors import find_integration_anchors, integrate_data
+
+    reference, query, _, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query)
+    with pytest.raises(ValueError, match="k_weight must be at least 2, not 1"):
+        transfer_data(anchors, refdata="celltype", k_weight=1)
+    pair = find_integration_anchors([reference, query], dims=10)
+    with pytest.raises(ValueError, match="k_weight must be at least 2, not 1"):
+        integrate_data(pair, k_weight=1)

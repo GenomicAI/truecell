@@ -1146,3 +1146,64 @@ def test_a_de_assay_never_normalised_is_refused(run):
     with pytest.raises(ValueError, match=r"normalize_data\(obj, assay='RNA'\) first"):
         run(obj)
     assert list(obj.idents) == before
+
+
+# ----------------------------------------------------------------------
+# Controls, labels and dimensions that are not there
+# ----------------------------------------------------------------------
+
+
+def test_a_replicate_without_nt_cells_is_refused():
+    # Seurat stops ("Cannot find more nearest neighbours than there are points").
+    # The whole object's NT cells stood in, and the replicate's batch effect was
+    # then taken for a perturbation.
+    obj, guide, _ = _screen_object()
+    obj.meta_data["rep"] = np.where(guide == "G2", "late", "early")
+    with pytest.raises(ValueError, match="rep 'late' has no 'NT' cells, so its 50 cells"):
+        calc_perturb_sig(obj, split_by="rep")
+    assert "PRTB" not in obj.assays
+
+
+def test_fewer_nt_cells_than_num_neighbors_warns_and_uses_them_all():
+    obj, _, _ = _screen_object()
+    # NT cells are the first 80: three of them in 'late', with half the guides' cells.
+    obj.meta_data["rep"] = ["late" if i < 3 or i >= 130 else "early" for i in range(180)]
+    with pytest.warns(UserWarning, match=r"num_neighbors \(20\): rep 'late' has 3\."):
+        calc_perturb_sig(obj, split_by="rep")
+    want = _r_perturb_diff(obj, obj.assays["RNA"].features(), split_by="rep")
+    np.testing.assert_allclose(_dense_layer(obj), want, rtol=0, atol=1e-12)
+
+
+def test_ndims_beyond_the_reduction_is_refused():
+    # Seurat: "subscript out of bounds". It used the 15 there are and recorded 40.
+    obj, _, _ = _screen_object()
+    with pytest.raises(ValueError, match="ndims=40: reduction 'pca' has 15 dimensions"):
+        calc_perturb_sig(obj, ndims=40)
+    calc_perturb_sig(obj, ndims=15)
+
+
+@pytest.mark.parametrize("run", [run_mixscape, mixscape_lda])
+def test_cells_without_a_guide_label_are_refused(run):
+    # Seurat: "Cannot find the following identities in the object: NA". They became
+    # a class called "nan", non-perturbed in one function and a guide in the other.
+    obj, guide, _ = _screen_object()
+    calc_perturb_sig(obj)
+    labels = guide.astype(object)
+    labels[-7:] = np.nan
+    obj.meta_data["gene"] = labels
+    with pytest.raises(ValueError, match="'gene' has no value for 7 of the 180 cells"):
+        run(obj)
+    # The message's own way out.
+    run(obj.subset(cells=list(obj.meta_data.index[obj.meta_data["gene"].notna()])))
+
+
+def test_mixscape_lda_removes_an_earlier_calls_classes():
+    obj, guide, _ = _screen_object()
+    calc_perturb_sig(obj)
+    mixscape_lda(obj, npcs=3)
+    assert {"LDAP_G1", "LDAP_G2", "LDAP_NT"} <= set(obj.meta_data)
+    obj.meta_data["target"] = np.where(guide == "G1", "other", guide)
+    mixscape_lda(obj, labels="target", npcs=3)
+    now = [c for c in obj.meta_data if c.startswith("LDAP_")]
+    assert now == ["LDAP_G2", "LDAP_NT", "LDAP_other"]
+    np.testing.assert_allclose(obj.meta_data[now].sum(axis=1), 1.0)
