@@ -5,8 +5,13 @@ Provides automatic download of commonly used benchmark datasets.
 from __future__ import annotations
 
 import os
+import shutil
 import tarfile
+import tempfile
 import urllib.request
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -202,12 +207,8 @@ def xenium_mouse_brain(
     mtx_dir = root / "cell_feature_matrix"
     need = force_download or not (mtx_dir / "matrix.mtx.gz").exists()
     if need:
-        tar_dest = root / "cell_feature_matrix.tar.gz"
-        _download_file(_XENIUM_MB_BASE + _XENIUM_MB_FILES["cell_feature_matrix.tar.gz"],
-                       tar_dest, label="Xenium mouse brain matrix (~11 MB)")
-        with tarfile.open(tar_dest, "r:gz") as tf:
-            tf.extractall(root)
-        os.unlink(tar_dest)
+        _download_and_extract(_XENIUM_MB_BASE + _XENIUM_MB_FILES["cell_feature_matrix.tar.gz"],
+                              root, label="Xenium mouse brain matrix (~11 MB)")
 
     cells_dest = root / "cells.csv.gz"
     if force_download or not cells_dest.exists():
@@ -255,12 +256,8 @@ def visium_mouse_brain(
     for name, (suffix, label) in _VISIUM_MB_FILES.items():
         if not force_download and (root / name).is_dir():
             continue
-        tar_dest = root / f"{name}.tar.gz"
-        _download_file(_VISIUM_MB_BASE + suffix, tar_dest,
-                       label=f"Visium mouse brain {label}")
-        with tarfile.open(tar_dest, "r:gz") as tf:
-            tf.extractall(root)
-        os.unlink(tar_dest)
+        _download_and_extract(_VISIUM_MB_BASE + suffix, root,
+                              label=f"Visium mouse brain {label}")
     return root
 
 
@@ -523,8 +520,13 @@ def _read_table_cached(
         return mat, list(map(str, nz["features"])), list(map(str, nz["cells"]))
 
     mat, features, cells = _read_dense_table_sparse(path, sep, chunksize)
-    sp.save_npz(mat_cache, mat)
-    np.savez(names_cache, features=np.array(features), cells=np.array(cells))
+    # The names first, and no old matrix beside them: the matrix, by its age, is what says
+    # that the two can be read.
+    mat_cache.unlink(missing_ok=True)
+    with _complete_file(names_cache) as part, open(part, "wb") as fh:
+        np.savez(fh, features=np.array(features), cells=np.array(cells))
+    with _complete_file(mat_cache) as part, open(part, "wb") as fh:
+        sp.save_npz(fh, mat)
     return mat, features, cells
 
 
@@ -543,42 +545,102 @@ def _align_on_cells(
     return mat_a.tocsc()[:, cols_a], mat_b.tocsc()[:, cols_b], common
 
 
-def _download_file(url: str, dest: Path, label: str) -> None:
-    """Download a single file (with a simple progress print)."""
+@contextmanager
+def _complete_file(dest: Path) -> Iterator[Path]:
+    """A temporary path beside ``dest``, moved to ``dest`` once the block has filled it.
+
+    The loaders take a file that exists for a whole one. When the block raises or is
+    interrupted, the temporary file goes and ``dest`` stays as it was. Each call has a
+    file of its own, so two that write ``dest`` at once cannot mix their contents.
+    """
+    part = dest.with_name(f".{dest.name}.{uuid.uuid4().hex}.part")
+    try:
+        yield part
+        os.replace(part, dest)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def _download_file(url: str, dest: Path, label: str, headers: dict | None = None,
+                   timeout: int = 300) -> None:
+    """Download a single file (with a simple progress print).
+
+    ``dest`` appears only when every byte the server announced has arrived. When fewer
+    have, an error is raised.
+    """
     print(f"Downloading {label} ...")
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "Mozilla/5.0", "Accept": "*/*"},
+        headers=headers or {"User-Agent": "Mozilla/5.0", "Accept": "*/*"},
     )
-    with urllib.request.urlopen(req, timeout=300) as response:
-        total = int(response.headers.get("Content-Length", 0))
-        downloaded = 0
-        with open(dest, "wb") as fh:
-            while True:
-                block = response.read(65536)
-                if not block:
-                    break
-                fh.write(block)
-                downloaded += len(block)
-                if total:
-                    print(f"\r  {min(downloaded / total * 100, 100):.1f}%",
-                          end="", flush=True)
-    print()
+    with _complete_file(dest) as part:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            total = int(response.headers.get("Content-Length", 0))
+            downloaded = 0
+            with open(part, "wb") as fh:
+                while True:
+                    block = response.read(65536)
+                    if not block:
+                        break
+                    fh.write(block)
+                    downloaded += len(block)
+                    if total:
+                        print(f"\r  {min(downloaded / total * 100, 100):.1f}%",
+                              end="", flush=True)
+        print()
+        # A connection that drops ends the response without an error.
+        if total and downloaded != total:
+            raise OSError(f"The download of {url} stopped after {downloaded:,} of {total:,} "
+                          "bytes. Nothing was kept; run it again.")
+
+
+def _download_and_extract(url: str, dest_dir: Path, label: str, headers: dict | None = None,
+                          timeout: int = 300) -> None:
+    """Download a ``*.tar.gz`` and extract it into ``dest_dir``.
+
+    Both happen in a folder of this call's own inside ``dest_dir``, and the files are
+    moved out when they are all there. One that stops part-way leaves none behind, and
+    two at once do not touch each other's.
+    """
+    with tempfile.TemporaryDirectory(prefix=".download-", dir=dest_dir) as folder:
+        archive, files = Path(folder) / "archive.tar.gz", Path(folder) / "files"
+        _download_file(url, archive, label, headers, timeout)
+        print("Extracting...")
+        files.mkdir()
+        with tarfile.open(archive, "r:gz") as tf:
+            tf.extractall(files, filter="data")
+        _move_into(files, dest_dir)
+
+
+def _move_into(source: Path, dest: Path) -> None:
+    """Move what is in ``source`` to ``dest``, over what is there with the same name.
+
+    The matrix goes last: a loader takes its presence for that of the files beside it.
+    """
+    for item in sorted(source.iterdir(), key=lambda p: (p.name.startswith("matrix.mtx"), p.name)):
+        target = dest / item.name
+        if item.is_dir():
+            try:
+                os.rename(item, target)
+            except OSError:                 # it is there already, perhaps since a moment ago
+                target.mkdir(exist_ok=True)
+                _move_into(item, target)
+        else:
+            shutil.move(item, target)       # os.replace, or a copy to another disk
 
 
 def _download_10x(urls: list[str], dest_dir: Path, label: str, size_mb: int) -> None:
     """Download and extract a 10x Genomics ``*.tar.gz`` matrix bundle."""
     dest_dir.mkdir(parents=True, exist_ok=True)
-    tar_path = dest_dir / "download.tar.gz"
-
     print(f"Downloading {label} dataset (~{size_mb} MB)...")
-    print(f"  Dest: {tar_path}")
+    print(f"  Dest: {dest_dir}")
 
+    failure: Exception | None = None
     for url in urls:
         print(f"  Trying: {url}")
         try:
-            req = urllib.request.Request(
-                url,
+            _download_and_extract(
+                url, dest_dir, label, timeout=120,
                 headers={
                     "User-Agent": (
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -587,36 +649,16 @@ def _download_10x(urls: list[str], dest_dir: Path, label: str, size_mb: int) -> 
                     ),
                     "Accept": "*/*",
                     "Referer": "https://www.10xgenomics.com/",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=120) as response:
-                total = int(response.headers.get("Content-Length", 0))
-                downloaded = 0
-                chunk = 65536
-                with open(tar_path, "wb") as fh:
-                    while True:
-                        block = response.read(chunk)
-                        if not block:
-                            break
-                        fh.write(block)
-                        downloaded += len(block)
-                        if total > 0:
-                            pct = min(downloaded / total * 100, 100)
-                            print(f"\r  {pct:.1f}%", end="", flush=True)
-            print()  # newline after progress
+                })
             break  # success
         except Exception as e:
+            failure = e
             print(f"\n  Failed ({e}), trying next source...")
     else:
         raise RuntimeError(
             f"Could not download {label} data from any known source.\n"
             "Please download manually from:\n  " + "\n  ".join(urls) +
             "\nand extract to: " + str(dest_dir)
-        )
+        ) from failure
 
-    print("Extracting...")
-    with tarfile.open(tar_path, "r:gz") as tf:
-        tf.extractall(dest_dir)
-
-    os.unlink(tar_path)
     print("Done.")

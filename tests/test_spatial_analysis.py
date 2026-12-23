@@ -16,7 +16,7 @@ from truecell import (
     nearest_neighbor_distance,
     spatial_knn,
 )
-from truecell.spatial import create_fovs, create_segmentation, load_xenium
+from truecell.spatial import create_fov, create_fovs, create_segmentation, load_xenium
 
 
 # ---------------------------------------------------------------------------
@@ -424,3 +424,58 @@ def test_load_xenium_csv_fallback_without_parquet_engine(tmp_path, monkeypatch):
     obj = load_xenium(tmp_path)          # must not raise; uses the csv
     assert len(obj.cell_names()) == 3
     assert len(obj.get_tissue_coordinates()) == 3
+
+
+# --- cells that share coordinates (#456) ----------------------------------------------
+
+
+def _placed(xy, types):
+    cells = [f"c{i}" for i in range(len(xy))]
+    obj = create_truecell_object(sp.csc_matrix(np.ones((2, len(xy)))),
+                                 feature_names=["a", "b"], cell_names=cells)
+    obj.meta_data["type"] = types
+    obj.images["fov"] = create_fov(
+        pd.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "cell": cells}), assay="RNA")
+    return obj
+
+
+def test_a_cell_sharing_its_place_is_not_its_own_neighbour():
+    # Four cells at one point, more than k + 1. The first is the only one of type A.
+    xy = np.array([[0.0, 0], [0, 0], [0, 0], [0, 0], [5, 5], [6, 6]])
+    around = local_neighborhood(_placed(xy, list("ABBBCC")), "type", k=2)
+    assert around.loc[0, ["n_A", "n_B", "n_C"]].tolist() == [0, 2, 0]
+    assert (around[["n_A", "n_B", "n_C"]].sum(axis=1) == 2).all()
+
+
+@pytest.mark.parametrize("k", [1, 3, 10])
+def test_no_cell_is_counted_among_its_own_neighbours_on_a_grid(k):
+    # Rounded coordinates: 60 cells on 9 points. With a type of its own for each cell,
+    # a cell's own column says whether it was counted.
+    rng = np.random.default_rng(0)
+    xy = rng.integers(0, 3, (60, 2)).astype(float)
+    types = [f"t{i:02d}" for i in range(60)]
+    around = local_neighborhood(_placed(xy, types), "type", k=k)
+    counts = around[[f"n_{t}" for t in types]].to_numpy()
+    assert not np.diag(counts).any()
+    assert (counts.sum(axis=1) == k).all()
+    # They are k of the nearest others: as far away, in order, as the k smallest distances.
+    apart = np.linalg.norm(xy[:, None] - xy[None], axis=2)
+    np.fill_diagonal(apart, np.inf)
+    for i in range(60):
+        np.testing.assert_allclose(np.sort(apart[i][counts[i] > 0]), np.sort(apart[i])[:k])
+
+
+def test_a_reference_types_cells_are_dropped_from_their_own_rows_only():
+    xy = np.array([[0.0, 0], [0, 0], [0, 0], [9, 9], [9, 9]])
+    around = local_neighborhood(_placed(xy, list("ABBAB")), "type", reference="A", k=1)
+    assert around["cell"].tolist() == ["c0", "c3"]
+    assert around[["n_A", "n_B"]].to_numpy().tolist() == [[0, 1], [0, 1]]
+
+
+def test_k_is_a_whole_number_of_at_least_one():
+    obj = _placed(np.array([[0.0, 0], [1, 0], [3, 0]]), list("ABC"))
+    for k in (0, -1, 1.5):
+        with pytest.raises(ValueError, match="k must be a whole number of at least 1"):
+            local_neighborhood(obj, "type", k=k)
+    pd.testing.assert_frame_equal(local_neighborhood(obj, "type", k=4 / 2),
+                                  local_neighborhood(obj, "type", k=2))
