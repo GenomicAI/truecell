@@ -3,7 +3,7 @@
 Seurat's ``DESeq2DETest`` calls ``estimateSizeFactors``, then
 ``estimateDispersions(fitType = "local")``, then ``nbinomWaldTest``, and reads
 ``results(alpha = 0.05)$pvalue``. pydeseq2 fits the same model. It differs in
-four ways that change the answer, and this module closes all four:
+five ways that change the answer, and this module closes all five:
 
 * **The dispersion trend.** pydeseq2 ships only the parametric and mean trends.
   Seurat asks for DESeq2's local one. The local trend is implemented below, and
@@ -16,6 +16,13 @@ four ways that change the answer, and this module closes all four:
   units low at the median, and truecell called 1,429 genes to Seurat's 1,387.
   Where the adjusted likelihood at the minimum dispersion is at least as high as
   at L-BFGS-B's estimate, this uses the minimum.
+* **The dispersion prior with few samples.** The prior's variance is what is left of
+  the spread of the log dispersions about the trend once their sampling variance is
+  taken off. With three or fewer residual degrees of freedom (2 against 2 or 2 against
+  3 samples) that sampling distribution is too skewed for the subtraction, which
+  pydeseq2 makes all the same: it gave the floor, 0.25, where DESeq2 gives 0.4 to 1.4.
+  DESeq2 matches the whole distribution instead (Love, Huber & Anders 2014, "Empirical
+  prior estimate"), and so does :func:`few_sample_prior_variance`.
 * **Cook's outliers.** pydeseq2's ``deseq2()`` replaces outlying counts and
   refits by default. ``nbinomWaldTest`` does not, so neither does this. The
   Cook's cutoff that sets a p-value to NA is applied as ``results()`` applies it.
@@ -41,6 +48,8 @@ interpolation error, 6e-3 in log dispersion on the reference fixture. locfit is
 GPL-licensed, and nothing here derives from its source.
 """
 from __future__ import annotations
+
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -93,6 +102,37 @@ def local_dispersion_trend(base_mean, genewise_dispersion, eval_mean,
         coef = np.linalg.lstsq(design * root[:, None], y * root, rcond=None)[0]
         fitted[j] = coef[0]
     return np.exp(fitted).reshape(np.shape(eval_mean))
+
+
+def few_sample_prior_variance(residuals, dof: int, floor: float = 0.25) -> float:
+    """The variance of DESeq2's dispersion prior when ``dof``, samples less coefficients, is
+    three or less.
+
+    ``residuals`` are the log gene-wise dispersions less the log trend. Each is modelled as
+    the log of a chi-squared variable over its ``dof`` degrees of freedom, the sampling
+    error, plus a normal deviate with the prior's variance, and the variance that makes the
+    residuals most likely is returned, at least ``floor``. DESeq2 finds the variance whose
+    simulated residuals are closest to these in Kullback-Leibler divergence, which is the
+    same estimate up to the simulation's noise. Nothing here is simulated.
+    """
+    from scipy.optimize import minimize_scalar
+    from scipy.special import logsumexp
+    from scipy.stats import chi2
+
+    r = np.asarray(residuals, dtype=float)
+    r = r[np.isfinite(r)]
+    # A histogram, so that the cost does not depend on the number of genes.
+    n, edges = np.histogram(r, bins=np.arange(np.floor(r.min()), np.ceil(r.max()) + 0.05, 0.05))
+    at = (edges[:-1] + edges[1:])[n > 0] / 2
+    n = n[n > 0]
+    noise = np.log(chi2.ppf((np.arange(2000) + 0.5) / 2000, dof) / dof)
+    gap2 = (at[:, None] - noise) ** 2
+
+    def minus_log_likelihood(variance: float) -> float:
+        return -float(n @ (logsumexp(-gap2 / (2 * variance), axis=1) - 0.5 * np.log(variance)))
+
+    best = minimize_scalar(minus_log_likelihood, bounds=(floor, 8.0), method="bounded").x
+    return float(best) if minus_log_likelihood(best) < minus_log_likelihood(floor) else floor
 
 
 def _refit_failed_map_dispersions(dds) -> None:
@@ -216,7 +256,15 @@ def fit(counts: pd.DataFrame, group1: np.ndarray):
     dds.var["fitted_dispersions"] = trend
     dds.uns["disp_function_type"] = "local"
 
-    dds.fit_dispersion_prior()
+    dof = dds.n_obs - dds.obsm["design_matrix"].shape[1]
+    with warnings.catch_warnings():
+        # pydeseq2 warns that its prior is a poor one here. It is replaced below.
+        warnings.filterwarnings("ignore", message="As the residual degrees of freedom")
+        dds.fit_dispersion_prior()
+    if dof <= 3:
+        used = genewise > 100 * MIN_DISP
+        dds.uns["prior_disp_var"] = np.float64(few_sample_prior_variance(
+            np.log(genewise[used]) - np.log(trend[used]), dof))
     dds.fit_MAP_dispersions()
     _refit_failed_map_dispersions(dds)
     dds.fit_LFC()

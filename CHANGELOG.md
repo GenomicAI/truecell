@@ -566,6 +566,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: donor-level `deseq2` with 2 against 2 or 2 against 3 donors uses DESeq2's prior (#448).**
+  With so few samples DESeq2 estimates in another way how much the genes' dispersions differ,
+  and pydeseq2 does not. truecell took its value, usually the lowest allowed, 0.25, where DESeq2
+  has 0.4 to 1.3. Genes with a high dispersion then got p-values that were too small, and genes with a
+  low one p-values that were too large. The estimate is now made as DESeq2's paper describes. For 2
+  against 2 donors of panc8, 1,650 of DESeq2's 1,685 genes at a 5 % false discovery rate are
+  found, against 1,511 before. With more donors nothing changes.
 - **BREAKING: `calc_perturb_sig` stops when a replicate has no control cells (#432).** With
   `split_by=`, the cells of a replicate without non-targeting cells were compared with the
   controls of all the others, with no message, so the difference between replicates was
