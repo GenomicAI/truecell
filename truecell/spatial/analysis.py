@@ -88,11 +88,15 @@ def spatial_knn(
 ) -> tuple[np.ndarray, np.ndarray]:
     """k-nearest-neighbour distances and indices on a set of coordinates.
 
-    Mirrors ``FNN::get.knn`` (``query=None``, self excluded) and
+    Mirrors ``FNN::get.knn`` (``query=None``, self excluded but for ties, see below) and
     ``FNN::get.knnx`` (``query`` given, searched against ``coords``).
 
     Returns ``(distances, indices)`` each shape ``(n_query, k)``; indices point
     into ``coords``.
+
+    As in ``FNN::get.knn``, the first of the ``k + 1`` nearest is what is left out, so a
+    cell at the same place as another may be in its own row.
+    :func:`local_neighborhood` never counts the cell itself.
     """
     coords = np.asarray(coords, dtype=float)
     tree = cKDTree(coords)
@@ -202,9 +206,14 @@ def local_neighborhood(
     ``prop_<reference>`` is the "local density" of that type; the ``n_<group>``
     columns are the raw neighbourhood composition.
 
-    An image with fewer than ``k + 1`` cells is left out, with a warning. A
-    ``reference`` no cell has raises ``ValueError``.
+    A cell is never its own neighbour, also where cells share coordinates. An image
+    with fewer than ``k + 1`` cells is left out, with a warning. A ``reference`` no
+    cell has raises ``ValueError``, and so does a ``k`` that is not a whole number or is
+    below 1.
     """
+    if k < 1 or k != int(k):
+        raise ValueError(f"k must be a whole number of at least 1, got {k}.")
+    k = int(k)
     labels = _label_column(seurat, group_by)
     groups = sorted(labels.dropna().unique())
     if reference is not None:
@@ -224,7 +233,12 @@ def local_neighborhood(
             skipped.append(nm)
             continue
         _, idx = cKDTree(xy).query(xy[ref_idx], k=k + 1)
-        neigh = lab[idx[:, 1:]]                       # (n_ref, k), self dropped
+        # Cells at the same place are all at distance 0 and come back in any order, so
+        # the cell itself is looked for, not taken to be the first. When more than k + 1
+        # share its place it may not be among them: the last goes.
+        drop = idx == ref_idx[:, None]
+        drop[~drop.any(axis=1), -1] = True
+        neigh = lab[idx[~drop].reshape(len(ref_idx), k)]
         df = pd.DataFrame({"cell": [cells[j] for j in ref_idx], "image": nm})
         for g in groups:
             df[f"n_{g}"] = (neigh == g).sum(axis=1)
