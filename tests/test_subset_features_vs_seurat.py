@@ -126,6 +126,36 @@ def test_a_reduction_with_only_projected_loadings_stays():
     np.testing.assert_array_equal(part.loadings(projected=True), [[1, 4], [2, 5]])
 
 
+def test_the_reductions_truecell_makes_without_loadings_stay():
+    """``run_umap`` and the others store the names of the dimensions where a PCA has those
+    of its features, so having names there does not mean having loadings."""
+    pytest.importorskip("umap")
+    pytest.importorskip("harmonypy")
+    rng = np.random.default_rng(0)
+    genes = [f"g{i}" for i in range(80)]
+    obj = tc.create_truecell_object(sp.csc_matrix(rng.poisson(2.0, (80, 60)).astype(float)),
+                                    feature_names=genes, cell_names=[f"c{i}" for i in range(60)])
+    obj.meta_data["batch"] = ["a", "b"] * 30
+    tc.normalize_data(obj)
+    tc.scale_data(obj, features=genes)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tc.run_pca(obj, features=genes, n_pcs=5)
+        tc.run_umap(obj, dims=range(5), n_neighbors=5)
+        tc.run_tsne(obj, dims=range(5), perplexity=5)
+        tc.run_harmony(obj, "batch")
+    assert set(obj.reductions) == {"pca", "umap", "tsne", "harmony"}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        part = obj.subset(features=genes[:10])
+    assert set(part.reductions) == {"pca", "umap", "tsne", "harmony"}
+    for name in ("umap", "tsne", "harmony"):
+        np.testing.assert_array_equal(part.reductions[name].embeddings(),
+                                      obj.reductions[name].embeddings())
+        assert part.reductions[name].subset(features=["g1"]).loadings().size == 0
+    assert part.reductions["pca"].features(projected=False) == genes[:10]
+
+
 @pytest.mark.filterwarnings("ignore:.*so it is removed")
 @pytest.mark.parametrize("version", ["v5", "v3"])
 def test_a_feature_named_twice_is_taken_once(version):

@@ -842,7 +842,8 @@ class Truecell:
 
         The copy shares nothing that can be changed in place with this object,
         except what cannot be copied: a :class:`~truecell.lazy.LazyMatrix` layer
-        (its store is read only) and a neighbour object's search index.
+        (its store is read only), a neighbour object's search index and a fitted UMAP
+        model.
 
         Parameters
         ----------
@@ -1006,7 +1007,11 @@ class Truecell:
         loadings have none of them is dropped, and one without loadings, such as a UMAP,
         stays. A warning names what was dropped. ``nCount`` and ``nFeature`` of a
         v3 assay are counted again over the features kept; those of a v5 assay stay those
-        of the whole assay. All of this is as in Seurat.
+        of the whole assay. All of this is as in Seurat, but for the warnings.
+
+        The result can be changed without changing this object. It shares a fitted UMAP
+        model, layers on disk, and a Visium image's pixels, which are read only in the
+        result.
 
         A selection that leaves no cells — ``cells=[]``, ``idents=[]``, or cells
         none of which carry ``idents`` — raises ``ValueError("No cells found")``,
@@ -1347,6 +1352,11 @@ def _embedding_rows(dr: DimReduc, cells: list[str]) -> np.ndarray:
 
 def _image_renamed(img, mapping: dict[str, str]):
     """A copy of ``img`` with its cells renamed by ``mapping`` (old name to new)."""
+    if all(old == new for old, new in mapping.items()):
+        copied = detached(img)          # quicker than naming every corner of a large image
+        if copied is not img:
+            return copied
+        # Something in it cannot be copied: below, that alone is shared.
     # An image's rename_cells takes one new name per cell in all_cells().
     return img.rename_cells([mapping.get(c, c) for c in img.all_cells()])
 
