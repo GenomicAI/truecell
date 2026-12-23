@@ -224,8 +224,17 @@ def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:
     return [mapping.get(c, c) for c in old_names]
 
 
+def by_old_name(new_names, old_names: list[str]):
+    """``new_names``, with a Series indexed by cell name made the ``{old: new}`` it means."""
+    if not isinstance(new_names, pd.Series):
+        return new_names
+    names = given_names(new_names.index, old_names, "cell")
+    return list(new_names) if names is None else dict(zip(names, new_names))
+
+
 def new_cell_names(old_names: list[str], new_names) -> list:
     """One new name for each of ``old_names``, from a list or a ``{old: new}`` mapping."""
+    new_names = by_old_name(new_names, old_names)
     if isinstance(new_names, Mapping):
         return names_from_mapping(old_names, new_names)
     if len(new_names) != len(old_names):
@@ -235,17 +244,88 @@ def new_cell_names(old_names: list[str], new_names) -> list:
 
 
 def validate_cell_names(names) -> list[str]:
-    names = list(names)
-    if not unique_names(names):
-        raise ValueError("Cell names must be unique.")
-    return names
+    return _validate_names(names, "Cell")
 
 
 def validate_feature_names(names) -> list[str]:
+    return _validate_names(names, "Feature")
+
+
+def _validate_names(names, kind: str) -> list[str]:
     names = list(names)
     if not unique_names(names):
-        raise ValueError("Feature names must be unique.")
+        index = pd.Index(names)
+        repeated = [str(n) for n in index[index.duplicated()].unique()]
+        raise ValueError(f"{kind} names must be unique. {len(repeated)} repeated: "
+                         f"{', '.join(repeated[:5])}{', ...' if len(repeated) > 5 else ''}.")
     return names
+
+
+def given_names(index: pd.Index, known: list, kind: str, extra: bool = False) -> list | None:
+    """The names in the index of a Series or DataFrame given for the cells or genes
+    ``known``, or ``None`` when it has none and its values go by position, as a list's do.
+
+    One that pandas numbered itself (a ``RangeIndex`` from 0) has none, unless those
+    numbers are all names in ``known``. A number and its text are the same name, as cell
+    names read off a table's numeric column are text. A name given twice raises
+    ``ValueError``, and so does one that is not known; with ``extra`` it is enough that
+    one of them is.
+    """
+    names = list(index)
+    if names == known or not names:
+        return names or None
+    held = {str(name): name for name in known}
+    names = [held.get(str(name), name) for name in names]
+    known_names = set(known)
+    unknown = [name for name in names if name not in known_names]
+    if unknown and isinstance(index, pd.RangeIndex) and index.start == 0 and index.step == 1:
+        return None
+    if len(unknown) > (len(names) - 1 if extra else 0):
+        raise ValueError(
+            f"Cannot find {len(unknown)} of the {len(names)} {kind} names given, e.g. "
+            f"{', '.join(map(str, unknown[:3]))}. A pandas object is matched by its names; pass "
+            "a list or an array to give values by position.")
+    if not unique_names(names):
+        raise ValueError(f"Some {kind} names are given more than once, e.g. "
+                         f"{pd.Index(names)[pd.Index(names).duplicated()][0]}.")
+    return names
+
+
+def frame_by_name(frame: pd.DataFrame, features: list[str] | None, cells: list[str] | None):
+    """``(matrix, its features, its cells)`` of a DataFrame given as an assay's layer.
+
+    Rows and columns with names are put in the order of ``features`` and ``cells``, the
+    assay's, which need not all be there. An axis without names (:func:`given_names`), or
+    given as ``None`` because the caller has names for it, is left as it is, and its names
+    are ``None``.
+    """
+    rows: pd.Index = frame.index
+    if features is not None and not isinstance(rows, pd.RangeIndex) and not (
+            {str(name) for name in rows} <= set(features)):
+        rows = pd.Index(sanitize_feature_names(rows))     # as the assay's own were
+    matrix = frame.to_numpy(copy=True)          # not a view the caller can still change
+    own: list[list[str] | None] = []
+    for axis, (index, every, kind) in enumerate(((rows, features, "feature"),
+                                                 (frame.columns, cells, "cell"))):
+        names = None if every is None else given_names(index, every, kind)
+        if every is not None and names is not None and names != every:
+            at = {name: i for i, name in enumerate(names)}
+            names = [name for name in every if name in at]
+            matrix = matrix.take([at[name] for name in names], axis=axis)
+        own.append(names)
+    return matrix, own[0], own[1]
+
+
+def names_or_all(chosen) -> list | None:
+    """The names in one part of ``assay[features, cells]``, or ``None`` for ``:``, all of them."""
+    if chosen is None or (isinstance(chosen, slice) and chosen == slice(None)):
+        return None
+    if isinstance(chosen, str):
+        return [chosen]
+    if pd.api.types.is_list_like(chosen):
+        return list(chosen)
+    raise TypeError(f"An assay is indexed by names, not by {type(chosen).__name__}: give a list "
+                    "of names, or `:` for all.")
 
 
 def frame_names(matrix, feature_names, cell_names):
@@ -282,11 +362,9 @@ def sanitize_feature_names(names) -> list[str]:
     silently misses it, and any cross-tool comparison counts it as a mismatch.
 
     Seurat applies the substitution *after* ``Read10X`` has already made names
-    unique, and does not re-uniquify afterwards. That is matched here rather
-    than improved on: a collision this introduces (``A_B`` and ``A-B`` both
-    becoming ``A-B``) exists in Seurat too, and diverging would trade a rare
-    duplicate for a guaranteed difference from the reference on every dataset
-    carrying an underscore.
+    unique, and does not re-uniquify afterwards. That is matched here: when it
+    makes two names the same (``A_B`` and ``A-B`` both become ``A-B``), the
+    assay's constructor stops on the repeated name, as Seurat's does.
     """
     names = list(names)
     # Seurat's order: underscores, then pipes, each with its own warning.
@@ -338,6 +416,16 @@ def named_values(values) -> np.ndarray:
     present = ~pd.isna(out)
     out[present] = ident_names(out[present])
     return out
+
+
+def drop_meta_columns(obj, prefix: str) -> None:
+    """Remove the cell metadata columns whose names start with ``prefix``.
+
+    For a function that writes one column per class: those an earlier call wrote for
+    classes this one does not have would stay beside the new ones and be read with them.
+    """
+    stale = [c for c in obj.meta_data.columns if str(c).startswith(prefix)]
+    obj.meta_data.drop(columns=stale, inplace=True)
 
 
 def unknown_idents_message(names: list[str], known) -> str | None:

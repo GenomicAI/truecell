@@ -158,6 +158,8 @@ jack_straw(seurat, reduction="pca", dims=20, num_replicate=100, prop_freq=0.01,
 score_jackstraw(seurat, reduction="pca", dims=5, score_thresh=1e-5) -> np.ndarray
 ```
 
+`jack_straw` raises on a reduction that is not a PCA, and on an SCT assay, as Seurat stops.
+
 `run_umap` takes **either** `dims=` on a reduction **or** `graph=` (a graph name),
 matching `RunUMAP`'s two modes, and raises with neither or both: like `RunUMAP` it
 has no default `dims`. `find_neighbors` uses the first 10 dimensions and
@@ -179,7 +181,7 @@ for the graphs. Indices are 0-based where R's `Indices()` are 1-based.
 ```python
 find_clusters(seurat, resolution=0.8, algorithm=1, graph_name=None, random_seed=0,
               n_iter=10, group_singletons=True, cluster_name=None, modularity_fxn=1,
-              n_start=10, optimizer="seurat", n_iterations=None) -> None
+              n_start=None, optimizer="seurat", n_iterations=None) -> None
 find_multi_modal_neighbors(seurat, reduction_list=("pca", "apca"), dims_list=None,
                            k_nn=20, l2_norm=True, knn_graph_name="wknn",
                            snn_graph_name="wsnn", knn_range=200, prune_snn=1/15,
@@ -198,6 +200,8 @@ find_multi_modal_neighbors(seurat, reduction_list=("pca", "apca"), dims_list=Non
   `optimizer="seurat"` runs Seurat's own optimiser, so the same graph gives
   Seurat's labels, and `optimizer="igraph"` runs the single igraph pass of
   truecell 1.2. `n_iterations` is a deprecated alias of `n_iter`.
+- `n_start=None` is 10 random starts for 1–3 and one for Leiden, as in Seurat. A number
+  makes Leiden keep the best of that many runs.
 - `group_singletons=True` absorbs size-1 clusters into their best-connected
   neighbour, as Seurat's `GroupSingletons` does.
 - `seed` has no effect in `find_neighbors` or `find_multi_modal_neighbors`: the

@@ -52,16 +52,37 @@ class AssayDict(dict):
     An assay made without a key gets it from the name it is stored under. One whose key
     is taken is copied first, as it may be another object's or stored here already.
     Setting ``assay.key`` on a stored assay is not checked.
+
+    One with a cell the object (``cells``) does not have raises ``ValueError``, as Seurat
+    stops: its functions would work on that cell too. It may lack some of them.
     """
 
-    __slots__ = ("reductions",)
+    __slots__ = ("cells", "reductions")
 
-    def __init__(self, assays: Mapping[str, Any], reductions: Mapping[str, Any]) -> None:
+    def __init__(self, assays: Mapping[str, Any], reductions: Mapping[str, Any],
+                 cells: Iterable[str] | None = None) -> None:
         super().__init__()
         self.reductions = reductions
+        self.cells = cells
         self.update(assays)
 
+    def _refuse_new_cells(self, name: str, assay) -> None:
+        own = assay.cells()
+        if self.cells is None or own == list(self.cells):
+            return
+        known = set(self.cells)
+        new = [str(c) for c in own if c not in known]
+        if new:
+            remedy = ("Keep the object's cells first, with assay.subset(cells=obj.cell_names())"
+                      if len(new) < len(own) else
+                      "Create it with the object's cell names (cell_names=), such as "
+                      + ", ".join(map(str, list(self.cells)[:3])))
+            raise ValueError(
+                f"Cannot add new cells: assay {name!r} has {len(new)} cell(s) the object does "
+                f"not, e.g. {', '.join(new[:3])}. {remedy}.")
+
     def __setitem__(self, name: str, assay) -> None:
+        self._refuse_new_cells(name, assay)
         taken = {held.key for other, held in self.items() if other != name}
         taken.update(held.key for held in self.reductions.values())
         key = free_key(assay.key, name, taken)

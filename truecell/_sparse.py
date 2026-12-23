@@ -24,6 +24,20 @@ def as_dense(x) -> np.ndarray:
     return np.asarray(x)
 
 
+def without_repeats(x):
+    """``x``, or a sorted copy of it with several entries for one place added up.
+
+    Their sum is what such a matrix means and how SciPy reads it, but code that goes
+    through ``x.data`` takes each part for a value. Only raw ``(data, indices, indptr)``
+    arrays make one.
+    """
+    if not sp.issparse(x) or x.format not in ("csc", "csr") or x.has_canonical_format:
+        return x
+    x = x.copy()
+    x.sum_duplicates()
+    return x
+
+
 def is_matrix_empty(x) -> bool:
     """Mirrors R IsMatrixEmpty — True when any dimension is 0."""
     if x is None:

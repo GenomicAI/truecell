@@ -49,7 +49,8 @@ def run_harmony(
     theta            : diversity clustering penalty (harmonypy default when None)
     lambda_          : ridge regression penalty (harmonypy default when None)
     sigma            : soft-clustering width
-    nclust           : number of Harmony clusters (harmonypy default when None)
+    nclust           : number of Harmony clusters (one per 30 cells, from 1 to 100,
+                       when None)
     max_iter_harmony : maximum Harmony iterations
     seed             : random seed for reproducibility
     """
@@ -93,18 +94,30 @@ def run_harmony(
 
     n_cells = embeddings.shape[0]
 
+    # harmonypy's own default, except that its N / 30 rounds to 0 below 15 cells.
+    if nclust is None:
+        nclust = max(1, int(min(round(n_cells / 30.0), 100)))
+    # One width per cluster: harmonypy fails on a single number with one cluster.
+    widths = np.repeat(float(sigma), nclust) if np.ndim(sigma) == 0 else sigma
+
+    # harmonypy before 2.0 draws from NumPy's global generator. The caller's own
+    # random numbers go on afterwards where they were.
+    state = np.random.get_state()
     np.random.seed(seed)
-    harmony_obj = harmonypy.run_harmony(
-        embeddings,
-        meta,
-        group_vars,
-        theta=theta,
-        lamb=lambda_,
-        sigma=sigma,
-        nclust=nclust,
-        max_iter_harmony=max_iter_harmony,
-        random_state=seed,
-    )
+    try:
+        harmony_obj = harmonypy.run_harmony(
+            embeddings,
+            meta,
+            group_vars,
+            theta=theta,
+            lamb=lambda_,
+            sigma=widths,
+            nclust=nclust,
+            max_iter_harmony=max_iter_harmony,
+            random_state=seed,
+        )
+    finally:
+        np.random.set_state(state)
     # harmonypy stores corrected embeddings as (dims × cells); orient robustly
     # to (cells × dims) by matching the known cell count.
     corrected = np.asarray(harmony_obj.Z_corr)

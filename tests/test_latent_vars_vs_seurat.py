@@ -122,6 +122,16 @@ def test_a_covariate_that_is_the_groups_is_left_out(obj, test):
     pd.testing.assert_series_equal(same, p_values(obj, test, ["text"]))
 
 
+@pytest.mark.filterwarnings("ignore:.*missing value")
+def test_lr_with_no_cell_left_says_so(obj):
+    obj.meta_data["none"] = np.nan
+    with pytest.raises(ValueError, match=r"latent_vars \(none\) has a missing value in every cell,"):
+        p_values(obj, "LR", "none")
+    obj.meta_data["half"] = np.where(np.array(R["group"]) == "a", np.nan, 1.0)
+    with pytest.raises(ValueError, match=r"missing value in every cell of one group,"):
+        p_values(obj, "LR", "half")
+
+
 def test_missing_values_leave_cells_out_of_lr(obj):
     with pytest.warns(UserWarning, match=r"1 of the 50 cells .* \(text_missing\)"):
         p_values(obj, "LR", ["number", "text_missing"])

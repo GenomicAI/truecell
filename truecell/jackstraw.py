@@ -5,6 +5,7 @@ from typing import Optional
 import numpy as np
 
 from ._r_random import RRandom
+from .assay5 import _is_sct_assay
 
 
 class JackStrawData:
@@ -107,6 +108,33 @@ def _refit_loadings(mat: np.ndarray, ndims: int, seed: int) -> np.ndarray:
     return vt.T                                     # (features × ndims), $v
 
 
+def _is_pca(dr, loadings: np.ndarray, mat: np.ndarray, cells: list[str]) -> bool:
+    """Whether ``dr`` is a PCA of ``mat`` (features × ``cells``).
+
+    For a reduction without the mark `run_pca` leaves: one saved by an older version,
+    or read from another tool's file. A PCA has orthonormal loadings, embeddings that
+    are the data projected on them, and no correlation between two components. ICA
+    fails the first, a corrected embedding the second, sPCA the third. The data may
+    have been centred first, as Scanpy's PCA does.
+    """
+    if len(cells) != mat.shape[1]:
+        return False
+    if not np.allclose(loadings.T @ loadings, np.eye(loadings.shape[1]), atol=1e-3):
+        return False
+    place = {c: i for i, c in enumerate(dr.cells())}
+    found = np.asarray(dr.cell_embeddings, dtype=float)[[place[c] for c in cells]]
+    gap = found - mat.T @ loadings
+    if np.abs(gap - gap.mean(axis=0)).max() > 1e-3 * np.abs(found).max():
+        return False
+
+    def uncorrelated(scores):
+        size = np.linalg.norm(scores, axis=0)
+        gram = scores.T @ scores / np.outer(size, size).clip(1e-12 * size.max() ** 2)
+        return np.abs(gram - np.diag(np.diag(gram))).max() < 1e-3
+
+    return uncorrelated(found) or uncorrelated(found - found.mean(axis=0))
+
+
 def _prop_test(x1: float, x2: float, n1: float, n2: float) -> float:
     """R's ``prop.test(x = c(x1, x2), n = c(n1, n2))`` p-value.
 
@@ -167,7 +195,9 @@ def jack_straw(
 
     Parameters
     ----------
-    reduction      : reduction to test (default 'pca')
+    reduction      : reduction to test (default 'pca'). It must be a PCA, whatever its
+                     name, because the null is a PCA's; and not one of an SCT assay.
+                     Seurat stops on both
     dims           : number of PCs to score
     num_replicate  : permutation replicates (Seurat default 100)
     prop_freq      : fraction of features permuted per replicate (default 0.01)
@@ -180,6 +210,12 @@ def jack_straw(
     if reduction not in seurat.reductions:
         raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
     dr = seurat.reductions[reduction]
+    assay_name = dr.assay_used or seurat.active_assay
+    if _is_sct_assay(seurat.assays[assay_name]):
+        raise ValueError(
+            f"jack_straw cannot be run on SCTransform-normalized data, and reduction "
+            f"{reduction!r} was made from the SCT assay {assay_name!r}. Use a PCA of a "
+            "log-normalized assay, or choose the PCs from elbow_plot().")
 
     X, features = _scaled_matrix_for_reduction(seurat, dr, layer)
     n_features, n_cells = X.shape
@@ -197,6 +233,14 @@ def jack_straw(
             f"Reduction '{reduction}' has {loadings.shape[0]} loadings for "
             f"{n_features} scaled features — the reduction and the layer "
             "disagree about the feature set.")
+    if "total.variance" not in dr.misc:      # run_pca records it, no other reduction does
+        own = set(dr.cells())
+        if not _is_pca(dr, loadings, X, [c for c in seurat.cell_names() if c in own]):
+            raise ValueError(
+                f"Reduction {reduction!r} is not a PCA of layer {layer!r} of assay "
+                f"{assay_name!r}. jack_straw compares its loadings with those of PCAs of "
+                "permuted data, so it can test a PCA only. Name one with reduction=, or "
+                "run run_pca().")
     obs_stat = np.abs(loadings[:, :ndims])                         # features × ndims
 
     # R: sample(rownames, size = nrow * prop.use), floored, with a hard floor of 3.

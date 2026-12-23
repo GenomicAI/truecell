@@ -20,7 +20,8 @@ for the object cut down to its cells: `obj.subset(cells=obj.reductions["apca"].c
 reading its docstring before trusting the number. R's `JackRandom` seeds replicate
 `i` with `i`, and `seed=0`, the default, does the same and gives R's p-values. That
 answer is still one draw: with the seeds offset 60 ways on PBMC 3k, R keeps 10–16
-PCs with mode 15, and truecell has the same spread and mode.
+PCs with mode 15, and truecell has the same spread and mode. It tests a PCA only, under
+any name, and not one of an SCT assay; on both Seurat stops too.
 
 ## Linear
 

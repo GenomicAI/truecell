@@ -871,3 +871,32 @@ def test_the_correction_uses_k_weight_and_sd_weight():
     offsets = bare[a["cell2"]] - pca.cell_embeddings[a["cell1"]]
     np.testing.assert_allclose(query.reductions["ref.pca"].cell_embeddings,
                                bare - w @ offsets, atol=1e-10)
+
+
+def test_map_query_replaces_an_earlier_calls_scores():
+    # The first call's columns stayed beside the second's, one row summing to 2.
+    reference, query, ct_ref, _ = _ref_query()
+    anchors = find_transfer_anchors(reference, query, dims=20)
+    map_query(anchors, refdata="celltype", reduction_model=None)
+    query.meta_data["prediction"] = 1                        # the user's own
+    pred = map_query(anchors, refdata=np.where(ct_ref == "A", "A", "other"), reduction_model=None)
+    kept = [c for c in query.meta_data if c.startswith("prediction.score.")]
+    assert kept == ["prediction.score.A", "prediction.score.other", "prediction.score.max"]
+    np.testing.assert_allclose(query.meta_data[kept[:2]].sum(axis=1), 1.0)
+    assert list(query.meta_data["predicted.id"]) == list(pred["predicted.id"])
+    assert "prediction" in query.meta_data
+
+
+def test_map_query_and_a_plot_take_a_missing_predicted_id():
+    from truecell.plotting import dim_plot
+
+    reference, query, ct_ref, ct_query = _ref_query()
+    anchors = find_transfer_anchors(reference, query, dims=20)
+    labels = pd.Series(ct_ref, index=reference.cell_names(), dtype=object)
+    labels[(ct_ref == "B") & (np.arange(len(ct_ref)) < len(ct_ref) - 1)] = np.nan
+    with pytest.warns(UserWarning, match=r"predicted.id is missing \(NaN\)"):
+        map_query(anchors, refdata=labels[::-1], k_weight=5)
+    none = query.meta_data["prediction.score.max"].to_numpy() == 0
+    assert none.any() and (ct_query[none] == "B").all()
+    np.testing.assert_array_equal(query.meta_data["predicted.id"].isna(), none)
+    dim_plot(query, reduction="ref.umap", group_by="predicted.id", label=True)

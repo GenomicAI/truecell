@@ -215,6 +215,28 @@ def test_clr_margin_matches_r_ground_truth():
     assert not np.allclose(got2, _R_CLR_MARGIN1, atol=1e-3)
 
 
+def test_clr_refuses_other_margins(small_seurat):
+    """Anything but 2 was taken for 1. Seurat stops too, with "'MARGIN' does not match dim(X)"."""
+    for margin in (0, 3, "cells"):
+        with pytest.raises(ValueError, match="margin must be 1 .* or 2"):
+            normalize_data(small_seurat, normalization_method="CLR", margin=margin)
+
+
+def test_percentage_of_a_cell_without_counts():
+    """R gives 0/0 = NaN, whether or not a gene matches (PercentageFeatureSet, Seurat 6.0.1):
+    truecell gave 0, and the empty cell passed ``percent.mt < 5``."""
+    from truecell import create_truecell_object, percentage_feature_set
+    counts = np.array([[0, 1, 3], [0, 3, 1]], dtype=float)
+    for layer in (sp.csc_matrix(counts), counts):
+        obj = create_truecell_object(sp.csc_matrix(counts), feature_names=["MT-1", "A"],
+                                     cell_names=["c1", "c2", "c3"], min_cells=0, min_features=0)
+        obj.assays["RNA"].layers["counts"] = layer
+        percentage_feature_set(obj, "^MT-", "mt")
+        percentage_feature_set(obj, "^none", "none")
+        np.testing.assert_array_equal(obj.meta_data["mt"], [np.nan, 25, 75])
+        np.testing.assert_array_equal(obj.meta_data["none"], [np.nan, 0, 0])
+
+
 def test_clr_matches_seurat_formula():
     """CLR must equal Seurat's clr_function along the margin, NOT a simple
     log1p-then-mean-center (the two are not algebraically equal)."""
@@ -466,6 +488,61 @@ def test_jackstraw_stores_the_null_scores():
     # 10 replicates x max(3, floor(150 * 0.01)) = 3 permuted features per replicate.
     assert js.fake_reduction_scores.shape == (30, 5)
     assert np.isfinite(js.fake_reduction_scores).all()
+
+
+@pytest.mark.filterwarnings("ignore:run_ica")   # noise has no ICA to converge to
+def test_jackstraw_tests_a_pca_only():
+    """Seurat: "Only pca for reduction is currently supported". The null is a refitted
+    PCA's, so an ICA of pure noise came out with p = 1e-131 for every component. A PCA
+    from before `run_pca` recorded the total variance, or from another tool, still runs."""
+    from truecell.jackstraw import jack_straw
+    from truecell.neighbors import find_neighbors
+    from truecell.reduction import run_ica, run_pca, run_spca
+
+    obj = _jackstraw_fixture()
+    run_pca(obj, n_pcs=6, reduction_name="mine", reduction_key="MINE_")
+    find_neighbors(obj, dims=range(5))
+    run_spca(obj, graph="RNA_snn", npcs=6)
+    run_ica(obj, nics=6)
+    want = jack_straw(obj, reduction="mine", dims=5, num_replicate=5).empirical_p_values
+
+    obj.reductions["mine"].misc = {}
+    got = jack_straw(obj, reduction="mine", dims=5, num_replicate=5).empirical_p_values
+    np.testing.assert_array_equal(got, want)
+    obj.reductions["spca"].misc = {}                # as after a trip through AnnData
+    for name in ("ica", "spca"):
+        with pytest.raises(ValueError, match=f"Reduction '{name}' is not a PCA of layer"):
+            jack_straw(obj, reduction=name, dims=5, num_replicate=5)
+    obj.reductions["mine"].cell_embeddings = obj.reductions["mine"].cell_embeddings + np.arange(
+        len(obj))[:, None] % 2
+    with pytest.raises(ValueError, match="is not a PCA of layer"):
+        jack_straw(obj, reduction="mine", dims=5, num_replicate=5)
+
+
+def test_jackstraw_takes_a_centred_pca_in_single_precision():
+    """Scanpy's PCA centres each gene and stores float32."""
+    from truecell.dimreduc import DimReduc
+    from truecell.jackstraw import jack_straw
+
+    obj = _jackstraw_fixture()
+    scaled = sp.csc_matrix(obj.get_assay().layer_data("scale.data")).toarray()
+    centred = scaled.T - scaled.mean(axis=1)
+    u, d, vt = np.linalg.svd(centred, full_matrices=False)
+    obj.reductions["scanpy"] = DimReduc(
+        (u * d)[:, :6].astype("float32"), feature_loadings=vt[:6].T.astype("float32"),
+        assay_used="RNA", cell_names=obj.cell_names(),
+        feature_names=obj.get_assay().features("scale.data"))
+    jack_straw(obj, reduction="scanpy", dims=5, num_replicate=2)
+
+
+def test_jackstraw_stops_on_an_sct_assay():
+    """Seurat: "JackStraw cannot be run on SCTransform-normalized data"."""
+    from truecell.jackstraw import jack_straw
+
+    obj = _jackstraw_fixture()
+    obj.get_assay().misc["SCTModel.list"] = {"model1": {}}
+    with pytest.raises(ValueError, match="cannot be run on SCTransform-normalized data"):
+        jack_straw(obj, dims=5, num_replicate=5)
 
 
 def test_score_jackstraw_does_not_flag_every_pc():
