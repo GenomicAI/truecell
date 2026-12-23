@@ -286,3 +286,12 @@ def test_what_cannot_be_copied_is_shared(tmp_path):
     assert new.misc["open"]["list"] is not obj.misc["open"]["list"]
     assert new.assays["RNA"].layers["counts"] is lazy
     assert new.neighbors["nn"].alg_idx is index
+
+
+def test_a_neighbor_takes_a_mapping():
+    """It gave the mapping's keys, the old names, in the mapping's order."""
+    nn = Neighbor(np.zeros((4, 1), int), np.zeros((4, 1)), CELLS)
+    assert nn.rename_cells({"c3": "x", "c1": "y"}).cells() == ["y", "c2", "x", "c4"]
+    assert generics.rename_cells(nn, {"c2": "z"}).cells() == ["c1", "z", "c3", "c4"]
+    with pytest.raises(ValueError, match="not present"):
+        nn.rename_cells({"zz": "x"})

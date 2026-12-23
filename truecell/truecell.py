@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import warnings
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, Optional, Union, cast
 
 import numpy as np
@@ -14,10 +14,12 @@ from ._keys import AssayDict
 from ._utils import (
     detached,
     frame_names,
+    given_names,
     group_order,
     ident_labels,
     ident_name,
     ident_names,
+    named_values,
     names_from_mapping,
     unknown_idents_message,
 )
@@ -80,7 +82,8 @@ class Truecell:
     Slots
     -----
     - ``assays`` (dict[str, AnyAssay])
-    - ``meta_data`` (pd.DataFrame) — cells × metadata columns
+    - ``meta_data`` (pd.DataFrame) — cells × metadata columns; its index is the
+      object's cells, in the object's order
     - ``active_assay`` (str)
     - ``active_ident`` (pd.Categorical)
     - ``graphs`` (dict[str, Graph])
@@ -96,9 +99,10 @@ class Truecell:
 
     __slots__ = (
         "_assays",
-        "meta_data",
+        "_meta_data",
         "active_assay",
-        "_active_ident",
+        "_ident_values",
+        "_ident_cells",
         "graphs",
         "neighbors",
         "reductions",
@@ -126,12 +130,10 @@ class Truecell:
         commands: Optional[list[TruecellCommand]] = None,
         tools: Optional[dict] = None,
     ) -> None:
-        self._assays = AssayDict(assays, reductions or {})
         self.meta_data = meta_data
+        self._assays = AssayDict(assays, reductions or {}, meta_data.index)
         self.active_assay = active_assay
-        self._active_ident = _as_idents(
-            active_ident if active_ident is not None else meta_data.index.tolist()
-        )
+        self.idents = active_ident if active_ident is not None else meta_data.index.tolist()
         self.graphs = graphs or {}
         self.neighbors = neighbors or {}
         self.reductions = reductions or {}
@@ -150,11 +152,55 @@ class Truecell:
             self._assays = assays = AssayDict(assays, self.reductions)
         # The dict in use now, so that a key a reduction has is not given again.
         assays.reductions = self.reductions
+        assays.cells = self._meta_data.index
         return assays
 
     @assays.setter
     def assays(self, assays: Mapping[str, AnyAssay]) -> None:
-        self._assays = AssayDict(assays, getattr(self, "reductions", {}))
+        meta = getattr(self, "_meta_data", None)     # an old pickle sets the assays first
+        self._assays = AssayDict(assays, getattr(self, "reductions", {}),
+                                 None if meta is None else meta.index)
+
+    @property
+    def meta_data(self) -> pd.DataFrame:
+        """The metadata, one row per cell, indexed by cell name.
+
+        A frame assigned here must have a row for each of the object's cells and no other,
+        in any order; the identities stay with their cells. :meth:`subset` takes cells away
+        and :meth:`rename_cells` renames them.
+        """
+        return self._meta_data
+
+    @meta_data.setter
+    def meta_data(self, value: pd.DataFrame) -> None:
+        held = getattr(self, "_meta_data", None)     # None while the object is being made
+        if held is not None:
+            if not isinstance(value, pd.DataFrame):
+                raise TypeError(f"meta_data must be a DataFrame, not {type(value).__name__}.")
+            _check_same_cells(held.index, value.index)
+        self._meta_data = value
+
+    @property
+    def _active_ident(self) -> pd.Categorical:
+        """The identities in the order ``meta_data`` has its cells now.
+
+        They are kept with the cells they were given for, so that sorting the metadata, by
+        assignment or in place, does not hand them to other cells.
+        """
+        index = self._meta_data.index
+        if not index.is_(self._ident_cells):
+            if not index.equals(self._ident_cells):
+                _check_same_cells(self._ident_cells, index)
+                self._ident_values = self._ident_values[self._ident_cells.get_indexer(index)]
+            self._ident_cells = index
+        return self._ident_values
+
+    @_active_ident.setter
+    def _active_ident(self, value: pd.Categorical) -> None:
+        self._ident_values, self._ident_cells = value, self._meta_data.index
+
+    _ident_values: pd.Categorical
+    _ident_cells: pd.Index
 
     # ------------------------------------------------------------------
     # Cell / feature names
@@ -196,17 +242,32 @@ class Truecell:
         They are text, as in Seurat: numbers assigned here are kept as their
         names, so ``1`` and ``1.0`` are identity ``"1"``. Functions that take an
         identity accept the number too.
+
+        A list, array or categorical assigned here has one entry per cell, in the
+        object's order; another length raises ``ValueError``, where Seurat recycles.
+        A pandas Series indexed by cell name, such as a metadata column, is matched by
+        name, as Seurat matches a named vector. One that names only some cells changes
+        those, and one with a name the object lacks raises ``ValueError``.
         """
         return self._active_ident
 
     @idents.setter
     def idents(self, value) -> None:
         cells = self.cell_names()
-        if isinstance(value, pd.Categorical):
+        if isinstance(value, (pd.Categorical, list, np.ndarray, pd.Series)):
+            if isinstance(value, pd.Series):
+                names = given_names(value.index, cells, "cell")
+                if names is not None and len(names) < len(cells):
+                    levels = value.cat.categories if isinstance(
+                        value.dtype, pd.CategoricalDtype) else ()
+                    self._assign_idents(dict(zip(names, map(_new_ident, value))),
+                                        ident_names(levels))
+                    return
+                if names is not None:
+                    value = value.set_axis(names).loc[cells]
             if len(value) != len(cells):
-                raise ValueError("Idents length must match number of cells.")
-            self._active_ident = _as_idents(value)
-        elif isinstance(value, (list, np.ndarray, pd.Series)):
+                raise ValueError(f"Idents length must match number of cells: {len(value)} given "
+                                 f"for {len(cells)} cells.")
             self._active_ident = _as_idents(value)
         elif isinstance(value, dict):
             known = set(cells)
@@ -232,8 +293,9 @@ class Truecell:
         levels = ident_names(self._active_ident.categories)
         return group_order(levels, levels)
 
-    def _assign_idents(self, names: Mapping[str, str | None]) -> None:
-        """Seurat's ``Idents(x, cells = ) <-``: new names go first among the levels."""
+    def _assign_idents(self, names: Mapping[str, str | None], levels: Iterable[str] = ()) -> None:
+        """Seurat's ``Idents(x, cells = ) <-``: new names go first among the levels, in the
+        order of ``levels`` where a factor gives one."""
         position = {c: i for i, c in enumerate(self.cell_names())}
         unknown = [c for c in names if c not in position]
         if unknown:
@@ -242,9 +304,9 @@ class Truecell:
         for cell, name in names.items():
             current[position[cell]] = name
         carried = set(current)
-        levels = dict.fromkeys([*names.values(), *self._ident_order()])
+        order = dict.fromkeys([*levels, *names.values(), *self._ident_order()])
         self._active_ident = pd.Categorical(
-            current, categories=[lv for lv in levels if lv is not None and lv in carried])
+            current, categories=[lv for lv in order if lv is not None and lv in carried])
 
     def stash_ident(self, save_name: str) -> "Truecell":
         """Keep the identities in the metadata column ``save_name``.
@@ -424,6 +486,9 @@ class Truecell:
             # by construction — there are no names to align on — so it has to be
             # one entry per cell, in the object's cell order.
             values = np.asarray(metadata).ravel()
+            if values.dtype.kind == "U":
+                # NumPy writes a missing value among text as "nan".
+                values = named_values(metadata).ravel()
             if len(values) != len(self.meta_data.index):
                 raise ValueError(
                     f"Metadata vector has {len(values)} entries but the object "
@@ -457,9 +522,11 @@ class Truecell:
         does not hold (``scale.data`` has only the scaled genes), is left out with a
         warning. All of this is as in Seurat.
         ``KeyError`` is raised when nothing asked for is found, or when genes were
-        asked for and the layer holds none of them.
+        asked for and the layer holds none of them. ``cells=[]`` raises ``ValueError``.
         """
-        cells = cells or self.cell_names()
+        cells = self.cell_names() if cells is None else list(cells)
+        if not cells:
+            raise ValueError("cells is empty; leave it out for every cell.")
         assay = self.get_assay()
         all_features = set(assay.features())
         if any(v not in self.meta_data.columns for v in vars):
@@ -865,7 +932,10 @@ class Truecell:
         as Seurat stops; it used to match no cells.
 
         A name in ``features`` that no assay has is left out, as in Seurat;
-        ``KeyError`` is raised when that is all of them.
+        ``KeyError`` is raised when that is all of them, and ``ValueError`` when the
+        active assay has none of them, as Seurat stops. ``nCount`` and ``nFeature`` of a
+        v3 assay are counted again over the features kept; those of a v5 assay stay those
+        of the whole assay. Both are as in Seurat.
 
         A selection that leaves no cells — ``cells=[]``, ``idents=[]``, or cells
         none of which carry ``idents`` — raises ``ValueError("No cells found")``,
@@ -913,11 +983,20 @@ class Truecell:
                         "default assay (active_assay)")
                 _warn_user(f"{name} assay doesn't leave any cells, so it is removed")
                 continue
+            if name == self.active_assay and features is not None and not none_known and (
+                    own_features.isdisjoint(features)):
+                raise ValueError(
+                    f"The default assay, {name!r}, has none of the features asked for: please "
+                    "change them or the default assay (active_assay)")
             new_assays[name] = a.subset(
                 cells=cells if misnamed else [c for c in cells if c in own_cells],
                 features=None if features is None else
                 [f for f in features if f in own_features or none_known],
             )
+            if features is not None and isinstance(a, Assay) and a.has_layer("counts"):
+                for column, values in new_assays[name].calc_n().items():
+                    if f"{column}_{name}" in new_meta:
+                        _set_named_cells(new_meta, f"{column}_{name}", values)
         new_ident = self._subset_idents(self._active_ident, positions)
         # A reduction, like an assay, may hold only some of the cells: one run on
         # an assay that only some cells have does. Each keeps the requested cells
@@ -1138,6 +1217,23 @@ class Truecell:
 # Factory
 # ------------------------------------------------------------------
 
+def _check_same_cells(held: pd.Index, given: pd.Index) -> None:
+    """Raise unless a metadata table's index ``given`` has the cells ``held``, in any order."""
+    if given.equals(held) or (
+            len(given) == len(held) and given.is_unique and given.isin(held).all()):
+        return
+    known, new = set(held), set(given)
+    lost = [str(c) for c in held if c not in new]
+    extra = [str(c) for c in given if c not in known]
+    said = [f"{len(names)} {what}, e.g. {', '.join(names[:3])}"
+            for names, what in ((lost, "missing"), (extra, "not in the object")) if names]
+    raise ValueError(
+        f"meta_data must keep the object's {len(held)} cells as its index: "
+        f"{'; '.join(said) or 'some are there more than once'}. Use subset() to take cells away and "
+        "rename_cells() to rename them. pandas' merge() and reset_index() number the rows anew; "
+        "join() keeps the index.")
+
+
 def _embedding_rows(dr: DimReduc, cells: list[str]) -> np.ndarray:
     """``dr``'s embedding rows for ``cells``, by name; NaN for a cell it lacks.
 
@@ -1188,7 +1284,11 @@ def create_truecell_object(
     Parameters
     ----------
     counts       : sparse or dense matrix (features × cells), or a pandas
-                   DataFrame with genes as rows
+                   DataFrame with genes as rows. No gene or cell name may come
+                   twice. The values of a CSC matrix that needs no filtering are
+                   used as they are, not copied, to save their memory: writing
+                   into the matrix afterwards changes the object. Pass
+                   ``counts.copy()`` to keep the two apart
     assay        : assay name (default "RNA")
     min_cells    : min cells a feature must be detected in to be kept, counted
                    over the cells ``min_features`` keeps: cells are filtered

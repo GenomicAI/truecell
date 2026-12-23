@@ -441,3 +441,48 @@ def test_split_parts_may_be_on_disk(tmp_path):
     np.testing.assert_allclose(o.fetch_data(["g2"])["g2"][:6], DATA_G2, rtol=1e-9)
     np.testing.assert_allclose(o.fetch_data(["g2"], layer="counts")["g2"][:6], COUNTS_G2)
     assert o.meta_data["p"].iloc[0] == pytest.approx(24.56140351)
+
+
+def test_a_series_splits_by_cell_name():
+    """`split(f = )` reads names(f): f[cells]."""
+    o = _obj()
+    held = o.get_assay().subset(cells=CELLS[10:50])                 # not every cell of f
+    f = o.meta_data["b"].iloc[::-1]
+    split = held.split_layers(f, layer="counts")
+    for name in ("counts.x", "counts.y"):
+        assert set(o.meta_data["b"][split.cells(name)]) == {name[-1]}
+    np.testing.assert_array_equal(split.join_layers().layers["counts"].toarray(), _counts()[:, 10:50])
+    with pytest.raises(ValueError, match="Cannot find 60 of the 60 cell names"):
+        held.split_layers(f.set_axis([f"zz{i}" for i in range(60)]))
+
+
+def test_missing_values_make_one_group():
+    """Seurat 6.0.1: split(f = c("x", NA, "y", NA, ..)) gives counts.x, counts.y, counts.na."""
+    assay = _obj().get_assay()
+    split = assay.split_layers(["x", None, "y", np.nan, "x", "x"] * 10)
+    assert list(split.layers) == ["counts.x", "counts.y", "counts.na"]
+    assert split.cells("counts.na")[:3] == ["c2", "c4", "c8"]
+    some = assay.split_layers(pd.Series(["p", "q"], index=["c3", "c1"]))
+    assert list(some.layers) == ["counts.q", "counts.p", "counts.na"]
+    assert len(some.cells("counts.na")) == 58
+
+
+def test_joining_named_parts():
+    """`counts` and `data` parts named together became one layer, `counts.x`, or lost their name."""
+    o = _obj()
+    tc.normalize_data(o)
+    whole = o.get_assay()
+    split = whole.split_layers(BATCH)
+    joined = split.join_layers(["data.x", "counts.x", "data.y", "counts.y"])
+    assert list(joined.layers) == ["counts", "data"]
+    for layer in joined.layers:
+        np.testing.assert_array_equal(joined.layers[layer].toarray(), whole.layers[layer].toarray())
+    with pytest.raises(ValueError, match=r"not all the parts of 'counts': \['counts.x'\] would be"):
+        split.join_layers(["counts.y"])
+    assert list(split.join_layers(["none"]).layers) == list(split.layers)
+    built = tc.Assay5({f"{n}.s{i}": _counts()[:, 30 * i:30 * i + 30] for n in ("counts", "own")
+                       for i in range(2)}, GENES, CELLS,
+                      layer_cells={f"{n}.s{i}": CELLS[30 * i:30 * i + 30] for n in ("counts", "own")
+                                   for i in range(2)})
+    assert list(built.join_layers(["counts.s0", "counts.s1"]).layers) == ["counts", "own.s0", "own.s1"]
+    assert list(built.join_layers(["own.s0", "own.s1"]).layers) == ["counts.s0", "counts.s1", "own"]

@@ -13,12 +13,15 @@ from ._sparse import (
     empty_dense,
     empty_sparse,
     is_matrix_empty,
+    without_repeats,
 )
 from ._utils import (
     calc_n,
     count_detected,
     detached,
+    frame_by_name,
     frame_names,
+    names_or_all,
     new_cell_names,
     sanitize_feature_names,
     validate_cell_names,
@@ -192,6 +195,13 @@ class Assay(KeyMixin):
         return self.layer_data(layer)
 
     def set_assay_data(self, layer: str, new_data, features: Optional[list[str]] = None) -> None:
+        """Replace ``counts``, ``data`` or ``scale.data``, as Seurat's ``SetAssayData``.
+
+        The matrix has a column per cell and, but for ``scale.data``, a row per feature;
+        ``features`` names the rows of a ``scale.data`` with fewer. Any other shape raises
+        ``ValueError``, as it stops Seurat. A pandas DataFrame is matched by its own gene
+        and cell names, whatever their order. An empty matrix empties the slot.
+        """
         self._set_layer(layer, new_data, features)
 
     def layer_data(
@@ -240,17 +250,27 @@ class Assay(KeyMixin):
         return layers[layer]
 
     def _set_layer(self, layer: str, value, features: Optional[list[str]] = None) -> None:
+        self._get_layer(layer)  # stops for a layer this class does not have
+        if isinstance(value, pd.DataFrame):
+            value, rows, _ = frame_by_name(
+                value, self._feature_names if features is None else None, self._cell_names)
+            features = rows if features is None else features
+        value = without_repeats(value)
+        n_features, n_cells = len(self._feature_names), len(self._cell_names)
+        if not is_matrix_empty(value) and (np.shape(value)[1] != n_cells or (
+                layer in ("counts", "data") and np.shape(value)[0] != n_features)):
+            raise ValueError(
+                f"The new {layer!r} is {np.shape(value)[0]} x {np.shape(value)[1]}, but the assay "
+                f"has {n_features} features and {n_cells} cells.")
         if layer == "counts":
             self.counts = value
         elif layer == "data":
             self.data = value
-        elif layer in ("scale_data", "scale.data"):
+        else:
             self.scale_data = np.asarray(value)
             # Relabel with the new matrix, never leave the old names behind: a
             # stale label list is worse than none, because every reader trusts it.
             self._scaled_features = self._resolve_scaled_features(features)
-        else:
-            raise KeyError(f"Unknown layer '{layer}'. Must be counts, data, or scale_data.")
 
     # ------------------------------------------------------------------
     # Variable features
@@ -452,10 +472,7 @@ class Assay(KeyMixin):
             features, cells = key
         else:
             features, cells = key, None
-        return self.subset(
-            cells=cells if isinstance(cells, list) else None,
-            features=features if isinstance(features, list) else None,
-        )
+        return self.subset(cells=names_or_all(cells), features=names_or_all(features))
 
     def __repr__(self) -> str:
         n_feat = len(self._feature_names)
@@ -533,7 +550,7 @@ def create_assay_object(
     feature_names, cell_names = frame_names(matrix, feature_names, cell_names)
 
     if sp.issparse(matrix):
-        mat_csc = matrix.tocsc()
+        mat_csc = without_repeats(matrix.tocsc())
     else:
         mat_csc = sp.csc_matrix(np.asarray(matrix))
 

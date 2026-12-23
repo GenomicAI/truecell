@@ -1,7 +1,8 @@
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.sparse as sp
-from truecell import create_assay5_object
+from truecell import create_assay5_object, create_assay_object
 
 
 def test_create(small_assay5):
@@ -176,6 +177,71 @@ def _state(assay):
         {k: v.tolist() for k, v in assay._cells.items()},
         {k: v.tolist() for k, v in assay._features.items()},
     )
+
+
+def test_a_data_frame_layer_is_matched_by_its_names():
+    """As Seurat's `LayerData<-`: any order, and some of the genes and cells will do."""
+    assay, counts = _split_assay()
+    frame = pd.DataFrame(counts, index=["g1", "g2"], columns=[f"c{i}" for i in range(1, 7)])
+    assay.set_layer_data("data", frame.iloc[::-1, ::-1])
+    np.testing.assert_array_equal(assay.layer_data("data"), counts)
+    assay.set_layer_data("data", frame.loc[["g2"], ["c6", "c2"]])
+    assert (assay.features("data"), assay.cells("data")) == (["g2"], ["c2", "c6"])
+    np.testing.assert_array_equal(assay.layer_data("data"), [[4, 12]])
+    assay.set_layer_data("data", pd.DataFrame(counts))                      # without names
+    np.testing.assert_array_equal(assay.layer_data("data"), counts)
+    with pytest.raises(ValueError, match="Cannot find 1 of the 2 feature names given, e.g. zz"):
+        assay.set_layer_data("data", frame.set_axis(["g1", "zz"]))
+
+
+@pytest.mark.filterwarnings("ignore:Feature names cannot have underscores")
+def test_a_data_frame_with_the_names_the_assay_was_made_from():
+    """The assay turned HLA_A into HLA-A; the table the user has still says HLA_A."""
+    frame = pd.DataFrame([[1.0, 2], [3, 4]], index=["HLA_A", "g2"], columns=["c1", "c2"])
+    assay = create_assay5_object(frame)
+    assay.set_layer_data("data", frame.iloc[::-1])
+    np.testing.assert_array_equal(assay.layer_data("data"), frame)
+
+
+@pytest.mark.filterwarnings("ignore:Feature names cannot have underscores")
+@pytest.mark.parametrize("make", [create_assay5_object, create_assay_object])
+@pytest.mark.parametrize("genes, cells, message", [
+    (["A", "A", "B"], ["w", "x"], "Feature names must be unique. 1 repeated: A"),
+    (["HLA_A", "HLA-A", "B"], ["w", "x"], "Feature names must be unique. 1 repeated: HLA-A"),
+    (["A", "B", "C"], ["w", "w"], "Cell names must be unique. 1 repeated: w"),
+])
+def test_a_repeated_name_is_refused(make, genes, cells, message):
+    """Seurat 6.0.1 stops on all three for a v5 assay: "Duplicate rownames not allowed"."""
+    with pytest.raises(ValueError, match=message):
+        make(np.ones((3, 2)), feature_names=genes, cell_names=cells)
+
+
+def test_a_layer_cannot_name_a_cell_twice():
+    assay, counts = _split_assay()
+    with pytest.raises(ValueError, match="Cell names must be unique"):
+        assay.set_layer_data("data", counts[:, :2], cell_names=["c1", "c1"])
+
+
+@pytest.mark.parametrize("make", [create_assay5_object, create_assay_object])
+def test_indexing_takes_names_in_any_list(make):
+    assay = make(np.ones((3, 2)), feature_names=["a", "b", "c"], cell_names=["w", "x"])
+    for one in (["b"], "b", np.array(["b"]), pd.Index(["b"]), pd.Series(["b"])):
+        assert assay[one].features() == ["b"] and assay[one].cells() == ["w", "x"]
+    assert assay[:, "x"].cells() == ["x"] and assay[:, "x"].features() == ["a", "b", "c"]
+    for bad in (1, slice(0, 2)):
+        with pytest.raises(TypeError, match="indexed by names"):
+            assay[bad]
+
+
+@pytest.mark.parametrize("make", [create_assay5_object, create_assay_object])
+@pytest.mark.parametrize("kind", [sp.csc_matrix, sp.csr_matrix])
+def test_entries_stored_in_parts_are_added_up(make, kind):
+    """Variable genes were picked from a variance over the parts."""
+    parts = kind((np.array([1.0, 2, 4, 1]), np.array([0, 0, 1, 1]), np.array([0, 2, 4])), shape=(2, 2))
+    whole = kind(parts.toarray())
+    counts = make(parts, feature_names=["a", "b"], cell_names=["w", "x"]).layer_data("counts")
+    assert counts.nnz == 2 and (counts != whole).nnz == 0
+    assert parts.nnz == 4                                           # the caller's is as it was
 
 
 @pytest.mark.parametrize("layer", ["counts.x", "counts.y"])

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 import scipy.sparse as sp
 
-from ._utils import detached
+from ._utils import detached, new_cell_names
 
 if TYPE_CHECKING:
     # The other half of the Graph/Neighbor cycle — see the matching block in
@@ -80,16 +81,17 @@ class Neighbor:
 
     def rename_cells(
         self,
-        new_names: Optional[list[str]] = None,
+        new_names: list[str] | Mapping[str, str] | None = None,
         old_names: Optional[list[str]] = None,
     ) -> "Neighbor":
+        """A copy with ``new_names[i]`` for the i-th cell. ``new_names`` may be a mapping
+        ``{old: new}`` instead, or name the cells ``old_names`` lists; both leave the other
+        cells as they are."""
         if new_names is not None and old_names is None:
-            if len(new_names) != len(self.cell_names):
-                raise ValueError("new_names must have the same length as cell_names.")
             return Neighbor(
                 nn_idx=self.nn_idx.copy(),
                 nn_dist=self.nn_dist.copy(),
-                cell_names=list(new_names),
+                cell_names=new_cell_names(self.cell_names, new_names),
                 alg_idx=self.alg_idx,
                 alg_info=detached(self.alg_info),
             )
