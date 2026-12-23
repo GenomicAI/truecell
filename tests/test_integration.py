@@ -18,6 +18,7 @@ import scipy.sparse as sp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from truecell.dimreduc import DimReduc
 from truecell.truecell import create_truecell_object  # noqa: E402
 from truecell.preprocessing import (  # noqa: E402
     normalize_data,
@@ -433,3 +434,36 @@ def test_integrate_layers_anchor_methods_reject_an_unknown_assay(method):
     obj = _batched_object()
     with pytest.raises(KeyError, match="'nope' not found"):
         integrate_layers(obj, method=method, group_by="batch", assay="nope")
+
+
+def _few_cells(n):
+    rng = np.random.default_rng(n)
+    cells = [f"c{i}" for i in range(n)]
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(rng.poisson(2, (30, n)).astype(float)), assay="RNA",
+        feature_names=[f"g{i}" for i in range(30)], cell_names=cells,
+        meta_data=pd.DataFrame({"batch": np.where(np.arange(n) % 2, "a", "b")}, index=cells))
+    emb = rng.normal(size=(n, 5))
+    emb[::2] += 3
+    obj.reductions["pca"] = DimReduc(cell_embeddings=emb, key="PC_", assay_used="RNA",
+                                     cell_names=cells)
+    return obj
+
+
+@pytest.mark.parametrize("n", [12, 20, 44, 46])
+def test_run_harmony_takes_few_cells(n):
+    # Below 45 cells harmonypy's one cluster stopped it: "object of type 'float' has no len()".
+    obj = _few_cells(n)
+    run_harmony(obj, group_by="batch")
+    before, after = (obj.embeddings(r) for r in ("pca", "harmony"))
+    gap = [np.linalg.norm(e[::2].mean(axis=0) - e[1::2].mean(axis=0)) for e in (before, after)]
+    assert np.isfinite(after).all() and gap[1] < 0.7 * gap[0]
+
+
+def test_run_harmony_leaves_numpys_random_state_alone():
+    obj = _few_cells(60)
+    np.random.seed(123)
+    want = np.random.rand(3)
+    np.random.seed(123)
+    run_harmony(obj, group_by="batch")
+    np.testing.assert_array_equal(np.random.rand(3), want)

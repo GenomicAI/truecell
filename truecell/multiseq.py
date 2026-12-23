@@ -30,7 +30,8 @@ of each barcode's distribution:
    ``quantile`` of the way from the background mode to the positive one
    (``quantile=0.7`` sits 70 % toward the positive peak). A cell is positive for
    the barcode when its CLR value reaches that threshold. Barcodes with fewer than
-   two modes get no threshold and mark no cells (Seurat likewise skips them).
+   two modes get no threshold and mark no cells (Seurat likewise skips them), so
+   the cells they label are called ``Negative``. A warning names them.
    One cell far above all the others leaves a stretch of zero density, where
    rounding noise can pass for the rightmost peak. Calls can then differ from
    Seurat's, and Seurat's own change with the order of the cells.
@@ -53,6 +54,7 @@ per-barcode thresholds are stashed in ``obj.misc["multiseq_demux"]``.
 """
 from __future__ import annotations
 
+import warnings
 from typing import Optional, Sequence
 
 import numpy as np
@@ -130,12 +132,23 @@ def multiseq_demux(
           else np.asarray(qrange, dtype=float))
 
     if autothresh:
-        calls, thresholds, q_used = _auto_classify(
+        calls, thresholds, q_used, lost = _auto_classify(
             data, feats, qs, maxiter, verbose
         )
     else:
         calls, thresholds = _classify_cells(data, feats, quantile)
         q_used = quantile
+        lost = _without_threshold(thresholds)
+    if lost:
+        warnings.warn(
+            f"multiseq_demux found no threshold for {len(lost)} of the {n_bc} hashtags in "
+            f"assay {assay!r}{' in at least one round' if autothresh else ''}: "
+            f"{', '.join(map(str, lost))}. The density of such a hashtag has no separate "
+            "background and positive peaks, so no cell counts as positive for it, and its "
+            "own cells are called Negative. If any cell carries it, use hto_demux instead"
+            f"{'' if autothresh else '; autothresh=True does not bring those cells back'}.",
+            stacklevel=2,
+        )
 
     _write_calls(seurat, calls, _name_doublets(calls, data, feats), cells)
     seurat.misc.setdefault("multiseq_demux", {})[assay] = {
@@ -247,6 +260,11 @@ def _classify_cells(data: np.ndarray, feats, q: float, modes=None):
     return calls, dict(zip(feats, cutoffs.tolist()))
 
 
+def _without_threshold(thresholds: dict[str, float]) -> list[str]:
+    """The barcodes for which :func:`_classify_cells` found no cutoff."""
+    return [f for f, t in thresholds.items() if np.isinf(t)]
+
+
 def _name_doublets(calls: np.ndarray, data: np.ndarray, feats) -> np.ndarray:
     """``calls`` with each ``"Doublet"`` replaced by its two highest barcodes,
     sorted and joined with ``_``.
@@ -287,20 +305,24 @@ def _auto_classify(data: np.ndarray, feats, qrange, maxiter: int, verbose: bool)
     cells it calls negative, and re-threshold the remainder until nothing new is
     negative or ``maxiter`` rounds elapse.
 
-    Returns ``(calls, thresholds, q_used)`` where ``thresholds``/``q_used`` are
-    from the final round.
+    Returns ``(calls, thresholds, q_used, lost)`` where ``thresholds``/``q_used``
+    are from the final round, and ``lost`` names the barcodes without a threshold in
+    any round: the cells they label were called negative in it, and those do not
+    come back when a later round finds one.
     """
     n_bc, n_cells = data.shape
     remaining = np.arange(n_cells)
     final = np.array(["Negative"] * n_cells, dtype=object)
     thresholds: dict[str, float] = {feats[i]: float("inf") for i in range(n_bc)}
     q_used = float(qrange[0])
+    lost: set[str] = set()
 
     for it in range(1, maxiter + 1):
         sub = data[:, remaining]
         q_used = _find_best_q(sub, feats, qrange)
         calls, thresholds = _classify_cells(sub, feats, q_used)
         final[remaining] = calls
+        lost.update(_without_threshold(thresholds))
 
         neg_local = np.where(calls == "Negative")[0]
         if verbose:
@@ -314,7 +336,7 @@ def _auto_classify(data: np.ndarray, feats, qrange, maxiter: int, verbose: bool)
         if remaining.size == 0:
             break
 
-    return final, thresholds, q_used
+    return final, thresholds, q_used, [f for f in feats if f in lost]
 
 
 def _write_calls(seurat, calls, classification, cells) -> None:
