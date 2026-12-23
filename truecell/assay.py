@@ -89,6 +89,10 @@ class Assay(KeyMixin):
                 and counts.shape != data.shape):
             counts = None
 
+        same = data is counts
+        counts = None if counts is None else without_repeats(counts)
+        data = counts if same else None if data is None else without_repeats(data)
+
         # Resolve which matrix to use
         if counts is not None and data is None:
             matrix = counts

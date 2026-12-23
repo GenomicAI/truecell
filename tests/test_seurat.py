@@ -349,21 +349,30 @@ def test_cells_named_with_numbers(names):
         assert list(obj.idents) == list(labels)
 
 
-@pytest.mark.parametrize("change", [
-    lambda o: setattr(o, "meta_data", o.meta_data.sort_values("n")),
-    lambda o: o.meta_data.sort_values("n", inplace=True),
-])
-def test_identities_stay_with_their_cells_when_the_metadata_is_sorted(small_seurat, change):
+@pytest.mark.parametrize("in_place", [False, True])
+def test_identities_stay_with_their_cells_when_the_metadata_is_sorted(small_seurat, in_place):
     normalize_data(small_seurat)
     small_seurat.idents = ["A"] * 10 + ["B"] * 10
     small_seurat.meta_data["truth"] = list(small_seurat.idents)
     small_seurat.meta_data["n"] = np.arange(20)[::-1]
     a, markers = small_seurat.which_cells("A"), find_markers(small_seurat, "A", "B")
-    change(small_seurat)
-    assert list(small_seurat.idents) == list(small_seurat.meta_data["truth"]) == ["B"] * 10 + ["A"] * 10
-    assert small_seurat.which_cells("A") == a[::-1]
+    truth = small_seurat.meta_data["truth"].copy()
+    if in_place:                    # the only way the object's cells change order
+        small_seurat.meta_data.sort_values("n", inplace=True)
+        with pytest.warns(UserWarning, match="meta_data was sorted in place"):
+            assert list(small_seurat.idents) == ["B"] * 10 + ["A"] * 10
+        a = a[::-1]
+    else:
+        small_seurat.meta_data = small_seurat.meta_data.sort_values("n")
+    assert list(small_seurat.idents) == list(small_seurat.meta_data["truth"])
+    assert small_seurat.which_cells("A") == a
     pd.testing.assert_frame_equal(find_markers(small_seurat, "A", "B"), markers)
-    assert split_object(small_seurat)["A"].cell_names() == a[::-1]
+    assert split_object(small_seurat)["A"].cell_names() == a
+    labels = small_seurat.idents
+    if in_place:
+        labels = pd.Series(labels, index=small_seurat.cell_names())
+    split = small_seurat.get_assay().split_layers(labels)
+    assert set(truth[split.cells("counts.A")]) == {"A"}
 
 
 def test_metadata_over_other_cells_is_refused(small_seurat):
@@ -392,8 +401,9 @@ def test_a_copy_and_an_older_pickle_keep_the_identities(small_seurat, again):
                         "_active_ident": small_seurat.idents, **state}.items():
         setattr(old, name, value)
     for obj in (new, old):
+        cells = obj.cell_names()
         obj.meta_data = obj.meta_data.iloc[::-1]
-        assert list(obj.idents) == ["B"] * 10 + ["A"] * 10
+        assert obj.cell_names() == cells and list(obj.idents) == ["A"] * 10 + ["B"] * 10
 
 
 def test_missing_text_in_a_list_stays_missing(small_seurat):
@@ -433,6 +443,11 @@ def test_a_subset_of_features_counts_a_v3_assay_again():
                                      cell_names=list("abcd"), use_v5=use_v5)
         assert list(obj.subset(features=["g1"]).meta_data["nCount_RNA"]) == list(expected)
         assert list(obj.subset(cells=["b", "c"]).meta_data["nCount_RNA"]) == [18, 21]
+        # An assay with none of the features keeps its counts, as when Seurat drops it.
+        obj.assays["ADT"] = create_assay_object(np.ones((2, 4)), feature_names=["p1", "p2"],
+                                                cell_names=list("abcd"))
+        obj.meta_data["nCount_ADT"] = 2.0
+        assert list(obj.subset(features=["g1"]).meta_data["nCount_ADT"]) == [2] * 4
 
 
 @pytest.mark.parametrize("use_v5", [True, False])
@@ -443,5 +458,7 @@ def test_features_that_empty_the_default_assay_are_refused(use_v5):
                                              cell_names=list("abc"))
     with pytest.raises(ValueError, match="default assay, 'RNA', has none of the features"):
         obj.subset(features=["p1"])
+    with pytest.raises(ValueError, match="features is empty"):          # a pattern no gene has
+        obj.subset(features=[])
     obj.active_assay = "ADT"
-    assert obj.subset(features=["p1"]).feature_names() == ["p1"]
+    assert obj.subset(features="p1").feature_names() == ["p1"]

@@ -188,6 +188,16 @@ def test_calc_perturb_sig_defaults_to_variable_features():
 # ----------------------------------------------------------------------
 
 
+def test_calc_perturb_sig_uses_a_feature_named_twice_once():
+    obj, _, _ = _screen_object()
+    genes = obj.feature_names()[:20]
+    once = calc_perturb_sig(obj, features=genes).assays["PRTB"]
+    twice = calc_perturb_sig(obj, features=genes + genes[:3]).assays["PRTB"]
+    assert twice.features() == genes
+    np.testing.assert_array_equal(twice.layer_data("data").toarray(),
+                                  once.layer_data("data").toarray())
+
+
 def _signature_pair(split):
     """The same screen twice: signature over the non-response genes only, and
     over every gene. Seurat's GetMissingPerturb should make the first behave

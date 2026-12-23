@@ -714,19 +714,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `find_neighbors(return_neighbor=True)` were off by up to 3e-6. The neighbours and graphs
   are the same.
 - **BREAKING: values that come with names go to the cells and genes they name (#440).** A pandas
-  Series given to `obj.idents` or `split_layers`, and a DataFrame given to `set_layer_data`
-  or `set_assay_data`, were read by position. A label table in another order than the object
-  gave cells each other's labels, and `find_markers` other genes, without a message. They
-  are now matched by their index, as in Seurat. A Series that names some cells sets only
+  Series given to `obj.idents`, `split_layers` or `rename_cells`, and a DataFrame given to
+  `set_layer_data` or `set_assay_data`, were read by position. A label table in another order
+  than the object gave cells each other's labels, and `find_markers` other genes, without a
+  message. They are now matched by their index, as in Seurat. A Series that names some cells sets only
   those identities, and a DataFrame may cover some genes or cells. A name the object lacks
   raises `ValueError`. Lists, arrays and a Series pandas numbered itself still go by
   position.
 - **BREAKING: identities stay with their cells (#440).** `obj.meta_data = obj.meta_data.sort_values(...)`,
   or sorting it in place, left the identities in the old order, so `which_cells("A")` gave
-  other cells. They now follow the cell names. A table over other cells raises `ValueError`:
-  use `subset()` to remove cells, and `join()` where pandas' `merge()` drops the index.
-  `obj.idents` also refuses a list or array with fewer or more values than cells, which
-  `find_markers` used to accept.
+  other cells. An assigned table is now put in the object's order by cell name. After sorting
+  in place the identities follow the cells, with a warning, as the assays' matrices do not.
+  A table over other cells raises `ValueError`: use `subset()` to remove cells, and `join()`
+  where pandas' `merge()` drops the index. `obj.idents` also refuses a list or array with
+  fewer or more values than cells, which `find_markers` used to accept.
 - **BREAKING: a v5 assay refuses a repeated gene or cell name (#440).** The second of two genes with
   one name could not be read, was missing from the averages, and was added to the first by
   `merge`. `create_truecell_object`, `create_assay5_object` and `set_layer_data` now raise
@@ -738,12 +739,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed cells and `merge` brought them back. It now raises `ValueError`, as Seurat stops
   with "Cannot add new cells". Store `adt.subset(cells=obj.cell_names())`.
 - **BREAKING: `subset(features=)` stops when the default assay would have no feature left (#440)**, as
-  Seurat does. It returned an object whose default assay was empty. For v3 assays it also
-  counts `nCount_RNA` and `nFeature_RNA` again, as Seurat does for them alone.
+  Seurat does, and for an empty list. It returned an object whose default assay was empty. For
+  v3 assays it also counts `nCount_RNA` and `nFeature_RNA` again, as Seurat does for them alone.
 - **BREAKING: named parts are joined into their own layers (#440).** `join_layers(["counts.x", "counts.y",
   "data.x", "data.y"])` made one layer called `counts.x` and lost `data`. It now gives
   `counts` and `data`. Naming only some parts of a layer raises `ValueError`: the cells of
-  the others were lost at the next `merge`.
+  the others were lost at the next `merge`. So does naming parts that cannot be joined.
 - **BREAKING: missing values stay missing (#440).** `add_meta_data(["a", np.nan, ...], "x")` made a group called
   `nan`. In `split_layers(f)` they made two, `counts.nan` and `counts.None`; they now make
   Seurat's `counts.na`.

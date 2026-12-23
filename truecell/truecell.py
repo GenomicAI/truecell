@@ -12,6 +12,7 @@ from packaging.version import Version
 
 from ._keys import AssayDict
 from ._utils import (
+    by_old_name,
     detached,
     frame_names,
     given_names,
@@ -165,9 +166,12 @@ class Truecell:
     def meta_data(self) -> pd.DataFrame:
         """The metadata, one row per cell, indexed by cell name.
 
-        A frame assigned here must have a row for each of the object's cells and no other,
-        in any order; the identities stay with their cells. :meth:`subset` takes cells away
-        and :meth:`rename_cells` renames them.
+        A frame assigned here must have a row for each of the object's cells and no other.
+        Its rows are matched by name and put in the object's order, as Seurat's ``[[<-``
+        does. :meth:`subset` takes cells away and :meth:`rename_cells` renames them.
+
+        Sorting this frame in place changes the order of the object's cells. The identities
+        follow, but the matrices of the assays do not.
         """
         return self._meta_data
 
@@ -178,19 +182,24 @@ class Truecell:
             if not isinstance(value, pd.DataFrame):
                 raise TypeError(f"meta_data must be a DataFrame, not {type(value).__name__}.")
             _check_same_cells(held.index, value.index)
+            if not value.index.equals(held.index):
+                value = value.loc[held.index]
         self._meta_data = value
 
     @property
     def _active_ident(self) -> pd.Categorical:
         """The identities in the order ``meta_data`` has its cells now.
 
-        They are kept with the cells they were given for, so that sorting the metadata, by
-        assignment or in place, does not hand them to other cells.
+        They are kept with the cells they were given for, so that sorting the metadata in
+        place does not hand them to other cells.
         """
         index = self._meta_data.index
         if not index.is_(self._ident_cells):
             if not index.equals(self._ident_cells):
                 _check_same_cells(self._ident_cells, index)
+                _warn_user("meta_data was sorted in place, so the object's cells are in another "
+                           "order than its assays' matrices. Match the two by cell name, or sort "
+                           "a copy: obj.meta_data.sort_values(...).")
                 self._ident_values = self._ident_values[self._ident_cells.get_indexer(index)]
             self._ident_cells = index
         return self._ident_values
@@ -248,6 +257,10 @@ class Truecell:
         A pandas Series indexed by cell name, such as a metadata column, is matched by
         name, as Seurat matches a named vector. One that names only some cells changes
         those, and one with a name the object lacks raises ``ValueError``.
+
+        The categorical returned has no cell names. It is in the order of ``cell_names()``,
+        which is not an assay's when the metadata was sorted in place or the assay lacks cells.
+        Beside an assay's matrix, use ``pd.Series(obj.idents, index=obj.cell_names())``.
         """
         return self._active_ident
 
@@ -785,7 +798,8 @@ class Truecell:
                       mapping ``{old: new}`` that renames only the cells it
                       names (R's named ``new.names``). A list as long as the
                       active assay, when that assay holds only some of the
-                      cells, renames those, as in Seurat.
+                      cells, renames those, as in Seurat. A pandas Series
+                      indexed by cell name is such a mapping.
         add_cell_id : a prefix for every name: ``"P"`` makes ``c1`` ``P_c1``.
                       Give this or ``new_names``, not both.
         """
@@ -799,7 +813,9 @@ class Truecell:
                 raise TypeError("add_cell_id is one prefix for every cell; use new_names "
                                 "to give cells different ones.")
             new_names = [f"{add_cell_id}_{c}" for c in old_names]
-        elif isinstance(new_names, Mapping):
+        else:
+            new_names = by_old_name(new_names, old_names)
+        if isinstance(new_names, Mapping):
             new_names = names_from_mapping(old_names, new_names)
         else:
             assert new_names is not None  # one of the two was given
@@ -969,7 +985,9 @@ class Truecell:
         # refuse. So is every assay when none of the features asked for exists; a
         # feature no assay has is otherwise left out, as in Seurat.
         if features is not None:
-            features = list(features)
+            features = [features] if isinstance(features, str) else list(features)
+            if not features:
+                raise ValueError("features is empty; leave it out for every feature.")
             known = {f for a in self.assays.values() for f in a.features()}
             none_known = known.isdisjoint(features)
         new_assays = {}
@@ -993,7 +1011,9 @@ class Truecell:
                 features=None if features is None else
                 [f for f in features if f in own_features or none_known],
             )
-            if features is not None and isinstance(a, Assay) and a.has_layer("counts"):
+            # An assay with none of the features keeps its counts, as when Seurat drops it.
+            if (features is not None and isinstance(a, Assay) and a.has_layer("counts")
+                    and not own_features.isdisjoint(features)):
                 for column, values in new_assays[name].calc_n().items():
                     if f"{column}_{name}" in new_meta:
                         _set_named_cells(new_meta, f"{column}_{name}", values)

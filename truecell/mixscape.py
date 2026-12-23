@@ -193,7 +193,7 @@ def calc_perturb_sig(
     if features is None:
         features = list(getattr(src, "variable_features", []) or []) or all_feats
     present = set(all_feats)
-    feats = [f for f in features if f in present]
+    feats = [f for f in dict.fromkeys(features) if f in present]
     if not feats:
         raise ValueError("No features selected for the perturbation signature.")
     data = _taken(_layer_rows(src, layer, feats), columns, axis=1)

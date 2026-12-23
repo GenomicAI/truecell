@@ -499,3 +499,25 @@ def test_joining_named_parts():
                                    for i in range(2)})
     assert list(built.join_layers(["counts.s0", "counts.s1"]).layers) == ["counts", "own.s0", "own.s1"]
     assert list(built.join_layers(["own.s0", "own.s1"]).layers) == ["counts.s0", "counts.s1", "own"]
+
+
+@pytest.mark.parametrize("names, whole", [(("counts1", "counts2"), "counts"), (("own_a", "own_b"), "own")])
+def test_joining_parts_named_without_a_dot(names, whole):
+    """Seurat finds a layer's parts by the start of their names."""
+    split = tc.Assay5(dict(zip(names, (_counts()[:, :30], _counts()[:, 30:]))), GENES, CELLS,
+                      layer_cells=dict(zip(names, (CELLS[:30], CELLS[30:]))))
+    joined = split.join_layers(list(names))
+    assert list(joined.layers) == [whole]
+    np.testing.assert_array_equal(joined.layer_data(whole), _counts())
+
+
+@pytest.mark.parametrize("names, cells, message", [
+    (("one", "two"), (CELLS[:30], CELLS[30:]), "no beginning in common"),
+    (("own1", "own2"), (CELLS[:30], CELLS[:30]), "more than one of them"),
+    (("own1", "own2", "own"), (CELLS[:30], CELLS[30:], CELLS[:30]), "a layer 'own' already"),
+])
+def test_named_parts_that_cannot_be_joined_are_refused(names, cells, message):
+    split = tc.Assay5({n: _counts()[:, :30] for n in names}, GENES, CELLS,
+                      layer_cells=dict(zip(names, cells)))
+    with pytest.raises(ValueError, match=message):
+        split.join_layers(list(names[:2]))

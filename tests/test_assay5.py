@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import scipy.sparse as sp
-from truecell import create_assay5_object, create_assay_object
+from truecell import Assay, Assay5, create_assay5_object, create_assay_object
 
 
 def test_create(small_assay5):
@@ -188,7 +188,9 @@ def test_a_data_frame_layer_is_matched_by_its_names():
     assay.set_layer_data("data", frame.loc[["g2"], ["c6", "c2"]])
     assert (assay.features("data"), assay.cells("data")) == (["g2"], ["c2", "c6"])
     np.testing.assert_array_equal(assay.layer_data("data"), [[4, 12]])
-    assay.set_layer_data("data", pd.DataFrame(counts))                      # without names
+    frame = pd.DataFrame(counts)                                            # without names
+    assay.set_layer_data("data", frame)
+    frame.loc[0] = 1000                                     # the assay has a copy of its own
     np.testing.assert_array_equal(assay.layer_data("data"), counts)
     with pytest.raises(ValueError, match="Cannot find 1 of the 2 feature names given, e.g. zz"):
         assay.set_layer_data("data", frame.set_axis(["g1", "zz"]))
@@ -239,8 +241,10 @@ def test_entries_stored_in_parts_are_added_up(make, kind):
     """Variable genes were picked from a variance over the parts."""
     parts = kind((np.array([1.0, 2, 4, 1]), np.array([0, 0, 1, 1]), np.array([0, 2, 4])), shape=(2, 2))
     whole = kind(parts.toarray())
-    counts = make(parts, feature_names=["a", "b"], cell_names=["w", "x"]).layer_data("counts")
-    assert counts.nnz == 2 and (counts != whole).nnz == 0
+    kwargs = {"feature_names": ["a", "b"], "cell_names": ["w", "x"]}
+    for assay in (make(parts, **kwargs), Assay5({"counts": parts}, **kwargs), Assay(parts, **kwargs)):
+        counts = assay.layer_data("counts")
+        assert counts.nnz == 2 and (counts != whole).nnz == 0
     assert parts.nnz == 4                                           # the caller's is as it was
 
 

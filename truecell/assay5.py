@@ -19,8 +19,8 @@ from ._utils import (
     frame_names,
     given_names,
     ident_name,
-    names_from_mapping,
     names_or_all,
+    new_cell_names,
     sanitize_feature_names,
     validate_cell_names,
     validate_feature_names,
@@ -298,7 +298,7 @@ class StdAssay(KeyMixin, ABC):
 
         feat_set = set(validate_feature_names(lf))
         cell_set = set(validate_cell_names(lc))
-        self.layers[name] = mat
+        self.layers[name] = without_repeats(mat)
         self._layer_features[name] = lf
         self._layer_cells[name] = lc
         self._features[name] = np.array(
@@ -592,7 +592,8 @@ class StdAssay(KeyMixin, ABC):
         """What ``join_layers(names)`` joins, in the form :meth:`_split_groups` gives.
 
         Parts named one by one are grouped by the layer they are parts of: the one
-        recorded at the split or found by name, else the name they share up to a ``"."``.
+        recorded at the split or found by name, else the beginning their names share, up to
+        a ``"."`` if there is one: ``counts1`` and ``counts2`` make ``counts``.
         All of a layer's parts have to be named, as the ones left out would stand beside a
         layer that lacks their cells. A layer in one piece has nothing to join.
         """
@@ -613,9 +614,16 @@ class StdAssay(KeyMixin, ABC):
                 raise ValueError(f"{own} are not all the parts of {stem!r}: {left} would be left "
                                  f"out. Name them too, or join them all with {stem!r}.")
             chosen.setdefault(stem, own)
-        stem = os.path.commonprefix(others).rpartition(_SPLIT_SEP)[0]
-        cells = [c for n in others for c in self.cells(n)]
-        if len(others) > 1 and stem and len(set(cells)) == len(cells):
+        if len(others) > 1:
+            shared = os.path.commonprefix(others)
+            stem = shared.rpartition(_SPLIT_SEP)[0] or shared.rstrip("._-0123456789")
+            cells = [c for n in others for c in self.cells(n)]
+            why = ("their names have no beginning in common to name the layer by" if not stem
+                   else f"there is a layer {stem!r} already" if stem in self.layers
+                   else "some cells are in more than one of them" if len(set(cells)) < len(cells)
+                   else None)
+            if why:
+                raise ValueError(f"{others} cannot be joined: {why}.")
             chosen[stem] = others
         return chosen
 
@@ -790,10 +798,7 @@ class StdAssay(KeyMixin, ABC):
         so are the cell tables of the SCT models. The copy shares nothing with
         this assay but the store of a :class:`~truecell.lazy.LazyMatrix` layer.
         """
-        if isinstance(new_names, Mapping):
-            new_names = names_from_mapping(self._all_cell_names, new_names)
-        if len(new_names) != len(self._all_cell_names):
-            raise ValueError("new_names must match the number of cells.")
+        new_names = new_cell_names(self._all_cell_names, new_names)
         mapping = dict(zip(self._all_cell_names, new_names))
         obj = self._copy()
         obj.misc = detached(self.misc)

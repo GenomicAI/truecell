@@ -224,8 +224,17 @@ def names_from_mapping(old_names: list[str], new_names: Mapping) -> list:
     return [mapping.get(c, c) for c in old_names]
 
 
+def by_old_name(new_names, old_names: list[str]):
+    """``new_names``, with a Series indexed by cell name made the ``{old: new}`` it means."""
+    if not isinstance(new_names, pd.Series):
+        return new_names
+    names = given_names(new_names.index, old_names, "cell")
+    return list(new_names) if names is None else dict(zip(names, new_names))
+
+
 def new_cell_names(old_names: list[str], new_names) -> list:
     """One new name for each of ``old_names``, from a list or a ``{old: new}`` mapping."""
+    new_names = by_old_name(new_names, old_names)
     if isinstance(new_names, Mapping):
         return names_from_mapping(old_names, new_names)
     if len(new_names) != len(old_names):
@@ -294,7 +303,7 @@ def frame_by_name(frame: pd.DataFrame, features: list[str] | None, cells: list[s
     if features is not None and not isinstance(rows, pd.RangeIndex) and not (
             {str(name) for name in rows} <= set(features)):
         rows = pd.Index(sanitize_feature_names(rows))     # as the assay's own were
-    matrix = frame.to_numpy()
+    matrix = frame.to_numpy(copy=True)          # not a view the caller can still change
     own: list[list[str] | None] = []
     for axis, (index, every, kind) in enumerate(((rows, features, "feature"),
                                                  (frame.columns, cells, "cell"))):
