@@ -216,7 +216,6 @@ def test_set_ident_takes_numbers():
     (lambda o: o.set_ident(["c1"], 5), ["5", "0", "1", "2", "10"]),
     (lambda o: o.set_ident([f"c{i}" for i in range(61, 81)], 0), ["0", "1", "2"]),
     (lambda o: setattr(o, "idents", {"c1": 5, "c2": 10, "c3": 5}), ["5", "10", "0", "1", "2"]),
-    (lambda o: setattr(o, "idents", {"no such cell": 5}), NAMES),
 ])
 def test_an_identity_given_to_some_cells_comes_first_and_the_rest_keep_their_order(change, levels):
     """The levels were sorted as text, which put "10" before "2"."""
@@ -225,6 +224,18 @@ def test_an_identity_given_to_some_cells_comes_first_and_the_rest_keep_their_ord
     change(obj)
     assert list(obj.idents.categories) == levels
     assert not pd.isna(obj.idents).any()
+
+
+def test_identities_for_cells_the_object_lacks_are_announced():
+    """Seurat warns too ("Cannot find cells provided"). They were left out without a word."""
+    obj = _toy()
+    obj.idents = obj.meta_data["int"]
+    with pytest.warns(UserWarning, match="1 of the 2 cells given are not in the object.*nope"):
+        obj.idents = {"c1": 5, "nope": 7}
+    assert list(obj.idents.categories) == ["5", *NAMES]
+    with pytest.warns(UserWarning, match="1 of the 1 cells given"):
+        obj.idents = {"no such cell": 9}
+    assert list(obj.idents.categories) == ["5", *NAMES]
 
 
 def test_set_ident_stops_on_a_cell_the_object_lacks():

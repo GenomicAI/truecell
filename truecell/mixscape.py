@@ -386,7 +386,8 @@ def run_mixscape(
     # find_markers reads the active identity, so drive the gene-vs-NT DE off the
     # guide labels — restored afterwards.
     saved_ident = seurat.idents
-    seurat.idents = list(labels_vec)
+    # By name: the assay need not hold every cell, nor in the object's order.
+    seurat.idents = pd.Series(labels_vec, index=cells).reindex(seurat.cell_names())
     try:
         # Pass 1, as RunMixscape: every guide's DE genes first, a guide with
         # fewer than min_de_genes keeping none.
@@ -491,6 +492,10 @@ def run_mixscape(
 
     put(new_class, mixscape_class)
     put(f"{new_class}.global", global_class)
+    # The posterior of an earlier call, of another type, does not go with these classes.
+    types = {"KO", "KD", *(e.get("prtb_type", "KO") for e in seurat.misc.get("mixscape", {}).values())}
+    seurat.meta_data.drop(columns=[f"{new_class}_p_{t.lower()}" for t in types],
+                          errors="ignore", inplace=True)
     put(f"{new_class}_p_{prtb_type.lower()}", p_prtb)
     seurat.idents = list(
         pd.Series(list(mixscape_class), index=cells).reindex(target).values
@@ -644,7 +649,8 @@ def mixscape_lda(
     # find_markers reads the active identity — drive the guide-vs-NT DE off the
     # guide labels, restored afterwards.
     saved_ident = seurat.idents
-    seurat.idents = list(labels_vec)
+    # By name: the assay need not hold every cell, nor in the object's order.
+    seurat.idents = pd.Series(labels_vec, index=cells).reindex(seurat.cell_names())
     try:
         for gene in genes:
             gene_sets[gene] = _de_genes(

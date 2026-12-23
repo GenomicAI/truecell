@@ -7,6 +7,7 @@ separates cluster A from {B,C}; ADT separates C from {A,B}. Neither modality
 alone recovers all three clusters, but WNN should. Network-free.
 """
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -332,3 +333,20 @@ def test_dims_and_knn_range_that_do_not_fit_are_refused():
         find_multi_modal_neighbors(obj, dims_list=[range(5), range(9)], k_nn=10)
     with pytest.raises(ValueError, match="knn_range=5 gives a cell only .* Pass a knn_range above 20"):
         find_multi_modal_neighbors(obj, k_nn=20, knn_range=5)
+
+
+def test_the_weights_of_an_earlier_call_are_removed():
+    """`RNA.weight` and `ADT.weight` stayed beside `pca.weight` and `pcb.weight`."""
+    obj, _ = _complementary_object()
+    run_pca(obj, reduction_name="pcb", n_pcs=5)
+    obj.meta_data["my.weight"] = 1.0
+    for reductions, expected in ((["pca", "apca"], ["RNA.weight", "ADT.weight"]),
+                                 (["pca", "pcb"], ["pca.weight", "pcb.weight"])):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            find_multi_modal_neighbors(obj, reduction_list=reductions, dims_list=[range(5)] * 2)
+        said = [str(w.message) for w in caught if "earlier call" in str(w.message)]
+        assert said == (["Removed RNA.weight, ADT.weight, the weights of an earlier call, from "
+                         "meta_data."] if "pcb" in reductions else [])
+        written = [c for c in obj.meta_data.columns if c.endswith(".weight") and c != "my.weight"]
+        assert written == expected and "my.weight" in obj.meta_data

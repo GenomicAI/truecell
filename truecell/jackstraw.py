@@ -233,14 +233,17 @@ def jack_straw(
             f"Reduction '{reduction}' has {loadings.shape[0]} loadings for "
             f"{n_features} scaled features — the reduction and the layer "
             "disagree about the feature set.")
-    if "total.variance" not in dr.misc:      # run_pca records it, no other reduction does
+    # run_pca records its total variance, and no other reduction does. from_anndata also
+    # takes it from Scanpy, whose PCA may be one of data that were not scaled.
+    if "total.variance" not in dr.misc or dr.misc.get("from.scanpy"):
         own = set(dr.cells())
         if not _is_pca(dr, loadings, X, [c for c in seurat.cell_names() if c in own]):
             raise ValueError(
                 f"Reduction {reduction!r} is not a PCA of layer {layer!r} of assay "
                 f"{assay_name!r}. jack_straw compares its loadings with those of PCAs of "
                 "permuted data, so it can test a PCA only. Name one with reduction=, or "
-                "run run_pca().")
+                "run run_pca(). A PCA from Scanpy, or from truecell 2.2 or older, cannot be "
+                "checked after subset(), so it needs that too.")
     obs_stat = np.abs(loadings[:, :ndims])                         # features × ndims
 
     # R: sample(rownames, size = nrow * prop.use), floored, with a hard floor of 3.

@@ -162,3 +162,35 @@ def test_integer_cell_labels_name_cells(use_v5):
     got = obj.meta_data["batch"]
     assert got["11"] == "y" and got["13"] == "x" and pd.isna(got["12"])
     assert md.index.tolist() == [13, 11]
+
+
+@pytest.mark.parametrize("v5", [True, False])
+def test_missing_counts_are_announced(v5):
+    """Seurat takes them, and FindVariableFeatures stops. Every step ran here, without a message."""
+    table = pd.DataFrame.sparse.from_spmatrix(sp.csc_matrix(M), GENES, CELLS)
+    gaps = pd.DataFrame(M, GENES, CELLS).mask(M == 0)          # what pandas 3 makes of `table`
+    with pytest.warns(UserWarning, match="counts has 7 missing or infinite values"):
+        tc.create_truecell_object(gaps, use_v5=v5)
+    if table.isna().to_numpy().any():
+        with pytest.warns(UserWarning, match="give the matrix itself"):
+            tc.create_truecell_object(table, use_v5=v5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        obj = tc.create_truecell_object(pd.DataFrame(M, GENES, CELLS), use_v5=v5)
+    store = obj.assays["RNA"].set_layer_data if v5 else obj.assays["RNA"].set_assay_data
+    with pytest.warns(UserWarning, match="counts has 7 missing .* mean nothing.$") as caught:
+        store("counts", sp.csc_matrix(gaps.to_numpy()))        # no table, so no advice on tables
+    assert caught[0].filename == __file__
+
+
+@pytest.mark.parametrize("v5", [True, False])
+@pytest.mark.parametrize("dtype", ["Int64", "Float64", object])
+def test_tables_with_pandas_own_numbers_are_read(v5, dtype):
+    """They stopped with "scipy.sparse does not support dtype object"."""
+    table = pd.DataFrame(M, GENES, CELLS).astype(dtype)
+    obj = tc.create_truecell_object(table, use_v5=v5)
+    assay = obj.assays["RNA"]
+    np.testing.assert_array_equal(assay.layer_data("counts").toarray(), M)
+    (assay.set_layer_data if v5 else assay.set_assay_data)("data", table.iloc[:, ::-1])
+    stored = assay.layer_data("data")
+    assert np.asarray(stored.toarray() if sp.issparse(stored) else stored).dtype == np.float64

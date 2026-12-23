@@ -45,6 +45,7 @@ import numpy as np
 import pandas as pd
 
 from ._layers import in_order, layer_names
+from ._utils import stop_if_reordered
 from .dimreduc import DimReduc
 
 REDUCTIONS = ("cca", "rpca")
@@ -87,6 +88,7 @@ class IntegrationAnchors:
         "anchor_features",
         "dims",
         "weight_embeddings",
+        "_cells",
     )
 
     def __init__(
@@ -106,6 +108,10 @@ class IntegrationAnchors:
         self.anchor_features = list(anchor_features)
         self.dims = dims
         self.weight_embeddings = weight_embeddings
+        self._cells = [(f"object {i}", obj.meta_data.index) for i, obj in enumerate(objects)]
+
+    def _check_cells(self) -> None:
+        stop_if_reordered(getattr(self, "_cells", None), self.objects)
 
     def __repr__(self) -> str:  # pragma: no cover - cosmetic
         return (
@@ -1004,6 +1010,7 @@ def integrate_data(
     """
     from .assay import Assay
 
+    anchors._check_cells()
     objects = anchors.objects
     ref = anchors.reference
     features = anchors.anchor_features
@@ -1087,6 +1094,7 @@ def integrate_embeddings(
         The corrected embedding, cells in merged order (the reference's first,
         if the anchors have one).
     """
+    anchors._check_cells()
     objects = anchors.objects
     ref = anchors.reference
 
@@ -1318,6 +1326,9 @@ def _anchor_weights(
             "against the furthest of the k_weight anchors, so one anchor alone has "
             "weight 0."
         )
+    if len(anchor_cells) < 2:
+        raise ValueError(f"Only {len(anchor_cells)} anchor was found, and weights need two or more. "
+                         "Raise k_anchor to find more.")
     # RunIntegration lowers k.weight to the anchor count first, and only then
     # does FindWeights refuse when there are fewer distinct anchor cells left.
     if len(anchor_cells) < k_weight:

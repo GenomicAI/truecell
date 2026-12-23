@@ -24,6 +24,9 @@ anndata = pytest.importorskip("anndata", reason="anndata not installed")
 import truecell
 from truecell.compat.anndata import as_anndata, from_anndata
 from truecell.dimreduc import DimReduc
+from truecell.jackstraw import jack_straw
+from truecell.preprocessing import scale_data
+from truecell.reduction import run_pca
 
 N_GENES, N_CELLS, N_VARIABLE, N_PCS = 60, 40, 20, 5
 GENES = [f"g{i}" for i in range(N_GENES)]
@@ -904,6 +907,33 @@ def test_scanpys_own_figures_go_back_with_the_same_pca_only():
                                np.array([9, 4, 1]) * 0.8 / 14)
     obj.reductions["pca"] = DimReduc(old.cell_embeddings, CELLS, stdev=np.array([5.0, 4.0, 3.0]))
     assert set(as_anndata(obj).uns["pca"]) == {"variance"}
+
+
+def test_jack_straw_looks_at_a_pca_scanpy_ran(trip):
+    """Scanpy's PCA is usually one of data that were not scaled. Pure noise then had
+    p = 1e-8, and its record of the variance passed for `run_pca`'s."""
+    adata = _scanpy_file()
+    data = adata.X.toarray()
+    u, d, vt = np.linalg.svd(data - data.mean(axis=0), full_matrices=False)
+    adata.obsm["X_pca"], adata.varm["PCs"] = u[:, :3] * d[:3], vt[:3].T
+    adata.uns["pca"] = {"variance": d[:3] ** 2 / (N_CELLS - 1),
+                        "variance_ratio": d[:3] ** 2 / (d ** 2).sum()}
+    obj = from_anndata(adata)
+    scale_data(obj, features=obj.feature_names())
+    for read in (obj, trip(obj)):
+        with pytest.raises(ValueError, match="'pca' is not a PCA of layer 'scale.data'"):
+            jack_straw(read, dims=3, num_replicate=2)
+    run_pca(obj, n_pcs=3, features=obj.feature_names())
+    jack_straw(trip(obj), dims=3, num_replicate=2)
+
+
+def test_missing_counts_in_a_file_are_announced():
+    adata = _scanpy_file()
+    adata.layers["counts"] = adata.layers["counts"].astype(float) if "counts" in adata.layers else (
+        adata.X.copy())
+    adata.layers["counts"].data[:2] = np.nan
+    with pytest.warns(UserWarning, match="counts has 2 missing or infinite values"):
+        from_anndata(adata)
 
 
 def test_x_alone_is_still_the_counts():

@@ -437,6 +437,18 @@ def test_a_plot_that_stops_leaves_no_figure_open(unlabelled, call):
     assert plt.get_fignums() == [yours.number]
 
 
+def test_a_plots_warning_points_at_the_call(unlabelled):
+    """It pointed at the wrapper that closes the figures."""
+    unlabelled.meta_data["same"] = 1.0
+    unlabelled.meta_data["one"] = "x"
+    for call in (lambda: tc.feature_plot(unlabelled, "same"),
+                 lambda: tc.feature_plot(unlabelled, "A", min_cutoff=50, max_cutoff=50),
+                 lambda: tc.dot_plot(unlabelled, ["A"], group_by="one")):
+        with pytest.warns(UserWarning) as caught:
+            call()
+        assert {w.filename for w in caught} == {__file__}
+
+
 @pytest.mark.parametrize("value", [np.nan, np.inf])
 @pytest.mark.parametrize("plot", [tc.vln_plot, tc.ridge_plot])
 def test_a_cell_with_no_value_is_left_out_of_a_violin(unlabelled, plot, value):

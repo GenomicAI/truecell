@@ -35,6 +35,7 @@ import scipy.sparse as sp
 
 from .graph import Graph
 from .neighbors import _build_knn, _build_snn, _dims_columns
+from .truecell import _warn_user
 
 # R's `cross.contant.list` (sic) — guards the score's denominator when the
 # cross-modality kernel underflows to 0.
@@ -94,7 +95,7 @@ def find_multi_modal_neighbors(
     the same columns Seurat writes, and readable by the plotting functions as if
     they were features. Reductions that share an assay are told apart by their own
     names instead (``pca.weight`` and ``ica.weight``, both RNA); in Seurat the last
-    one overwrites the others.
+    one overwrites the others. The weights of an earlier call are removed, with a warning.
     """
     if len(reduction_list) < 2:
         raise ValueError("find_multi_modal_neighbors needs at least 2 reductions.")
@@ -154,10 +155,17 @@ def find_multi_modal_neighbors(
 
     # Store per-cell modality weights in meta_data, named by each modality's assay,
     # or by its reduction where two share an assay: one would overwrite the other.
+    # Those of an earlier call go, as the weights of one call add up to 1.
     assays = [seurat.reductions[r].assay_used or r for r in reduction_list]
-    for m, r in enumerate(reduction_list):
-        name = assays[m] if assays.count(assays[m]) == 1 else r
+    names = [a if assays.count(a) == 1 else r for a, r in zip(assays, reduction_list)]
+    possible = {f"{name}.weight" for name in (*seurat.assays, *seurat.reductions)}
+    earlier = [c for c in seurat.meta_data.columns if c in possible]
+    seurat.meta_data.drop(columns=earlier, inplace=True)
+    for m, name in enumerate(names):
         seurat.meta_data[f"{name}.weight"] = weights[:, m]
+    gone = [c for c in earlier if c not in seurat.meta_data.columns]
+    if gone:
+        _warn_user(f"Removed {', '.join(gone)}, the weights of an earlier call, from meta_data.")
 
 
 # ---------------------------------------------------------------------------

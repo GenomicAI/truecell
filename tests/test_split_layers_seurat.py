@@ -501,14 +501,30 @@ def test_joining_named_parts():
     assert list(built.join_layers(["own.s0", "own.s1"]).layers) == ["counts.s0", "counts.s1", "own"]
 
 
-@pytest.mark.parametrize("names, whole", [(("counts1", "counts2"), "counts"), (("own_a", "own_b"), "own")])
+@pytest.mark.parametrize("names, whole", [
+    (("counts1", "counts2"), "counts"), (("own_a", "own_b"), "own"), (("own1", "own2"), "own"),
+    (("counts_ctrl", "counts_cd3"), "counts"), (("counts_day1", "counts_day7"), "counts"),
+    (("counts_B", "counts_Bcell"), "counts"), (("scale.data_a", "scale.data_b"), "scale.data"),
+    (("H3K27_ctrl", "H3K27_cd3"), "H3K27"), (("dataset1", "dataset2"), "dataset"),
+    (("own", "own_b"), "own"), (("raw_counts1", "raw_counts2"), "raw_counts")])
 def test_joining_parts_named_without_a_dot(names, whole):
-    """Seurat finds a layer's parts by the start of their names."""
+    """Seurat finds a layer's parts by the start of their names. Letters the groups' names
+    share by chance (`counts_c`) are no part of the layer's."""
     split = tc.Assay5(dict(zip(names, (_counts()[:, :30], _counts()[:, 30:]))), GENES, CELLS,
                       layer_cells=dict(zip(names, (CELLS[:30], CELLS[30:]))))
     joined = split.join_layers(list(names))
     assert list(joined.layers) == [whole]
     np.testing.assert_array_equal(joined.layer_data(whole), _counts())
+
+
+@pytest.mark.parametrize("names, whole", [
+    (("counts.spliced.s1", "counts.spliced.s2"), "counts.spliced"),
+    (("data_scaled_a", "data_scaled_b"), "data_scaled")])
+def test_parts_beside_a_whole_layer_keep_their_own_name(names, whole):
+    split = tc.Assay5(dict(zip(("counts", "data", *names),
+                               (_counts(), _counts(), _counts()[:, :30], _counts()[:, 30:]))),
+                      GENES, CELLS, layer_cells=dict(zip(names, (CELLS[:30], CELLS[30:]))))
+    assert list(split.join_layers(list(names)).layers) == ["counts", "data", whole]
 
 
 @pytest.mark.parametrize("names, cells, message", [

@@ -15,6 +15,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from .._layers import by_cell_name, in_order, layer_names
+from .._sparse import warn_if_not_finite
 from .._utils import detached, ident_labels, named_values
 from ..lazy import is_lazy
 from ..mixins.key_mixin import update_key
@@ -503,6 +504,8 @@ def from_anndata(
     order = ["scale.data" if name == "scale_data" else name for name in _names(record, "layers")]
     layers = {name: layers[name]
               for name in dict.fromkeys([n for n in order if n in layers] + list(layers))}
+    if "counts" in layers:
+        warn_if_not_finite(layers["counts"], "counts")
 
     meta_data_var = adata.var.copy() if adata.var is not None else pd.DataFrame(index=features)
     variable = _read_variable_features(meta_data_var)
@@ -580,14 +583,17 @@ def from_anndata(
                                            emb.shape[1], features)
             loaded["feature_loadings" + suffix] = matrix
             loaded["feature_names" + suffix] = named
-        stdev, total_variance = _read_spread(adata, obsm_key, entry, emb.shape[1])
+        stdev, total_variance, by_scanpy = _read_spread(adata, obsm_key, entry, emb.shape[1])
         reductions[red_name] = DimReduc(
             cell_embeddings=emb.copy() if held is None else emb[held],
             cell_names=cells if held is None else [cells[i] for i in held],
             assay_used=renamed_assay(entry),
             global_=bool(_one(entry, "global", bool)),
             stdev=stdev,
-            misc=None if total_variance is None else {"total.variance": total_variance},
+            misc=None if total_variance is None else {
+                "total.variance": total_variance,
+                # Not known to be a PCA of the scaled layer: jack_straw looks.
+                **({"from.scanpy": True} if by_scanpy else {})},
             key=_one(entry, "key") or _default_key(red_name),
             **loaded,
         )
@@ -880,6 +886,8 @@ def _reduction_entry(name: str, dr) -> dict:
     total = dr.misc.get("total.variance")
     if isinstance(total, (int, float, np.number)) and np.isfinite(total) and total > 0:
         entry["total_variance"] = float(total)
+        if dr.misc.get("from.scanpy"):
+            entry["from_scanpy"] = True
     return entry
 
 
@@ -991,7 +999,8 @@ def _same_variance(held, variance: np.ndarray) -> bool:
 
 
 def _read_spread(adata, obsm_key: str, entry: Mapping, n_dims: int):
-    """``(SDs, total variance)`` of a reduction, each ``None`` when the file lacks it."""
+    """``(SDs, total variance, whether Scanpy wrote it)`` of a reduction, the first two
+    ``None`` when the file lacks them."""
     def numbers(value):
         """One number per dimension, or ``None``."""
         value = np.asarray(value) if value is not None else np.zeros(0)
@@ -1004,16 +1013,16 @@ def _read_spread(adata, obsm_key: str, entry: Mapping, n_dims: int):
             variance, recorded.astype(float) ** 2)):
         total = entry.get("total_variance") if recorded is not None else None
         if isinstance(total, (int, float, np.number)):
-            return recorded, float(total)
+            return recorded, float(total), bool(entry.get("from_scanpy"))
         if recorded is not None:
-            return recorded, None
+            return recorded, None, False
     if variance is None:
-        return None, None
+        return None, None, False
     variance = np.clip(variance.astype(float), 0, None)
     ratio = numbers(scanpys.get("variance_ratio"))
     total = (float(variance.sum() / ratio.sum())
              if ratio is not None and ratio.sum() > 0 else None)
-    return np.sqrt(variance), total
+    return np.sqrt(variance), total, True
 
 
 def _cells_held(emb: np.ndarray):

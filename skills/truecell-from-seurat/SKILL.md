@@ -60,6 +60,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `Idents(pbmc)` | `pbmc.idents` |
 | `Idents(pbmc) <- "col"` | `pbmc.set_ident(cells, ident)` / set from a metadata column |
 | `Idents(pbmc) <- named_vector` | `pbmc.idents = series`; the index names the cells, all or some of them |
+| `Idents(pbmc) <- "column"` | `pbmc.idents = pbmc.meta_data["column"]`; text is sorted, where Seurat keeps the order of appearance. Pass a `pd.Categorical` for an order of your own |
 | `Cells(pbmc)` | `pbmc.cell_names()` |
 | `Features(pbmc)` / `rownames(pbmc)` | `truecell.generics.features(pbmc)` |
 | `LayerData(obj, "data")` | `truecell.generics.layer_data(obj, "data")` |

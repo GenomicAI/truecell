@@ -64,8 +64,9 @@ raises `ValueError`. A list, an array or a Series pandas numbered itself goes by
 and needs one value per cell.
 `obj.default_assay` is a property too.
 
-`obj.meta_data` keeps the object's cells as its index. Reorder it or assign a new table and
-the identities follow their cells; a table over other cells raises `ValueError`. pandas'
+`obj.meta_data` keeps the object's cells as its index. A table you assign is put in the
+object's order by cell name; one over other cells raises `ValueError`. Do not sort it in place:
+the identities follow, but the matrices do not, and anchors found before are refused. pandas'
 `merge()` and `reset_index()` number the rows anew, so add columns with `join()`,
 `obj.add_meta_data(df)` or `obj.meta_data["col"] = ...`.
 

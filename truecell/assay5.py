@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ._sparse import as_dense, without_repeats
+from ._sparse import as_dense, numbers, warn_if_not_finite, without_repeats
 from ._utils import (
     count_detected,
     detached,
@@ -98,6 +98,27 @@ def read_layer(assay_obj, layer: str | None, needed_by: str,
     if layer not in layers:
         raise ValueError(missing_layer_message(layer, layers, needed_by, assay, remedy))
     return layer, layers[layer]
+
+
+def _shared_layer_name(parts: list[str], others: list[str]) -> str:
+    """The layer that parts with these names make together, or ``""``.
+
+    ``counts``, ``data`` or ``scale.data`` when every name begins with it and it is not
+    among the ``others`` the assay has. Otherwise what comes before the last ``"."`` the
+    names share, or before the number when that is all they differ in (``raw_counts1``,
+    ``raw_counts2``), or before the last ``"_"`` or ``"-"``: ``H3K27_ctrl`` and
+    ``H3K27_cd3`` make ``H3K27`` and not ``H3K27_c``.
+    """
+    for layer in ("scale.data", "counts", "data"):
+        if layer not in others and all(
+                re.match(re.escape(layer) + "(?![a-z])", name) for name in parts):
+            return layer
+    shared = os.path.commonprefix(parts)
+    unnumbered = {name.rstrip("0123456789") for name in parts}
+    return (shared.rpartition(_SPLIT_SEP)[0]
+            or (unnumbered.pop().rstrip("_-") if len(unnumbered) == 1 else "")
+            or shared[:max(shared.rfind("_"), shared.rfind("-"), 0)]
+            or shared.rstrip("_-0123456789"))
 
 
 def split_parts(assay_obj, layer: str | None) -> list[str]:
@@ -443,7 +464,8 @@ class StdAssay(KeyMixin, ABC):
         whatever their order, and spans the ones it has. A name the assay lacks
         raises ``ValueError``; Seurat leaves it out.
         """
-        if isinstance(value, pd.DataFrame):
+        table = isinstance(value, pd.DataFrame)
+        if table:
             value, rows, columns = frame_by_name(
                 value,
                 self._all_feature_names if feature_names is None else None,
@@ -459,6 +481,8 @@ class StdAssay(KeyMixin, ABC):
                 cell_names = _names_for(
                     value.shape[1], self._layer_cells.get(layer), self._all_cell_names)
         self._add_layer(layer, value, feature_names=feature_names, cell_names=cell_names)
+        if layer == "counts":
+            warn_if_not_finite(value, layer, table)
 
     # ------------------------------------------------------------------
     # Variable features
@@ -592,8 +616,8 @@ class StdAssay(KeyMixin, ABC):
         """What ``join_layers(names)`` joins, in the form :meth:`_split_groups` gives.
 
         Parts named one by one are grouped by the layer they are parts of: the one
-        recorded at the split or found by name, else the beginning their names share, up to
-        a ``"."`` if there is one: ``counts1`` and ``counts2`` make ``counts``.
+        recorded at the split or found by name, else the one :func:`_shared_layer_name`
+        reads from their names.
         All of a layer's parts have to be named, as the ones left out would stand beside a
         layer that lacks their cells. A layer in one piece has nothing to join.
         """
@@ -615,11 +639,11 @@ class StdAssay(KeyMixin, ABC):
                                  f"out. Name them too, or join them all with {stem!r}.")
             chosen.setdefault(stem, own)
         if len(others) > 1:
-            shared = os.path.commonprefix(others)
-            stem = shared.rpartition(_SPLIT_SEP)[0] or shared.rstrip("._-0123456789")
+            stem = _shared_layer_name(others, [n for n in self.layers if n not in others])
             cells = [c for n in others for c in self.cells(n)]
             why = ("their names have no beginning in common to name the layer by" if not stem
-                   else f"there is a layer {stem!r} already" if stem in self.layers
+                   else f"there is a layer {stem!r} already"
+                   if stem in self.layers and stem not in others
                    else "some cells are in more than one of them" if len(set(cells)) < len(cells)
                    else None)
             if why:
@@ -1286,6 +1310,10 @@ def create_assay5_object(
 
     layers = {}
     for layer, m in given.items():
+        if not is_lazy(m):
+            table = isinstance(m, pd.DataFrame)
+            m = without_repeats(m.tocsc()) if sp.issparse(m) else sp.csc_matrix(numbers(m))
+            warn_if_not_finite(m, layer, table)
         layers[layer], genes[layer], cells[layer] = _filtered(
             m, genes[layer], cells[layer], min_cells, min_features)
     return Assay5(
@@ -1301,17 +1329,7 @@ def create_assay5_object(
 def _filtered(matrix, feature_names: list[str], cell_names: list[str], min_cells: int,
               min_features: int):
     """``(matrix, genes, cells)`` after ``min_features`` and ``min_cells``."""
-    if is_lazy(matrix):
-        # Keep the on-disk layer on disk. `np.asarray` below would read the
-        # whole store into a dense array here in the constructor, so the
-        # obvious way to use the feature -- open a store, build an object
-        # around it -- would end the laziness before any analysis began.
-        mat = matrix
-    elif sp.issparse(matrix):
-        mat = without_repeats(matrix.tocsc())
-    else:
-        mat = sp.csc_matrix(np.asarray(matrix))
-
+    mat = matrix                    # a csc matrix, or an on-disk store, which stays on disk
     n_features, n_cells = mat.shape
 
     # Cells first, by min_features, then features by min_cells over the cells

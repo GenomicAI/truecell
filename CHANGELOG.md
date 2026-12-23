@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- **`docs/fidelity.md` has a table of the ported functions on three datasets (#450).** They were compared
+  with Seurat 6.0.1 on three or more datasets, and the table gives the result and what differs.
+  The guided tour's cell-cycle numbers and marker heatmap are those of this release.
 - **Advice on five analysis choices, one of them corrected (#427).** The integration skill
   said query cells whose type the reference lacks get a low prediction score. They often
   score high, so the skill, the tutorials and `transfer_data` now say to check marker
@@ -522,7 +525,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CC_GENES`, and `CC_GENES_2016`, Seurat's `cc.genes`, for data annotated with
   the older symbols. `cell_cycle_scoring`'s default calls change. On PBMC 3k
   (whose annotation has CENPU but still FAM64A and HN1), after the usual QC, 1,186 / 985 / 467 cells in G1 / S / G2M became
-  1,106 / 1,025 / 507, and the default lists now lack 5 S and 11 G2/M genes
+  1,106 / 1,025 / 507 (1,168 / 1,046 / 424 with this release's other changes), and the default lists now lack 5 S and 11 G2/M genes
   there (7 and 10 before). The cell-cycle tutorial's R side now scores Seurat's
   own list and stops unless it is the one truecell scored; on THP-1 per-cell
   phase agreement with R is 95.98 % (it was 95.86 %).
@@ -566,6 +569,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: anchors are refused once an object's cells are in another order (#450).** Anchors name cells by
+  position. After `obj.meta_data.sort_values(..., inplace=True)`, `transfer_data`, `map_query` and
+  `integrate_data` gave about two cells in three another cell's label or correction, without a
+  message. They now raise `ValueError`; find the anchors again, or undo the sort with
+  `obj.meta_data = obj.meta_data.loc[obj.assays["RNA"].cells()]`. Any other table you assign
+  is put in the object's order.
+- **BREAKING: Mixscape gives the guide labels to their own cells (#450).** `run_mixscape` and `mixscape_lda`
+  handed the labels of the signature's cells to the object's cells in turn. After sorting the
+  metadata in place, every guide lost its genes and every cell was called NP. An object merged
+  with cells that have no signature works too.
+- **BREAKING: one anchor is not enough for `transfer_data` and `integrate_data` (#450).** `k_weight` was lowered to
+  1, so every weight was 0 and every label missing. They now raise `ValueError`.
+- **`jack_straw` looks at a PCA that Scanpy ran (#450).** `from_anndata` read the variance Scanpy records as
+  `run_pca`'s, so a PCA of data that were not scaled passed for one of the scaled layer, and
+  pure noise had p = 1e-8. It now raises, as without that record.
+- **`find_multi_modal_neighbors` removes the weights of an earlier call (#450).** `RNA.weight` and `ADT.weight`
+  stayed beside the `pca.weight` and `pcb.weight` of the last one. A warning names those removed.
+- **`run_pca` and `run_spca` leave NumPy's random numbers alone (#450).** They set its global seed,
+  so numbers you drew afterwards were the same each time. Their own results are unchanged.
+- **Identities given for cells the object lacks are announced (#450).** `obj.idents = {cell: name}` left
+  such cells out without a message. Seurat warns too.
+- **`run_mixscape` removes an earlier run's posterior (#450).** After a run with `prtb_type="KD"`, the
+  `mixscape_class_p_ko` of the run before stayed beside the new classes.
+- **Missing counts are announced, and tables with pandas' own number types are read (#450).** Counts
+  holding missing or infinite values were taken without a message, and every step after gave
+  results that meant nothing. The likely way to get them is
+  `pandas.DataFrame.sparse.from_spmatrix`, whose zeros pandas 3 reads as missing. Creating the
+  object now warns, as do `from_anndata` and storing a `counts` layer. A table of `Int64` or
+  `Float64` columns is read as numbers; it stopped with a message about SciPy's types.
+- **`join_layers` names a layer by whole words (#450).** Given parts it had not split itself,
+  `counts_ctrl` and `counts_cd3`, it did nothing. They make `counts`, and `H3K27_ctrl` and
+  `H3K27_cd3` make `H3K27`.
+- **`reorder_ident` keeps the order of identities that tie (#450).** With the median of a gene most cells
+  lack, all are 0. Seurat leaves them as they were; here they came out in any order.
+- **`subset(cells="AAAC-1")` and `which_cells(cells="AAAC-1")` take one cell (#450).** The string was read
+  letter by letter, as was one given to an assay's `subset`. `which_cells` also returned names
+  the object lacks.
 - **BREAKING: donor-level `deseq2` with 2 against 2 or 2 against 3 donors uses DESeq2's prior (#448).**
   With so few samples DESeq2 estimates in another way how much the genes' dispersions differ,
   and pydeseq2 does not. truecell took its value, usually the lowest allowed, 0.25, where DESeq2

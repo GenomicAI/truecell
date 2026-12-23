@@ -189,7 +189,9 @@ class Truecell:
         does. :meth:`subset` takes cells away and :meth:`rename_cells` renames them.
 
         Sorting this frame in place changes the order of the object's cells. The identities
-        follow, but the matrices of the assays do not.
+        follow, but the matrices of the assays do not. A frame in the order of the first
+        assay that holds every cell puts it right:
+        ``obj.meta_data = obj.meta_data.loc[obj.assays["RNA"].cells()]``.
         """
         return self._meta_data
 
@@ -200,9 +202,20 @@ class Truecell:
             if not isinstance(value, pd.DataFrame):
                 raise TypeError(f"meta_data must be a DataFrame, not {type(value).__name__}.")
             _check_same_cells(held.index, value.index)
-            if not value.index.equals(held.index):
-                value = value.loc[held.index]
+            # After a sort in place, a frame in the matrices' order puts the object's right.
+            if not value.index.equals(held.index) and not value.index.equals(
+                    self._matrix_order()[1]):
+                value = value.loc[held.index].rename_axis(value.index.name)
         self._meta_data = value
+
+    def _matrix_order(self) -> tuple[str | None, pd.Index]:
+        """The first assay that holds every cell, and its cells in the order it has them."""
+        cells = self._meta_data.index
+        for name, assay in self._assays.items():
+            own = pd.Index(assay.cells())
+            if len(own) == len(cells) and own.isin(cells).all():
+                return name, own
+        return None, pd.Index([])
 
     @property
     def _active_ident(self) -> pd.Categorical:
@@ -215,9 +228,13 @@ class Truecell:
         if not index.is_(self._ident_cells):
             if not index.equals(self._ident_cells):
                 _check_same_cells(self._ident_cells, index)
-                _warn_user("meta_data was sorted in place, so the object's cells are in another "
-                           "order than its assays' matrices. Match the two by cell name, or sort "
-                           "a copy: obj.meta_data.sort_values(...).")
+                assay, order = self._matrix_order()
+                if not index.equals(order):
+                    undo = ("" if assay is None else " To put them back: obj.meta_data = "
+                            f"obj.meta_data.loc[obj.assays[{assay!r}].cells()].")
+                    _warn_user("meta_data was sorted in place, so the object's cells are in "
+                               f"another order than its assays' matrices.{undo} To look at a "
+                               "sorted table, sort a copy: obj.meta_data.sort_values(...).")
                 self._ident_values = self._ident_values[self._ident_cells.get_indexer(index)]
             self._ident_cells = index
         return self._ident_values
@@ -302,6 +319,11 @@ class Truecell:
             self._active_ident = _as_idents(value)
         elif isinstance(value, dict):
             known = set(cells)
+            unknown = [c for c in value if c not in known]
+            if unknown:
+                warnings.warn(f"{len(unknown)} of the {len(value)} cells given are not in the "
+                              f"object, and are left out: {', '.join(map(str, unknown[:5]))}"
+                              f"{', ...' if len(unknown) > 5 else '.'}", UserWarning, stacklevel=2)
             self._assign_idents({c: _new_ident(new) for c, new in value.items() if c in known})
         else:
             raise TypeError(f"Cannot assign idents from {type(value).__name__}.")
@@ -405,7 +427,8 @@ class Truecell:
         Mirrors R's ``ReorderIdent(object, var, reverse = FALSE, afxn = mean)``:
         fetch ``var`` for every cell (a gene or a metadata column — anything
         ``fetch_data`` accepts), summarise it within each identity with
-        ``afxn``, and sort the levels by that summary, ascending.
+        ``afxn``, and sort the levels by that summary, ascending. Identities with the
+        same summary keep their order.
 
         Divergence, deliberate: **R's ``reverse`` does nothing.** It applies
         ``max(x) + 1 - x`` to the *values* of an already-sorted named vector and
@@ -422,8 +445,10 @@ class Truecell:
         values = self.fetch_data([var]).iloc[:, 0]
         labels = ident_labels(self._active_ident)
         idents = pd.Series(labels, index=self.cell_names(), dtype=object)
-        summary = values.groupby(idents.reindex(values.index)).agg(afxn).sort_values()
-        levels = list(summary.index)
+        summary = values.groupby(idents.reindex(values.index)).agg(afxn)
+        # Tied identities keep their order, as R's sort() leaves them.
+        summary = summary.reindex([lv for lv in self._ident_order() if lv in summary.index])
+        levels = list(summary.sort_values(kind="stable").index)
         if reverse:
             levels = levels[::-1]
         # Levels the summary never saw (an identity with no cells in `values`)
@@ -778,7 +803,10 @@ class Truecell:
         not have is dropped, as in Seurat.
         """
         all_cells = self.cell_names()
-        result = list(cells) if cells is not None else all_cells
+        result = all_cells
+        if cells is not None:
+            known = set(all_cells)
+            result = [c for c in ([cells] if isinstance(cells, str) else cells) if c in known]
 
         if ident is not None:
             wanted = ident_names(ident)
@@ -983,7 +1011,7 @@ class Truecell:
         if cells is not None:
             # Checked before the identities narrow the list, which drops names
             # the object does not have.
-            cells = list(cells)
+            cells = [cells] if isinstance(cells, str) else list(cells)
             wanted = set(cells)
             if int(index.isin(wanted).sum()) < len(wanted):
                 known = set(index)

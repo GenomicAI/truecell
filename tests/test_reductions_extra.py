@@ -21,7 +21,7 @@ from truecell.preprocessing import (  # noqa: E402
     find_variable_features,
     scale_data,
 )
-from truecell.reduction import run_pca, run_ica, run_tsne  # noqa: E402
+from truecell.reduction import run_pca, run_ica, run_spca, run_tsne  # noqa: E402
 from truecell.neighbors import find_neighbors  # noqa: E402
 from truecell.umap import run_umap  # noqa: E402
 
@@ -48,6 +48,19 @@ def _clustered_object(seed=0, per=30):
     scale_data(obj)
     run_pca(obj, n_pcs=15)
     return obj, n
+
+
+def test_reductions_leave_numpys_random_numbers_alone():
+    """run_pca and run_spca set NumPy's global seed, so a user's own draws repeated."""
+    obj, _ = _clustered_object()
+    find_neighbors(obj, dims=range(10), k_param=10)
+    np.random.seed(5)
+    expected = np.random.rand()
+    for run in (lambda: run_pca(obj, n_pcs=5), lambda: run_ica(obj, nics=5),
+                lambda: run_spca(obj, graph="RNA_snn", npcs=5)):
+        np.random.seed(5)
+        run()
+        assert np.random.rand() == expected
 
 
 def test_run_tsne():
