@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from ._utils import ident_labels, ident_name, ident_names
+from ._utils import ident_labels, ident_name, ident_names, name_list
 
 if TYPE_CHECKING:
     from .dimreduc import DimReduc
@@ -69,7 +69,7 @@ def split_object(obj: Truecell, split_by: str = "ident") -> dict[str, Truecell]:
 def cells_by_identities(
     obj: Truecell,
     idents: str | float | list[Any] | None = None,
-    cells: list[str] | None = None,
+    cells: str | list[str] | None = None,
     return_null: bool = False,
 ) -> dict[str, list[str]] | None:
     """The cells in each identity class (SeuratObject's ``CellsByIdentities``).
@@ -92,7 +92,7 @@ def cells_by_identities(
     """
     all_cells = obj.cell_names()
     known = set(all_cells)
-    chosen = [c for c in (all_cells if cells is None else cells) if c in known]
+    chosen = [c for c in (all_cells if cells is None else name_list(cells)) if c in known]
     chosen = list(dict.fromkeys(chosen))
     if not chosen:
         if return_null:

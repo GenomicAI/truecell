@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Optional, Union
 import numpy as np
 import scipy.sparse as sp
 
+from ._utils import name_list
+
 if TYPE_CHECKING:
     # `Graph` and `Neighbor` convert into each other, so importing this at
     # module scope would be a genuine cycle. The runtime conversions therefore
@@ -41,6 +43,7 @@ class Graph:
         else:
             matrix = matrix.tocsc()
 
+        cell_names = name_list(cell_names)
         n = len(cell_names)
         if matrix.shape != (n, n):
             raise ValueError(
@@ -51,7 +54,7 @@ class Graph:
             raise ValueError("cell_names must be unique.")
 
         self._matrix = matrix
-        self._cell_names = list(cell_names)
+        self._cell_names = cell_names
         self.assay_used = assay_used
         self._validate()
 
@@ -91,14 +94,14 @@ class Graph:
     def cells(self) -> list[str]:
         return list(self._cell_names)
 
-    def subset(self, cells: list[str]) -> "Graph":
+    def subset(self, cells: str | list[str]) -> "Graph":
         """Return a new Graph restricted to ``cells`` (cell×cell submatrix).
 
         Rows and columns follow ``cells`` in the order given, skipping names the
         graph does not have. :meth:`Truecell.subset` passes them in object order.
         """
         idx_map = {c: i for i, c in enumerate(self._cell_names)}
-        keep = [c for c in cells if c in idx_map]
+        keep = [c for c in name_list(cells) if c in idx_map]
         idx = [idx_map[c] for c in keep]
         sub = self._matrix[np.ix_(idx, idx)]
         return Graph(matrix=sub, cell_names=keep, assay_used=self.assay_used)

@@ -97,7 +97,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ._utils import drop_meta_columns, ident_name, named_values
+from ._utils import drop_meta_columns, ident_name, name_list, named_values
 
 
 # ----------------------------------------------------------------------
@@ -108,7 +108,7 @@ from ._utils import drop_meta_columns, ident_name, named_values
 def calc_perturb_sig(
     seurat,
     assay: str = "RNA",
-    features: Optional[Sequence[str]] = None,
+    features: str | list[str] | None = None,
     layer: str = "data",
     labels: str = "gene",
     nt_class: str = "NT",
@@ -193,7 +193,7 @@ def calc_perturb_sig(
     if features is None:
         features = list(getattr(src, "variable_features", []) or []) or all_feats
     present = set(all_feats)
-    feats = [f for f in dict.fromkeys(features) if f in present]
+    feats = [f for f in dict.fromkeys(name_list(features)) if f in present]
     if not feats:
         raise ValueError("No features selected for the perturbation signature.")
     data = _taken(_layer_rows(src, layer, feats), columns, axis=1)

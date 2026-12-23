@@ -19,6 +19,7 @@ from ._utils import (
     ident_labels,
     ident_name,
     ident_names,
+    name_list,
     named_values,
     unknown_idents_message,
 )
@@ -313,9 +314,9 @@ def _latent_columns(
       the other tests with a p-value that depends on which level comes first. Both are
       an error here.
     """
-    from .preprocessing import _column_space, _covariate_columns, _vars_list
+    from .preprocessing import _column_space, _covariate_columns
 
-    names = list(dict.fromkeys(_vars_list(latent_vars)))
+    names = list(dict.fromkeys(name_list(latent_vars)))
     cells = cells_1 + cells_2
     table = {}
     for name in names:
@@ -615,7 +616,7 @@ def find_markers(
     only_pos: bool = False,
     min_pct: float = 0.01,
     logfc_threshold: float = 0.1,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     latent_vars: str | list[str] | None = None,
     sample_col: Optional[str] = None,
     max_cells_per_ident: Optional[int] = None,
@@ -687,8 +688,9 @@ def find_markers(
                       ``avg_diff`` from ``scale.data``); with ``only_pos``, the
                       minimum fold change. Seurat 5's default, 0.1.
     features        : restrict to these genes, one or a list (default: all).
-                      Genes that ``fc_layer`` does not hold are left out; Seurat
-                      stops. 'deseq2' with ``sample_col`` tests every gene all the
+                      Genes that ``fc_layer`` does not hold are left out, and
+                      ``ValueError`` is raised when that is all of them; Seurat
+                      stops for either. 'deseq2' with ``sample_col`` tests every gene all the
                       same and returns these: DESeq2 needs the others to scale the
                       samples and to fit its dispersion trend.
     latent_vars     : covariates for the 'LR', 'negbinom', 'poisson' and 'mast'
@@ -924,9 +926,12 @@ def find_markers(
 
     # Restrict features
     if features is not None:
-        from .preprocessing import _vars_list
-
-        feat_set = set(_vars_list(features))        # one gene may be given as a string
+        feat_set = set(name_list(features))        # one gene may be given as a string
+        if feat_set and feat_set.isdisjoint(fc_features):
+            asked = sorted(map(str, feat_set))
+            raise ValueError(
+                f"find_markers: none of the {len(asked)} features is in the data: "
+                f"{', '.join(asked[:5])}{', ...' if len(asked) > 5 else ''}.")
         feat_mask = np.array([f in feat_set for f in fc_features], dtype=bool)
     else:
         feat_mask = np.ones(len(fc_features), dtype=bool)
@@ -1370,7 +1375,7 @@ def find_conserved_markers(
     only_pos: bool = False,
     min_pct: float = 0.01,
     logfc_threshold: float = 0.1,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     fc_layer: str = "data",
     meta_method: str = "minimump",
     recorrect_umi: bool = True,

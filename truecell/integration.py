@@ -12,6 +12,7 @@ from typing import Optional, Union
 import numpy as np
 import pandas as pd
 
+from ._utils import name_list
 from .dimreduc import DimReduc, store_reduction
 
 
@@ -365,7 +366,7 @@ def _integrate_anchor_reduction(
         wanted = kwargs.get("anchor_features", 2000)
         if wanted is None or isinstance(wanted, (int, np.integer)):
             wanted = select_integration_features(objects, nfeatures=int(wanted or 2000))
-        kwargs["anchor_features"] = list(dict.fromkeys(wanted))
+        kwargs["anchor_features"] = list(dict.fromkeys(name_list(wanted)))
         for obj in objects:
             held = set(obj.get_assay().features())
             present = [f for f in kwargs["anchor_features"] if f in held]

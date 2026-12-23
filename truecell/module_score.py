@@ -13,6 +13,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._r_random import RRandom
+from ._utils import name_list
 from .lazy import is_lazy
 
 
@@ -289,7 +290,7 @@ def _program_scores(mat, feat_names: list[str], programs, labels, pool, nbin: in
 def add_module_score(
     seurat,
     features: Union[Sequence[str], Sequence[Sequence[str]], dict],
-    pool: Optional[list[str]] = None,
+    pool: str | list[str] | None = None,
     nbin: int = 24,
     ctrl: int = 100,
     name: str = "Cluster",
@@ -357,7 +358,7 @@ def add_module_score(
     layers = _assay_data(seurat, assay, layer, "add_module_score")
     by_cell = _scores_by_cell(seurat, assay, [c for *_, cells in layers for c in cells])
     # Every gene, in the assay's order: the draw of the controls depends on it.
-    pool = (list(pool) if pool is not None
+    pool = (name_list(pool) if pool is not None
             else seurat.assays[assay or seurat.active_assay].features())
     rng = RRandom(seed)       # one stream for every part: Seurat seeds once
     # Every part before any column is written: one that cannot be scored stops here.
@@ -434,8 +435,8 @@ annotated with older symbols, pass :data:`CC_GENES_2016`'s lists instead."""
 
 def cell_cycle_scoring(
     seurat,
-    s_features: Optional[list[str]] = None,
-    g2m_features: Optional[list[str]] = None,
+    s_features: str | list[str] | None = None,
+    g2m_features: str | list[str] | None = None,
     assay: Optional[str] = None,
     layer: str = "data",
     set_ident: bool = False,
@@ -474,8 +475,8 @@ def cell_cycle_scoring(
                 f"no score to give a phase (Seurat's CellCycleScoring stops there too). "
                 f"Score the assay's cells: obj.subset(cells=obj.assays[{name!r}].cells())."
             )
-    s_features = s_features if s_features is not None else CC_GENES["s_genes"]
-    g2m_features = g2m_features if g2m_features is not None else CC_GENES["g2m_genes"]
+    s_features = _gene_list(s_features if s_features is not None else CC_GENES["s_genes"])
+    g2m_features = _gene_list(g2m_features if g2m_features is not None else CC_GENES["g2m_genes"])
     if ctrl is None:
         # CellCycleScoring: `ctrl <- min(vapply(X = features, FUN = length, ...))`,
         # over the gene sets as given.

@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from .._utils import name_list
 from ..composition import _bh
 from .analysis import get_tissue_coordinates, spatial_knn
 
@@ -410,7 +411,7 @@ def _default_image(seurat, assay_name: str) -> str | None:
 
 def find_spatially_variable_features(
     seurat,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     method: str = "markvariogram",
     k: int = 10,
     weights: str = "inverse_square",
@@ -557,7 +558,7 @@ def find_spatially_variable_features(
     xy = coords.set_index("cell").loc[keep, ["x", "y"]].to_numpy(dtype=float)
 
     if features is not None:
-        want = set(features)
+        want = set(name_list(features))
         rows = [i for i, f in enumerate(feature_names) if f in want]
         if not rows:
             raise ValueError("None of the requested features are in the assay.")

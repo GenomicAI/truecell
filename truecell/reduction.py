@@ -10,6 +10,7 @@ from typing import Optional
 import numpy as np
 import scipy.sparse as sp
 
+from ._utils import name_list
 from .command import log_truecell_command
 from .dimreduc import DimReduc, store_reduction
 
@@ -70,7 +71,7 @@ def _truncated_svd(mat, n_components: int, seed: int):
 def run_pca(
     seurat,
     n_pcs: int = 50,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     assay: Optional[str] = None,
     reduction_name: str = "pca",
     reduction_key: str = "PC_",
@@ -159,7 +160,7 @@ def run_spca(
     seurat,
     graph: str,
     npcs: int = 50,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     assay: Optional[str] = None,
     reduction_name: str = "spca",
     reduction_key: str = "SPC_",
@@ -263,7 +264,7 @@ def run_spca(
 def run_ica(
     seurat,
     nics: int = 50,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     assay: Optional[str] = None,
     reduction_name: str = "ica",
     reduction_key: str = "IC_",
@@ -445,7 +446,7 @@ def run_tsne(
     ))
 
 
-def _default_features(assay_obj, features: Optional[list[str]],
+def _default_features(assay_obj, features: str | list[str] | None,
                       required: bool = False) -> list[str]:
     """The genes a reduction runs on: whatever was asked for, else the variable ones.
 
@@ -469,7 +470,7 @@ def _default_features(assay_obj, features: Optional[list[str]],
             "No variable features, run FindVariableFeatures() or provide a "
             "vector of features: run find_variable_features() first, or pass "
             "features=.")
-    return features
+    return name_list(features)
 
 
 def _top_left_singular_vectors(Z: np.ndarray, k: int, seed: int = 42):
@@ -615,16 +616,17 @@ def _select_features(
     """
     pos = {f: i for i, f in enumerate(names)}
     kept = [f for f in features if f in pos]
+    missing = [f for f in features if f not in pos]
+    shown = ", ".join(map(str, missing[:_MAX_NAMED_FEATURES]))
+    if len(missing) > _MAX_NAMED_FEATURES:
+        shown += f", ... ({len(missing) - _MAX_NAMED_FEATURES} more)"
     if not kept:
         raise ValueError(
             f"None of the {len(features)} requested features are present in "
-            f"{layer!r}; nothing to {action}. Run scale_data() over them first."
+            f"{layer!r}, so there is nothing to run the {action} on: {shown}."
+            + (" Run scale_data() over them first." if layer == "scale.data" else "")
         )
-    if len(kept) < len(features):
-        missing = [f for f in features if f not in pos]
-        shown = ", ".join(missing[:_MAX_NAMED_FEATURES])
-        if len(missing) > _MAX_NAMED_FEATURES:
-            shown += f", ... ({len(missing) - _MAX_NAMED_FEATURES} more)"
+    if missing:
         warnings.warn(
             f"The following {len(missing)} features are not present in "
             f"{layer!r}; running the {action} without them: {shown}",

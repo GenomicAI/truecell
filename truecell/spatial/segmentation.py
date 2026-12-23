@@ -6,7 +6,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .._utils import detached, new_cell_names
+from .._utils import detached, name_list, new_cell_names
 from ..io import _make_unique
 from .base import SpatialImage
 from .centroids import Centroids
@@ -168,11 +168,11 @@ class Segmentation(SpatialImage):
 
     def get_tissue_coordinates(
         self,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
     ) -> pd.DataFrame:
         df = self._coords.set_index("cell")[["x", "y"]]
         if cells is not None:
-            df = df.loc[df.index.isin(cells)]
+            df = df.loc[df.index.isin(name_list(cells))]
         df = df.copy()
         df["cell"] = df.index.to_numpy()      # as Seurat returns it; see Centroids
         return df
@@ -190,8 +190,8 @@ class Segmentation(SpatialImage):
             misc=detached(self.misc),
         )
 
-    def subset(self, cells: list[str]) -> "Segmentation":
-        mask = self._coords["cell"].isin(cells)
+    def subset(self, cells: str | list[str]) -> "Segmentation":
+        mask = self._coords["cell"].isin(name_list(cells))
         return Segmentation(
             coords=self._coords[mask].copy(),
             assay=self.assay,

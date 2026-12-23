@@ -5,7 +5,7 @@ from typing import Optional
 
 import pandas as pd
 
-from .._utils import detached, new_cell_names
+from .._utils import detached, name_list, new_cell_names
 from .base import SpatialImage
 
 
@@ -56,11 +56,11 @@ class Molecules(SpatialImage):
 
     def get_tissue_coordinates(
         self,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
     ) -> pd.DataFrame:
         df = self._coords[["x", "y"]].copy()
         if cells is not None and "cell" in self._coords.columns:
-            mask = self._coords["cell"].isin(cells)
+            mask = self._coords["cell"].isin(name_list(cells))
             df = df[mask]
         return df
 
@@ -75,12 +75,12 @@ class Molecules(SpatialImage):
         return Molecules(coords=new_coords, assay=self.assay, key=self._key,
                          misc=detached(self.misc))
 
-    def subset(self, cells: list[str]) -> "Molecules":
+    def subset(self, cells: str | list[str]) -> "Molecules":
         if "cell" not in self._coords.columns:
             return Molecules(
                 coords=self._coords.copy(), assay=self.assay, key=self._key, misc=detached(self.misc)
             )
-        mask = self._coords["cell"].isin(cells)
+        mask = self._coords["cell"].isin(name_list(cells))
         return Molecules(
             coords=self._coords[mask].copy(),
             assay=self.assay,

@@ -45,7 +45,7 @@ import numpy as np
 import pandas as pd
 
 from ._layers import in_order, layer_names
-from ._utils import stop_if_reordered
+from ._utils import name_list, stop_if_reordered
 from .dimreduc import DimReduc
 
 REDUCTIONS = ("cca", "rpca")
@@ -105,7 +105,7 @@ class IntegrationAnchors:
         self.objects = objects
         self.reference = reference
         self.reduction = reduction
-        self.anchor_features = list(anchor_features)
+        self.anchor_features = name_list(anchor_features)
         self.dims = dims
         self.weight_embeddings = weight_embeddings
         self._cells = [(f"object {i}", obj.meta_data.index) for i, obj in enumerate(objects)]
@@ -492,7 +492,7 @@ def _data_matrix(obj, features: list[str]) -> np.ndarray:
 def select_integration_features(
     objects: list,
     nfeatures: int = 2000,
-    assay: list[str] | None = None,
+    assay: str | list[str] | None = None,
     fvf_nfeatures: int = 2000,
 ) -> list[str]:
     """Rank genes by how many datasets call them variable (Seurat's ``SelectIntegrationFeatures``).
@@ -526,6 +526,7 @@ def select_integration_features(
 
     from .preprocessing import _consensus_features, find_variable_features
 
+    assay = [assay] if isinstance(assay, str) else assay
     if assay is not None and len(assay) != len(objects):
         raise ValueError("Give one assay per object, or none.")
     lists, present = [], []
@@ -570,7 +571,7 @@ def _integration_features(
         # FindIntegrationAnchors: a number runs SelectIntegrationFeatures.
         chosen = select_integration_features(objects, nfeatures=int(anchor_features))
     else:
-        chosen = list(dict.fromkeys(anchor_features))
+        chosen = list(dict.fromkeys(name_list(anchor_features)))
     common = chosen
     for obj in objects:
         present = set(obj.get_assay().features())
@@ -1019,7 +1020,13 @@ def integrate_data(
     order = [d for d in range(len(objects)) if d != ref]
     if ref is not None:
         order.insert(0, ref)
-    ids = None if add_cell_ids is None else [add_cell_ids[d] for d in order]
+    ids = None
+    if add_cell_ids is not None:
+        add_cell_ids = [add_cell_ids] if isinstance(add_cell_ids, str) else add_cell_ids
+        if len(add_cell_ids) != len(objects):
+            raise ValueError(f"add_cell_ids has {len(add_cell_ids)} entries for {len(objects)} "
+                             "objects: give one for each.")
+        ids = [add_cell_ids[d] for d in order]
     merged = objects[order[0]].merge([objects[d] for d in order[1:]], add_cell_ids=ids)
 
     def weight_space(left: np.ndarray, right: np.ndarray) -> np.ndarray:

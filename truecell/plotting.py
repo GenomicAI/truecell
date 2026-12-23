@@ -37,6 +37,7 @@ from ._utils import (
     ident_labels,
     ident_name,
     ident_names,
+    name_list,
     named_values,
 )
 from .truecell import _warn_name_clash, _warn_user
@@ -216,7 +217,7 @@ def set_theme(
             raise ValueError(f"base_size must be positive, got {base_size!r}")
         _THEME["base_size"] = float(base_size)
     if palette is not None:
-        _THEME["palette"] = list(palette)
+        _THEME["palette"] = name_list(palette)
     if font is not None:
         _THEME["font"] = font
     if dpi is not None:
@@ -409,6 +410,7 @@ def _first_colours(palette, n: int) -> list:
     """
     if palette is None or len(palette) == 0:
         return _palette(n)
+    palette = name_list(palette)
     if len(palette) < n:
         raise ValueError(f"palette has {len(palette)} colours and {n} are needed, one for "
                          "each group drawn.")
@@ -1935,11 +1937,8 @@ def dim_heatmap(
         n_cells = emb.shape[0] if cells is None else int(cells)
         named = [[row_cells[i] for i in _dim_heatmap_cells(emb[:, d0], n_cells, balanced)]
                  for d0 in dims_0]
-    elif isinstance(cells, str):
-        raise TypeError("cells takes a number of cells or a list of cell names, not "
-                        "one name; pass [name].")
     else:
-        cells = list(cells)
+        cells = name_list(cells)
         if cells and all(isinstance(c, str) for c in cells):
             named = [cells] * len(dims)
         elif len(cells) == len(dims) and all(
@@ -2035,12 +2034,12 @@ def dim_heatmap(
 @_closes_on_error
 def do_heatmap(
     obj,
-    features: list[str],
+    features: str | list[str],
     group_by: Optional[str] = None,
     assay: Optional[str] = None,
     layer: str = "scale.data",
     label: bool = True,
-    cells: Optional[list[str]] = None,
+    cells: str | list[str] | None = None,
     figsize: Optional[tuple] = None,
     palette: Optional[list] = None,
     disp_min: float = -2.5,
@@ -2098,7 +2097,7 @@ def do_heatmap(
     # with a warning (#210). They were drawn as rows of zeros, which reads as
     # "not expressed".
     row_of = {g: i for i, g in enumerate(all_feats)}
-    features = list(dict.fromkeys(features))
+    features = list(dict.fromkeys(name_list(features)))
     missing = [g for g in features if g not in row_of]
     features = [g for g in features if g in row_of]
     assay_name = assay or obj.active_assay
@@ -2126,7 +2125,7 @@ def do_heatmap(
                 f"{strangers[:5]}. Create the assay with the object's cell_names."
             )
     else:
-        shown = list(cells)
+        shown = name_list(cells)
         missing = [c for c in shown if c not in at]
         if missing:
             raise KeyError(f"Cells not in object: {missing[:5]}")
@@ -2150,7 +2149,7 @@ def do_heatmap(
     # first ones, and a shorter one is filled up from ggplot's, as DoHeatmap does with
     # group.colors.
     n_named = len(unique) - (_MISSING in unique)
-    colors = [] if palette is None else list(palette)[:n_named]
+    colors = [] if palette is None else name_list(palette)[:n_named]
     colors += _palette(n_named)[len(colors):]
     colors = list(_group_colours(unique, colors).values())
 

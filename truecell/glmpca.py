@@ -55,7 +55,7 @@ _EPS = 1e-10
 def glm_pca(
     seurat,
     n_components: int = 10,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     assay: Optional[str] = None,
     reduction_name: str = "glmpca",
     reduction_key: str = "GLMPC_",

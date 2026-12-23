@@ -240,10 +240,11 @@ def new_cell_names(old_names: list[str], new_names) -> list:
     new_names = by_old_name(new_names, old_names)
     if isinstance(new_names, Mapping):
         return names_from_mapping(old_names, new_names)
+    new_names = name_list(new_names)
     if len(new_names) != len(old_names):
         raise ValueError(f"new_names has {len(new_names)} names for {len(old_names)} cells; "
                          "it must match the number of cells.")
-    return list(new_names)
+    return new_names
 
 
 def validate_cell_names(names) -> list[str]:
@@ -255,7 +256,7 @@ def validate_feature_names(names) -> list[str]:
 
 
 def _validate_names(names, kind: str) -> list[str]:
-    names = list(names)
+    names = name_list(names)
     if not unique_names(names):
         index = pd.Index(names)
         repeated = [str(n) for n in index[index.duplicated()].unique()]
@@ -319,16 +320,49 @@ def frame_by_name(frame: pd.DataFrame, features: list[str] | None, cells: list[s
     return matrix, own[0], own[1]
 
 
-def names_or_all(chosen) -> list | None:
-    """The names in one part of ``assay[features, cells]``, or ``None`` for ``:``, all of them."""
+def name_list(names) -> list:
+    """``names`` as a list. One name may be given as a string, which is not its letters."""
+    return [names] if isinstance(names, str) else list(names)
+
+
+def names_chosen(chosen, names: list[str], kind: str) -> list | None:
+    """The names that one part of ``obj[cells, features]`` or ``assay[features, cells]``
+    stands for, or ``None`` for all of them (``:`` or ``None``).
+
+    ``chosen`` is a name, names, a boolean for each of ``names``, or a slice of their
+    positions. A boolean Series with names in its index is matched by them, as in pandas:
+    it needs one for each of ``names``, and may have more. ``kind`` is what an error calls them.
+    """
     if chosen is None or (isinstance(chosen, slice) and chosen == slice(None)):
         return None
-    if isinstance(chosen, str):
-        return [chosen]
-    if pd.api.types.is_list_like(chosen):
-        return list(chosen)
-    raise TypeError(f"An assay is indexed by names, not by {type(chosen).__name__}: give a list "
-                    "of names, or `:` for all.")
+    if isinstance(chosen, slice):
+        ends = (chosen.start, chosen.stop, chosen.step)
+        if not all(end is None or isinstance(end, (int, np.integer)) for end in ends):
+            raise TypeError(f"A slice takes {kind}s by position, as in [0:5], not by name.")
+        return names[chosen]
+    if isinstance(chosen, str) or not pd.api.types.is_list_like(chosen):
+        if isinstance(chosen, str):
+            return [chosen]
+        raise TypeError(f"{kind}s are given by name, as a boolean for each or as a slice, not "
+                        f"by {type(chosen).__name__}.")
+    values = list(chosen)
+    if pd.api.types.infer_dtype(values, skipna=True) != "boolean" and not (
+            hasattr(chosen, "dtype") and pd.api.types.is_bool_dtype(chosen.dtype)):
+        return values
+    given = (given_names(chosen.index, names, kind, extra=True)
+             if isinstance(chosen, pd.Series) else None)
+    if given is not None:
+        by_name = dict(zip(given, values))
+        lacking = [name for name in names if name not in by_name]
+        if lacking:
+            raise ValueError(f"The booleans are for other {kind}s: {len(lacking)} of the "
+                             f"{len(names)} have none, e.g. {', '.join(map(str, lacking[:3]))}.")
+        values = [by_name[name] for name in names]
+    elif len(values) != len(names):
+        raise ValueError(f"{len(values)} booleans for {len(names)} {kind}s: give one for each.")
+    if pd.isna(np.array(values, dtype=object)).any():
+        raise ValueError(f"A boolean is missing for some {kind}s; fillna(False) leaves them out.")
+    return [name for name, keep in zip(names, values) if keep]
 
 
 def frame_names(matrix, feature_names, cell_names):
@@ -351,7 +385,8 @@ def frame_names(matrix, feature_names, cell_names):
             feature_names = labels(matrix.index)
         if cell_names is None:
             cell_names = labels(matrix.columns)
-    return feature_names, cell_names
+    return tuple([names] if isinstance(names, str) else names
+                 for names in (feature_names, cell_names))
 
 
 def sanitize_feature_names(names) -> list[str]:

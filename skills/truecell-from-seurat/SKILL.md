@@ -44,7 +44,11 @@ pbmc <- subset(pbmc, subset = nFeature_RNA > 200 & percent.mt < 5)
 ```python
 md = pbmc.meta_data
 pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent.mt"] < 5)]))
+# or, the same: pbmc = pbmc[(md["nFeature_RNA"] > 200) & (md["percent.mt"] < 5)]
 ```
+
+`obj[cells, features]` has the cells first, the reverse of R's `obj[features, cells]`; an
+assay is indexed `[features, cells]`, as in R.
 
 ## Slot and accessor map
 

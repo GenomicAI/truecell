@@ -158,8 +158,6 @@ def test_a_float_number_of_cells_is_a_number(obj):
 
 
 def test_cells_it_cannot_read_are_refused(obj):
-    with pytest.raises(TypeError, match="not one name"):
-        tc.dim_heatmap(obj, dims=1, cells="c1")
     with pytest.raises(TypeError, match="one list of names per PC"):
         tc.dim_heatmap(obj, dims=[1, 2], cells=[["c1"]])
     with pytest.raises(ValueError, match="1 of the cells named are not in the default assay"):

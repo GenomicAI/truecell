@@ -242,7 +242,7 @@ class VisiumV2(FOV):
     def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "VisiumV2":
         return self._with(super().rename_cells(new_names), detached(self.image))
 
-    def subset(self, cells: list[str]) -> "VisiumV2":
+    def subset(self, cells: str | list[str]) -> "VisiumV2":
         """The spots ``cells``. The image is not copied, as it is large and every part of
         a split object has it: the result has a read-only view of it. To change its
         pixels, give it a copy first: ``v.image = v.image.copy()``."""
@@ -280,7 +280,7 @@ class VisiumV2(FOV):
 
     def scale_coordinates(
         self,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
         resolution: Optional[str] = None,
     ) -> pd.DataFrame:
         """Tissue coordinates rescaled into the pixel space of the stored image.

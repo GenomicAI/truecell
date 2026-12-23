@@ -8,7 +8,7 @@ import pandas as pd
 
 from ._keys import free_key
 from ._sparse import empty_dense, is_matrix_empty
-from ._utils import detached, new_cell_names
+from ._utils import detached, name_list, names_chosen, new_cell_names
 from .jackstraw import JackStrawData
 from .mixins import KeyMixin
 
@@ -63,7 +63,7 @@ class DimReduc(KeyMixin):
     ) -> None:
         self._key = key
         self.cell_embeddings = np.asarray(cell_embeddings)
-        self._cell_names = list(cell_names)
+        self._cell_names = name_list(cell_names)
 
         if len(self._cell_names) != self.cell_embeddings.shape[0]:
             raise ValueError(
@@ -77,7 +77,7 @@ class DimReduc(KeyMixin):
         else:
             self.feature_loadings = empty_dense()
 
-        self._feature_names = list(feature_names) if feature_names else []
+        self._feature_names = name_list(feature_names) if feature_names else []
 
         if feature_loadings_projected is not None:
             self.feature_loadings_projected = np.asarray(feature_loadings_projected)
@@ -89,7 +89,7 @@ class DimReduc(KeyMixin):
         # loadings cover only the features the reduction was computed on, so the
         # two lists legitimately differ in both length and order.
         self._feature_names_projected = (
-            list(feature_names_projected) if feature_names_projected else []
+            name_list(feature_names_projected) if feature_names_projected else []
         )
 
         self.assay_used = assay_used
@@ -135,6 +135,8 @@ class DimReduc(KeyMixin):
         """
         if feature_names is None and isinstance(value, pd.DataFrame):
             feature_names = [str(name) for name in value.index]
+        elif isinstance(feature_names, str):
+            feature_names = [feature_names]
         value = np.asarray(value)
         if value.ndim != 2 or value.shape[1] != self.cell_embeddings.shape[1]:
             raise ValueError(
@@ -224,7 +226,7 @@ class DimReduc(KeyMixin):
 
     def subset(
         self,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
         dims: Optional[list[int]] = None,
         features: str | list[str] | None = None,
     ) -> "DimReduc":
@@ -241,6 +243,7 @@ class DimReduc(KeyMixin):
         cells in object order already, so the two agree through the object.
         """
         if cells is not None:
+            cells = name_list(cells)
             position = {c: i for i, c in enumerate(self._cell_names)}
             missing = [c for c in cells if c not in position]
             if missing:
@@ -254,8 +257,7 @@ class DimReduc(KeyMixin):
         dim_idx = dims if dims is not None else list(range(self.cell_embeddings.shape[1]))
 
         new_emb = self.cell_embeddings[np.ix_(cell_idx, dim_idx)]
-        wanted = None if features is None else (
-            {features} if isinstance(features, str) else set(features))
+        wanted = None if features is None else set(name_list(features))
         if wanted is not None and self._lacks_loadings_for(wanted):
             raise ValueError("Cannot find features provided: this reduction has loadings "
                              "for none of them")
@@ -293,9 +295,10 @@ class DimReduc(KeyMixin):
     # ------------------------------------------------------------------
 
     def __getitem__(self, key):
-        if isinstance(key, (list, np.ndarray)):
-            return self.subset(cells=key)
-        raise TypeError(f"Unsupported index type: {type(key).__name__}")
+        """The reduction of some cells: names, a boolean for each, or a slice of positions."""
+        if isinstance(key, tuple):
+            raise TypeError("A reduction is indexed by cells alone; subset(dims=) takes dimensions.")
+        return self.subset(cells=names_chosen(key, self._cell_names, "cell"))
 
     def __repr__(self) -> str:
         n_cells = len(self._cell_names)

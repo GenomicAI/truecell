@@ -33,6 +33,7 @@ from typing import Optional, Sequence
 import numpy as np
 import scipy.sparse as sp
 
+from ._utils import name_list
 from .graph import Graph
 from .neighbors import _build_knn, _build_snn, _dims_columns
 from .truecell import _warn_user
@@ -47,7 +48,7 @@ _SCORE_MAX = 200.0
 
 def find_multi_modal_neighbors(
     seurat,
-    reduction_list: Sequence[str] = ("pca", "apca"),
+    reduction_list: str | Sequence[str] = ("pca", "apca"),
     dims_list: Optional[Sequence[Sequence[int]]] = None,
     k_nn: int = 20,
     l2_norm: bool = True,
@@ -97,6 +98,7 @@ def find_multi_modal_neighbors(
     names instead (``pca.weight`` and ``ica.weight``, both RNA); in Seurat the last
     one overwrites the others. The weights of an earlier call are removed, with a warning.
     """
+    reduction_list = name_list(reduction_list)
     if len(reduction_list) < 2:
         raise ValueError("find_multi_modal_neighbors needs at least 2 reductions.")
 

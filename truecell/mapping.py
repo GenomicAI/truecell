@@ -251,7 +251,7 @@ def map_query(
     reduction_key: str = "refUMAP_",
     k_weight: int = 50,
     sd_weight: float = 1.0,
-    refdata_features: list[str] | None = None,
+    refdata_features: str | list[str] | None = None,
     layer: str | None = None,
     new_reduction_name: str | None = None,
     projectumap_args: dict | None = None,
