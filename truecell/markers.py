@@ -662,7 +662,9 @@ def find_markers(
                       counts, every cell a replicate unless ``sample_col``
                       aggregates them; needs ``pip install truecell[deseq2]``),
                       or 'roc' (AUC classifier power).
-    only_pos        : only return positive markers
+    only_pos        : only return positive markers. As in Seurat, the other genes
+                      are dropped before the test. 'deseq2' with ``sample_col``
+                      drops them after it: DESeq2 needs them to scale the samples.
     min_pct         : minimum fraction of cells expressing the gene in either
                       group, compared after rounding to three decimals as
                       Seurat does. Seurat 5's default, 0.01.
@@ -700,13 +702,13 @@ def find_markers(
                       cell's replicate (donor / sample); counts are summed per
                       replicate before the test. ``None`` (default) tests every
                       cell as a replicate, as Seurat's ``DESeq2DETest`` does.
-                      Ignored by the other tests. The table then also has
-                      ``p_val_adj_bh`` (see Returns). To compare conditions, subset
-                      to one cell type first: over all cells, a change in cell
-                      proportions looks like one in expression. Leave ``only_pos`` off and
-                      drop the negative genes afterwards: with it, DESeq2 scales
-                      the samples on the rising genes alone, as in Seurat, and
-                      misses real changes.
+                      The other tests ignore it, with a warning. The table then
+                      also has ``p_val_adj_bh`` (see Returns). To compare
+                      conditions, subset to one cell type first: over all cells, a
+                      change in cell proportions looks like one in expression.
+                      Leave ``features`` out and pick its genes from the table
+                      afterwards: DESeq2 scales the samples on the genes it is
+                      given, and on a few changed ones it misses most changes.
     max_cells_per_ident : test on at most this many cells of each group, drawn at
                       random with ``random_seed`` (Seurat's
                       ``max.cells.per.ident``, and the cells it draws). Only the
@@ -782,6 +784,7 @@ def find_markers(
             f"{test_use!r} ignores it: these results are not adjusted for it.",
             UserWarning, stacklevel=2,
         )
+    _warn_sample_col_ignored(test_use, sample_col)
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
@@ -882,9 +885,14 @@ def find_markers(
     # Pre-filter by logfc_threshold, as FindMarkers.default does: on |fc|, or on
     # fc itself with only_pos, and dropping a NaN fold change even at 0. Seurat
     # runs it at 0 for DESeq2 (`DEmethods_noprefilter()`) and keeps min.pct.
+    # The donor-level test, which Seurat does not have, drops the falling genes
+    # after the test instead: DESeq2 scales the samples on the genes it is given,
+    # and on rising genes alone it takes part of the rise for depth (#430).
+    by_sample = test_use == "deseq2" and sample_col is not None
     threshold = 0.0 if test_use == "deseq2" else logfc_threshold
     with np.errstate(invalid="ignore"):
-        fc_mask_arr = (avg_fc >= threshold) if only_pos else (np.abs(avg_fc) >= threshold)
+        fc_mask_arr = ((avg_fc >= threshold) if only_pos and not by_sample
+                       else (np.abs(avg_fc) >= threshold))
     combined_mask = combined_mask & fc_mask_arr
 
     # The genes that passed, in the tested layer's rows.
@@ -970,7 +978,6 @@ def find_markers(
         order = np.lexsort((-roc_res["myAUC"].to_numpy(float), -roc_res["power"].to_numpy(float)))
         return roc_res.iloc[order]
 
-    by_sample = test_use == "deseq2" and sample_col is not None
     if len(test_indices) == 0:
         return pd.DataFrame(
             columns=["p_val", fc_col, "pct.1", "pct.2", "p_val_adj"]
@@ -1131,6 +1138,9 @@ def find_all_markers(
     _cells_held(seurat, assay or seurat.active_assay)
     not_tested: list[tuple[str, str]] = []
     all_results = []
+    _warn_sample_col_ignored(test_use, sample_col)
+    if test_use != "deseq2":
+        sample_col = None                   # warned once here, not once per cluster
 
     # FindAllMarkers on a layer that holds only some genes (scale.data, as a
     # rule): Seurat 6.0.1's presto path, which the default `wilcox` takes, tests
@@ -1206,6 +1216,16 @@ def find_all_markers(
                 "pct.1", "pct.2"]
         return combined[[c for c in cols if c in combined.columns]]
     return combined[["cluster", "gene", "p_val", fc_col, "pct.1", "pct.2", *adjusted]]
+
+
+def _warn_sample_col_ignored(test_use: str, sample_col: str | None) -> None:
+    """Say so when ``sample_col`` is given to a test that does not use it (#430)."""
+    if sample_col is not None and test_use != "deseq2":
+        warnings.warn(
+            f"sample_col is only used by the test 'deseq2'. {test_use!r} ignores it: "
+            "every cell counts as a replicate in these results, not every sample.",
+            UserWarning, stacklevel=3,
+        )
 
 
 def _warn_not_tested(not_tested: list[tuple[str, str]], empty: bool) -> None:

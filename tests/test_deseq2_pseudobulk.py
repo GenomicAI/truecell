@@ -2,6 +2,7 @@
 import warnings
 
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.sparse as sp
 
@@ -109,6 +110,49 @@ def test_find_all_markers_keeps_the_sample_level_column(pseudobulk_obj):
     assert list(no_gene.columns) == list(one.columns)
 
 
+def test_only_pos_drops_the_falling_genes_after_the_sample_level_test(pseudobulk_obj):
+    """#430: the same rows as without `only_pos`, falling genes left out. The per-cell
+    test keeps Seurat's order, which drops them first."""
+    ask = {"test_use": "deseq2", "sample_col": "donor", "min_pct": 0.0}
+    for a, b in (("A", "B"), ("B", "A")):
+        every = find_markers(pseudobulk_obj, a, b, **ask)
+        assert (every["avg_log2FC"] < 0).any()
+        pd.testing.assert_frame_equal(
+            find_markers(pseudobulk_obj, a, b, only_pos=True, **ask),
+            every[every["avg_log2FC"] > 0],
+        )
+    tables = [find_all_markers(pseudobulk_obj, only_pos=up, return_thresh=None, **ask)
+              for up in (True, False)]
+    pd.testing.assert_frame_equal(tables[0], tables[1][tables[1]["avg_log2FC"] > 0])
+
+
+@pytest.mark.parametrize("test_use", ["wilcox", "t", "bimod", "LR", "negbinom", "poisson",
+                                      "mast", "roc"])
+def test_a_test_that_ignores_sample_col_says_so(pseudobulk_obj, test_use):
+    """#430: once, from find_all_markers too, and with the results unchanged."""
+    message = f"sample_col is only used by the test 'deseq2'. {test_use!r} ignores it"
+    for function, groups in ((find_markers, ("A", "B")), (find_all_markers, ())):
+        with warnings.catch_warnings(record=True) as before:
+            warnings.simplefilter("always")
+            want = function(pseudobulk_obj, *groups, test_use=test_use)
+        with warnings.catch_warnings(record=True) as after:
+            warnings.simplefilter("always")
+            got = function(pseudobulk_obj, *groups, test_use=test_use, sample_col="donor")
+        pd.testing.assert_frame_equal(got, want)
+        said = [w for w in after if "sample_col" in str(w.message)]
+        assert len(said) == 1 and message in str(said[0].message)
+        assert said[0].filename == __file__
+        assert not [w for w in before if "sample_col" in str(w.message)]
+
+
+def test_deseq2_does_not_warn_about_sample_col(pseudobulk_obj):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        find_markers(pseudobulk_obj, "A", "B", test_use="deseq2", sample_col="donor")
+        find_all_markers(pseudobulk_obj, test_use="deseq2", sample_col="donor")
+    assert not [w for w in caught if "sample_col" in str(w.message)]
+
+
 @pytest.mark.parametrize("test_use", ["wilcox", "t", "bimod", "roc", "deseq2"])
 def test_a_test_that_ignores_latent_vars_says_so(pseudobulk_obj, test_use):
     """#426: Seurat warns that 'latent.vars' is only used for four tests."""
@@ -138,7 +182,7 @@ def test_benjamini_hochberg_finds_more_of_the_real_changes():
     donors, genes, changed = 4, 1500, 150
     found = {"p_val_adj": [], "p_val_adj_bh": []}
     false = {"p_val_adj": [], "p_val_adj_bh": []}
-    rising = {"all genes": [], "only_pos": []}
+    rising = []
     for seed in range(4):
         rng = np.random.default_rng(seed)
         mean = np.exp(rng.normal(3.5, 1.2, genes))
@@ -164,11 +208,10 @@ def test_benjamini_hochberg_finds_more_of_the_real_changes():
             false[column].append((called & ~real).sum() / max(called.sum(), 1))
         up = [f"g{i}" for i in np.flatnonzero(lfc > 0)]
         res_up = find_markers(obj, "A", "B", test_use="deseq2", sample_col="donor", only_pos=True)
-        for name, table in (("all genes", res), ("only_pos", res_up)):
-            rising[name].append((table["p_val_adj_bh"].reindex(up) < 0.05).mean())
+        pd.testing.assert_frame_equal(res_up, res[res["avg_log2FC"] > 0])
+        rising.append((res_up["p_val_adj_bh"].reindex(up) < 0.05).mean())
     assert np.mean(found["p_val_adj"]) == pytest.approx(0.36, abs=0.02)
     assert np.mean(found["p_val_adj_bh"]) == pytest.approx(0.65, abs=0.02)
     assert np.mean(false["p_val_adj_bh"]) == pytest.approx(0.07, abs=0.02)
-    # `only_pos` takes the size factors from the rising genes, as Seurat's filter does.
-    assert np.mean(rising["all genes"]) == pytest.approx(0.70, abs=0.05)
-    assert np.mean(rising["only_pos"]) == pytest.approx(0.40, abs=0.05)
+    # 0.375 while `only_pos` dropped the falling genes before the test (#430).
+    assert np.mean(rising) == pytest.approx(0.73, abs=0.03)
