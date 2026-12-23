@@ -1203,16 +1203,15 @@ def test_feature_scatter_keeps_a_metadata_nan_in_the_legend_as_before():
 
 
 @pytest.mark.parametrize("plot", ["vln_plot", "ridge_plot"])
-def test_vln_and_ridge_plot_still_stop_on_a_metadata_nan(plot):
-    # A NaN of the object's own is read as before #304, and both stopped on it.
-    # Seurat 6.0.1's VlnPlot and RidgePlot stop too ("missing value where
-    # TRUE/FALSE needed"). Only a cell the layer lacks is left out.
+def test_vln_and_ridge_plot_leave_out_a_metadata_nan(plot):
+    # A NaN of the object's own is left out with a warning, as in Seurat 6.0.1 when the
+    # first cell drawn has a value; when it has none, Seurat stops.
     pytest.importorskip("matplotlib")
     obj = _with_partial_layer()
     score = obj.meta_data["score"].to_numpy().copy()
     score[:3] = np.nan
     obj.meta_data["score"] = score
-    with pytest.raises(ValueError):
-        getattr(tc, plot)(obj, "score")
     import matplotlib.pyplot as plt
+    with pytest.warns(UserWarning, match="'score' is missing or infinite in 3 of the cells"):
+        plt.close(getattr(tc, plot)(obj, "score"))
     plt.close(getattr(tc, plot)(obj, "P1"))

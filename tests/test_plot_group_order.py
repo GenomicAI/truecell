@@ -414,17 +414,39 @@ def test_a_group_whose_name_starts_with_an_underscore_is_in_the_legend(unlabelle
     lambda o: tc.ridge_plot(o, ["A", "nope"], group_by="z"),
     lambda o: tc.feature_plot(o, ["A", "nope"]),
     lambda o: tc.dim_plot(o, group_by="z", palette=["red"]),
-    lambda o: tc.vln_plot(o, "score", group_by="z"),
-    lambda o: tc.ridge_plot(o, "score", group_by="z"),
+    lambda o: tc.vln_plot(o, "none", group_by="z"),
+    lambda o: tc.ridge_plot(o, "none", group_by="z"),
+    lambda o: tc.vln_plot(o, "A", group_by="z", palette=["red", "blue", "no such colour"]),
+    lambda o: tc.ridge_plot(o, "A", group_by="z", palette=["red", "blue", "no such colour"]),
+    lambda o: tc.dim_plot(o, group_by="z", palette=["red", "blue", "no such colour"]),
+    lambda o: tc.feature_plot(o, "A", min_cutoff="q5000"),
+    lambda o: tc.feature_plot(o, "A", colormap="no such map"),
 ])
 def test_a_plot_that_stops_leaves_no_figure_open(unlabelled, call):
-    """The figure was made before the data were read."""
+    """The figure was made before the data and the colours were read."""
     import matplotlib.pyplot as plt
 
-    unlabelled.meta_data["score"] = [np.nan] + [1.0, 2.0, 3.0] * 19 + [4.0, 5.0]
+    unlabelled.meta_data["none"] = np.nan
+    yours = plt.figure()
     with pytest.raises((KeyError, ValueError)):
         call(unlabelled)
-    assert plt.get_fignums() == []
+    assert plt.get_fignums() == [yours.number]
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+@pytest.mark.parametrize("plot", [tc.vln_plot, tc.ridge_plot])
+def test_a_cell_with_no_value_is_left_out_of_a_violin(unlabelled, plot, value):
+    """Such as `percent.mt` of a cell without counts. Seurat's VlnPlot and RidgePlot
+    draw the others and warn that a row was removed."""
+    o = unlabelled
+    o.meta_data["score"] = np.arange(60.0)
+    without = plot(o.subset(cells=o.cell_names()[1:]), "score", group_by="z").axes[0]
+    o.meta_data.loc["c0", "score"] = value
+    with pytest.warns(UserWarning, match="'score' is missing or infinite in 1 of the cells"):
+        ax = plot(o, "score", group_by="z").axes[0]
+    for drawn, expected in zip(ax.collections, without.collections, strict=True):
+        for a, b in zip(drawn.get_paths(), expected.get_paths(), strict=True):
+            np.testing.assert_allclose(a.vertices, b.vertices)
 
 
 # ---------------------------------------------------------------------------

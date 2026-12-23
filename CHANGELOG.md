@@ -587,7 +587,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is the image's default boundary (#446).** They drew one at every corner of every cell.
 - **`do_heatmap` lines the group bar up with the cells (#446).** The bar was about a fifth wider than
   the heatmap under it, so its colours and names stood over other groups' cells, and each name was
-  half a cell to the right and on the bar's lower edge. `mixscape_heatmap` too.
+  half a cell to the right and on the bar's lower edge. `mixscape_heatmap` too. `palette` may
+  be an array.
 - **`vln_plot(split_by=)` lists every level in its legend (#446).** A level that no cell of the
   first group has was missing. A level no cell has at all no longer leaves a gap in `vln_plot`
   or an empty panel in `dim_plot` and `feature_plot`.
@@ -603,9 +604,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the gene was left blank. It is now a narrow peak, as in Seurat.
 - **A group whose name starts with `_` is in the legend of `dim_plot` and `feature_scatter` (#446).**
   matplotlib leaves such names out unless told.
-- **A plot that stops leaves no figure open (#446).** `vln_plot`, `feature_plot`, `dim_plot` and
-  `ridge_plot` opened the figure before they read the data. `vln_plot` and `ridge_plot` also say
-  which feature has missing values.
+- **`vln_plot` and `ridge_plot` leave out cells with a missing or infinite value (#446)**, with a
+  warning that says how many, as in Seurat. They stopped with "array must not contain infs
+  or NaNs". One cell without counts is enough: its `percent.mt` is missing.
+- **A plot that stops leaves no figure open (#446).** Several opened the figure before they read the
+  data, the cutoffs or the colours.
 - **BREAKING: `only_pos=True` no longer weakens the donor-level DESeq2 test (#430).** With
   `test_use="deseq2"` and `sample_col=`, `find_markers` and `find_all_markers` dropped the
   falling genes before the test. DESeq2 then scaled the samples on the rising genes alone and

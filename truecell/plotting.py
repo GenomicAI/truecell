@@ -25,7 +25,8 @@ import os
 import re
 import warnings
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Optional, Union
+from functools import wraps
+from typing import TYPE_CHECKING, Callable, Optional, TypeVar, Union
 
 import numpy as np
 import pandas as pd
@@ -245,6 +246,24 @@ def reset_theme() -> dict:
         return dict(_THEME)
     plt.rcdefaults()
     return dict(_THEME)
+
+
+_Plot = TypeVar("_Plot", bound=Callable)
+
+
+def _closes_on_error(plot: _Plot) -> _Plot:
+    """``plot``, closing the figure it opened when it stops, which no one else can."""
+    @wraps(plot)
+    def drawn(*args, **kwargs):
+        plt = _mpl()
+        before = set(plt.get_fignums())
+        try:
+            return plot(*args, **kwargs)
+        except BaseException:
+            for number in set(plt.get_fignums()) - before:
+                plt.close(number)
+            raise
+    return drawn  # type: ignore[return-value]
 
 
 @contextmanager
@@ -662,9 +681,8 @@ def _values_to_draw(obj, features, assay: str | None, layer: str | None, held,
     """``(values, valued)`` of each feature in the cells ``held``, for a violin or a ridge.
 
     A cell a v5 layer lacks has no value, and ggplot leaves its row out: ``valued`` is
-    ``False`` there. A NaN of the object's own, in a metadata column, has no density:
-    Seurat's ``VlnPlot`` and ``RidgePlot`` stop on it, and so does this, before a
-    figure is opened.
+    ``False`` there. It is ``False`` too for a missing or infinite value of the object's own,
+    such as the percentage of a cell without counts, with a warning as in ggplot.
     """
     _warn_name_clash(obj, features, assay or obj.active_assay)
     layers = (_layers_to_draw(obj, features, assay, layer, violin=True) if violin
@@ -673,12 +691,13 @@ def _values_to_draw(obj, features, assay: str | None, layer: str | None, held,
     for feat in features:
         values = _get_expression(obj, feat, assay, layers[feat])[held]
         valued = _feature_held(obj, feat, assay, layers[feat])[held]
-        if not valued.any():
+        drawn = valued & np.isfinite(values)
+        if not drawn.any():
             raise ValueError(f"No cell to draw has a value of {feat!r}.")
-        if np.isnan(values[valued]).any():
-            raise ValueError(f"{feat!r} is missing in {int(np.isnan(values[valued]).sum())} of "
-                             "the cells to draw; leave them out with obj.subset(cells=...).")
-        out.append((values, valued))
+        if (left_out := int(valued.sum() - drawn.sum())):
+            _warn_user(f"{feat!r} is missing or infinite in {left_out} of the cells to draw, "
+                       "which are left out.")
+        out.append((values, drawn))
     return out
 
 
@@ -864,6 +883,7 @@ def _auto_point_size(n_cells: int) -> float:
 # 1. vln_plot — VlnPlot
 # ---------------------------------------------------------------------------
 
+@_closes_on_error
 def vln_plot(
     obj,
     features: Union[str, list[str]],
@@ -1105,6 +1125,7 @@ def _cmap_with_na(cmap):
     return _mpl().get_cmap(cmap).with_extremes(bad="#7F7F7F")
 
 
+@_closes_on_error
 def feature_plot(
     obj,
     features: Union[str, list[str]],
@@ -1287,6 +1308,7 @@ def feature_plot(
 # 3. dim_plot — DimPlot
 # ---------------------------------------------------------------------------
 
+@_closes_on_error
 def dim_plot(
     obj,
     reduction: str = "umap",
@@ -1444,6 +1466,7 @@ def dim_plot(
 # 4. elbow_plot — ElbowPlot
 # ---------------------------------------------------------------------------
 
+@_closes_on_error
 def elbow_plot(
     obj,
     reduction: str = "pca",
@@ -1485,6 +1508,7 @@ def elbow_plot(
 # 5. feature_scatter — FeatureScatter
 # ---------------------------------------------------------------------------
 
+@_closes_on_error
 def feature_scatter(
     obj,
     feature1: str,
@@ -1552,6 +1576,7 @@ def feature_scatter(
 # 6. variable_feature_plot — VariableFeaturePlot
 # ---------------------------------------------------------------------------
 
+@_closes_on_error
 def variable_feature_plot(
     obj,
     assay: Optional[str] = None,
@@ -1703,6 +1728,7 @@ def _pc_columns(dims, n_dims: int, function: str) -> list[int]:
     return [int(d) - 1 for d in numbers]
 
 
+@_closes_on_error
 def viz_dim_loadings(
     obj,
     reduction: str = "pca",
@@ -1824,6 +1850,7 @@ def _dim_heatmap_cells(scores: np.ndarray, cells: int, balanced: bool) -> np.nda
     return np.concatenate([first, negative[::-1]])  # DimHeatmap reverses it back
 
 
+@_closes_on_error
 def dim_heatmap(
     obj,
     reduction: str = "pca",
@@ -1996,6 +2023,7 @@ def dim_heatmap(
 # 8. do_heatmap — DoHeatmap
 # ---------------------------------------------------------------------------
 
+@_closes_on_error
 def do_heatmap(
     obj,
     features: list[str],
@@ -2116,7 +2144,7 @@ def do_heatmap(
     # first ones, and a shorter one is filled up from ggplot's, as DoHeatmap does with
     # group.colors.
     n_named = len(unique) - (_MISSING in unique)
-    colors = list(palette or [])[:n_named]
+    colors = [] if palette is None else list(palette)[:n_named]
     colors += _palette(n_named)[len(colors):]
     colors = list(_group_colours(unique, colors).values())
 
@@ -2153,10 +2181,14 @@ def do_heatmap(
         # Wide enough for the cells drawn, not the object's (#293).
         figsize = (max(10, len(shown) / 200), min(14, max(4, len(features) * 0.28)))
 
-    fig, axes = plt.subplots(
-        2, 1, figsize=figsize,
-        gridspec_kw={"height_ratios": [0.05, 1], "hspace": 0.02}
-    )
+    # The colour scale has a column of its own, so that the group bar stays as wide as the
+    # cells it names and nothing overlaps when the margins are changed.
+    fig = plt.figure(figsize=figsize)
+    main, _, side = fig.add_gridspec(1, 3, width_ratios=[0.84, 0.01, 0.15], wspace=0)
+    axes = main.subgridspec(2, 1, height_ratios=[0.05, 1], hspace=0.02).subplots()
+    scale = fig.add_subplot(side.subgridspec(3, 1, height_ratios=[0.3, 0.4, 0.3], hspace=0)[1])
+    scale.set_box_aspect(20)
+    scale.set_anchor("W")
 
     # Top colour bar showing cluster membership
     colour_row = np.array([unique.index(g) for g in sorted_groups])[np.newaxis, :]
@@ -2195,9 +2227,7 @@ def do_heatmap(
                          ha="center", va="center",
                          fontsize=_fs("tiny"), color="white", fontweight="bold")
 
-    # Room is taken from both axes: taken from the heatmap alone, it left the group bar
-    # wider than the cells it names.
-    plt.colorbar(im, ax=list(axes), shrink=0.4, pad=0.01, label="Expression")
+    plt.colorbar(im, cax=scale, label="Expression")
     axes[1].set_xlabel("Cells (sorted by cluster)")
     fig.suptitle("Expression Heatmap", fontsize=_fs("suptitle"), fontweight="bold", y=1.0)
     return fig
@@ -2207,6 +2237,7 @@ def do_heatmap(
 # 9. ridge_plot — RidgePlot
 # ---------------------------------------------------------------------------
 
+@_closes_on_error
 def ridge_plot(
     obj,
     features: Union[str, list[str]],
@@ -2437,6 +2468,7 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     return unique, avg, pct, color_vals, scale
 
 
+@_closes_on_error
 def dot_plot(
     obj,
     features: Union[str, list[str]],
@@ -2546,6 +2578,7 @@ def dot_plot(
 # Spatial plots — ImageDimPlot / ImageFeaturePlot
 # ---------------------------------------------------------------------------
 
+@_closes_on_error
 def image_dim_plot(
     obj,
     group_by: Optional[str] = None,
@@ -2621,6 +2654,7 @@ def image_dim_plot(
     return fig
 
 
+@_closes_on_error
 def image_feature_plot(
     obj,
     feature: str,
@@ -2826,6 +2860,7 @@ def _spatial_limits(ax, coords, radius: Optional[float], img, crop: bool) -> Non
     ax.set_ylim(y.max() + pad, y.min() - pad)
 
 
+@_closes_on_error
 def spatial_dim_plot(
     obj,
     group_by: Optional[str] = None,
@@ -2927,6 +2962,7 @@ def spatial_dim_plot(
     return fig
 
 
+@_closes_on_error
 def spatial_feature_plot(
     obj,
     feature: str,
@@ -3077,6 +3113,7 @@ def _mixscape_scores(obj, target_gene_ident: str, assay: str) -> pd.DataFrame:
     return scores
 
 
+@_closes_on_error
 def plot_perturb_score(
     obj,
     target_gene_ident: str,
@@ -3242,6 +3279,7 @@ def plot_perturb_score(
     return fig
 
 
+@_closes_on_error
 def mixscape_heatmap(
     obj,
     ident_1: str | float | list,

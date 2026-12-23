@@ -89,7 +89,7 @@ def test_the_group_bar_is_seurats(obj, case):
     assert [t.get_text() for t in fig.axes[0].texts] == R_LABELS[case]
 
 
-@pytest.mark.parametrize("draw", ["do_heatmap", "tight_bbox"])
+@pytest.mark.parametrize("draw", ["do_heatmap", "tight_bbox", "tight_layout", "margins"])
 def test_the_bar_and_its_labels_stand_over_the_cells(obj, draw):
     """The colour bar's room came from the heatmap alone, so the group bar was a fifth
     wider than the cells under it, and each label was drawn half a cell to the right,
@@ -97,7 +97,12 @@ def test_the_bar_and_its_labels_stand_over_the_cells(obj, draw):
     fig = tc.do_heatmap(obj, ["G0", "G1"], group_by="kind")
     if draw == "tight_bbox":
         fig.savefig(io.BytesIO(), format="png", bbox_inches="tight")
-    bar, heat = fig.axes[:2]
+    elif draw == "tight_layout":
+        fig.tight_layout()
+    elif draw == "margins":
+        fig.subplots_adjust(right=0.95)
+    bar, heat, scale = fig.axes
+    assert heat.get_position().x1 < scale.get_position().x0         # it was drawn over the cells
     np.testing.assert_allclose(bar.get_position().intervalx, heat.get_position().intervalx)
     assert bar.get_xlim() == heat.get_xlim()
     middles = [np.mean([i for i, k in enumerate(KIND) if k == g]) for g in "uvw"]
