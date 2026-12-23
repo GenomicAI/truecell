@@ -17,6 +17,7 @@ import scipy.sparse as sp
 from .._layers import by_cell_name, in_order, layer_names
 from ..lazy import is_lazy
 from ..mixins.key_mixin import update_key
+from ..spatial.fov import _centroids_of
 from ._plain import from_plain, plain_entries, to_plain
 
 if TYPE_CHECKING:
@@ -1194,31 +1195,6 @@ def _graph_by_cell(graph, name: str, cells: list[str]):
     m = sp.coo_matrix(graph._matrix)
     return sp.csr_matrix((m.data, (at[m.row], at[m.col])),
                          shape=(len(cells), len(cells)))
-
-
-def _centroids_of(image):
-    """The Centroids that place an image's cells, or None when nothing does.
-
-    An FOV's own centroids win, the default boundary before the others. Failing
-    those, the centroids of its segmentation, as SeuratObject derives them.
-    """
-    from ..spatial.centroids import Centroids
-    from ..spatial.fov import FOV
-    from ..spatial.segmentation import Segmentation
-
-    if isinstance(image, FOV):
-        default = image.default_boundary()
-        ordered = sorted(image.boundaries.items(), key=lambda item: item[0] != default)
-        boundaries = [boundary for _, boundary in ordered]
-    else:
-        boundaries = [image]
-    for boundary in boundaries:
-        if isinstance(boundary, Centroids):
-            return boundary
-    for boundary in boundaries:
-        if isinstance(boundary, Segmentation):
-            return boundary.as_centroids()
-    return None
 
 
 def _cell_positions(images: Mapping, cells: list[str]):
