@@ -81,7 +81,7 @@ def _phase(o, **kw):
 
 
 def _glm(o, **kw):
-    tc.glm_pca(o, n_components=2, features=GENES[:20], max_iter=5, **kw)
+    tc.glm_pca(o, n_components=2, features=GENES[:20], tol=1.0, **kw)      # one round
 
 
 # ---------------------------------------------------------------------------

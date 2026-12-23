@@ -58,8 +58,8 @@ perturbation signature, each target gene is handled independently:
    posteriors, are R's to rounding.
 
 Results are written to ``obj.meta_data`` under Seurat's names: ``mixscape_class``
-(``"<gene> KO"`` / ``"<gene> NP"`` / ``"NT"``), which is also set as the active
-identity; ``mixscape_class.global`` (``"KO"`` / ``"NP"`` / ``"NT"``); and a
+(``"<gene> KO"`` / ``"<gene> NP"`` / ``nt_class``), which is also set as the active
+identity; ``mixscape_class.global`` (``"KO"`` / ``"NP"`` / ``nt_class``); and a
 posterior column ``mixscape_class_p_<type>`` (default ``mixscape_class_p_ko``).
 Per-gene bookkeeping (DE-gene count, iterations, KO count) is stashed in
 ``obj.misc["mixscape"]``, along with a ``scores`` frame per gene holding that
@@ -285,7 +285,8 @@ def run_mixscape(
     (``KO``) and non-perturbed (``NP``) by an iterative two-component normal
     mixture over their projection onto the gene's perturbation vector, the
     non-perturbed component pinned at the NT cells' mean and SD as
-    ``normalmixEM`` pins it (see the module docstring). NT cells stay ``NT``.
+    ``normalmixEM`` pins it (see the module docstring). NT cells keep their own
+    label, ``nt_class``.
     Guides whose cells end up fewer than ``min_cells`` KO are labelled ``"NP"``,
     not ``"<gene> NP"``, as R labels them.
 
@@ -377,8 +378,8 @@ def run_mixscape(
     n_cells = len(cells)
     mixscape_class = np.array(
         [str(x) for x in labels_vec], dtype=object
-    )                                                # NT stays "NT"; genes filled below
-    global_class = np.where(labels_vec == nt_class, "NT", "NP").astype(object)
+    )                                                # NT keeps its label; genes filled below
+    global_class = np.where(labels_vec == nt_class, nt_class, "NP").astype(object)
     p_prtb = np.full(n_cells, np.nan, dtype=float)
     bookkeeping: dict[str, dict] = {}
     de_sets: dict[str, list[str]] = {}

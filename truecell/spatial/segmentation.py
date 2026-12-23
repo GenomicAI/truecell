@@ -170,6 +170,7 @@ class Segmentation(SpatialImage):
         self,
         cells: str | list[str] | None = None,
     ) -> pd.DataFrame:
+        """The corners of every cell, or of those in ``cells`` that have a polygon."""
         df = self._coords.set_index("cell")[["x", "y"]]
         if cells is not None:
             df = df.loc[df.index.isin(name_list(cells))]

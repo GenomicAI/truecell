@@ -36,6 +36,7 @@ maximum likelihood alongside the factors (see ``glm_pca``'s ``theta`` /
 """
 from __future__ import annotations
 
+import warnings
 from functools import partial
 from typing import Optional
 
@@ -85,29 +86,38 @@ def glm_pca(
     family        : noise model — ``"poisson"`` or ``"nb"`` (negative binomial)
     layer         : layer to read counts from; one the assay lacks is an error
     max_iter      : maximum Fisher scoring iterations
-    tol           : stop when the relative change in deviance falls below this
+    tol           : stop when a step lowers the deviance plus the ridge by less than
+                    this fraction of it. A smaller ``learning_rate`` lowers it by
+                    less, so it needs a smaller ``tol`` too
     penalty       : L2 ridge on U and V. U and V can trade scale freely
                     (``U·Vᵀ = (cU)·(V/c)ᵀ``); the ridge is what pins that down.
     learning_rate : initial Fisher step size. Halved on any step that fails to
-                    lower the deviance, so this is an opening bid, not a
-                    commitment.
+                    lower the deviance plus the ridge, so this is an opening bid,
+                    not a commitment.
     theta         : negative-binomial dispersion (``Var = μ + μ²/θ``). Ignored for
                     Poisson. With ``optimize_theta`` it is only the starting value;
                     otherwise it is held fixed at this number for the whole fit.
     optimize_theta: re-estimate ``θ`` by maximum likelihood between factor updates
-                    (NB only). Turn off to fit at a dispersion you already trust —
-                    that also restores strict monotone deviance, since a moving
-                    ``θ`` re-scales the deviance under it.
+                    (NB only). Turn off to fit at a dispersion you already trust.
+                    The deviances of two rounds can only be compared then, since a
+                    moving ``θ`` re-scales them.
     seed          : only used if the counts have no structure at all — the fit is
                     started deterministically from the data (see `_init_factors`)
 
     Notes
     -----
-    Deviance falls monotonically by construction: a step that raises it (or
-    overflows) is rejected outright and retried at half the step size. The full
-    trace is kept in ``reduction.misc["deviance"]`` — if it is still dropping
-    steeply at the end, raise ``max_iter``. ``misc["converged"]`` says whether the
-    fit stopped because it was done or because it ran out of iterations.
+    What the fit lowers is the deviance plus the ridge, ``penalty`` times the sum of
+    the squares of U and V. A step that raises it (or overflows) is rejected outright
+    and retried at half the step size, so it falls monotonically. The deviance alone is
+    kept in ``reduction.misc["deviance"]``; with a strong ridge it can rise.
+    ``misc["converged"]`` says whether the fit stopped because it was done, which is when
+    a step gains less than ``tol`` or none can gain anything, or because it ran out of
+    iterations, which a ``RuntimeWarning`` says too: on a few thousand cells the default
+    100 rounds are often not enough for ``tol``.
+
+    With ``family="nb"`` a gene that makes up most of a cell's counts can be given a mean
+    far above any count, since this likelihood hardly minds. A ``RuntimeWarning`` names
+    the worst one when it is more than 10 times the largest count.
 
     Fitting is dense in genes × cells. Pass a few thousand variable features
     rather than the whole transcriptome, as you would to `run_pca`.
@@ -155,6 +165,20 @@ def glm_pca(
             learning_rate=learning_rate, theta=theta,
             optimize_theta=optimize_theta, seed=seed,
         )
+    if not converged:
+        warnings.warn(
+            f"glm_pca: the fit was still improving by more than tol after {max_iter} rounds "
+            "(max_iter), so the factors can change with more. Raise max_iter.",
+            RuntimeWarning, stacklevel=2)
+    log_mean = intercept[:, None] + offsets[None, :] + U @ V.T
+    gene, cell = np.unravel_index(np.argmax(log_mean), log_mean.shape)
+    if log_mean[gene, cell] > np.log(10 * Y.max()):
+        warnings.warn(
+            f"glm_pca: the fit expects {np.exp(min(log_mean[gene, cell], 700)):.2g} counts of "
+            f"{features[gene]} in cell {cells[cell]}, where the largest count of any gene is "
+            f"{Y.max():.6g}, so the factors of such cells are not to be trusted. "
+            'family="poisson" is held closer to the counts.',
+            RuntimeWarning, stacklevel=2)
     loadings, factors = _orthogonalize(U, V)
 
     store_reduction(seurat, reduction_name, DimReduc(
@@ -242,7 +266,7 @@ def _init_factors(Y, intercept, offsets, L, seed, target_spread: float = 0.5):
     # overconfident opening bid for a log-fold-change, so damp it to something a
     # log link can survive and let Fisher scoring take it from there.
     spread = float(np.std(U @ V.T))
-    if spread > 0:
+    if spread > 1e-8:                                   # below it, rounding error
         U *= np.sqrt(target_spread / spread)
         V *= np.sqrt(target_spread / spread)
     else:                                               # no structure to find
@@ -252,11 +276,39 @@ def _init_factors(Y, intercept, offsets, L, seed, target_spread: float = 0.5):
     return U, V
 
 
+def _start(Y, intercept, offsets, L, seed):
+    """:func:`_init_factors`, halved until they explain the counts better than none do.
+
+    The damping there sets the slab's spread and not its extremes. One cell with a few
+    counts of a gene hardly any other cell has gets a residual hundreds of times the
+    spread, and the log link raises e to it. On PBMC 3k the Poisson fit started
+    350,000,000 times worse than with no factors and never came back in 100 rounds, and
+    the negative-binomial one ended expecting more than 1e60 counts of a gene in a cell.
+
+    Judged by the Poisson deviance for both families: the negative-binomial one grows
+    only with the logarithm of a mean, so it hardly minds one that no count allows.
+    """
+    U, V = _init_factors(Y, intercept, offsets, L, seed)
+    alone = intercept[:, None] + offsets[None, :]
+    limit = _poisson_deviance(Y, np.exp(np.clip(alone, -_ETA_CLIP, _ETA_CLIP)))
+    for _ in range(40):
+        eta = np.clip(alone + U @ V.T, -_ETA_CLIP, _ETA_CLIP)
+        if _poisson_deviance(Y, np.exp(eta)) <= limit:
+            break
+        U, V = U * np.sqrt(0.5), V * np.sqrt(0.5)
+    return U, V
+
+
 def _poisson_deviance(Y: np.ndarray, mu: np.ndarray) -> float:
     """2·Σ[y·log(y/μ) − (y − μ)] — the Poisson goodness-of-fit being minimised."""
     with np.errstate(divide="ignore", invalid="ignore"):
         term = np.where(Y > 0, Y * np.log(Y / mu), 0.0)
     return float(2.0 * np.sum(term - (Y - mu)))
+
+
+def _ridge(U: np.ndarray, V: np.ndarray, penalty: float) -> float:
+    """What the ridge adds to the deviance; their sum is what the fit lowers."""
+    return penalty * (float(np.sum(U**2)) + float(np.sum(V**2)))
 
 
 def _fit_poisson(
@@ -281,7 +333,7 @@ def _fit_poisson(
     rate = Y.sum(axis=1) / np.exp(offsets).sum()
     intercept = np.log(np.maximum(rate, _EPS))
 
-    U, V = _init_factors(Y, intercept, offsets, L, seed)
+    U, V = _start(Y, intercept, offsets, L, seed)
 
     def mean_of(intercept, U, V):
         eta = intercept[:, None] + offsets[None, :] + U @ V.T
@@ -289,6 +341,7 @@ def _fit_poisson(
 
     mu = mean_of(intercept, U, V)
     deviance = [_poisson_deviance(Y, mu)]
+    lowest = deviance[0] + _ridge(U, V, penalty)
     lr = learning_rate
     converged = False
 
@@ -313,15 +366,18 @@ def _fit_poisson(
         mu = mean_of(intercept, U, V)
 
         current = _poisson_deviance(Y, mu)
-        if not np.isfinite(current) or current > deviance[-1]:
+        total = current + _ridge(U, V, penalty)
+        if not np.isfinite(total) or total > lowest:
             intercept, U, V, mu = keep      # the step overshot — take it back
             lr *= 0.5
             if lr < 1e-6:
-                break                       # no step size left; this is the fit
+                converged = True            # no step gains anything; this is the fit
+                break
             continue
 
-        improvement = abs(deviance[-1] - current) / (abs(deviance[-1]) + 0.1)
+        improvement = (lowest - total) / (abs(lowest) + 0.1)
         deviance.append(current)
+        lowest = total
         if improvement < tol:
             converged = True
             break
@@ -343,61 +399,31 @@ def _nb_deviance(Y: np.ndarray, mu: np.ndarray, theta: float) -> float:
     return float(2.0 * np.sum(term - correction))
 
 
-def _moment_theta(Y: np.ndarray, mu: np.ndarray) -> float:
-    """Method-of-moments dispersion: match ``Var = μ + μ²/θ`` in aggregate.
-
-    ``(y − μ)² − μ`` estimates ``μ²/θ`` cell by cell, so ``θ ≈ Σμ² / Σ[(y−μ)² − μ]``.
-    A non-positive denominator means the counts are *under*-dispersed relative to
-    Poisson — there is no finite NB that fits tighter than Poisson, so hand back
-    the ceiling (effectively Poisson). Cheap, always defined, and close enough to
-    the optimum to drop Newton straight into the concave basin.
-    """
-    num = float(np.sum(mu ** 2))
-    den = float(np.sum((Y - mu) ** 2 - mu))
-    if den <= 0:
-        return _THETA_MAX
-    return float(np.clip(num / den, _THETA_MIN, _THETA_MAX))
-
-
-def _estimate_theta(Y: np.ndarray, mu: np.ndarray, theta: float,
-                    n_steps: int = 10, tol: float = 1e-3) -> float:
+def _estimate_theta(Y: np.ndarray, mu: np.ndarray) -> float:
     """ML estimate of the shared NB dispersion given the current means.
 
-    Newton–Raphson on the profile log-likelihood for ``θ`` with the factors held
-    fixed — the same alternating scheme MASS's ``theta.ml`` uses, just shared
-    across the whole matrix rather than one θ per group. The score and observed
-    information are the digamma/trigamma sums below; a step that leaves the
-    concave region (information ≤ 0) or the sane range is refused, so this only
-    ever hands back a positive, finite θ.
-
-    Newton on this likelihood is only reliable *near* the optimum — far out it is
-    not concave and a raw step can fly off to nonsense. So ignore the incoming
-    ``theta`` as a starting point and seed from the method-of-moments estimate,
-    which is already in the right basin; ``theta`` still matters as the value the
-    fit ran at, just not as where this search begins.
+    One number, so it is searched for: the best of a grid with a point per decade, then
+    a bounded search between that point's neighbours. Newton's method, which MASS's
+    ``theta.ml`` uses, needs a start near the optimum, and the method of moments does not
+    give one when a few counts are far from their means: on PBMC 3k it said 5.5, where
+    the likelihood is highest at 1.65, and the curvature there stopped Newton at once.
     """
-    from scipy.special import digamma, polygamma
+    from scipy.optimize import minimize_scalar
+    from scipy.special import gammaln
 
-    th = _moment_theta(Y, mu)
-    for _ in range(n_steps):
-        score = np.sum(
-            digamma(Y + th) - digamma(th) + np.log(th) + 1.0
-            - np.log(mu + th) - (Y + th) / (mu + th))
-        # Observed information: −∂²ℓ/∂θ². Positive near the optimum.
-        info = np.sum(
-            polygamma(1, th) - polygamma(1, Y + th) - 1.0 / th
-            + 1.0 / (mu + th) - (Y - mu) / (mu + th) ** 2)
-        if not np.isfinite(score) or not np.isfinite(info) or info <= 0:
-            break                                       # not usefully concave here
-        new = th + score / info
-        if not np.isfinite(new):
-            break
-        new = float(np.clip(new, _THETA_MIN, _THETA_MAX))
-        if abs(new - th) <= tol * th:
-            th = new
-            break
-        th = new
-    return th
+    values, times = np.unique(Y[Y > 0], return_counts=True)
+
+    def loss(log_theta):                    # -log L, without the terms free of theta
+        th = np.exp(log_theta)
+        counts = times @ (gammaln(values + th) - gammaln(th) - values * log_theta)
+        return float(np.sum((Y + th) * np.log1p(mu / th)) - counts)
+
+    low, high = np.log(_THETA_MIN), np.log(_THETA_MAX)
+    grid = np.linspace(low, high, 9)
+    best = int(np.argmin([loss(x) for x in grid]))
+    found = minimize_scalar(loss, bounds=(grid[max(best - 1, 0)], grid[min(best + 1, 8)]),
+                            method="bounded", options={"xatol": 1e-3})
+    return float(np.exp(found.x))
 
 
 def _fit_nb(
@@ -422,15 +448,15 @@ def _fit_nb(
 
     When ``optimize_theta`` is on, ``θ`` is re-estimated by ML after each accepted
     factor step and the running deviance is re-based to that new ``θ`` (the accept
-    test only ever compares two deviances measured at the *same* ``θ``). That
-    re-basing is why the NB deviance trace is not promised to be monotone unless
-    ``θ`` is held fixed.
+    test only ever compares two deviances measured at the *same* ``θ``). So from round
+    to round the deviance plus the ridge is only promised to fall when ``θ`` is held
+    fixed; when it moves, ``-2 log L`` plus the ridge does.
     """
     rate = Y.sum(axis=1) / np.exp(offsets).sum()
     intercept = np.log(np.maximum(rate, _EPS))
 
-    U, V = _init_factors(Y, intercept, offsets, L, seed)
     th = float(np.clip(theta, _THETA_MIN, _THETA_MAX))
+    U, V = _start(Y, intercept, offsets, L, seed)
 
     def mean_of(intercept, U, V):
         eta = intercept[:, None] + offsets[None, :] + U @ V.T
@@ -438,6 +464,7 @@ def _fit_nb(
 
     mu = mean_of(intercept, U, V)
     deviance = [_nb_deviance(Y, mu, th)]
+    lowest = deviance[0] + _ridge(U, V, penalty)
     lr = learning_rate
     converged = False
 
@@ -465,20 +492,24 @@ def _fit_nb(
         mu = mean_of(intercept, U, V)
 
         current = _nb_deviance(Y, mu, th)
-        if not np.isfinite(current) or current > deviance[-1]:
+        total = current + _ridge(U, V, penalty)
+        if not np.isfinite(total) or total > lowest:
             intercept, U, V, mu = keep      # the step overshot — take it back
             lr *= 0.5
             if lr < 1e-6:
+                converged = True
                 break
             continue
 
-        improvement = abs(deviance[-1] - current) / (abs(deviance[-1]) + 0.1)
+        improvement = (lowest - total) / (abs(lowest) + 0.1)
         deviance.append(current)
+        lowest = total
 
         if optimize_theta:
-            th = _estimate_theta(Y, mu, th)
+            th = _estimate_theta(Y, mu)
             # Re-base the baseline to the new θ so the next accept test is fair.
             deviance[-1] = _nb_deviance(Y, mu, th)
+            lowest = deviance[-1] + _ridge(U, V, penalty)
 
         if improvement < tol:
             converged = True

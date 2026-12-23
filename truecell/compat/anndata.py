@@ -442,7 +442,8 @@ def from_anndata(
     so ``get_tissue_coordinates`` and the spatial-analysis functions work. If
     ``obs[fov_key]`` exists it splits the cells into one image per FOV, in
     category order when the column is categorical. A cell with NaN coordinates
-    stays in the object and out of the images.
+    stays in the object and out of the images. A key other than the default that
+    ``obsm`` lacks gives no image, with a warning.
 
     An image named after a library in ``uns[spatial_key]``, the layout
     ``scanpy.read_visium`` and ``as_anndata`` write, becomes a ``VisiumV2`` with
@@ -460,6 +461,9 @@ def from_anndata(
         raise ValueError(
             f"image_resolution must be 'hires' or 'lowres', got {image_resolution!r}."
         )
+    if spatial_key not in (None, "spatial") and spatial_key not in adata.obsm:
+        warnings.warn(f"adata.obsm has no {spatial_key!r} (spatial_key), so the object gets no "
+                      f"image. It has {list(adata.obsm)}.", stacklevel=2)
 
     from natsort import natsorted        # anndata's own dependency
 

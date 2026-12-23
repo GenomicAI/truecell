@@ -182,8 +182,11 @@ def test_y_axis_points_down_like_the_image(visium):
     assert lo > hi          # inverted: row 0 at the top, as in the photo
 
 
-def test_crop_false_shows_the_whole_slide(visium):
-    ax = spatial_dim_plot(visium, group_by="region", crop=False).axes[0]
+@pytest.mark.parametrize("plot", [
+    lambda obj: spatial_dim_plot(obj, group_by="region", crop=False),
+    lambda obj: spatial_feature_plot(obj, "Gad1", crop=False)])
+def test_crop_false_shows_the_whole_slide(visium, plot):
+    ax = plot(visium).axes[0]
     assert ax.get_xlim() == pytest.approx((-0.5, LOWRES_PX - 0.5))
     assert ax.get_ylim() == pytest.approx((LOWRES_PX - 0.5, -0.5))
 
