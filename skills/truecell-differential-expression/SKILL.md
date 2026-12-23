@@ -278,8 +278,12 @@ DESeq2 test. Every other test ignores it, with a warning.
   one you used.
 - **Leave `features=` out, and pick your genes from the table afterwards.** DESeq2 scales
   the samples on the genes it is given. On a short list of genes that rise together it
-  takes most of the rise for sequencing depth, and misses it. `only_pos=True` is safe: with
-  `sample_col` the falling genes are dropped after the test.
+  takes most of the rise for sequencing depth, and misses it. `only_pos=True` does not have
+  this problem: with `sample_col` the falling genes are dropped after the test.
+- **Look at both directions before you trust one.** The false calls gather in the direction
+  with fewer real changes. In the same simulation with 90 % of the real changes falling,
+  about 10 % of all calls were false, but 40 % of the rising ones. Be careful with a short
+  list of rising genes beside a long list of falling ones, or the reverse.
 - **`latent_vars` is not used here, and `find_markers` warns.** The model is
   `~ condition` alone. For paired donors (each donor in both conditions), export the
   counts with `aggregate_expression` and fit `~ donor + condition` in DESeq2.

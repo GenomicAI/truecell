@@ -708,7 +708,8 @@ def find_markers(
                       change in cell proportions looks like one in expression.
                       Leave ``features`` out and pick its genes from the table
                       afterwards: DESeq2 scales the samples on the genes it is
-                      given, and on a few changed ones it misses most changes.
+                      given, and on a short list that changes in one direction it
+                      misses most of the changes.
     max_cells_per_ident : test on at most this many cells of each group, drawn at
                       random with ``random_seed`` (Seurat's
                       ``max.cells.per.ident``, and the cells it draws). Only the
@@ -733,6 +734,9 @@ def find_markers(
     those called and finds more of the real changes. It is computed as DESeq2's
     ``padj`` with ``independentFiltering = FALSE``; a gene DESeq2 gives no p-value
     has 1. ``min_pct`` and ``features`` change it, since they change what is tested.
+    ``only_pos`` does not: the falling genes are tested too, and the limit holds for
+    the calls in both directions together. When most real changes are falling, far more
+    of the rising calls are false.
     For 'roc': columns myAUC, avg_diff, power, avg_log2FC, pct.1, pct.2, by
     power and then myAUC, both descending, with no p-value — matching Seurat.
     ``avg_diff`` is Seurat's: the difference between the groups' natural

@@ -562,9 +562,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `test_use="deseq2"` and `sample_col=`, `find_markers` and `find_all_markers` dropped the
   falling genes before the test. DESeq2 then scaled the samples on the rising genes alone and
   took part of the rise for sequencing depth. They are now dropped after it, so the rows are
-  those of `only_pos=False` without the falling genes. In a simulation with four donors per group, 73 % of the rising
-  genes are found, against 38 % before (`tests/test_deseq2_pseudobulk.py`). `deseq2` without
-  `sample_col`, and every other test, drop them first, as Seurat does.
+  those of `only_pos=False` without the falling genes. In a simulation with four donors per
+  group, a cut at 0.05 on `p_val_adj_bh` finds 73 % of the rising genes, against 37 % before
+  (`tests/test_deseq2_pseudobulk.py`). About 5 % of those calls are false, where almost none
+  were, and more when most real changes are falling. `deseq2` without `sample_col`, and every
+  other test, drop them first, as Seurat does.
 - **A test that ignores `sample_col` says so (#430).** Only `deseq2` uses it. With another
   test, `find_markers` and `find_all_markers` returned per-cell p-values and no message. They
   now warn that every cell counts as a replicate.

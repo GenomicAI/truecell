@@ -112,7 +112,8 @@ def test_find_all_markers_keeps_the_sample_level_column(pseudobulk_obj):
 
 def test_only_pos_drops_the_falling_genes_after_the_sample_level_test(pseudobulk_obj):
     """#430: the same rows as without `only_pos`, falling genes left out. The per-cell
-    test keeps Seurat's order, which drops them first."""
+    test drops them first, as Seurat does (test_deseq2_with_only_pos_fits_the_genes_
+    seurat_fits in test_markers_fold_change_vs_seurat.py)."""
     ask = {"test_use": "deseq2", "sample_col": "donor", "min_pct": 0.0}
     for a, b in (("A", "B"), ("B", "A")):
         every = find_markers(pseudobulk_obj, a, b, **ask)
