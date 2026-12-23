@@ -116,30 +116,32 @@ class Graph:
     # ------------------------------------------------------------------
 
     def as_neighbor(self) -> "Neighbor":
+        """Each cell's neighbours, nearest first, from the entries in its row.
+
+        As in Seurat's ``as.Neighbor``, the entries are taken for distances, and equal
+        ones keep the cells' order. A graph whose cells have different numbers of
+        entries, as an SNN graph has, raises ``ValueError``, as it stops Seurat.
+        """
         from .neighbor import Neighbor
 
-        mat = self._matrix.tocoo()
-        n = self._matrix.shape[0]
-        rows, cols, data = mat.row, mat.col, mat.data
-
-        # Build dense nn_idx / nn_dist from COO entries
-        k_per_row = np.bincount(rows, minlength=n)
-        k = int(k_per_row.max()) if n > 0 else 0
-
-        nn_idx = np.zeros((n, k), dtype=int)
-        nn_dist = np.zeros((n, k), dtype=float)
-        counters = np.zeros(n, dtype=int)
-
-        for r, c, d in zip(rows, cols, data):
-            pos = counters[r]
-            if pos < k:
-                nn_idx[r, pos] = c
-                nn_dist[r, pos] = d
-                counters[r] += 1
-
+        mat = self._matrix.tocsr(copy=True)
+        mat.sum_duplicates()                    # and each row in the cells' order
+        n = mat.shape[0]
+        held = np.diff(mat.indptr)
+        if n and held.min() != held.max():
+            fewest, most = int(held.argmin()), int(held.argmax())
+            raise ValueError(
+                f"Not all cells have an equal number of neighbors: {self._cell_names[fewest]!r} "
+                f"has {held[fewest]} and {self._cell_names[most]!r} has {held[most]}. Use a "
+                f"nearest-neighbour graph, such as find_neighbors' \"RNA_nn\"; an SNN graph has "
+                f"no fixed number. subset() takes neighbours away, so run find_neighbors again "
+                f"after it.")
+        k = int(held[0]) if n else 0
+        nn_idx, nn_dist = mat.indices.reshape(n, k), mat.data.reshape(n, k)
+        order = np.argsort(nn_dist, axis=1, kind="stable")
         return Neighbor(
-            nn_idx=nn_idx,
-            nn_dist=nn_dist,
+            nn_idx=np.take_along_axis(nn_idx, order, axis=1).astype(int),
+            nn_dist=np.take_along_axis(nn_dist, order, axis=1).astype(float),
             cell_names=self._cell_names,
         )
 

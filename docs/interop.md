@@ -16,7 +16,9 @@ obj = from_anndata(adata)                  # AnnData → Truecell
 ```
 
 truecell stores features × cells, as Seurat does, and AnnData stores cells × features.
-The conversion transposes for you, so don't transpose again by hand.
+The conversion transposes for you, so don't transpose again by hand. Both functions copy,
+so a step in Scanpy that writes into `adata.X` leaves the object as it was, and the reverse.
+Each copy needs the memory of the assay again.
 
 ## What goes where
 
@@ -57,6 +59,8 @@ ignores `uns["truecell"]`.
   `data` first, because `find_markers`, `add_module_score`, `scale_data` and most plots
   stop without that layer:
   `rna = obj.assays["RNA"]; rna.set_layer_data("data", rna.layers["counts"])`.
+- **`raw`.** It is not read, and a warning says so. When `X` holds scaled values and the counts
+  are in `raw`, make the object from there: `from_anndata(adata.raw.to_adata())`.
 - **Keys.** A reduction in a file from elsewhere gets the key truecell's own function
   would give it: `PC_`, `umap_`, `tSNE_`.
 - **Changes made in Scanpy.** A PCA run there since, or a new choice of variable genes,
@@ -69,6 +73,9 @@ A file with no `obs["ident"]`, such as one from Scanpy, gets its identities from
 names, as `create_truecell_object` does: `S1_AAAC` gives `S1`, and plain barcodes give
 the project name. `obs` without an `orig.ident` column gets one the same way. Pass
 `names_field=` and `names_delim=` for names laid out differently.
+
+`as_anndata` writes the identities to `obs["ident"]`. A `meta_data` column of your own with
+that name and other values goes to `obs["ident_meta_data"]`, with a warning.
 
 Scanpy's clusters stay in `meta_data`. To find markers for them, make them the
 identities first: `obj.idents = obj.meta_data["leiden"]`.

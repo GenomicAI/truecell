@@ -943,3 +943,82 @@ def test_a_file_truecell_2_2_wrote(tmp_path, every_gene):
     assert obj.get_assay().variable_features == GENES[:9]
     assert list(obj.idents.categories) == ["T", "B"] and obj.project_name == "study"
     assert obj.misc == {}
+
+
+def _arrays(x, seen):
+    """Every array under ``x``, whatever holds it."""
+    if id(x) in seen or isinstance(x, (str, bytes, type)):
+        return
+    seen[id(x)] = x
+    if isinstance(x, np.ndarray):
+        yield x
+    elif isinstance(x, pd.DataFrame):
+        for i in range(x.shape[1]):
+            yield from _arrays(np.asarray(x.iloc[:, i].array), seen)
+    elif isinstance(x, (dict, list, tuple)):
+        for value in (x.values() if isinstance(x, dict) else x):
+            yield from _arrays(value, seen)
+    else:
+        slots = [s for c in type(x).__mro__ for s in getattr(c, "__slots__", ()) if s != "__weakref__"]
+        for value in [*getattr(x, "__dict__", {}).values(), *(getattr(x, s, None) for s in slots)]:
+            yield from _arrays(value, seen)
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+@pytest.mark.parametrize("make", [lambda x: x, lambda x: x.toarray(), sp.csr_matrix])
+def test_the_two_share_no_array(use_v5, make):
+    """`sc.pp.normalize_total(adata)` writes into X, and changed the object's counts."""
+    obj = _standard(use_v5)
+    counts = make(obj.assays["RNA"].layer_data("counts"))
+    (obj.assays["RNA"].set_layer_data if use_v5 else obj.assays["RNA"].set_assay_data)("counts", counts)
+    obj.misc["table"] = {"a": np.arange(5.0)}
+    adata = as_anndata(obj)
+    parts = [adata.X, dict(adata.layers), dict(adata.obsm), dict(adata.varm), dict(adata.obsp),
+             dict(adata.uns), adata.obs, adata.var]
+    back = from_anndata(adata)
+    for other in (obj, back):
+        ours, theirs = list(_arrays(other, {})), list(_arrays(parts, {}))
+        assert len(ours) > 10 and len(theirs) > 10
+        assert not [(a.shape, b.shape) for a in ours for b in theirs
+                    if a.dtype != object and np.shares_memory(a, b, max_work=1)]
+    adata.X[:] = 0
+    np.testing.assert_array_equal(_dense(obj.assays["RNA"].layer_data("counts")), _counts().toarray())
+    np.testing.assert_array_equal(_dense(back.assays["RNA"].layer_data("counts")), _counts().toarray())
+
+
+def test_a_column_called_ident_is_kept(trip):
+    """The identities overwrote it without a word."""
+    obj = _standard()
+    obj.meta_data["ident"] = [f"mine{i % 3}" for i in range(N_CELLS)]
+    with pytest.warns(UserWarning, match=r"so the column goes to obs\['ident_meta_data'\]"):
+        back = trip(obj)
+    assert list(back.meta_data["ident_meta_data"]) == list(obj.meta_data["ident"])
+    assert list(back.idents) == list(obj.idents)
+    obj.meta_data["ident"] = list(obj.idents)               # the same values: nothing is lost
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="meta_data has a column called 'ident'")
+        assert "ident_meta_data" not in as_anndata(obj).obs
+
+
+@pytest.mark.parametrize("dtype", ["string", "Int64", object])
+def test_a_column_called_ident_with_missing_values(dtype):
+    obj = _standard()
+    values = pd.array([1, None, 2] * (N_CELLS // 3) + [1] * (N_CELLS % 3), dtype="Int64")
+    obj.meta_data["ident"] = values if dtype == "Int64" else pd.Series(values).astype("string").astype(dtype).array
+    with pytest.warns(UserWarning, match=r"so the column goes to obs\['ident_meta_data'\]"):
+        obs = as_anndata(obj).obs
+    assert obs["ident_meta_data"].isna().sum() == N_CELLS // 3
+    obj.idents = [None if pd.isna(v) else str(v) for v in values]      # the same: nothing is lost
+    assert "ident_meta_data" not in as_anndata(obj).obs
+
+
+def test_raw_is_named_as_not_read():
+    """Scanpy's pbmc3k has the scaled values of 1,838 genes in X, and the rest in raw."""
+    full = anndata.AnnData(_counts().T.tocsr(), obs=pd.DataFrame(index=CELLS),
+                           var=pd.DataFrame(index=GENES))
+    adata = full[:, :10].copy()
+    adata.raw = full
+    with pytest.warns(UserWarning, match=r"does not read adata.raw \(40 cells x 60 features\)"):
+        assert len(from_anndata(adata).feature_names()) == 10
+    whole = from_anndata(adata.raw.to_adata())              # what the warning says to do
+    np.testing.assert_array_equal(_dense(whole.assays["RNA"].layer_data("counts")), _counts().toarray())
