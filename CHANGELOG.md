@@ -569,6 +569,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A dataset download that stops early is an error, and is not kept (#455).** The file was written
+  under its own name and its length was not checked, so a connection that dropped left part of
+  a file, which every later call read as the dataset. Now a file gets its name only when every
+  byte the server announced has arrived, and an archive is extracted elsewhere first and then moved into place.
+  An interrupted download, extraction or parse leaves nothing that a loader would read, and
+  two calls for one dataset at once no longer get in each other's way. If a dataset you
+  downloaded with an earlier version fails to load, call its loader once with `force_download=True`.
 - **BREAKING: anchors are refused once an object's cells are in another order (#450).** Anchors name cells by
   position. After `obj.meta_data.sort_values(..., inplace=True)`, `transfer_data`, `map_query` and
   `integrate_data` gave about two cells in three another cell's label or correction, without a
