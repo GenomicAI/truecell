@@ -276,6 +276,18 @@ def test_glmpca_is_deterministic(counts_obj):
         obj.reductions["a"].cell_embeddings, obj.reductions["b"].cell_embeddings)
 
 
+@pytest.mark.parametrize("family", ["poisson", "nb"])
+def test_glmpca_stdev_is_that_of_the_embeddings(counts_obj, family):
+    """The sample standard deviation of each column, over n - 1 as R's ``sd`` (#458)."""
+    obj, _ = counts_obj
+    glm_pca(obj, n_components=3, family=family, max_iter=5, seed=0)
+    reduction = obj.reductions["glmpca"]
+    embeddings = reduction.cell_embeddings
+    centred = embeddings - embeddings.mean(axis=0)
+    expected = np.sqrt((centred ** 2).sum(axis=0) / (len(embeddings) - 1))
+    np.testing.assert_allclose(reduction.stdev, expected, rtol=1e-12)
+
+
 def test_glmpca_embeddings_feed_downstream_steps(counts_obj):
     obj, _ = counts_obj
     glm_pca(obj, n_components=3, seed=0)

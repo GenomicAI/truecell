@@ -76,7 +76,9 @@ ifnb(data_dir=None)     # ifnb and panc8 need `Rscript tutorials/export_seuratda
 panc8(data_dir=None)
 ```
 
-Everything caches to `~/.truecell_data/` (~770 MB for the full set).
+Everything caches to `~/.truecell_data/` (~770 MB for the full set). A download shorter
+than the server announced raises and leaves no file. Where a loader takes `force_download=True`, that
+replaces what is cached.
 
 ```python
 from truecell.compat.anndata import as_anndata, from_anndata
