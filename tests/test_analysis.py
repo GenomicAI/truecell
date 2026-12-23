@@ -468,6 +468,61 @@ def test_jackstraw_stores_the_null_scores():
     assert np.isfinite(js.fake_reduction_scores).all()
 
 
+@pytest.mark.filterwarnings("ignore:run_ica")   # noise has no ICA to converge to
+def test_jackstraw_tests_a_pca_only():
+    """Seurat: "Only pca for reduction is currently supported". The null is a refitted
+    PCA's, so an ICA of pure noise came out with p = 1e-131 for every component. A PCA
+    from before `run_pca` recorded the total variance, or from another tool, still runs."""
+    from truecell.jackstraw import jack_straw
+    from truecell.neighbors import find_neighbors
+    from truecell.reduction import run_ica, run_pca, run_spca
+
+    obj = _jackstraw_fixture()
+    run_pca(obj, n_pcs=6, reduction_name="mine", reduction_key="MINE_")
+    find_neighbors(obj, dims=range(5))
+    run_spca(obj, graph="RNA_snn", npcs=6)
+    run_ica(obj, nics=6)
+    want = jack_straw(obj, reduction="mine", dims=5, num_replicate=5).empirical_p_values
+
+    obj.reductions["mine"].misc = {}
+    got = jack_straw(obj, reduction="mine", dims=5, num_replicate=5).empirical_p_values
+    np.testing.assert_array_equal(got, want)
+    obj.reductions["spca"].misc = {}                # as after a trip through AnnData
+    for name in ("ica", "spca"):
+        with pytest.raises(ValueError, match=f"Reduction '{name}' is not a PCA of layer"):
+            jack_straw(obj, reduction=name, dims=5, num_replicate=5)
+    obj.reductions["mine"].cell_embeddings = obj.reductions["mine"].cell_embeddings + np.arange(
+        len(obj))[:, None] % 2
+    with pytest.raises(ValueError, match="is not a PCA of layer"):
+        jack_straw(obj, reduction="mine", dims=5, num_replicate=5)
+
+
+def test_jackstraw_takes_a_centred_pca_in_single_precision():
+    """Scanpy's PCA centres each gene and stores float32."""
+    from truecell.dimreduc import DimReduc
+    from truecell.jackstraw import jack_straw
+
+    obj = _jackstraw_fixture()
+    scaled = sp.csc_matrix(obj.get_assay().layer_data("scale.data")).toarray()
+    centred = scaled.T - scaled.mean(axis=1)
+    u, d, vt = np.linalg.svd(centred, full_matrices=False)
+    obj.reductions["scanpy"] = DimReduc(
+        (u * d)[:, :6].astype("float32"), feature_loadings=vt[:6].T.astype("float32"),
+        assay_used="RNA", cell_names=obj.cell_names(),
+        feature_names=obj.get_assay().features("scale.data"))
+    jack_straw(obj, reduction="scanpy", dims=5, num_replicate=2)
+
+
+def test_jackstraw_stops_on_an_sct_assay():
+    """Seurat: "JackStraw cannot be run on SCTransform-normalized data"."""
+    from truecell.jackstraw import jack_straw
+
+    obj = _jackstraw_fixture()
+    obj.get_assay().misc["SCTModel.list"] = {"model1": {}}
+    with pytest.raises(ValueError, match="cannot be run on SCTransform-normalized data"):
+        jack_straw(obj, dims=5, num_replicate=5)
+
+
 def test_score_jackstraw_does_not_flag_every_pc():
     """Regression: the aggregation must be R's prop.test, not a KS test.
 

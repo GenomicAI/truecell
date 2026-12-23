@@ -268,6 +268,20 @@ def test_downstream_steps_never_materialise_a_lazy_data_layer(tmp_path):
     )
 
 
+@pytest.mark.parametrize("nsketch", [5000, 30])
+def test_leverage_reads_only_its_genes_from_a_lazy_layer(tmp_path, nsketch):
+    """It built the whole dense matrix to take a few rows of it, in both regimes."""
+    genes = [f"g{i}" for i in range(0, 20, 2)]
+    obj = _object(_counts())
+    truecell.normalize_data(obj)
+    want = truecell.leverage_score(obj, features=genes, nsketch=nsketch)
+    lazy = _lazy_data_layer(tmp_path)
+    with _MaterialisationCounter() as counter:
+        got = truecell.leverage_score(lazy, features=genes, nsketch=nsketch)
+    assert counter.count == 0
+    np.testing.assert_array_equal(got, want)
+
+
 def test_normalizing_a_lazy_layer_leaves_a_sparse_data_layer(tmp_path):
     """The dense fallback produced an ndarray — 16x the sparse layer's bytes."""
     obj = _object(_counts(), tmp_path / "counts.lazy")

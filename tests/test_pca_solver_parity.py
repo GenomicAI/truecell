@@ -187,3 +187,12 @@ def test_sparse_and_dense_scale_data_give_the_same_embedding(sparse):
     want = u[:, :20] * d[:20]
     corr = [abs(np.corrcoef(got[:, i], want[:, i])[0, 1]) for i in range(20)]
     assert min(corr) > 1 - 1e-6
+
+
+@pytest.mark.parametrize("asked", [{"n_pcs": 0}, {"n_pcs": -3}, {"features": ["g0"]}])
+def test_a_pca_without_a_component_stops(asked):
+    """It stored an empty reduction, or 9 components for ``n_pcs=-3`` on 12 cells."""
+    obj, _ = _object(n_cells=12, n_genes=20)
+    with pytest.raises(ValueError, match="no component to compute"):
+        run_pca(obj, **asked)
+    assert "pca" not in obj.reductions

@@ -162,7 +162,8 @@ for cell. End to end each tool builds its own graph, and on PBMC 3k the two
 partitions agree at ARI 0.957, nine clusters on both sides. Where edge weights tie
 exactly, Seurat's own partition depends on the processor: built for arm64, its C++
 fuses a multiply-add that flips near-tied moves. truecell follows the x86_64 build,
-as it does for `clara`.
+as it does for `clara`. Leiden (`algorithm=4`) gets the graph Seurat builds, but runs in
+leidenalg where Seurat runs leidenbase, and the two have not been compared.
 
 **CCA on small batches can differ when a batch lacks a gene.** A gene that a batch
 does not express has one constant value there in the joint `scale.data`. Seurat leaves
