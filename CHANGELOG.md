@@ -558,6 +558,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `calc_perturb_sig` stops when a replicate has no control cells (#432).** With
+  `split_by=`, the cells of a replicate without non-targeting cells were compared with the
+  controls of all the others, with no message, so the difference between replicates was
+  read as a perturbation: in a test, a guide without any effect was called KO in every such
+  cell. It now raises `ValueError` and names the replicate, as Seurat stops. A replicate with
+  fewer controls than `num_neighbors` still uses all it has, and now warns with the count.
+- **BREAKING: `calc_perturb_sig` refuses more `ndims` than the reduction has (#432).** It used
+  those there were and recorded the number asked for. Seurat stops. The default is 15, so
+  a PCA with fewer components now needs `ndims=`.
+- **BREAKING: `run_mixscape` and `mixscape_lda` stop when a cell has no guide label (#432).** Such
+  cells became a class called `nan`: non-perturbed in one, a guide of its own with a
+  posterior column in the other. The error gives their number and how to drop them. Seurat
+  stops too.
+- **BREAKING: `transfer_data` and `map_query` match a named `Series` of labels by name (#432).** A
+  `refdata` `Series` was read in the order of its rows, so one that had been sorted or
+  shuffled gave the wrong cell types with no message. An index that is not the reference's
+  cells now raises `ValueError`; an array, a list or the default index is still read by
+  position.
+- **BREAKING: no `predicted.id` where nothing supports one (#432).** A query cell whose every score
+  is 0, as when its anchors are all reference cells without a label, was given the
+  reference's first cell type, as in Seurat. It is now missing (NaN), with a warning that
+  gives the number of cells.
+- **BREAKING: `k_weight` below 2 is refused (#432)** by `transfer_data`, `map_query`,
+  `integrate_data` and `integrate_embeddings`. One anchor always has weight 0, so labels
+  were the first cell type and integration changed nothing.
+- **`multiseq_demux` says when a hashtag gets no threshold (#432).** Every cell carrying such a
+  hashtag is called `Negative`, and nothing said so. A warning now names the hashtags and
+  suggests `hto_demux`. With `autothresh=True` it covers every round: a threshold found later
+  does not bring back the cells already dropped.
+- **`map_query` and `mixscape_lda` remove an earlier call's columns (#432).** A second call with
+  other labels left the first call's `prediction.score.*` or `LDAP_*` columns beside its own.
+- **`run_harmony` works below 45 cells, and leaves NumPy's random numbers alone (#432).** It stopped
+  with "object of type 'float' has no len()" on few cells. It also reset NumPy's global
+  random state, so random numbers drawn after it were the same in every run. Results for 45
+  cells or more are the same as before.
+- **BREAKING: `find_multi_modal_neighbors` keeps the weights of two reductions of one assay
+  apart (#432).** Both were written to `<assay>.weight`, the second over the first. They are now
+  named by reduction, as `pca.weight` and `ica.weight`. Other calls are unchanged.
+- **A cell is no longer its own neighbour in `find_multi_modal_neighbors` (#432).** Where cells have
+  the same protein profile, the search can list another one first, and that one was dropped
+  in place of the cell itself. On the THP-1 ECCITE-seq screen (four proteins, 20,729 cells)
+  the fix adds one edge to `wknn` and moves 60 of `wsnn`'s entries; where every profile is
+  different nothing changes. `dims_list` is now checked, where a negative index took the last dimensions, and a `knn_range` too
+  small for `k_nn` says so in place of a NumPy broadcast error.
+- **BREAKING: donor-level DESeq2 rounds after summing, not before (#434).** With `test_use="deseq2"`
+  and `sample_col=`, each cell's count was rounded and then summed. Ambient-corrected counts
+  are fractions, so a count of 0.45 became 0 and one of 0.6 became 1. On made-up data without
+  any real change, 115 to 158 of 800 genes were called. The counts are now
+  summed per group and sample, and the sums rounded, as `aggregate_expression` and DESeq2 do.
+- **BREAKING: per-cell `deseq2` stops on counts that are not whole (#434).** It rounded them without a
+  word. DESeq2 stops with "some values in assay are not integers"; truecell now raises
+  `ValueError`, names a gene, and says to round them or to pass `sample_col`.
+- **BREAKING: cells without a donor are left out of the donor-level test (#434).** A missing value in
+  `sample_col` was read as a donor called `nan`, which counted as a replicate: two donors and
+  some unassigned cells passed for three. These cells are now left out of the whole table, with
+  the warning `aggregate_expression` gives, and the donors are counted afterwards.
+- **BREAKING: `features=` no longer weakens the donor-level test (#434).** DESeq2 was given only those
+  genes, so it scaled the samples and fitted its dispersion trend on a handful of them, and took
+  most of a shared rise for sequencing depth: it found 3 to 7 of 30 rising genes, against 27 to
+  29. Every gene is now tested and those you asked for are returned. `p_val_adj_bh` is the
+  correction over them.
+- **BREAKING: an identity in both `ident_1` and `ident_2` is an error (#434).** `find_markers` and
+  `find_conserved_markers` compared its cells with themselves, which hides real differences.
+  Seurat stops too. The message names the shared identities.
+- **BREAKING: `seurat_annotations` is a metadata column like any other (#434).** `aggregate_expression`
+  and `average_expression` took `group_by="seurat_annotations"` for the active identities, so
+  after clustering they grouped by cluster under that name. They now use the column, and raise
+  `KeyError` if there is none.
+- **BREAKING: the `t` test on a gene with one value per group (#434).** If every cell of group 1 has
+  one value and every cell of group 2 another, `find_markers(test_use="t")` gave p = 1, or
+  nearly 0 where rounding left a trace of spread. It is now always 0, with a warning that
+  names the genes. Seurat stops there.
+- **Wilcoxon p-values keep every digit in large data (#434).** From version 1.18 SciPy returns ranks in
+  the precision of the values, and truecell ranks single-precision values as Seurat does, so
+  the rank sum lost its last digits above 16.8 million. With 13,999 cells p-values were up to
+  0.1 % off. The ranks are now added in double precision. So are the sums behind `avg_log2FC` and
+  `average_expression` when a layer is stored in single precision.
+- **One gene as a string works in `features=` (#434).** `find_markers`, `aggregate_expression` and
+  `average_expression` read `features="CD3E"` letter by letter and found no gene.
+- **`latent_vars` with no value in any cell says so (#434).** `find_markers` stopped with "zero-size
+  array to reduction operation". It now names the covariates.
+- **`mast` on `scale.data` warns (#434).** The hurdle model needs zeros that mean "not detected", and
+  scaled values have none. The p-values mean little, and are not Seurat's.
 - **BREAKING: `sctransform(vst_flavor="v1")` gives Seurat's model (#436).** Four things differed. The
   search for theta took one step more than R's `theta.ml`, so theta came out too large for
   genes near Poisson. The lowest theta was 1e-10 where sctransform's is 1e-7. Regularized

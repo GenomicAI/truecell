@@ -491,6 +491,12 @@ def transfer_data(
       per-reference-cell labels. Returns a DataFrame indexed by query cell with
       ``predicted.id``, one ``prediction.score.<class>`` column per reference
       class (each query cell's rows sum to 1), and ``prediction.score.max``.
+      A ``Series`` named with the reference's cells is matched by name, whatever
+      its order; other names raise ``ValueError``. An array, a list or a
+      ``Series`` with the default index is taken in the reference's cell order.
+      A query cell whose every score is 0 (as when its anchors are all reference
+      cells without a label) has no ``predicted.id`` (NaN), with a warning. Seurat gives
+      it the first class.
       The scores compare the reference's own classes: a query cell of a type the
       reference lacks can have a high one, so check marker genes in the query's
       own clusters too.
@@ -508,7 +514,7 @@ def transfer_data(
                        :func:`find_transfer_anchors`.
     refdata          : reference labels (str column / 1-D array) or a 2-D
                        ``features × reference-cells`` matrix to impute.
-    k_weight         : anchors used to weight each query cell.
+    k_weight         : anchors used to weight each query cell, at least 2.
     sd_weight        : bandwidth multiplier for the Gaussian anchor kernel.
     refdata_features : row names for the imputation output (2-D ``refdata``);
                        by default a ``DataFrame``'s own.
@@ -1216,12 +1222,16 @@ def _transfer_labels(
             )
         labels = reference.meta_data.loc[reference.cell_names(), refdata].to_numpy()
     else:
-        labels = np.asarray(refdata)
-        if labels.shape[0] != len(reference):
+        if len(refdata) != len(reference):
             raise ValueError(
-                f"refdata has {labels.shape[0]} labels but the reference has "
+                f"refdata has {len(refdata)} labels but the reference has "
                 f"{len(reference)} cells."
             )
+        reference_cells = reference.cell_names()
+        if isinstance(refdata, pd.Series) and _match_by_name(
+                refdata.index, reference_cells, "index names"):
+            refdata = refdata.loc[reference_cells]
+        labels = np.asarray(refdata)
 
     labels = labels.astype(object)
     # A reference cell without a label is of no class, and as an anchor it adds no score.
@@ -1241,16 +1251,53 @@ def _transfer_labels(
 
     # (n_query × n_classes); a row sums to 1, less the weight of its unlabelled anchors.
     scores = weights @ onehot
-    predicted = [classes[i] for i in scores.argmax(axis=1)]
     score_max = scores.max(axis=1)
+    predicted = np.array(classes, dtype=object)[scores.argmax(axis=1)]
+    # argmax gives the first class where every score is 0, as which.max does in
+    # Seurat: a label with nothing behind it.
+    unscored = score_max == 0
+    if unscored.any():
+        predicted[unscored] = np.nan
+        why = ("the anchors near them have no weight, and a larger k_weight takes in more."
+               if known.all() else
+               "the anchors near them are reference cells without a label. Give those a "
+               "label, or leave them out before find_transfer_anchors.")
+        warnings.warn(
+            f"{int(unscored.sum())} of the {len(query_cells)} query cells have a score of 0 "
+            f"for every label, so their predicted.id is missing (NaN): {why}",
+            stacklevel=4,
+        )
 
     out = pd.DataFrame(
-        {"predicted.id": predicted}, index=list(query_cells)
+        {"predicted.id": predicted.tolist()}, index=list(query_cells)
     )
     for c in classes:
         out[f"prediction.score.{c}"] = scores[:, class_index[c]]
     out["prediction.score.max"] = score_max
     return out
+
+
+def _match_by_name(names: pd.Index, reference_cells: list[str], what: str) -> bool:
+    """Whether ``refdata``'s ``names`` (its ``what``) put it in another order than the reference's.
+
+    Names that are not the reference's cells stop.
+    """
+    # Built without names, it has the default RangeIndex: nothing to match.
+    if isinstance(names, pd.RangeIndex) and names.equals(pd.RangeIndex(len(names))):
+        return False
+    given = list(names)
+    if given == reference_cells:
+        return False
+    if set(given) != set(reference_cells):
+        known = set(reference_cells)
+        other = [n for n in given if n not in known]
+        reason = (f"for example {other[0]!r}" if other
+                  else f"{next(n for n in given if given.count(n) > 1)!r} is there twice")
+        raise ValueError(
+            f"The {what} of refdata are not the reference's cells ({reason}). "
+            "Pass refdata.to_numpy() to match them by position."
+        )
+    return True
 
 
 def _reference_columns(refdata, reference_cells: list[str]):
@@ -1265,22 +1312,10 @@ def _reference_columns(refdata, reference_cells: list[str]):
             f"refdata has {refdata.shape[1]} columns but the reference has "
             f"{len(reference_cells)} cells."
         )
-    # A DataFrame built without column names has a RangeIndex: nothing to match.
-    if not isinstance(refdata, pd.DataFrame) or isinstance(refdata.columns, pd.RangeIndex):
-        return refdata
-    names = list(refdata.columns)
-    if names == reference_cells:
-        return refdata
-    if set(names) != set(reference_cells):
-        known = set(reference_cells)
-        other = [n for n in names if n not in known]
-        reason = (f"for example {other[0]!r}" if other
-                  else f"{next(n for n in names if names.count(n) > 1)!r} is there twice")
-        raise ValueError(
-            f"The column names of refdata are not the reference's cells ({reason}). "
-            "Pass refdata.to_numpy() to match them by position."
-        )
-    return refdata[reference_cells]
+    if isinstance(refdata, pd.DataFrame) and _match_by_name(
+            refdata.columns, reference_cells, "column names"):
+        return refdata[reference_cells]
+    return refdata
 
 
 def _transfer_expression(

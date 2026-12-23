@@ -199,13 +199,21 @@ truecell.project_umap(qry, ref, reduction="pca", umap_reduction="umap")
   `"cca"` with `"SCT"`, `"rpca"` and `"lsiproject"` are not offered.
 - The anchor filter is off by default (`k_filter=None`, Seurat's `k.filter =
   NA`). `layer=` is deprecated and ignored.
-- `refdata` is a metadata column name on the reference, or an array/Series
-  aligned to its cells. Pass `refdata_features=` and an expression matrix to
+- `refdata` is a metadata column name on the reference, an array in its cells' order, or a
+  `Series`. A `Series` with the cells as index is matched by name, in any order; other names
+  raise `ValueError`. Pass `refdata_features=` and an expression matrix to
   **impute** reference expression onto the query instead of labels. The matrix is
   features × reference cells, in the reference's cell order; a `DataFrame` with the
   cells as column names is matched by name. Another width, or other names, raises
   `ValueError`.
-- `transfer_data` returns a DataFrame — assign the columns you want yourself.
+- `transfer_data` returns a DataFrame — assign the columns you want yourself. `map_query`
+  writes them to the query, in place of an earlier call's.
+- **`predicted.id` can be missing (NaN)**, with a warning that gives the count: every score
+  of that cell is 0, usually because the anchors near it are reference cells without a
+  label. Seurat names the first cell type there. Plots show such cells as a group of their own, and
+  `average_expression` and `pd.crosstab` leave them out. `.astype(str)` turns NaN into the
+  text `"nan"`, so test with `.isna()` first.
+- `k_weight` is at least 2.
 - `map_query` needs the reference to carry a fitted UMAP model
   (`run_umap` on the reference, before mapping).
 

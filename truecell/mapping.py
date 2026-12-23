@@ -41,6 +41,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from ._utils import drop_meta_columns
 from .dimreduc import DimReduc, store_reduction
 from .transfer import (
     TransferAnchors,
@@ -262,7 +263,8 @@ def map_query(
 
     1. :func:`~truecell.transfer_data` carries ``refdata`` across the anchors, and
        — for a categorical label — writes ``predicted.id`` /
-       ``prediction.score.*`` straight onto ``query.meta_data``.
+       ``prediction.score.*`` straight onto ``query.meta_data``, in place of an
+       earlier call's.
     2. **The query's projection is corrected towards the reference** (Seurat's
        ``IntegrateEmbeddings``). The query is projected into the reference's
        ``reference_reduction`` as :func:`project_umap` does; each anchor gives
@@ -306,8 +308,9 @@ def map_query(
     ----------
     anchors             : a :class:`~truecell.TransferAnchors` from
                           :func:`~truecell.find_transfer_anchors`.
-    refdata             : reference labels to transfer (metadata column name or a
-                          per-reference-cell array) or a 2-D
+    refdata             : reference labels to transfer (metadata column name, or a
+                          per-reference-cell array or ``Series``, as
+                          :func:`~truecell.transfer_data` takes them) or a 2-D
                           ``features × reference-cells`` matrix to impute. Pass
                           ``None`` to skip transfer.
     reference_reduction : reference reduction to correct the query in and to
@@ -319,7 +322,8 @@ def map_query(
     reduction_name      : storage key for the UMAP projection in
                           ``query.reductions``.
     reduction_key       : prefix for the projected dimension names.
-    k_weight, sd_weight : anchor weighting, for the transfer and the correction.
+    k_weight, sd_weight : anchor weighting, for the transfer and the correction
+                          (``k_weight`` at least 2).
     refdata_features    : row names for imputation output (2-D ``refdata``); by
                           default a ``DataFrame``'s own.
     layer               : no longer used; passing it gives a ``FutureWarning``.
@@ -432,6 +436,8 @@ def map_query(
     if predictions is not None and classification:
         # Write predicted.id / prediction.score.* onto the query metadata,
         # as Seurat's MapQuery does. Imputation output is returned, not stored.
+        # An earlier call's scores, for other labels, go.
+        drop_meta_columns(query, "prediction.score.")
         for col in predictions.columns:
             query.meta_data[col] = (
                 predictions[col].reindex(query.meta_data.index).to_numpy()
