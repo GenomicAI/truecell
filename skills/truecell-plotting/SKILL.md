@@ -55,12 +55,17 @@ matplotlib.use("Agg")
 - `group_by=` — a metadata column. `None` uses the active identity.
 - `assay=` / `layer=` — which assay and layer to read features from. This is how
   you plot protein instead of RNA: `feature_plot(obj, ["CD3"], assay="ADT")`.
-  There is no `DefaultAssay(obj) <- "ADT"` step.
+  There is no `DefaultAssay(obj) <- "ADT"` step. An assay's key in front works too,
+  `"adt_CD3"` or `"rna_MKI67"`. A name that is both a metadata column and a gene draws
+  the column, with a warning, as in Seurat; the key gets you the gene.
 - `reduction=` — `"umap"`, `"pca"`, `"harmony"`, `"wnn_umap"`, …
 - `ncol=` — panels per row when several features are given.
 - `figsize=` — matplotlib inches.
-- `palette=` / `cols=` — colours.
+- `palette=` / `cols=` — colours. `palette` is a list, first colour to the first group; too
+  few raises `ValueError` (`do_heatmap` fills it up, as `DoHeatmap` does).
 - `pt_size=`, `alpha=` — point size and opacity.
+- Cells with no label (`NaN`) are drawn grey, as the last group, `"nan"`. In a `split_by`
+  column they are left out with a warning.
 
 ## The common calls
 
@@ -200,5 +205,8 @@ for gene in genes:
 | `dim_plot` / `feature_plot` stop: the reduction "holds 80 of the object's 105 cells" | The reduction was run on an assay only some cells have, after a merge. Plot `obj.subset(cells=obj.reductions["apca"].cells())`. |
 | A group is missing from `vln_plot` / `ridge_plot` / `dot_plot` of protein after a merge | No cell of that group has the protein assay; these plots draw the assay's cells, as Seurat's do. `feature_plot` draws the cells without it grey. |
 | Spatial plot mirrored | Toggle `flip_y`. |
+| `spatial_dim_plot` stops: the image "holds the 'lowres' photo, not 'hires'" | An image holds the one photo it was loaded with. Leave `resolution=` out, or `load_visium(path, image_resolution="hires")`. |
+| Visium spots with no tissue under them | The image has no photo, or its `scalefactors_json.json` is missing, so the spots cannot be placed on it. |
+| `dim_heatmap` stops: "none of the genes of dimension 1" is in `scale.data` | The reduction belongs to another assay than the active one, or the genes were not scaled. |
 | Memory grows across a loop | Figures never closed. |
 | Legend squeezed off, or a layout-engine warning | `fig.tight_layout()` on `viz_dim_loadings`, `image_dim_plot` or `spatial_dim_plot`. They come laid out by constrained layout, which keeps room for the legend at any size; `tight_layout` replaces it. Save with `bbox_inches="tight"` instead. |

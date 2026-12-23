@@ -250,3 +250,200 @@ def test_a_plain_column_is_still_sorted_numbers_first():
     obj = Obj()
     obj.meta_data = pd.DataFrame({"g": ["10", "B", "2", "1"]})
     assert _group_levels(obj, "g", obj.meta_data["g"].to_numpy()) == ["1", "2", "10", "B"]
+
+
+# ---------------------------------------------------------------------------
+# Cells with no label
+# ---------------------------------------------------------------------------
+# On pandas 3 a missing label stays NaN as text, and NaN equals nothing, so those
+# cells were not drawn at all, though the legend or the axis still had a "nan".
+# Seurat's plots draw them grey50, last, and give the other groups hue_pal's colours.
+
+GREY50 = "#7f7f7f"
+PALETTE_PLOTS = {
+    "dim_plot": lambda o, **kw: tc.dim_plot(o, reduction="umap", **kw),
+    "vln_plot": lambda o, **kw: tc.vln_plot(o, "A", **kw),
+    "ridge_plot": lambda o, **kw: tc.ridge_plot(o, "A", **kw),
+    "feature_scatter": lambda o, **kw: tc.feature_scatter(o, "A", "B", **kw),
+}
+
+
+@pytest.fixture
+def unlabelled():
+    """60 cells, the first 15 with no label, then T, B and NK in turn."""
+    pytest.importorskip("matplotlib")
+    from truecell.spatial import create_fov
+
+    rng = np.random.default_rng(0)
+    cells = [f"c{i}" for i in range(60)]
+    o = tc.create_truecell_object(sp.csc_matrix(rng.poisson(3, (4, 60)).astype(float)),
+                                  feature_names=list("ABCD"), cell_names=cells)
+    tc.normalize_data(o)
+    tc.scale_data(o, features=list("ABCD"))
+    xy = rng.normal(size=(60, 2))
+    o.reductions["umap"] = tc.DimReduc(cell_embeddings=xy, cell_names=cells, key="umap_")
+    o.images["fov"] = create_fov(pd.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "cell": cells}))
+    o.meta_data["ct"] = [None] * 15 + ["T", "B", "NK"] * 15
+    o.meta_data["z"] = ["a", "b", "c"] * 20
+    yield o
+    import matplotlib.pyplot as plt
+    plt.close("all")
+
+
+def _hex(colour):
+    import matplotlib.colors as mc
+    return mc.to_hex(colour)
+
+
+def _points(ax):
+    """``{colour: number of points}`` of the scatters of a panel."""
+    from matplotlib.collections import PathCollection
+
+    found: dict = {}
+    for c in ax.collections:
+        if isinstance(c, PathCollection) and len(c.get_offsets()):
+            colour = _hex(c.get_facecolor()[0])
+            found[colour] = found.get(colour, 0) + len(c.get_offsets())
+    return found
+
+
+def _fills(ax):
+    from matplotlib.collections import PolyCollection
+    return [_hex(c.get_facecolor()[0]) for c in ax.collections if isinstance(c, PolyCollection)]
+
+
+@pytest.mark.parametrize("categorical", [False, True])
+def test_cells_with_no_label_are_drawn_grey_and_listed_last(unlabelled, categorical):
+    o = unlabelled
+    order = ["B", "NK", "T"]
+    if categorical:
+        order = ["T", "NK", "B"]
+        o.meta_data["ct"] = pd.Categorical(o.meta_data["ct"], categories=order)
+    hue = [c.lower() for c in tc.hue_pal(3)]
+    want = dict(zip([*hue, GREY50], [15] * 4))
+
+    for ax in (tc.dim_plot(o, group_by="ct").axes[0], tc.feature_scatter(o, "A", "B", "ct").axes[0]):
+        assert _points(ax) == want and _legend(ax) == [*order, "nan"]
+    # LabelClusters names only the labelled groups.
+    assert [t.get_text() for t in tc.dim_plot(o, group_by="ct").axes[0].texts] == order
+    fig = tc.image_dim_plot(o, group_by="ct")
+    assert _points(fig.axes[0]) == want
+    assert [t.get_text() for t in fig.legends[0].get_texts()] == [*order, "nan"]
+    fig = tc.spatial_dim_plot(o, group_by="ct")
+    faces = [_hex(c) for c in fig.axes[0].collections[0].get_facecolor()]
+    assert {c: faces.count(c) for c in set(faces)} == want
+    assert [t.get_text() for t in fig.legends[0].get_texts()] == [*order, "nan"]
+
+    ax = tc.vln_plot(o, "A", group_by="ct").axes[0]
+    assert _points(ax) == want
+    assert _fills(ax) == [*hue, GREY50] and _xticks(ax) == [*order, "nan"]
+    ax = tc.ridge_plot(o, "A", group_by="ct").axes[0]
+    assert _fills(ax)[::-1] == [*hue, GREY50] and _yticks(ax)[::-1] == [*order, "nan"]
+    ax = tc.dot_plot(o, ["A", "B"], group_by="ct").axes[0]
+    assert _yticks(ax) == [*order, "nan"]
+    assert sum(len(c.get_offsets()) for c in ax.collections if len(c.get_offsets())) == 8
+    ax = tc.do_heatmap(o, ["A", "B"], group_by="ct").axes[0]
+    bar = ax.images[0]
+    assert [_hex(bar.cmap(bar.norm(v))) for v in range(4)] == [*hue, GREY50]
+    assert [t.get_text() for t in ax.texts] == [*order, "nan"]
+
+
+def test_a_missing_label_sorts_after_every_name(unlabelled):
+    """It was the group "nan" on pandas 2, and in the heatmap, among the names."""
+    o = unlabelled
+    o.meta_data["ct"] = [None] * 15 + ["pDC", "aDC", "T"] * 15
+    assert _legend(tc.dim_plot(o, group_by="ct").axes[0]) == ["T", "aDC", "pDC", "nan"]
+    texts = tc.do_heatmap(o, ["A"], group_by="ct").axes[0].texts
+    assert [t.get_text() for t in texts] == ["T", "aDC", "pDC", "nan"]
+
+
+def test_cells_with_no_identity_are_drawn(unlabelled):
+    o = unlabelled
+    o.idents = pd.Categorical(o.meta_data["ct"])
+    ax = tc.dim_plot(o).axes[0]
+    assert _points(ax)[GREY50] == 15 and _legend(ax)[-1] == "nan"
+
+
+# ---------------------------------------------------------------------------
+# A palette of another length than the groups
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("plot", list(PALETTE_PLOTS))
+def test_a_palette_that_is_too_short_is_refused(unlabelled, plot):
+    """Seurat stops: "Insufficient values in manual scale. 3 needed but only 2 provided."
+    dim_plot raised a KeyError, and ridge_plot and feature_scatter left the last groups
+    out without a word."""
+    import matplotlib.pyplot as plt
+
+    with pytest.raises(ValueError, match="palette has 2 colours and 3 are needed"):
+        PALETTE_PLOTS[plot](unlabelled, group_by="z", palette=["red", "blue"])
+    assert plt.get_fignums() == []
+
+
+@pytest.mark.parametrize("group_by", ["z", "ct"])
+@pytest.mark.parametrize("plot", list(PALETTE_PLOTS))
+def test_the_first_colours_go_to_the_groups_in_order(unlabelled, plot, group_by):
+    """A longer palette gave ridge_plot's groups the colours at its end."""
+    import matplotlib.colors as mc
+
+    given = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff"]
+    ax = PALETTE_PLOTS[plot](unlabelled, group_by=group_by, palette=given).axes[0]
+    if plot == "vln_plot":
+        got = _fills(ax)
+    elif plot == "ridge_plot":
+        got = _fills(ax)[::-1]
+    else:
+        got = [mc.to_hex(h.get_facecolor()[0]) for h in ax.get_legend().legend_handles]
+    assert got == given[:3] + ([GREY50] if group_by == "ct" else [])
+
+
+# ---------------------------------------------------------------------------
+# Names matplotlib treats specially, and figures left open
+# ---------------------------------------------------------------------------
+
+def test_a_group_whose_name_starts_with_an_underscore_is_in_the_legend(unlabelled):
+    o = unlabelled
+    o.meta_data["z"] = ["_a", "b", "c"] * 20
+    for fig in (tc.dim_plot(o, group_by="z"), tc.feature_scatter(o, "A", "B", group_by="z")):
+        assert _legend(fig.axes[0]) == ["_a", "b", "c"]
+        assert len(fig.axes[0].get_legend().legend_handles) == 3
+
+
+@pytest.mark.parametrize("call", [
+    lambda o: tc.vln_plot(o, ["A", "nope"], group_by="z"),
+    lambda o: tc.ridge_plot(o, ["A", "nope"], group_by="z"),
+    lambda o: tc.feature_plot(o, ["A", "nope"]),
+    lambda o: tc.dim_plot(o, group_by="z", palette=["red"]),
+    lambda o: tc.vln_plot(o, "score", group_by="z"),
+    lambda o: tc.ridge_plot(o, "score", group_by="z"),
+])
+def test_a_plot_that_stops_leaves_no_figure_open(unlabelled, call):
+    """The figure was made before the data were read."""
+    import matplotlib.pyplot as plt
+
+    unlabelled.meta_data["score"] = [np.nan] + [1.0, 2.0, 3.0] * 19 + [4.0, 5.0]
+    with pytest.raises((KeyError, ValueError)):
+        call(unlabelled)
+    assert plt.get_fignums() == []
+
+
+# ---------------------------------------------------------------------------
+# ridge_plot: groups with one value
+# ---------------------------------------------------------------------------
+
+def test_a_group_with_one_value_is_a_narrow_ridge(unlabelled):
+    """A group that does not express the gene was left blank. In Seurat 6.0.1's RidgePlot
+    it is the tallest, narrowest peak; a group of one or two cells has no curve there."""
+    o = unlabelled
+    o.meta_data["v"] = [0.0] * 20 + list(np.linspace(0, 3, 38)) + [1.0, 2.0]
+    o.meta_data["z"] = ["zero"] * 20 + ["some"] * 38 + ["two"] * 2
+    from matplotlib.collections import PolyCollection
+
+    ax = tc.ridge_plot(o, "v", group_by="z").axes[0]
+    assert _yticks(ax) == ["zero", "two", "some"]
+    ridges = [c.get_paths()[0].vertices for c in ax.collections if isinstance(c, PolyCollection)]
+    assert len(ridges) == 2
+    x, y = ridges[0].T                                          # row 0, "zero"
+    assert y.max() == pytest.approx(0.9)
+    assert abs(x[y.argmax()]) < 0.02                            # the peak sits at 0
+    assert 0 < np.ptp(x[y > 0.45]) < 0.15                       # and is narrow, on an axis 3.2 wide

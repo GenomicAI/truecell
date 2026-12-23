@@ -769,13 +769,13 @@ variogram has no closed-form null, and R does not offer one either.
   `VisiumV2.scale_coordinates()` (fullres → image pixels) and the diameter from
   `.spot_radius()`; `imshow` then supplies the frame. `crop=` (default `True`)
   zooms to the spots rather than the whole slide, `image_alpha=` fades the
-  tissue, and `resolution=` overrides which PNG is drawn.
+  tissue. `resolution=` names the photo expected and raises if the image holds the
+  other: `load_visium(image_resolution=)` picks which PNG is read.
 - **Two independent fallbacks, because the bundle has two independent holes.** No
   PNG (a plain `FOV`, or `load_visium(image=False)`) → a bare scatter of the same
   spots, y-axis still pointing down so it looks the same. No
-  `scalefactors_json.json` → the photo still draws, but with no
-  `spot_diameter_fullres` there is nothing to size the spots *to*, so they degrade
-  to fixed-size scatter points.
+  `scalefactors_json.json` → the same bare scatter: nothing says where on the photo
+  the spots lie, so it is not drawn.
 - **R:** `SpatialDimPlot(obj)`, `SpatialFeaturePlot(obj, features = "Gad1")`
 
 ---

@@ -1050,11 +1050,11 @@ def test_readers_stop_on_an_assay_not_named_as_the_objects_cells(reader, size, u
     pd.testing.assert_frame_equal(obj.meta_data, before)
 
 
-def test_dot_plot_keeps_a_metadata_nan_as_before():
+def test_dot_plot_keeps_a_metadata_nan():
     # Only a cell the assay lacks is left out (#304). An NA of the object's own,
-    # here in a metadata column, is averaged as before #304: Seurat 6.0.1's
-    # DotPlot on pbmc_small with five NA in group 0 also gives that group an NA
-    # average and counts the NA cells as not expressing (31 of 36).
+    # here in a metadata column, is averaged: Seurat 6.0.1's DotPlot on pbmc_small
+    # with five NA in group 0 also gives that group an NA average, counts the NA
+    # cells as not expressing (31 of 36), and scales the other groups by themselves.
     from truecell.plotting import _dot_plot_data
 
     rng = np.random.default_rng(0)
@@ -1079,7 +1079,7 @@ def test_dot_plot_keeps_a_metadata_nan_as_before():
     # The values truecell gave before #304.
     np.testing.assert_allclose(avg[0, 1:], [1.59181077, 3.25653537], rtol=1e-8)
     np.testing.assert_array_equal(pct[0], [0.5, 1.0, 1.0])
-    assert np.isnan(colour[0]).all()
+    np.testing.assert_allclose(colour[0], [np.nan, -np.sqrt(0.5), np.sqrt(0.5)])
     np.testing.assert_array_equal(avg[1], gene_avg[0])
     np.testing.assert_array_equal(pct[1], gene_pct[0])
     np.testing.assert_array_equal(colour[1], gene_colour[0])

@@ -16,6 +16,8 @@ and with 400 cells or fewer not a level with none: its label's position is NaN.
 """
 from __future__ import annotations
 
+import io
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -87,6 +89,21 @@ def test_the_group_bar_is_seurats(obj, case):
     assert [t.get_text() for t in fig.axes[0].texts] == R_LABELS[case]
 
 
+@pytest.mark.parametrize("draw", ["do_heatmap", "tight_bbox"])
+def test_the_bar_and_its_labels_stand_over_the_cells(obj, draw):
+    """The colour bar's room came from the heatmap alone, so the group bar was a fifth
+    wider than the cells under it, and each label was drawn half a cell to the right,
+    on the lower edge of the bar."""
+    fig = tc.do_heatmap(obj, ["G0", "G1"], group_by="kind")
+    if draw == "tight_bbox":
+        fig.savefig(io.BytesIO(), format="png", bbox_inches="tight")
+    bar, heat = fig.axes[:2]
+    np.testing.assert_allclose(bar.get_position().intervalx, heat.get_position().intervalx)
+    assert bar.get_xlim() == heat.get_xlim()
+    middles = [np.mean([i for i, k in enumerate(KIND) if k == g]) for g in "uvw"]
+    assert [t.get_position() for t in bar.texts] == [(m, 0) for m in middles]
+
+
 def test_the_width_follows_the_cells_drawn():
     big = _object(3000, kind=(KIND * 38)[:3000])
     drawn = [f"c{i}" for i in range(2000, 2050)]
@@ -99,7 +116,8 @@ def test_a_categorical_with_missing_values_is_drawn(obj):
                           categories=["u", "v", "w", "z"])
     obj.meta_data["holes"] = kind
     fig = tc.do_heatmap(obj, ["G0", "G1"], group_by="holes")
-    assert len(set(_bar_colours(fig))) == 4                          # u, v, w and the missing
+    # u, v and w keep their colours of the four levels; the missing are grey50.
+    assert _bar_colours(fig) == [*R_COLOURS["kind4", "all"], "#7F7F7F"]
 
 
 @pytest.mark.parametrize(("palette", "want"), [

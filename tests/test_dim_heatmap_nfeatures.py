@@ -182,3 +182,42 @@ def test_projected_ranks_by_the_projected_loadings(obj):
         assert top_down == R[()]["features"][0][::-1]
     finally:
         o.reductions["pca"] = dr
+
+
+def test_genes_scale_data_lacks_are_named_or_refused(obj):
+    """They were left out without a word, and a PC with none left was an empty space.
+    Seurat stops in both cases: "undefined columns selected"."""
+    o = tc.create_truecell_object(counts=obj.assays["RNA"].layers["counts"], assay="RNA",
+                                  feature_names=GENES, cell_names=CELLS)
+    tc.normalize_data(o)
+    tc.scale_data(o, features=GENES[:20])
+    o.reductions["pca"] = obj.reductions["pca"]
+    with pytest.warns(UserWarning, match="omitted .* scale.data layer for the RNA assay: ") as heard:
+        fig = tc.dim_heatmap(o, dims=[1, 2])
+    (message,) = [str(w.message) for w in heard if "omitted" in str(w.message)]
+    named = set(message.split("assay: ")[1].split(", "))
+    drawn = {t.get_text() for ax in _panels(fig) for t in ax.get_yticklabels()}
+    every = {t.get_text() for ax in _panels(tc.dim_heatmap(obj, dims=[1, 2]))
+             for t in ax.get_yticklabels()}
+    assert named and drawn and named == every - drawn
+
+    plt.close("all")
+    tc.scale_data(o, features=["g1"])                       # among no PC's top four
+    with pytest.raises(ValueError, match="none of the genes of dimension 1 of 'pca'"):
+        tc.dim_heatmap(o, dims=1, nfeatures=4)
+    o.assays["ADT"] = tc.create_assay5_object(sp.csc_matrix(np.ones((2, 12))),
+                                              feature_names=["p1", "p2"], cell_names=CELLS)
+    o.active_assay = "ADT"
+    tc.normalize_data(o)
+    tc.scale_data(o, features=["p1", "p2"])
+    with pytest.raises(ValueError, match="active assay, 'ADT'; 'pca' was run on 'RNA'"):
+        tc.dim_heatmap(o, dims=1)
+    assert plt.get_fignums() == []
+
+
+def test_elbow_plot_needs_standard_deviations(obj):
+    """Seurat: "No standard deviation info stored for umap". An empty plot was drawn."""
+    obj.reductions["umap"] = DimReduc(cell_embeddings=_embeddings(), cell_names=CELLS,
+                                      assay_used="RNA", key="umap_")
+    with pytest.raises(ValueError, match="No standard deviations are stored for reduction 'umap'"):
+        tc.elbow_plot(obj, reduction="umap")

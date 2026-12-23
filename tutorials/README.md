@@ -2092,8 +2092,9 @@ fig.savefig("visium.png", dpi=150, bbox_inches="tight")
 Spots are drawn at their **true diameter** (from `spot_diameter_fullres`), not as
 fixed-size points, so they stay registered against the tissue at any zoom.
 `pt_size_factor=` (default 1.6, as in Seurat) scales them; `crop=False` shows the
-whole slide instead of zooming to the spots; `resolution="lowres"` draws the
-smaller PNG. `spatial_feature_plot` also takes `min_cutoff=` / `max_cutoff=`, a number or
+whole slide instead of zooming to the spots. The photo is the one loaded:
+`load_visium(image_resolution="hires")` reads the larger PNG, and asking a plot for
+the other with `resolution=` raises. `spatial_feature_plot` also takes `min_cutoff=` / `max_cutoff=`, a number or
 a quantile such as `"q95"`; left out, the colour scale spans the feature's own range.
 
 Neither function needs an image to work. Plot an object loaded with `image=False`

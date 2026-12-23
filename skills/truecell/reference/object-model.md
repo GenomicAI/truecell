@@ -69,8 +69,9 @@ df = obj.fetch_data(["umap_1", "umap_2", "seurat_clusters", "MS4A1"])
 ```
 
 `"ident"` gives the active identities, and an assay's key in front of a gene
-(`"adt_CD3"`) reads it from that assay. A gene only one other assay has is read from
-there, under its keyed name and with a warning.
+(`"adt_CD3"`) reads it from that assay. A name that is a metadata column and a gene
+gives the column, with a warning; `"rna_MKI67"` gives the gene. A gene only one other
+assay has is read from there, under its keyed name and with a warning.
 
 A name found nowhere, or a gene the layer lacks (`layer="scale.data"` holds only the
 scaled genes), is left out with a `UserWarning`, as in Seurat: check the columns.

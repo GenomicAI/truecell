@@ -36,9 +36,9 @@ from ._utils import (
     ident_labels,
     ident_name,
     ident_names,
-    ident_sort_key,
     named_values,
 )
+from .truecell import _warn_name_clash, _warn_user
 
 if TYPE_CHECKING:
     # Annotation-only, so matplotlib stays an optional runtime dependency: the
@@ -369,6 +369,20 @@ def _palette(n: int) -> list[str]:
     return hue_pal(n)
 
 
+def _first_colours(palette, n: int) -> list:
+    """The first ``n`` colours of ``palette``, or :func:`_palette`'s when none is given.
+
+    Too few is an error, as ggplot's manual scale makes it in Seurat. A group with no
+    colour was not drawn, or was drawn in another group's.
+    """
+    if palette is None or len(palette) == 0:
+        return _palette(n)
+    if len(palette) < n:
+        raise ValueError(f"palette has {len(palette)} colours and {n} are needed, one for "
+                         "each group drawn.")
+    return list(palette)[:n]
+
+
 # Seurat's own threshold: `SingleDimPlot` rasterises when the layer holds more
 # than 1e5 points. Matching it keeps `raster=None` meaning the same thing here.
 _RASTER_THRESHOLD = 100_000
@@ -407,8 +421,39 @@ def _get_data_matrix(assay_obj, layer: Optional[str] = None,
     return read_layer(assay_obj, layer, "This plot", assay)[1]
 
 
-def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
-                   violin: bool = False) -> str | None:
+def _named_feature(obj, feature: str, assay: str | None) -> tuple[str, str]:
+    """``(assay, feature)`` to read for a name that is not a metadata column.
+
+    ``"rna_MKI67"``, with an assay's key in front, is ``MKI67`` of that assay, as in
+    Seurat, unless the assay read has a feature of that very name.
+    """
+    name = assay or obj.active_assay
+    if feature not in obj.assays[name].features():
+        for other, held in obj.assays.items():
+            if held.key and feature.startswith(held.key):
+                bare = feature[len(held.key):]
+                if bare in held.features():
+                    return other, bare
+    return name, feature
+
+
+def _layers_to_draw(obj, features, assay: str | None, layer: str | None,
+                    violin: bool = False) -> dict[str, str | None]:
+    """The layer :func:`_layer_to_draw` gives each feature, asked once an assay."""
+    layers: dict[str, str | None] = {}
+    by_assay: dict[str, str | None] = {}
+    for feature in features:
+        if feature in obj.meta_data.columns:
+            layers[feature] = layer
+            continue
+        name, _ = _named_feature(obj, feature, assay)
+        if name not in by_assay:
+            by_assay[name] = _layer_to_draw(obj, name, layer, violin)
+        layers[feature] = by_assay[name]
+    return layers
+
+
+def _layer_to_draw(obj, assay: str, layer: str | None, violin: bool = False) -> str | None:
     """The layer ``vln_plot``, ``dot_plot`` and ``image_feature_plot`` read.
 
     ``layer`` itself, but for a v5 assay with no ``data`` when none is named.
@@ -416,15 +461,13 @@ def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
     ``ImageFeaturePlot`` use, then warn and read ``scale.data`` if there is one
     (their search for "data" finds it), else ``counts``. Its other plots name
     ``data`` and stop when neither is there, but with a ``scale.data`` they draw it
-    without a word; truecell's stop then too, a deliberate difference. Metadata
-    columns are in no layer.
+    without a word; truecell's stop then too, a deliberate difference.
     """
     from .aggregate import _seurat_layers
     from .assay5 import Assay5, split_parts
 
     assay_obj = _get_assay_obj(obj, assay)
-    if (layer is not None or not isinstance(assay_obj, Assay5)
-            or all(f in obj.meta_data.columns for f in features)):
+    if layer is not None or not isinstance(assay_obj, Assay5):
         return layer
     found = _seurat_layers(assay_obj, "data")
     if found == ["scale.data"]:
@@ -433,12 +476,12 @@ def _layer_to_draw(obj, features, assay: str | None, layer: str | None,
                '"scale.data" layer instead.')
     elif not found and ("counts" in assay_obj.layers or split_parts(assay_obj, "counts")):
         used = "counts"
-        why = (f'Default search for "data" layer in "{assay or obj.active_assay}" assay '
+        why = (f'Default search for "data" layer in "{assay}" assay '
                'yielded no results; utilizing "counts" layer instead.' if violin else
                "data layer is not found and counts layer is used.")
     else:
         return None        # `data`, whole or split
-    warnings.warn(f"{why} Run normalize_data(obj, assay={assay or obj.active_assay!r}) for "
+    warnings.warn(f"{why} Run normalize_data(obj, assay={assay!r}) for "
                   "log-normalised values.",
                   RuntimeWarning, skip_file_prefixes=(os.path.dirname(__file__),))
     return used
@@ -490,6 +533,7 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
     The gene is looked up in *layer's own* feature list, not the assay's:
     ``scale.data`` holds only the features that were scaled (the variable ones, by
     default), so a gene's position in the assay is not its row in that layer.
+    A gene of any assay can be named with the assay's key in front.
 
     The vector is the object's cells, in the object's order, found among the
     layer's cells by name. After ``merge`` an assay may hold only some of the
@@ -502,15 +546,16 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
     if feature in obj.meta_data.columns:
         return obj.meta_data[feature].values.astype(float)
 
+    assay, feature = _named_feature(obj, feature, assay)
     assay_obj = _get_assay_obj(obj, assay)
     from .assay5 import read_joined, split_parts
 
     parts = split_parts(assay_obj, layer)
     if parts:
         mat, feat_names, layer_cells = read_joined(
-            assay_obj, layer, "This plot", assay or obj.active_assay, features=[feature])
+            assay_obj, layer, "This plot", assay, features=[feature])
     else:
-        mat, feat_names = _resolve_layer(assay_obj, layer, assay or obj.active_assay)
+        mat, feat_names = _resolve_layer(assay_obj, layer, assay)
         layer_cells = _layer_cell_names(assay_obj, mat)
 
     try:
@@ -536,7 +581,7 @@ def _get_expression(obj, feature: str, assay: Optional[str] = None,
     cells = obj.cell_names()
     if layer_cells == cells:
         return row
-    _require_cells_named(obj, assay or obj.active_assay, layer_cells)
+    _require_cells_named(obj, assay, layer_cells)
     column = {c: i for i, c in enumerate(layer_cells)}
     have = [i for i, c in enumerate(cells) if c in column]
     values = np.full(len(cells), np.nan,
@@ -591,7 +636,7 @@ def _feature_held(obj, feature: str, assay: str | None,
     """
     if feature in obj.meta_data.columns:
         return np.ones(len(obj.cell_names()), dtype=bool)
-    return _layer_holds(obj, assay, layer)
+    return _layer_holds(obj, _named_feature(obj, feature, assay)[0], layer)
 
 
 def _assay_cells(obj, assay: str | None) -> np.ndarray:
@@ -610,6 +655,31 @@ def _assay_cells(obj, assay: str | None) -> np.ndarray:
     _require_cells_named(obj, name, held)
     own = set(held)
     return np.array([c in own for c in cells], dtype=bool)
+
+
+def _values_to_draw(obj, features, assay: str | None, layer: str | None, held,
+                    violin: bool = False) -> list[tuple[np.ndarray, np.ndarray]]:
+    """``(values, valued)`` of each feature in the cells ``held``, for a violin or a ridge.
+
+    A cell a v5 layer lacks has no value, and ggplot leaves its row out: ``valued`` is
+    ``False`` there. A NaN of the object's own, in a metadata column, has no density:
+    Seurat's ``VlnPlot`` and ``RidgePlot`` stop on it, and so does this, before a
+    figure is opened.
+    """
+    _warn_name_clash(obj, features, assay or obj.active_assay)
+    layers = (_layers_to_draw(obj, features, assay, layer, violin=True) if violin
+              else dict.fromkeys(features, layer))
+    out = []
+    for feat in features:
+        values = _get_expression(obj, feat, assay, layers[feat])[held]
+        valued = _feature_held(obj, feat, assay, layers[feat])[held]
+        if not valued.any():
+            raise ValueError(f"No cell to draw has a value of {feat!r}.")
+        if np.isnan(values[valued]).any():
+            raise ValueError(f"{feat!r} is missing in {int(np.isnan(values[valued]).sum())} of "
+                             "the cells to draw; leave them out with obj.subset(cells=...).")
+        out.append((values, valued))
+    return out
 
 
 def _get_embedding(obj, reduction: str, function: str) -> np.ndarray:
@@ -641,11 +711,20 @@ def _axis_labels(obj, reduction: str) -> tuple[str, str]:
     return f"{key}1", f"{key}2"
 
 
+# The group of the cells with no label, and ggplot's colour for NA, grey50. Every
+# grouped plot draws them, last, as Seurat's plots draw NA.
+_MISSING = "nan"
+_NA_COLOUR = "#7F7F7F"
+
+
 def _group_text(column: pd.Series) -> np.ndarray:
-    """A column's values as R names them; a missing one as ``astype(str)`` gives it."""
+    """A column's values as R names them; a missing one is the group ``"nan"``.
+
+    ``astype(str)`` leaves it NaN on pandas 3, which equals no group, not even itself,
+    so its cells were not drawn.
+    """
     text = named_values(column)
-    missing = pd.isna(text)
-    text[missing] = column.astype(str).to_numpy(dtype=object)[missing]
+    text[pd.isna(text)] = _MISSING
     return text
 
 
@@ -665,7 +744,7 @@ def _group_levels(obj, group_by: str | None, groups: np.ndarray) -> list[str]:
     ``VlnPlot`` follow ``factor(x, levels = ...)``, and ``RenameIdents`` and
     ``ReorderIdent`` change the plots by changing the levels. A categorical's own order
     is followed here too, as :func:`group_order` says. Groups no cell belongs to are not
-    drawn, as ggplot drops unused levels.
+    drawn, as ggplot drops unused levels. Cells with no label come last, as R puts NA.
     """
     column = obj.idents if group_by is None else obj.meta_data[group_by]
     categories = None
@@ -673,7 +752,18 @@ def _group_levels(obj, group_by: str | None, groups: np.ndarray) -> list[str]:
         categories = column.categories
     elif isinstance(column.dtype, pd.CategoricalDtype):
         categories = column.cat.categories
-    return group_order(groups, None if categories is None else ident_names(categories))
+    levels = group_order(groups, None if categories is None else ident_names(categories))
+    return sorted(levels, key=lambda g: g == _MISSING)      # stable: only "nan" moves
+
+
+def _group_colours(levels: list[str], palette=None) -> dict[str, str]:
+    """``{group: colour}``: the palette in the groups' order, grey50 for no label.
+
+    The cells with no label take none of the palette's colours, as in Seurat.
+    """
+    named = [g for g in levels if g != _MISSING]
+    colours = dict(zip(named, _first_colours(palette, len(named))))
+    return {g: colours.get(g, _NA_COLOUR) for g in levels}
 
 
 def _strip_axes(ax):
@@ -681,24 +771,29 @@ def _strip_axes(ax):
     ax.spines["right"].set_visible(False)
 
 
-def _split_levels(obj, split_by: str) -> tuple:
-    """Return ``(labels, levels)`` for a ``split_by`` column.
+def _split_levels(obj, split_by: str, cells: list[str] | None = None) -> tuple:
+    """Return ``(kept, labels, levels)`` for a ``split_by`` column.
 
-    Levels are ordered the way R orders a factor: by its own levels if the
-    column is categorical, alphabetically otherwise. Numeric-looking strings
-    sort numerically, matching how group labels are ordered elsewhere here.
+    ``kept`` says which of ``cells``, by default the object's, have a value.
+    The others are left out with Seurat's warning, as its ``FetchData`` leaves them
+    out. ``labels`` are the values of the cells kept, and ``levels`` those values
+    in the order :func:`_group_levels` gives groups.
     """
     if split_by not in obj.meta_data.columns:
         raise KeyError(
             f"split_by column {split_by!r} not found in meta_data. "
             f"Available: {list(obj.meta_data.columns)}"
         )
-    col = obj.meta_data[split_by]
-    if isinstance(col.dtype, pd.CategoricalDtype):
-        levels = ident_names(col.cat.categories)
-    else:
-        levels = sorted(set(ident_names(col)), key=ident_sort_key)
-    return _group_text(col), levels
+    column = obj.meta_data[split_by]
+    labels = named_values(column if cells is None else column.reindex(cells))
+    kept = ~pd.isna(labels)
+    if not kept.any():
+        raise ValueError(f"split_by column {split_by!r} has no value in any cell to draw.")
+    if not kept.all():
+        _warn_user(f"Removing {int((~kept).sum())} cells missing data for vars requested: "
+                   f"they have no {split_by!r}, the split_by column")
+    labels = labels[kept]
+    return kept, labels, _group_levels(obj, split_by, labels)
 
 
 def _shared_limits(emb: np.ndarray, pad: float = 0.04) -> tuple:
@@ -803,7 +898,8 @@ def vln_plot(
                omits them.
     ncol     : number of columns in subplot grid
     figsize  : figure size in inches; auto-computed if None
-    palette  : list of colours per group
+    palette  : list of colours, one per group in the order drawn (per level with
+               ``split_by``). Too few is an error, as in Seurat.
     violin_width : width of a full violin in x-axis units
     jitter_seed  : seed for the point jitter, so a figure redraws identically.
                    ``None`` draws fresh jitter each call.
@@ -813,7 +909,8 @@ def vln_plot(
                ``split.plot = FALSE`` default — the levels are *dodged*
                side-by-side within each group's x position and coloured by
                level, not drawn as one split violin and not faceted into
-               separate panels.
+               separate panels. Cells with no value there are left out, with a
+               warning, as in Seurat.
     """
     from scipy.stats import gaussian_kde
 
@@ -822,25 +919,29 @@ def vln_plot(
         features = [features]
 
     # The assay's cells: after merge it may hold only some of the object's (#304).
-    held = _assay_cells(obj, assay)
-    groups = _get_groups(obj, group_by)[held]
-    unique = _group_levels(obj, group_by, groups)
-    if pt_size is None:
-        pt_size = _auto_point_size(len(groups))
+    held = np.flatnonzero(_assay_cells(obj, assay))
 
     # Seurat's `split.by` on a violin is a *dodge*, not a facet and not a split
     # violin: `VlnPlot` has `split.plot = FALSE` by default, and its own message
     # says "Separate violin plots are now plotted side-by-side". So each ident
     # keeps one x position and the levels sit shoulder to shoulder within it,
     # coloured by level rather than by ident.
+    sub_levels: list = [None]
+    split_labels = None
+    if split_by is not None:
+        names = obj.cell_names()
+        kept, split_labels, sub_levels = _split_levels(obj, split_by, [names[i] for i in held])
+        held = held[kept]
+
+    groups = _get_groups(obj, group_by)[held]
+    unique = _group_levels(obj, group_by, groups)
     if split_by is None:
-        sub_levels: list = [None]
-        split_labels = None
-        colors = palette or _palette(len(unique))
+        colors = list(_group_colours(unique, palette).values())
     else:
-        split_labels, sub_levels = _split_levels(obj, split_by)
-        split_labels = split_labels[held]
-        colors = palette or _palette(len(sub_levels))
+        colors = _first_colours(palette, len(sub_levels))
+    if pt_size is None:
+        pt_size = _auto_point_size(len(groups))
+    drawn = _values_to_draw(obj, features, assay, layer, held, violin=True)
 
     n_sub = len(sub_levels)
     slot = violin_width / n_sub  # ggplot dodges within one group's width
@@ -853,14 +954,9 @@ def vln_plot(
     axes_flat = axes.flatten()
 
     rng = np.random.default_rng(jitter_seed)
-    layer = _layer_to_draw(obj, features, assay, layer, violin=True)
 
-    for i, feat in enumerate(features):
+    for i, (feat, (expr, valued)) in enumerate(zip(features, drawn)):
         ax = axes_flat[i]
-        expr = _get_expression(obj, feat, assay, layer)[held]
-        # A cell a v5 layer lacks has no value, and ggplot leaves its row out.
-        # Only those: a NaN in a metadata column is read as before.
-        valued = _feature_held(obj, feat, assay, layer)[held]
 
         for j, g in enumerate(unique):
           for k, lv in enumerate(sub_levels):
@@ -905,9 +1001,7 @@ def vln_plot(
             half = dens / peak * (body / 2)
             ax.fill_betweenx(grid, centre - half, centre + half,
                              facecolor=colour, alpha=0.8, linewidth=0,
-                             zorder=2,
-                             label=(str(lv) if (lv is not None and j == 0
-                                                and i == 0) else None))
+                             zorder=2)
             med = float(np.median(vals))
             w_at_med = float(np.interp(med, grid, half))
             ax.plot([centre - w_at_med, centre + w_at_med], [med, med],
@@ -940,11 +1034,14 @@ def vln_plot(
 
     fig.tight_layout()
     if split_by is not None:
-        handles, labels_ = axes_flat[0].get_legend_handles_labels()
-        if handles:
-            fig.legend(handles, labels_, title=split_by, fontsize=_fs("small"),
-                       title_fontsize=_fs("small"), loc="center left",
-                       bbox_to_anchor=(1.0, 0.5), frameon=False)
+        # Every level, not the ones with a violin in the first group: a level no cell
+        # of that group has was missing from the legend.
+        from matplotlib.patches import Patch
+
+        fig.legend([Patch(facecolor=c, alpha=0.8, linewidth=0) for c in colors], sub_levels,
+                   title=split_by, fontsize=_fs("small"),
+                   title_fontsize=_fs("small"), loc="center left",
+                   bbox_to_anchor=(1.0, 0.5), frameon=False)
     return fig
 
 
@@ -1065,15 +1162,21 @@ def feature_plot(
                   axis limits are computed once per feature over *all* cells and
                   shared down the row, so a colour means the same expression in
                   every panel — per-panel scales would make the levels look
-                  alike however different they are.
+                  alike however different they are. Cells with no value in this
+                  column are left out, with a warning, as in Seurat.
     """
     plt = _mpl()
     if isinstance(features, str):
         features = [features]
 
     emb = _get_embedding(obj, reduction, "feature_plot")
-    rast = _should_raster(raster, len(emb))
     ax1_label, ax2_label = _axis_labels(obj, reduction)
+    _warn_name_clash(obj, features, assay or obj.active_assay)
+    exprs = [_get_expression(obj, feat, assay, layer) for feat in features]
+    if split_by is not None:
+        kept, split_labels, levels = _split_levels(obj, split_by)
+        emb, exprs = emb[kept], [expr[kept] for expr in exprs]
+    rast = _should_raster(raster, len(emb))
 
     if split_by is None:
         nrow, nc = _subplot_grid(len(features), ncol)
@@ -1084,7 +1187,6 @@ def feature_plot(
         cells = [(None, np.ones(len(emb), dtype=bool))]
         xlim = ylim = None
     else:
-        split_labels, levels = _split_levels(obj, split_by)
         cells = [(lv, split_labels == lv) for lv in levels]
         nrow, nc = len(features), len(levels)
         if figsize is None:
@@ -1093,9 +1195,7 @@ def feature_plot(
         axes_flat = axes.flatten()
         xlim, ylim = _shared_limits(emb)
 
-    for fi, feat in enumerate(features):
-        expr = _get_expression(obj, feat, assay, layer)
-
+    for fi, (feat, expr) in enumerate(zip(features, exprs)):
         # Cutoffs from every cell, not the panel's subset — that is what makes
         # the row comparable.
         # Seurat's FeaturePlot: a cutoff left as NA is the feature's minimum or
@@ -1212,8 +1312,11 @@ def dim_plot(
     reduction : which reduction to use ("umap", "pca", …)
     group_by  : metadata column for colouring (default: active idents). A categorical
                 column is drawn in its category order, as R draws a factor's levels.
+                Cells with no label are drawn grey, under the others, and come last
+                in the legend.
     label     : label each group at the median of its cells' coordinates, in
-                each panel, as Seurat's ``LabelClusters`` does
+                each panel, as Seurat's ``LabelClusters`` does; the cells with no
+                label get none
     label_size: font size for the group labels (default: scales with the theme)
     repel     : move the labels so that none overlaps another, runs off the
                 panel, or covers another group's median or more than half of
@@ -1226,6 +1329,8 @@ def dim_plot(
                 the figure is resized or saved at another size.
     pt_size   : scatter point size
     alpha     : point transparency
+    palette   : list of colours, one per group in the order of the legend. Too few is
+                an error, as in Seurat.
     raster    : draw the cells as a raster layer instead of vector paths.
                 ``None`` (default) rasterises above 100,000 cells, the same rule
                 and threshold Seurat uses.
@@ -1233,21 +1338,24 @@ def dim_plot(
                 that level's cells. Colours and axis limits are shared across
                 panels, matching ``facet_wrap``'s fixed scales: the panels are
                 only comparable if a position and a colour mean the same thing
-                in each.
+                in each. Cells with no value in this column are left out, with a
+                warning, as in Seurat.
     ncol      : panels per row when ``split_by`` is set.
     """
     plt = _mpl()
     emb = _get_embedding(obj, reduction, "dim_plot")
     groups = _get_groups(obj, group_by)
+    if split_by is not None:
+        kept, split_labels, levels = _split_levels(obj, split_by)
+        emb, groups = emb[kept], groups[kept]
     unique = _group_levels(obj, group_by, groups)
-    colors = palette or _palette(len(unique))
+    colour_of = _group_colours(unique, palette)
     # On the whole embedding, not the per-group slice: the decision is about the
     # figure's total path count, and a 200k-cell object split across 20 clusters
     # would otherwise never cross the threshold in any single call below.
     rast = _should_raster(raster, len(emb))
 
     ax1_label, ax2_label = _axis_labels(obj, reduction)
-    colour_of = dict(zip(unique, colors))
 
     if split_by is None:
         panels: list = [(None, np.ones(len(emb), dtype=bool))]
@@ -1255,7 +1363,6 @@ def dim_plot(
         axes_flat = axes.flatten()
         xlim = ylim = None
     else:
-        split_labels, levels = _split_levels(obj, split_by)
         panels = [(lv, split_labels == lv) for lv in levels]
         nrow, nc = _subplot_grid(len(levels), ncol)
         if figsize == (7, 6):  # untouched default — size to the grid instead
@@ -1264,21 +1371,23 @@ def dim_plot(
         axes_flat = axes.flatten()
         xlim, ylim = _shared_limits(emb)
 
+    points: dict = {}
     for i, (level, in_panel) in enumerate(panels):
         ax = axes_flat[i]
-        for g in unique:
+        for g in sorted(unique, key=lambda g: g != _MISSING):      # no label: underneath
             mask = (groups == g) & in_panel
             # Draw even when empty, so the legend carries every group in every
             # panel and the colours stay attached to the same labels.
-            ax.scatter(emb[mask, 0], emb[mask, 1], s=pt_size, alpha=alpha,
-                       color=colour_of[g], label=g if i == 0 else None,
-                       linewidths=0, rasterized=rast)
+            drawn = ax.scatter(emb[mask, 0], emb[mask, 1], s=pt_size, alpha=alpha,
+                               color=colour_of[g], label=g if i == 0 else None,
+                               linewidths=0, rasterized=rast)
+            points.setdefault(g, drawn)
 
         if label:
             texts, anchors, members = [], [], []
             for g in unique:
                 mask = (groups == g) & in_panel
-                if not mask.any():
+                if g == _MISSING or not mask.any():
                     continue
                 # The median, as LabelClusters takes it. A mean is pulled towards
                 # a group's outlying cells, off the cells the label names.
@@ -1314,10 +1423,11 @@ def dim_plot(
         axes_flat[i].set_visible(False)
 
     # One legend for the figure. Anchoring it to the first panel would put it
-    # inside the grid; on the figure it sits clear of every panel.
-    handles, labels_ = axes_flat[0].get_legend_handles_labels()
+    # inside the grid; on the figure it sits clear of every panel. The handles are
+    # given: matplotlib leaves out a label that starts with "_" when it finds them.
+    handles = [points[g] for g in unique]
     if split_by is None:
-        axes_flat[0].legend(handles, labels_, markerscale=2.5,
+        axes_flat[0].legend(handles, unique, markerscale=2.5,
                             fontsize=_fs("small"), bbox_to_anchor=(1.01, 1),
                             loc="upper left", frameon=False)
         fig.tight_layout()
@@ -1325,7 +1435,7 @@ def dim_plot(
         if title:
             fig.suptitle(title, fontsize=_fs("suptitle"), fontweight="bold")
         fig.tight_layout()
-        fig.legend(handles, labels_, markerscale=2.5, fontsize=_fs("small"),
+        fig.legend(handles, unique, markerscale=2.5, fontsize=_fs("small"),
                    loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False)
     return fig
 
@@ -1354,6 +1464,9 @@ def elbow_plot(
         raise KeyError(f"Reduction '{reduction}' not found.")
 
     stdev = obj.reductions[reduction].stdev
+    if stdev is None or len(stdev) == 0:
+        raise ValueError(f"No standard deviations are stored for reduction {reduction!r}; "
+                         "elbow_plot needs one that has them, such as 'pca'.")
     n = min(ndims, len(stdev))
     pcs = np.arange(1, n + 1)
 
@@ -1392,12 +1505,16 @@ def feature_scatter(
     Parameters
     ----------
     feature1 / feature2 : gene names or metadata columns
+    palette  : list of colours, one per group in the order of the legend. Too few is an
+               error, as in Seurat.
     group_by : column for colouring; default: active idents. A categorical column is
-               coloured in its category order, as R colours a factor's levels.
+               coloured in its category order, as R colours a factor's levels. Cells with
+               no label are drawn grey, under the others, and come last in the legend.
     raster   : draw the cells as a raster layer instead of vector paths.
                ``None`` (default) rasterises above 100,000 cells.
     """
     plt = _mpl()
+    _warn_name_clash(obj, [feature1, feature2], assay or obj.active_assay)
     x = _get_expression(obj, feature1, assay, layer)
     y = _get_expression(obj, feature2, assay, layer)
     groups = _get_groups(obj, group_by)
@@ -1411,19 +1528,20 @@ def feature_scatter(
                 | _feature_held(obj, feature2, assay, layer))
         x, y, groups = x[kept], y[kept], groups[kept]
     unique = _group_levels(obj, group_by, groups)
-    colors = palette or _palette(len(unique))
+    colour_of = _group_colours(unique, palette)
     rast = _should_raster(raster, len(x))
 
     fig, ax = plt.subplots(figsize=figsize)
-    for g, color in zip(unique, colors):
+    points: dict = {}
+    for g in sorted(unique, key=lambda g: g != _MISSING):          # no label: underneath
         mask = groups == g
-        ax.scatter(x[mask], y[mask], s=pt_size, alpha=alpha,
-                   color=color, label=g, linewidths=0, rasterized=rast)
+        points[g] = ax.scatter(x[mask], y[mask], s=pt_size, alpha=alpha,
+                               color=colour_of[g], label=g, linewidths=0, rasterized=rast)
 
     ax.set_xlabel(feature1)
     ax.set_ylabel(feature2)
     ax.set_title(f"{feature1} vs {feature2}", fontsize=_fs("large"))
-    ax.legend(markerscale=2.5, fontsize=_fs("small"),
+    ax.legend([points[g] for g in unique], unique, markerscale=2.5, fontsize=_fs("small"),
               bbox_to_anchor=(1.01, 1), loc="upper left", frameon=False)
     _strip_axes(ax)
     fig.tight_layout()
@@ -1742,7 +1860,10 @@ def dim_heatmap(
     balanced  : take as many genes, and cells, from each end of the loading and
                 the score, ``round(n / 2)``; otherwise the largest by magnitude.
     nfeatures : how many genes per PC, Seurat's ``nfeatures = 30``. Balanced, the
-                15 most positive and 15 most negative.
+                15 most positive and 15 most negative. Genes the active assay's
+                ``scale.data`` does not hold are left out with a warning naming them,
+                as in :func:`do_heatmap`; a PC with none left raises ``ValueError``.
+                Seurat stops in both cases.
     projected : rank the genes by the projected loadings, as Seurat's
                 ``projected = TRUE``; the heatmap still draws ``scale.data``.
 
@@ -1802,6 +1923,29 @@ def dim_heatmap(
             )
         picked.append([column_of[c] for c in names])
 
+    # TopFeatures' genes, top row first. DimHeatmap's factor levels are the
+    # positive genes then the negative ones reversed, the first at the bottom,
+    # so from the top: the negative genes, then the positive ones reversed.
+    # Unbalanced, TopFeatures' ascending order reads the same way.
+    shown, omitted = [], []
+    for dim in dims:
+        top = top_features(dr, dim=int(dim), nfeatures=nfeatures, projected=projected,
+                           balanced=balanced)
+        genes = top["negative"] + top["positive"][::-1] if isinstance(top, dict) else top
+        shown.append([g for g in genes if g in scaled_row])
+        omitted += [g for g in genes if g not in scaled_row]
+        if not shown[-1]:
+            raise ValueError(
+                f"dim_heatmap: none of the genes of dimension {dim} of {reduction!r} is in the "
+                f"scale.data layer of the active assay, {obj.active_assay!r}"
+                + (f"; {reduction!r} was run on {dr.assay_used!r}."
+                   if dr.assay_used and dr.assay_used != obj.active_assay else
+                   ". Scale them with scale_data(features=...).")
+            )
+    if omitted:
+        _warn_user("The following features were omitted as they were not found in the scale.data "
+                   f"layer for the {obj.active_assay} assay: {', '.join(dict.fromkeys(omitted))}")
+
     nrow, nc = _subplot_grid(len(dims), ncol)
     if figsize is None:
         figsize = (nc * 5, nrow * max(5, nfeatures * 0.17))
@@ -1817,28 +1961,14 @@ def dim_heatmap(
         sel_cells = picked[plot_i]
         n_half = round(min(n_cells, len(scores)) / 2) if by_number else 0
 
-        # TopFeatures' genes, top row first. DimHeatmap's factor levels are the
-        # positive genes then the negative ones reversed, the first at the bottom,
-        # so from the top: the negative genes, then the positive ones reversed.
-        # Unbalanced, TopFeatures' ascending order reads the same way.
-        top = top_features(dr, dim=int(dim), nfeatures=nfeatures, projected=projected,
-                           balanced=balanced)
-        genes = top["negative"] + top["positive"][::-1] if isinstance(top, dict) else top
-
         # Build expression matrix: top genes × selected cells. A gene's row is its
         # place in scale.data's own feature list, which is narrower than the assay's.
         rows = []
-        gene_labels = []
-        for gname in genes:
-            if gname in scaled_row:
-                row = mat[scaled_row[gname], :]
-                row = np.asarray(row.todense()).flatten() if sp.issparse(row) else np.asarray(row).flatten()
-                rows.append(row[sel_cells])
-                gene_labels.append(gname)
-
-        if not rows:
-            ax.set_visible(False)
-            continue
+        gene_labels = shown[plot_i]
+        for gname in gene_labels:
+            row = mat[scaled_row[gname], :]
+            row = np.asarray(row.todense()).flatten() if sp.issparse(row) else np.asarray(row).flatten()
+            rows.append(row[sel_cells])
 
         mat_sub = np.array(rows)
         mat_sub = np.clip(mat_sub, -2.5, 2.5)
@@ -1897,7 +2027,8 @@ def do_heatmap(
                values of the cells drawn. Only groups with cells drawn are
                labelled: Seurat also labels an empty level when more than 400
                cells are drawn, over the blank gap its separator leaves there,
-               and not with fewer.
+               and not with fewer. Cells with no label are one more block, last
+               and grey.
     layer    : which data layer to use (default: "scale.data")
     label    : annotate cluster boundaries with group names
     cells    : restrict to these cells. They are sorted by group, stably, as
@@ -1949,8 +2080,7 @@ def do_heatmap(
             stacklevel=2,
         )
 
-    # A missing group is one group, "nan": as NaN, no two of its cells are equal.
-    groups = np.array(["nan" if pd.isna(g) else str(g) for g in _get_groups(obj, group_by)])
+    groups = _get_groups(obj, group_by)
     at = {c: i for i, c in enumerate(obj.cell_names())}
 
     if cells is None:
@@ -1982,10 +2112,13 @@ def do_heatmap(
         unique = _group_levels(obj, group_by, everything)
     else:
         unique = _group_levels(obj, group_by, drawn)
-    # One colour a group. A longer palette gives its first ones, and a shorter one is
-    # filled up from ggplot's, as DoHeatmap does with group.colors.
-    colors = list(palette or [])[:len(unique)]
-    colors += _palette(len(unique))[len(colors):]
+    # One colour a group, grey for the cells with no label. A longer palette gives its
+    # first ones, and a shorter one is filled up from ggplot's, as DoHeatmap does with
+    # group.colors.
+    n_named = len(unique) - (_MISSING in unique)
+    colors = list(palette or [])[:n_named]
+    colors += _palette(n_named)[len(colors):]
+    colors = list(_group_colours(unique, colors).values())
 
     # DoHeatmap orders the cells by `names(sort(group.use))`, and R's sort of a
     # factor is stable: each group is one block, and within it the cells keep
@@ -2056,12 +2189,15 @@ def do_heatmap(
             # Separator lines in both the colour bar and the heatmap
             axes[0].axvline(start - 0.5, color="white", linewidth=1.2)
             axes[1].axvline(start - 0.5, color="white", linewidth=0.8)
-            # Labels sit inside axes[0] (the colour bar) — y=0.5 centres vertically
-            axes[0].text((start + end) / 2, 0.5, sorted_groups[start],
+            # Labels sit inside axes[0] (the colour bar). imshow puts cell i at x = i
+            # and its one row at y = 0, so that is the middle of the block.
+            axes[0].text((start + end - 1) / 2, 0, sorted_groups[start],
                          ha="center", va="center",
                          fontsize=_fs("tiny"), color="white", fontweight="bold")
 
-    plt.colorbar(im, ax=axes[1], shrink=0.4, pad=0.01, label="Expression")
+    # Room is taken from both axes: taken from the heatmap alone, it left the group bar
+    # wider than the cells it names.
+    plt.colorbar(im, ax=list(axes), shrink=0.4, pad=0.01, label="Expression")
     axes[1].set_xlabel("Cells (sorted by cluster)")
     fig.suptitle("Expression Heatmap", fontsize=_fs("suptitle"), fontweight="bold", y=1.0)
     return fig
@@ -2091,6 +2227,10 @@ def ridge_plot(
     alone. The default ``figsize`` allows for that. Passing one that is too small
     makes matplotlib draw the panels over each other instead of erroring, so an
     explicit ``figsize`` is checked and warns if the panels end up colliding.
+
+    A group whose cells all have one value is a narrow peak at that value, and one of
+    fewer than three cells has no curve, as in Seurat. ``palette`` gives one colour per
+    group, the first to the top one; too few is an error.
     """
     from scipy.stats import gaussian_kde
     plt = _mpl()
@@ -2101,8 +2241,10 @@ def ridge_plot(
     # The assay's cells: after merge it may hold only some of the object's (#304).
     held = _assay_cells(obj, assay)
     groups = _get_groups(obj, group_by)[held]
-    unique = _group_levels(obj, group_by, groups)[::-1]
-    colors = palette or _palette(len(unique))
+    unique = _group_levels(obj, group_by, groups)
+    colour_of = _group_colours(unique, palette)
+    unique = unique[::-1]
+    drawn = _values_to_draw(obj, features, assay, layer, held)
 
     nrow, nc = _subplot_grid(len(features), ncol)
     user_figsize = figsize
@@ -2113,23 +2255,25 @@ def ridge_plot(
     fig, axes = plt.subplots(nrow, nc, figsize=figsize, squeeze=False)
     axes_flat = axes.flatten()
 
-    for i, feat in enumerate(features):
+    for i, (feat, (expr, valued)) in enumerate(zip(features, drawn)):
         ax = axes_flat[i]
-        expr = _get_expression(obj, feat, assay, layer)[held]
-        # A cell a v5 layer lacks has no value, and ggplot leaves its row out.
-        # Only those: a NaN in a metadata column is read as before.
-        valued = _feature_held(obj, feat, assay, layer)[held]
         xmin, xmax = expr[valued].min(), expr[valued].max()
         xs = np.linspace(xmin - 0.1, xmax + 0.1, 300)
 
-        for j, (g, color) in enumerate(zip(unique, colors[::-1])):
+        for j, g in enumerate(unique):
             vals = expr[(groups == g) & valued]
-            if len(vals) < 3 or vals.std() < 1e-9:
+            if len(vals) < 3:
                 continue
-            kde = gaussian_kde(vals, bw_method="scott")
-            ys = kde(xs)
+            if vals.std() < 1e-9:
+                # One value in every cell, often 0, has no density of its own. Seurat
+                # smooths it with a bandwidth shared by the groups, a narrow peak; left
+                # out, a group that does not express the gene looked like one with no cells.
+                width = (xs[-1] - xs[0]) / 100
+                ys = np.exp(-0.5 * ((xs - vals[0]) / width) ** 2)
+            else:
+                ys = gaussian_kde(vals, bw_method="scott")(xs)
             ys = ys / ys.max() * 0.9  # normalise height
-            ax.fill_between(xs, j + ys, j, alpha=0.8, color=color)
+            ax.fill_between(xs, j + ys, j, alpha=0.8, color=colour_of[g])
             ax.plot(xs, j + ys, color="white", linewidth=0.5)
 
         ax.set_yticks(range(len(unique)))
@@ -2219,8 +2363,10 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     average is ``mean(expm1(x))`` over the group's cells, the values being
     log-normalised, and the colour is ``log1p`` of that average, z-scored
     across the groups (``scale``, R's ``scale``: the SD with ``n - 1``) and
-    clipped to ``col_min`` / ``col_max``. A feature whose average is the same
-    in every group has no z-score: R's is NaN, and so is this. The fraction
+    clipped to ``col_min`` / ``col_max``. A group whose average is NaN stays NaN and
+    is left out of the mean and the SD, as R's ``scale`` leaves it. A feature whose
+    average is the same in every group has no z-score: R's is NaN, and so is this. The
+    fraction
     expressing is the share of cells above 0. With one group there is nothing
     to scale across, and Seurat leaves the values unscaled with a warning; so
     does this. Seurat's ``DotPlot`` reads only ``data``; any other layer
@@ -2239,7 +2385,8 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
 
     # Seurat undoes a log1p whichever layer it falls back to.
     logged = layer in (None, "data")
-    layer = _layer_to_draw(obj, features, assay, layer)
+    _warn_name_clash(obj, features, assay or obj.active_assay)
+    layers = _layers_to_draw(obj, features, assay, layer)
 
     # A v5 layer may hold fewer cells than its assay. A cell it lacks has no value
     # of any of its features, and when no feature has a value there (a metadata
@@ -2247,9 +2394,10 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     # its DotPlot stops ("replacement has 10 rows, data has 6"). So does this.
     valued = np.zeros(int(held.sum()), dtype=bool)
     for feat in features:
-        valued |= _feature_held(obj, feat, assay, layer)[held]
+        valued |= _feature_held(obj, feat, assay, layers[feat])[held]
     if not valued.all():
         name = assay or obj.active_assay
+        layer = layers[features[0]]
         raise ValueError(
             f"dot_plot: layer {layer or 'data'!r} of assay {name!r} holds "
             f"{int(valued.sum())} of the assay's {len(valued)} cells, and the others "
@@ -2263,7 +2411,7 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     with np.errstate(over="ignore", invalid="ignore"):
         for fi, feat in enumerate(features):
             # A cell the layer lacks is NaN here, as it is NA in R.
-            expr = _get_expression(obj, feat, assay, layer)[held]
+            expr = _get_expression(obj, feat, assay, layers[feat])[held]
             for gi, g in enumerate(unique):
                 cell_vals = expr[groups == g]
                 if cell_vals.size == 0:
@@ -2278,13 +2426,14 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         color_vals = np.log1p(avg) if logged else avg.copy()
         if scale:
-            mu = color_vals.mean(axis=1, keepdims=True)
-            sd = color_vals.std(axis=1, ddof=1, keepdims=True)
-            z = (color_vals - mu) / sd
-            # Every group the same: R's scale divides by an SD of 0 and gives NaN.
-            # Compared exactly, as the mean of equal numbers need not be exact.
-            z[np.ptp(color_vals, axis=1) == 0] = np.nan
-            color_vals = np.clip(z, col_min, col_max)
+            for row in color_vals:
+                known = row[~np.isnan(row)]
+                if known.size < 2 or np.ptp(known) == 0:
+                    # Every group the same: R's scale divides by an SD of 0 and gives NaN.
+                    # Compared exactly, as the mean of equal numbers need not be exact.
+                    row[:] = np.nan
+                else:
+                    row[:] = np.clip((row - known.mean()) / known.std(ddof=1), col_min, col_max)
     return unique, avg, pct, color_vals, scale
 
 
@@ -2416,7 +2565,8 @@ def image_dim_plot(
 
     Parameters
     ----------
-    group_by : metadata column (default: active idents) for point colour.
+    group_by : metadata column (default: active idents) for point colour. Cells with no
+               label are drawn grey and come last in the legend.
     image    : image name(s) to draw (default: all).
     cols     : optional ``{group: colour}`` mapping.
     flip_y   : invert the y-axis so images match Seurat's orientation.
@@ -2430,12 +2580,13 @@ def image_dim_plot(
 
     labels = _get_groups(obj, group_by)
     lab_by_cell = dict(zip(obj.cell_names(), labels))
-    coords = coords.assign(group=coords["cell"].map(lab_by_cell).astype(str))
+    coords = coords.assign(group=coords["cell"].map(lab_by_cell))
+    coords = coords[coords["group"].notna()]               # cells the object lacks
 
     images = list(dict.fromkeys(coords["image"]))
     uniq = _group_levels(obj, group_by, coords["group"].unique())
     if cols is None:
-        cols = dict(zip(uniq, _palette(len(uniq))))
+        cols = _group_colours(uniq)
 
     nrow, ncol = _subplot_grid(len(images), ncol)
     if figsize is None:
@@ -2514,7 +2665,8 @@ def image_feature_plot(
     if coords.empty:
         raise ValueError("Object has no spatial coordinates to plot.")
 
-    layer = _layer_to_draw(obj, [feature], assay, layer)
+    _warn_name_clash(obj, [feature], assay or obj.active_assay)
+    layer = _layers_to_draw(obj, [feature], assay, layer)[feature]
     expr = _get_expression(obj, feature, assay, layer)
     # Seurat's ImageFeaturePlot (#278): the cutoffs come from every cell of the
     # object, the limits of the scale from the clipped values of each image.
@@ -2592,34 +2744,55 @@ def _resolve_fovs(obj, image: Optional[Union[str, list]] = None) -> dict:
 
 
 def _boundary_radius(fov) -> Optional[float]:
-    """The spot radius a FOV draws at: its own, else its default boundary's."""
+    """The spot radius a FOV draws at: its own, else its centroids'."""
+    from .spatial.centroids import Centroids
+
     r = fov.radius()
     if r is not None:
         return r
-    try:
-        boundary = fov.boundaries[fov.default_boundary()]
-    except (AttributeError, KeyError, TypeError):
-        return None
-    return boundary.radius()
+    boundaries = getattr(fov, "boundaries", None) or {}
+    default = boundaries.get(fov.default_boundary()) if boundaries else None
+    return next((b.radius() for b in (default, *boundaries.values())
+                 if isinstance(b, Centroids)), None)
 
 
-def _spatial_panel(fov, resolution: Optional[str]):
+def _spatial_panel(obj, name: str, fov, resolution: Optional[str]):
     """Draw-space coordinates, spot radius and background image for one FOV.
 
     A ``VisiumV2`` carrying a tissue photo reports its coordinates in
     full-resolution pixels, so they are scaled into the image's own pixel space
-    here. Any other FOV has no image; its coordinates are used as they stand.
+    here. Any other FOV has no image; its coordinates are used as they stand. So are
+    those of a photo with no scale factor (no ``scalefactors_json.json``, or one that
+    lacks this resolution's): where the spots lie on it is not known, and drawn at
+    full-resolution coordinates they fell outside it.
 
-    The radius comes from the FOV's default *boundary*, not from the FOV — which
+    One point a cell, its centroid, even when the default boundary is a segmentation:
+    every corner of every cell was drawn as a spot.
+
+    The radius comes from the FOV's *centroids*, not from the FOV — which
     is where R keeps it too: ``Radius()`` on a v5 ``FOV`` is ``NULL`` and it is
     the ``Centroids`` underneath that carries the number. Reading it off the FOV
     always returned ``None``, so every non-Visium slide silently drew fixed-size
     dots instead of true-to-scale spots.
     """
+    from .spatial.analysis import _centroid_coordinates
+
     img = fov.get_image()
-    if img is None:
-        return fov.get_tissue_coordinates(), _boundary_radius(fov), None
-    return fov.scale_coordinates(resolution=resolution), fov.spot_radius(resolution), img
+    if img is not None and resolution is not None and resolution != fov.image_resolution:
+        # An image slot holds one photo. Scaled for the other one, the spots landed
+        # elsewhere on this one.
+        raise ValueError(
+            f"Image {name!r} holds the {fov.image_resolution!r} photo, not {resolution!r}. "
+            f"Leave resolution out, or load that photo with "
+            f"load_visium(path, image_resolution={resolution!r})."
+        )
+    coords = _centroid_coordinates(obj, name)
+    factor = np.nan if img is None or fov.scale_factors is None else fov.scale_factor()
+    if not np.isfinite(factor):
+        return coords, _boundary_radius(fov), None
+    coords = coords.assign(x=coords["x"].astype(float) * factor,
+                           y=coords["y"].astype(float) * factor)
+    return coords, fov.spot_radius(), img
 
 
 def _spot_collection(ax, coords, radius: Optional[float], pt_size_factor: float):
@@ -2673,20 +2846,23 @@ def spatial_dim_plot(
     Matplotlib equivalent of Seurat's ``SpatialDimPlot``. Each panel draws the
     H&E photo held by a :class:`~truecell.spatial.visium.VisiumV2` image and
     overlays the spots at their true diameter. An image slot with no photo (a
-    plain ``FOV``, or a Visium bundle loaded with ``image=False``) degrades to a
-    bare scatter of the same spots — the plot still works, it just has no
-    tissue underneath.
+    plain ``FOV``, or a Visium bundle loaded with ``image=False``), or whose photo has
+    no scale factor to place the spots on it, degrades to a bare scatter of the same
+    spots — the plot still works, it just has no tissue underneath.
 
     Parameters
     ----------
-    group_by : metadata column (default: active idents) for spot colour.
+    group_by : metadata column (default: active idents) for spot colour. Spots with no
+               label are drawn grey and come last in the legend.
     image    : image name(s) to draw (default: all).
     cols     : optional ``{group: colour}`` mapping.
     pt_size_factor : scales the spots relative to their real diameter, as in
-        Seurat. Ignored when the image has no ``scalefactors_json.json``, in
-        which case ``size`` (a plain scatter point size) applies instead.
+        Seurat. ``size`` (a plain scatter point size) applies instead when the image's
+        spots have no radius.
     image_alpha : opacity of the tissue photo — drop it to make spots pop.
-    resolution : ``"hires"`` / ``"lowres"``; defaults to whatever was loaded.
+    resolution : ``"hires"`` / ``"lowres"``, the photo expected. An image holds only the
+        one it was loaded with, ``load_visium(image_resolution=)``, so the other raises
+        ``ValueError``.
     crop     : zoom to the spots rather than showing the whole slide.
     raster   : draw the points as a raster layer instead of vector paths.
                ``None`` (default) rasterises above 100,000 points.
@@ -2699,7 +2875,7 @@ def spatial_dim_plot(
 
     panels = {}
     for name, fov in fovs.items():
-        coords, radius, img = _spatial_panel(fov, resolution)
+        coords, radius, img = _spatial_panel(obj, name, fov, resolution)
         coords = coords.assign(group=[lab_by_cell.get(c) for c in coords.index])
         coords = coords[coords["group"].notna()]
         if not coords.empty:
@@ -2710,7 +2886,7 @@ def spatial_dim_plot(
     uniq = _group_levels(obj, group_by, np.concatenate(
         [coords["group"].unique() for coords, _, _ in panels.values()]))
     if cols is None:
-        cols = dict(zip(uniq, _palette(len(uniq))))
+        cols = _group_colours(uniq)
 
     nrow, ncol = _subplot_grid(len(panels), ncol)
     if figsize is None:
@@ -2800,12 +2976,13 @@ def spatial_feature_plot(
     plt = _mpl()
     fovs = _resolve_fovs(obj, image)
 
+    _warn_name_clash(obj, [feature], assay or obj.active_assay)
     expr = _get_expression(obj, feature, assay, layer)
     expr_by_cell = dict(zip(obj.cell_names(), np.asarray(expr, dtype=float)))
 
     panels = {}
     for name, fov in fovs.items():
-        coords, radius, img = _spatial_panel(fov, resolution)
+        coords, radius, img = _spatial_panel(obj, name, fov, resolution)
         coords = coords[coords.index.isin(expr_by_cell)]
         if not coords.empty:
             panels[name] = (coords, radius, img)
@@ -2943,7 +3120,8 @@ def plot_perturb_score(
     col               : colour for the target gene / knockout class. Controls and
                         non-perturbed cells are fixed greys, as in R.
     split_by          : metadata column to facet on, for screens spanning more
-                        than one cell type.
+                        than one cell type. Cells with no value there are left out,
+                        with a warning.
     before_mixscape   : colour by raw guide label instead of the mixscape call.
     prtb_type         : perturbation label used by :func:`run_mixscape` (``"KO"``).
     assay             : perturbation-signature assay the scores were stored under.
@@ -3004,13 +3182,9 @@ def plot_perturb_score(
     if split_by is None:
         facets = [(None, np.arange(len(cells)))]
     else:
-        if split_by not in obj.meta_data.columns:
-            raise KeyError(f"split_by column {split_by!r} not found in meta_data.")
-        split_vals = _group_text(obj.meta_data[split_by].reindex(cells))
-        facets = [
-            (lvl, np.where(split_vals == lvl)[0])
-            for lvl in sorted(set(split_vals))
-        ]
+        kept, split_vals, levels = _split_levels(obj, split_by, cells)
+        drawn = np.flatnonzero(kept)
+        facets = [(lvl, drawn[split_vals == lvl]) for lvl in levels]
 
     nrow, ncol = _subplot_grid(len(facets))
     if figsize is None:
