@@ -105,7 +105,7 @@ def percentage_feature_set(
     """Add a metadata column with % of counts matching a gene name pattern.
 
     Mirrors R's PercentageFeatureSet(pbmc, pattern = "^MT-").
-    Modifies seurat.meta_data in-place.
+    Modifies seurat.meta_data in-place. A cell with no counts gets NaN, as in Seurat.
     """
     from .assay5 import read_joined
 
@@ -117,19 +117,13 @@ def percentage_feature_set(
     rx = re.compile(pattern)
     match_mask = np.array([bool(rx.search(f)) for f in feature_names])
 
-    if not match_mask.any():
-        pct = np.zeros(mat.shape[1])
-    else:
-        # A lazy layer belongs on the sparse branch: indexing it returns a
-        # sparse block, so it satisfies this branch's contract exactly, while
-        # the dense one would `np.asarray` the whole store just to sum it.
-        if sp.issparse(mat) or is_lazy(mat):
-            total = np.array(mat.sum(axis=0)).flatten()
-            matching = np.array(mat[match_mask, :].sum(axis=0)).flatten()
-        else:
-            total = mat.sum(axis=0)
-            matching = mat[match_mask, :].sum(axis=0)
-        total[total == 0] = 1
+    # `mat[match_mask, :]` of a lazy layer is a sparse block, and its `sum` streams, so
+    # the store is never whole in memory. Single-precision counts are divided in double.
+    total = np.asarray(mat.sum(axis=0), dtype=float).ravel()
+    matching = np.asarray(mat[match_mask, :].sum(axis=0), dtype=float).ravel()
+    # An empty cell has no percentage: NaN, as in Seurat, so that it fails a filter such
+    # as `< 5`. As 0 it passed.
+    with np.errstate(invalid="ignore"):
         pct = (matching / total) * 100.0
 
     if col_name is None:
@@ -289,6 +283,9 @@ def _clr_normalize(counts, margin: int = 1):
       * 2 — normalize each cell across its features (denominator over a column).
             R's ``apply`` MARGIN=2 is columns. Recommended for small ADT panels.
     """
+    if margin not in (1, 2):
+        raise ValueError(f"margin must be 1 (each feature across cells) or 2 (each cell "
+                         f"across its features), got {margin!r}.")
     if sp.issparse(counts):
         counts = counts.toarray().astype(float)
     else:
@@ -1092,9 +1089,11 @@ def scale_data(
 
     Parameters
     ----------
-    features      : genes to scale (defaults to variable features). The rows of
-                    ``scale.data`` are in the assay's gene order whatever
-                    order these are in, as in Seurat
+    features      : genes to scale, one or a list (defaults to variable features).
+                    The rows of ``scale.data`` are in the assay's gene order
+                    whatever order these are in, as in Seurat. Genes the assay
+                    lacks are left out with a warning; if it has none of them,
+                    ``ValueError``, as Seurat stops
     vars_to_regress : metadata columns to regress out before scaling, by least
                     squares as Seurat's ``lm(GENE ~ vars)``: numbers as numbers,
                     text and categorical columns as one indicator per level,
@@ -1132,8 +1131,20 @@ def scale_data(
 
     # Each gene once, in the assay's order whatever order they are asked for in,
     # as ScaleData's rows are. A PCA takes them in the order of *its* features.
+    features = _vars_list(features)                 # one gene may be given as a string
     wanted = set(features)
     rows = [f for f in assay_obj.features() if f in wanted]
+    missing = [str(f) for f in wanted.difference(rows)]
+    if missing or not rows:
+        missing.sort()
+        shown = ", ".join(missing[:5]) + (", ..." if len(missing) > 5 else "")
+        if not rows:
+            raise ValueError(
+                f"features are not found: none of the {len(wanted)} genes given "
+                f"({shown}) is in assay {assay_name!r}." if missing else
+                "features is empty; leave it out to scale the variable features.")
+        warnings.warn(f"{len(missing)} of the {len(wanted)} features are not in assay "
+                      f"{assay_name!r} and are left out: {shown}.", UserWarning, stacklevel=2)
 
     # Log-normalized data for the selected features (features × cells), the parts of
     # a split layer side by side. Subset first, densify second -- on a lazy layer

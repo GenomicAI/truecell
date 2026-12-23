@@ -249,6 +249,17 @@ def test_scalefactors_without_png_still_gives_visium_fov(tmp_path):
     assert fov.radius() == SPOT_DIAMETER / 2
 
 
+@pytest.mark.parametrize("scalefactors", [None, {"tissue_hires_scalef": 0.15}])
+def test_a_photo_the_spots_cannot_be_placed_on_is_said_so(tmp_path, scalefactors):
+    """No JSON, or one without the factor of the photo that was read (here lowres)."""
+    _write_visium(tmp_path, with_scalefactors=False)
+    if scalefactors is not None:
+        (tmp_path / "spatial" / "scalefactors_json.json").write_text(json.dumps(scalefactors))
+    with pytest.warns(UserWarning, match="no scale factor for the .* photo"):
+        obj = load_visium(tmp_path, image_resolution="lowres")
+    assert obj.images["slice1"].get_image() is not None                # it is kept
+
+
 def test_filter_by_tissue_drops_offtissue_spots(tmp_path):
     _write_visium(tmp_path, all_in_tissue=False)
 

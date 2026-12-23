@@ -9,6 +9,8 @@ Where a constant appears below with an "R:" comment, it was read off a live
 Seurat 5.5.1 / SeuratObject 5.4.0 session on the same input, not derived from
 truecell's own output.
 """
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -196,7 +198,7 @@ def test_the_plot_path_actually_reads_the_boundary_radius():
     import matplotlib.pyplot as plt
 
     fov = create_fov(_toy_coords(), type_="centroids", assay="RNA")
-    coords, radius, _ = _spatial_panel(fov, None)
+    coords, radius, _ = _spatial_panel(SimpleNamespace(images={"fov": fov}), "fov", fov, None)
     assert radius == pytest.approx(0.165)
 
     fig, ax = plt.subplots()

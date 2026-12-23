@@ -188,6 +188,16 @@ def test_calc_perturb_sig_defaults_to_variable_features():
 # ----------------------------------------------------------------------
 
 
+def test_calc_perturb_sig_uses_a_feature_named_twice_once():
+    obj, _, _ = _screen_object()
+    genes = obj.feature_names()[:20]
+    once = calc_perturb_sig(obj, features=genes).assays["PRTB"]
+    twice = calc_perturb_sig(obj, features=genes + genes[:3]).assays["PRTB"]
+    assert twice.features() == genes
+    np.testing.assert_array_equal(twice.layer_data("data").toarray(),
+                                  once.layer_data("data").toarray())
+
+
 def _signature_pair(split):
     """The same screen twice: signature over the non-response genes only, and
     over every gene. Seurat's GetMissingPerturb should make the first behave
@@ -736,6 +746,15 @@ def test_perturb_score_split_by_facets():
     fig = plot_perturb_score(obj, target_gene_ident="G1", split_by="rep")
     titles = {ax.get_title() for ax in fig.axes if ax.get_title()}
     assert titles == {"rep0", "rep1"}
+    # A cell with no value there is left out; on pandas 3 it stopped the plot with
+    # "'<' not supported between instances of 'float' and 'str'".
+    rep = obj.meta_data["rep"].to_numpy(dtype=object).copy()
+    nt = np.flatnonzero((obj.meta_data["gene"] == "NT").to_numpy())[:7]
+    rep[nt] = None
+    obj.meta_data["rep"] = rep
+    with pytest.warns(UserWarning, match="Removing 7 cells missing data .*'rep'"):
+        fig = plot_perturb_score(obj, target_gene_ident="G1", split_by="rep")
+    assert {ax.get_title() for ax in fig.axes if ax.get_title()} == {"rep0", "rep1"}
 
 
 def test_perturb_score_unknown_gene_raises():

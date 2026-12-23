@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from typing import Optional, Sequence, Union
 
@@ -13,6 +14,34 @@ from .molecules import Molecules, create_molecules
 from .segmentation import Segmentation, create_segmentation
 
 BoundaryType = Union[Centroids, Segmentation]
+
+
+def _centroids_of(image) -> Centroids | None:
+    """The Centroids that place an image's cells, or None when nothing does.
+
+    An FOV's own centroids win, the default boundary before the others. Failing
+    those, the centroids of its segmentation, as SeuratObject derives them. The
+    default boundary's own coordinates will not do: a segmentation's are the corners
+    of the polygons, several to a cell.
+    """
+    if isinstance(image, FOV):
+        default = image.default_boundary()
+        ordered = sorted(image.boundaries.items(), key=lambda item: item[0] != default)
+        boundaries = [boundary for _, boundary in ordered]
+    else:
+        boundaries = [image]
+    for boundary in boundaries:
+        if isinstance(boundary, Centroids):
+            return boundary
+    for boundary in boundaries:
+        if isinstance(boundary, Segmentation):
+            return boundary.as_centroids()
+    return None
+
+
+def _in_box(coords: pd.DataFrame, x_range, y_range) -> pd.Series:
+    """Which rows lie in the box, its edges included."""
+    return coords["x"].between(*x_range) & coords["y"].between(*y_range)
 
 
 class FOV(SpatialImage):
@@ -191,33 +220,46 @@ class FOV(SpatialImage):
         x_range: tuple[float, float],
         y_range: tuple[float, float],
     ) -> "FOV":
+        """The part of the FOV in a box, its edges included.
+
+        A cell is kept when any of its coordinates, its centroid or a corner of its
+        polygon, is in the box. A molecule is kept when it is there itself, whichever
+        cell it was assigned to, as Seurat's ``Crop`` keeps it.
+        """
         all_cells: set[str] = set()
         for b in self.boundaries.values():
             coords = b.get_tissue_coordinates()
-            mask = (
-                (coords["x"] >= x_range[0])
-                & (coords["x"] <= x_range[1])
-                & (coords["y"] >= y_range[0])
-                & (coords["y"] <= y_range[1])
-            )
-            all_cells.update(coords.index[mask])
-        return self.subset(list(all_cells))
+            all_cells.update(coords.index[_in_box(coords, x_range, y_range)])
+        out = self.subset(list(all_cells))
+        out.molecules = {
+            k: Molecules(coords=m._coords[_in_box(m._coords, x_range, y_range)],
+                         assay=m.assay, key=m._key, misc=dict(m.misc))
+            for k, m in self.molecules.items()
+        }
+        return out
 
-    def overlay(self, query: "FOV") -> list[str]:
-        """Return cells from self whose centroids fall within any boundary of query."""
-        query_coords = query.get_tissue_coordinates()
-        if query_coords.empty:
+    def overlay(self, query: FOV | Segmentation) -> list[str]:
+        """The cells of this FOV whose centroids fall within ``query``.
+
+        A :class:`Segmentation` stands for its polygons: a cell is in when its centroid
+        is inside one of them or on its edge. To select by a region drawn on the tissue,
+        pass ``create_segmentation`` of its corners. A :class:`FOV` stands for the box
+        around all its boundaries, as in Seurat's ``Overlay(fov, fov)``; pass
+        ``query["segmentation"]`` for its polygons.
+        """
+        points = _centroids_of(self)
+        if points is None:
             return []
-        x_min, x_max = query_coords["x"].min(), query_coords["x"].max()
-        y_min, y_max = query_coords["y"].min(), query_coords["y"].max()
-        self_coords = self.get_tissue_coordinates()
-        mask = (
-            (self_coords["x"] >= x_min)
-            & (self_coords["x"] <= x_max)
-            & (self_coords["y"] >= y_min)
-            & (self_coords["y"] <= y_max)
-        )
-        return list(self_coords.index[mask])
+        coords = points.get_tissue_coordinates()
+        if isinstance(query, Segmentation):
+            return list(coords.index[query._contains(coords[["x", "y"]].to_numpy(dtype=float))])
+        frames = [b.get_tissue_coordinates() for b in query.boundaries.values()] \
+            if isinstance(query, FOV) else [query.get_tissue_coordinates()]
+        corners = pd.concat(frames) if frames else pd.DataFrame(columns=["x", "y"])
+        if corners.empty:
+            return []
+        box = [(corners[axis].min(), corners[axis].max()) for axis in ("x", "y")]
+        return list(coords.index[_in_box(coords, *box)])
 
     # ------------------------------------------------------------------
     # Operators
@@ -285,7 +327,9 @@ def create_fovs(
     FOV per distinct label — matching a multi-FOV Xenium/CosMx run. The FOVs come
     in order of first appearance, or in category order when the labels are
     categorical, which is how ``as_anndata`` records the order of the images.
-    Otherwise a single FOV named ``default_name`` is returned.
+    Otherwise a single FOV named ``default_name`` is returned. A space in a label
+    becomes ``_`` in the FOV's name, and two labels that give one name raise
+    ``ValueError``. A cell with no label is in no FOV, and a warning counts those.
 
     Shared by the spatial loaders and ``from_anndata`` so both build identical,
     accessor-ready ``seurat.images`` structures.
@@ -307,6 +351,11 @@ def create_fovs(
         series = pd.Series(fov)
         if len(series) != len(coords):
             raise ValueError("fov label length must match number of rows in coords.")
+    unlabelled = series.isna().to_numpy()
+    if unlabelled.any():
+        warnings.warn(f"{int(unlabelled.sum())} cells have no fov label and are in no image.",
+                      UserWarning, stacklevel=2)
+        coords, series = coords[~unlabelled], series[~unlabelled]
     labels = series.astype(str).to_numpy()
     names = list(pd.unique(labels))
     if isinstance(series.dtype, pd.CategoricalDtype):
@@ -315,8 +364,13 @@ def create_fovs(
         names = ordered + [n for n in names if n not in set(ordered)]
 
     images: dict[str, FOV] = {}
+    label_of: dict[str, str] = {}
     for name in names:
         sub = coords.loc[labels == name, ["x", "y", "cell"]]
         safe = str(name).replace(" ", "_")
+        if safe in label_of:
+            raise ValueError(f"The fov labels {label_of[safe]!r} and {name!r} would both name "
+                             f"the image {safe!r}; rename one of them.")
+        label_of[safe] = name
         images[safe] = create_fov(sub, type_="centroids", assay=assay, key=f"{safe}_")
     return images

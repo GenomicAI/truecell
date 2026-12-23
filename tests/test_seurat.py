@@ -1,8 +1,19 @@
+import copy
+import pickle
+
 import numpy as np
 import pandas as pd
 import pytest
 import scipy.sparse as sp
-from truecell import DimReduc, create_truecell_object
+from truecell import (
+    DimReduc,
+    create_assay5_object,
+    create_assay_object,
+    create_truecell_object,
+    find_markers,
+    normalize_data,
+    split_object,
+)
 
 
 def test_create(small_seurat):
@@ -277,3 +288,177 @@ def test_generated_feature_names_are_left_alone():
     counts = sp.csc_matrix(np.arange(1, 10, dtype=float).reshape(3, 3))
     obj = create_truecell_object(counts=counts, cell_names=["c1", "c2", "c3"])
     assert obj.assays["RNA"].features() == ["feature_0", "feature_1", "feature_2"]
+
+
+# ----------------------------------------------------------------------
+# Values given with names go to the cells they name; the rest go by position.
+# ----------------------------------------------------------------------
+
+
+def _labelled(obj):
+    """20 cells, A then B, in a shuffled table as one read from a file is."""
+    labels = pd.Series(["A"] * 10 + ["B"] * 10, index=obj.cell_names())
+    return labels, labels.sample(frac=1, random_state=0)
+
+
+def test_idents_from_a_series_go_to_the_cells_it_names(small_seurat):
+    """Seurat's `Idents<-` reads names(value): sum(Idents(o) == labels) is every cell."""
+    labels, shuffled = _labelled(small_seurat)
+    for value in (shuffled, pd.Series(pd.Categorical(shuffled, categories=["B", "A"]),
+                                      index=shuffled.index)):
+        small_seurat.idents = value
+        assert list(small_seurat.idents) == list(labels)
+    assert list(small_seurat.idents.categories) == ["B", "A"]
+    small_seurat.idents = labels.reset_index(drop=True)           # no names: by position
+    assert list(small_seurat.idents) == list(labels)
+
+
+def test_a_series_naming_some_cells_changes_those(small_seurat, cell_names):
+    """Seurat 6.0.1: `Idents(o) <- factor(c(c5="z", c2="y"), levels=c("y", "z"))` puts the
+    new levels first and leaves the other cells."""
+    small_seurat.idents = ["A", "B"] * 10
+    some = pd.Series(pd.Categorical(["z", "y"], categories=["y", "z"]),
+                     index=[cell_names[4], cell_names[1]])
+    small_seurat.idents = some
+    assert list(small_seurat.idents[:6]) == ["A", "y", "A", "B", "z", "B"]
+    assert list(small_seurat.idents.categories) == ["y", "z", "A", "B"]
+
+
+def test_names_the_object_lacks_and_wrong_lengths_are_refused(small_seurat, cell_names):
+    """With one unknown name Seurat gives the other cells the wrong values."""
+    before = list(small_seurat.idents)
+    for index, message in (([cell_names[0], "zz"], "Cannot find 1 of the 2 cell names given, e.g. zz"),
+                           ([cell_names[0]] * 2, "given more than once")):
+        with pytest.raises(ValueError, match=message):
+            small_seurat.idents = pd.Series(["U", "V"], index=index)
+    for value in (["A"] * 15, np.array(["A"] * 21), pd.Series(["A"] * 15), []):
+        with pytest.raises(ValueError, match=f"{len(value)} given for 20 cells"):
+            small_seurat.idents = value
+    assert list(small_seurat.idents) == before
+
+
+@pytest.mark.parametrize("names", [list(range(20)), list(range(5, 25)), [str(i) for i in range(20)]])
+def test_cells_named_with_numbers(names):
+    obj = create_truecell_object(sp.csc_matrix(np.ones((3, 20))), feature_names=list("xyz"),
+                                 cell_names=names)
+    labels, shuffled = _labelled(obj)
+    for value in (shuffled, shuffled.set_axis([int(i) for i in shuffled.index]),
+                  labels.reset_index(drop=True)):
+        obj.idents = ["C"] * 20
+        obj.idents = value
+        assert list(obj.idents) == list(labels)
+
+
+@pytest.mark.parametrize("in_place", [False, True])
+def test_identities_stay_with_their_cells_when_the_metadata_is_sorted(small_seurat, in_place):
+    normalize_data(small_seurat)
+    small_seurat.idents = ["A"] * 10 + ["B"] * 10
+    small_seurat.meta_data["truth"] = list(small_seurat.idents)
+    small_seurat.meta_data["n"] = np.arange(20)[::-1]
+    a, markers = small_seurat.which_cells("A"), find_markers(small_seurat, "A", "B")
+    truth = small_seurat.meta_data["truth"].copy()
+    if in_place:                    # the only way the object's cells change order
+        small_seurat.meta_data.sort_values("n", inplace=True)
+        with pytest.warns(UserWarning, match="meta_data was sorted in place"):
+            assert list(small_seurat.idents) == ["B"] * 10 + ["A"] * 10
+        a = a[::-1]
+    else:
+        small_seurat.meta_data = small_seurat.meta_data.sort_values("n")
+    assert list(small_seurat.idents) == list(small_seurat.meta_data["truth"])
+    assert small_seurat.which_cells("A") == a
+    pd.testing.assert_frame_equal(find_markers(small_seurat, "A", "B"), markers)
+    assert split_object(small_seurat)["A"].cell_names() == a
+    labels = small_seurat.idents
+    if in_place:
+        labels = pd.Series(labels, index=small_seurat.cell_names())
+    split = small_seurat.get_assay().split_layers(labels)
+    assert set(truth[split.cells("counts.A")]) == {"A"}
+
+
+def test_metadata_over_other_cells_is_refused(small_seurat):
+    meta = small_seurat.meta_data
+    meta["s"] = ["p", "q"] * 10
+    other = pd.DataFrame({"s": ["p", "q"], "age": [1, 2]})
+    for value in (meta.iloc[:15], meta.merge(other, on="s"), meta.iloc[[0, *range(19)]]):
+        with pytest.raises(ValueError, match="must keep the object's 20 cells as its index"):
+            small_seurat.meta_data = value
+    with pytest.raises(TypeError, match="must be a DataFrame, not dict"):
+        small_seurat.meta_data = {}
+    assert small_seurat.meta_data is meta
+    small_seurat.meta_data = meta.join(other.set_index("s"), on="s")
+    assert list(small_seurat.meta_data["age"][:2]) == [1, 2]
+
+
+@pytest.mark.parametrize("again", [copy.copy, copy.deepcopy, lambda o: pickle.loads(pickle.dumps(o))])
+def test_a_copy_and_an_older_pickle_keep_the_identities(small_seurat, again):
+    small_seurat.idents = ["A"] * 10 + ["B"] * 10
+    new = again(small_seurat)
+    # What an object pickled before `meta_data` was a property has in its state.
+    state = {name: getattr(small_seurat, name) for name in type(small_seurat).__slots__
+             if name not in ("_meta_data", "_ident_values", "_ident_cells")}
+    old = type(small_seurat).__new__(type(small_seurat))
+    for name, value in {"_assays": state.pop("_assays"), "meta_data": small_seurat.meta_data.copy(),
+                        "_active_ident": small_seurat.idents, **state}.items():
+        setattr(old, name, value)
+    for obj in (new, old):
+        cells = obj.cell_names()
+        obj.meta_data = obj.meta_data.iloc[::-1]
+        assert obj.cell_names() == cells and list(obj.idents) == ["A"] * 10 + ["B"] * 10
+
+
+def test_missing_text_in_a_list_stays_missing(small_seurat):
+    """Seurat: AddMetaData(o, rep(c("a", NA), 10), "x") leaves 10 missing."""
+    small_seurat.add_meta_data(["a", np.nan] * 10, "x")
+    assert small_seurat.meta_data["x"].isna().sum() == 10
+    assert list(split_object(small_seurat, "x")) == ["a"]
+
+
+def test_fetching_no_cells_is_refused(small_seurat, feature_names):
+    with pytest.raises(ValueError, match="cells is empty"):
+        small_seurat.fetch_data([feature_names[0]], cells=[], layer="counts")
+
+
+@pytest.mark.parametrize("make", [create_assay5_object, create_assay_object])
+def test_an_assay_with_cells_the_object_lacks_is_refused(small_seurat, cell_names, make):
+    """Seurat: "Cannot add new cells with [[<-"."""
+    fewer = small_seurat.subset(cells=cell_names[:15])
+    adt = make(np.ones((2, 20)), feature_names=["p1", "p2"], cell_names=cell_names)
+    with pytest.raises(ValueError, match="Cannot add new cells: assay 'ADT' has 5 cell"):
+        fewer.assays["ADT"] = adt
+    with pytest.raises(ValueError, match="Cannot add new cells"):
+        fewer.assays = {**fewer.assays, "ADT": adt}
+    with pytest.raises(ValueError, match=r"has 20 cell.*Create it with the object's cell names"):
+        fewer.assays["ADT"] = make(np.ones((2, 20)), cell_names=[f"x{i}" for i in range(20)])
+    assert list(fewer.assays) == ["RNA"]
+    fewer.assays["ADT"] = adt.subset(cells=fewer.cell_names())      # what the message says to do
+    fewer.assays["part"] = adt.subset(cells=cell_names[:3])
+    assert [len(a.cells()) for a in fewer.assays.values()] == [15, 15, 3]
+
+
+def test_a_subset_of_features_counts_a_v3_assay_again():
+    """Seurat's subset recalculates nCount and nFeature for its v3 assays only."""
+    counts = np.arange(1.0, 13).reshape(3, 4)
+    for use_v5, expected in ((False, counts[0]), (True, counts.sum(axis=0))):
+        obj = create_truecell_object(sp.csc_matrix(counts), feature_names=["g1", "g2", "g3"],
+                                     cell_names=list("abcd"), use_v5=use_v5)
+        assert list(obj.subset(features=["g1"]).meta_data["nCount_RNA"]) == list(expected)
+        assert list(obj.subset(cells=["b", "c"]).meta_data["nCount_RNA"]) == [18, 21]
+        # An assay with none of the features keeps its counts, as when Seurat drops it.
+        obj.assays["ADT"] = create_assay_object(np.ones((2, 4)), feature_names=["p1", "p2"],
+                                                cell_names=list("abcd"))
+        obj.meta_data["nCount_ADT"] = 2.0
+        assert list(obj.subset(features=["g1"]).meta_data["nCount_ADT"]) == [2] * 4
+
+
+@pytest.mark.parametrize("use_v5", [True, False])
+def test_features_that_empty_the_default_assay_are_refused(use_v5):
+    obj = create_truecell_object(np.ones((2, 3)), feature_names=["g1", "g2"], cell_names=list("abc"),
+                                 use_v5=use_v5)
+    obj.assays["ADT"] = create_assay5_object(np.ones((1, 3)), feature_names=["p1"],
+                                             cell_names=list("abc"))
+    with pytest.raises(ValueError, match="default assay, 'RNA', has none of the features"):
+        obj.subset(features=["p1"])
+    with pytest.raises(ValueError, match="features is empty"):          # a pattern no gene has
+        obj.subset(features=[])
+    obj.active_assay = "ADT"
+    assert obj.subset(features="p1").feature_names() == ["p1"]

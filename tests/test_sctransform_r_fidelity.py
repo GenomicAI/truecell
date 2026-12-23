@@ -24,6 +24,7 @@ download and take minutes (see tests/test_tutorial_smoke.py). What these pin are
 the numerical primitives that made the model wrong, each against R directly.
 """
 import json
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +38,7 @@ from truecell.sctransform import (
     _bw_sj,
     _dispersion_par,
     _fit_nb_offset,
+    _fit_poisson,
     _ksmooth_normal,
     _row_gmean,
     _row_mean_var,
@@ -791,3 +793,107 @@ def test_genes_out_of_the_smoothers_reach_get_an_interpolated_model():
     assert np.isfinite(table[["(Intercept)", "residual_variance"]].to_numpy()).all()
     assert (table["theta"] > 0).all()
     assert np.isfinite(sct.layers["counts"].toarray()).all()
+
+
+# ----------------------------------------------------------------------
+# v1, the 2019 model
+# ----------------------------------------------------------------------
+
+
+def _v1_counts():
+    """154 genes x 800 cells of very unequal depth. The first three have a few counts in the
+    deepest cells and one in a shallow cell, and no theta to speak of. Then come 60 Poisson
+    genes, whose theta grows with every step of theta.ml, 20 overdispersed genes, and 71
+    that are far more so."""
+    rng, n = np.random.default_rng(4), 800
+    depth = np.sort(rng.lognormal(0.0, 0.5, n))
+
+    def genes(mean, theta):
+        return rng.poisson(mean[:, None] * depth * rng.gamma(theta, 1 / theta, (len(mean), n)))
+
+    counts = np.vstack([rng.poisson(np.exp(rng.normal(1.5, 1.0, 60))[:, None] * depth),
+                        genes(np.exp(rng.normal(0.0, 1.0, 20)), 0.5),
+                        genes(np.exp(rng.normal(-1.0, 1.0, 80)), 0.002)])
+    order = np.argsort(counts.sum(axis=0), kind="stable")
+    few = np.zeros((3, n), dtype=int)
+    for row, shallow in zip(few, (0, 40, 100)):
+        row[order[[-1, -2, -3, -4, shallow]]] = 400, 20, 2, 1, 1
+    counts = np.vstack([few, counts])
+    return counts[(counts > 0).sum(axis=1) >= 5].astype(float)
+
+
+def test_v1_model_matches_sctransform():
+    """v1 took one step more than ``theta.ml``, kept thetas down to 1e-10 where sctransform's
+    lowest is 1e-7, and raised every regularized theta under 0.01 to 0.01. On PBMC 8k it
+    shared 2,947 of Seurat's 3,000 variable features; here a theta was 14 times Seurat's and
+    a residual variance 7.6 times."""
+    r = json.loads((Path(__file__).parent / "data" / "sct_v1_r_reference.json").read_text())
+    counts = _v1_counts()
+    _, _, theta = _fit_poisson(counts, np.log10(counts.sum(axis=0)), gene_chunk=500)
+    np.testing.assert_allclose(theta, r["step1_theta"], rtol=1e-6)
+    assert (theta[:3] == 1e-7).all()
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(counts), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(counts.shape[0])],
+        cell_names=[f"c{i}" for i in range(counts.shape[1])])
+    sctransform(obj, vst_flavor="v1", min_cells=0)
+    model = obj.assays["SCT"].meta_data
+    for column in ("theta", "(Intercept)", "log_umi", "residual_variance"):
+        np.testing.assert_allclose(model[column], r[column], rtol=1e-8, err_msg=column)
+    assert min(r["theta"]) < 0.005
+    assert obj.assays["SCT"].variable_features == r["variable_features"]
+
+
+@pytest.mark.parametrize("spread", [0.0, 1e-6])
+def test_v1_on_cells_of_one_depth(spread):
+    """Counts downsampled to one total have no slope on depth. The equations of the fit were
+    singular, so it wandered off and gave means far from the genes' averages, without a word.
+    The slope is now 0. A tiny difference in depth is enough for a slope again."""
+    rng = np.random.default_rng(0)
+    counts = rng.poisson(np.exp(rng.normal(-0.5, 1.0, 80))[:, None], (80, 200)).astype(float)
+    log10_umi = 3 + spread * rng.normal(size=200)
+    b0, b1, _ = _fit_poisson(counts, log10_umi, gene_chunk=500)
+    fitted = np.exp(b0[:, None] + b1[:, None] * log10_umi).mean(axis=1)
+    np.testing.assert_allclose(fitted, counts.mean(axis=1), rtol=1e-6)
+    assert (b1 == 0).all() == (spread == 0)
+
+
+def test_v1_says_when_a_fit_did_not_settle():
+    counts = _v1_counts()[:10]
+    log10_umi = np.log10(_v1_counts().sum(axis=0))
+    with pytest.warns(UserWarning, match=r"The v1 model of 10 gene\(s\) had not settled after 2"):
+        _fit_poisson(counts, log10_umi, gene_chunk=500, n_iter=2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _fit_poisson(counts, log10_umi, gene_chunk=500)
+
+
+# ----------------------------------------------------------------------
+# ties and storage
+# ----------------------------------------------------------------------
+
+
+def test_genes_with_equal_residual_variance_keep_the_assays_order():
+    """As R's order() leaves them. Reversing an ascending sort put them the other way round."""
+    counts = _planted_counts()[:60]
+    counts[41], counts[57] = counts[3], counts[3]
+    obj = create_truecell_object(
+        counts=sp.csc_matrix(counts), assay="RNA", min_cells=0, min_features=0,
+        feature_names=[f"g{i}" for i in range(60)], cell_names=[f"c{i}" for i in range(450)])
+    sctransform(obj)
+    ranked = obj.assays["SCT"].variable_features
+    first = ranked.index("g3")
+    assert ranked[first:first + 3] == ["g3", "g41", "g57"]
+
+
+def test_single_precision_counts_give_the_same_model():
+    tables = []
+    for dtype in (np.float32, np.float64):
+        obj = create_truecell_object(
+            counts=sp.csc_matrix(_planted_counts().astype(dtype)), assay="RNA", min_cells=0,
+            min_features=0, feature_names=[f"g{i}" for i in range(300)],
+            cell_names=[f"c{i}" for i in range(450)])
+        assert obj.assays["RNA"].layers["counts"].dtype == dtype
+        sctransform(obj)
+        tables.append(obj.assays["SCT"].meta_data)
+    np.testing.assert_array_equal(tables[0].to_numpy(), tables[1].to_numpy())

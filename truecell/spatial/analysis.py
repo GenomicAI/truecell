@@ -8,9 +8,9 @@ Mirrors the spatial-analysis idioms a Seurat user reaches for:
   local_neighborhood       per-cell composition of the k nearest neighbours
   build_niche_assay        Seurat v5 BuildNicheAssay (niche clustering)
 
-Coordinates come from each image's ``get_tissue_coordinates`` (Centroids/FOV),
-so anything with populated ``seurat.images`` works — including objects built by
-``from_anndata`` on a spatial ``obsm``.
+Coordinates are each image's centroids, one point per cell, so anything with
+populated ``seurat.images`` works — including objects built by ``from_anndata`` on
+a spatial ``obsm``.
 """
 from __future__ import annotations
 
@@ -23,6 +23,8 @@ import scipy.sparse as sp
 from scipy.spatial import cKDTree
 
 from .._utils import ident_name, named_values
+from .centroids import Centroids
+from .fov import _centroids_of
 
 
 # ---------------------------------------------------------------------------
@@ -42,6 +44,16 @@ def _image_names(seurat, image: Optional[Union[str, Sequence[str]]]) -> list[str
     return list(image)
 
 
+def _centroid_coordinates(seurat, name: str) -> pd.DataFrame:
+    """One point per cell of an image: its centroids, whichever boundary is the default.
+
+    An image of polygons alone gives their centroids.
+    """
+    image = seurat.images[name]
+    points = _centroids_of(image)
+    return (image if points is None else points).get_tissue_coordinates()
+
+
 def get_tissue_coordinates(
     seurat,
     image: Optional[Union[str, Sequence[str]]] = None,
@@ -49,11 +61,13 @@ def get_tissue_coordinates(
     """Return centroid coordinates for the object, concatenated across images.
 
     Mirrors object-level ``GetTissueCoordinates``. Returns a DataFrame with
-    columns ``x, y, cell, image`` (one row per cell per image).
+    columns ``x, y, cell, image`` (one row per cell per image), whichever boundary is
+    the image's default. For the corners of the polygons call the image's own
+    ``get_tissue_coordinates`` with ``segmentation`` its default boundary.
     """
     frames = []
     for nm in _image_names(seurat, image):
-        coords = seurat.images[nm].get_tissue_coordinates()
+        coords = _centroid_coordinates(seurat, nm)
         c = coords.copy()
         c["cell"] = list(coords.index)
         c["image"] = nm
@@ -105,6 +119,12 @@ def _label_column(seurat, group_by: str) -> pd.Series:
     return column.astype(str).where(column.isna(), named_values(column))
 
 
+def _check_label(labels: pd.Series, group_by: str, name: str) -> None:
+    present = sorted(labels.dropna().unique())
+    if name not in present:
+        raise ValueError(f"No cell has {group_by} {name!r}. Present: {present}.")
+
+
 def nearest_neighbor_distance(
     seurat,
     group_by: str,
@@ -118,21 +138,29 @@ def nearest_neighbor_distance(
     If ``target`` is None it defaults to ``reference`` (nearest same-type cell,
     self excluded) — this is the mast-to-nearest-mast idiom.
 
+    An image whose ``reference`` cells have no ``target`` cell to measure to is left
+    out, with a warning. A label no cell has raises ``ValueError``.
+
     Returns a DataFrame: ``cell, image, reference, target, distance``.
     """
     reference = ident_name(reference)
     target = reference if target is None else ident_name(target)
     labels = _label_column(seurat, group_by)
     same = target == reference
-    out = []
+    for name in dict.fromkeys((reference, target)):
+        _check_label(labels, group_by, name)
+    out, skipped = [], []
     for nm in _image_names(seurat, image):
-        coords = seurat.images[nm].get_tissue_coordinates()
+        coords = _centroid_coordinates(seurat, nm)
         cells = list(coords.index)
         lab = labels.reindex(cells).astype(str).to_numpy()
         xy = coords[["x", "y"]].to_numpy(dtype=float)
         ref_mask = lab == reference
         tgt_mask = lab == target
-        if ref_mask.sum() == 0 or tgt_mask.sum() < (2 if same else 1):
+        if ref_mask.sum() == 0:
+            continue
+        if tgt_mask.sum() < (2 if same else 1):
+            skipped.append(nm)
             continue
         tree = cKDTree(xy[tgt_mask])
         if same:
@@ -145,6 +173,10 @@ def nearest_neighbor_distance(
             "image": nm, "reference": reference,
             "target": target, "distance": dist,
         }))
+    if skipped:
+        warnings.warn(f"Images {skipped} have {reference!r} cells and no "
+                      f"{'other' if same else repr(target)} cell to measure to; they are left out.",
+                      UserWarning, stacklevel=2)
     if not out:
         return pd.DataFrame(columns=["cell", "image", "reference", "target", "distance"])
     return pd.concat(out, ignore_index=True)
@@ -169,20 +201,27 @@ def local_neighborhood(
 
     ``prop_<reference>`` is the "local density" of that type; the ``n_<group>``
     columns are the raw neighbourhood composition.
+
+    An image with fewer than ``k + 1`` cells is left out, with a warning. A
+    ``reference`` no cell has raises ``ValueError``.
     """
     labels = _label_column(seurat, group_by)
     groups = sorted(labels.dropna().unique())
-    out = []
+    if reference is not None:
+        reference = ident_name(reference)
+        _check_label(labels, group_by, reference)
+    out, skipped = [], []
     for nm in _image_names(seurat, image):
-        coords = seurat.images[nm].get_tissue_coordinates()
+        coords = _centroid_coordinates(seurat, nm)
         cells = list(coords.index)
-        if len(cells) < k + 1:
-            continue
         lab = labels.reindex(cells).astype(str).to_numpy()
         xy = coords[["x", "y"]].to_numpy(dtype=float)
         ref_idx = (np.arange(len(cells)) if reference is None
-                   else np.where(lab == ident_name(reference))[0])
+                   else np.where(lab == reference)[0])
         if ref_idx.size == 0:
+            continue
+        if len(cells) < k + 1:
+            skipped.append(nm)
             continue
         _, idx = cKDTree(xy).query(xy[ref_idx], k=k + 1)
         neigh = lab[idx[:, 1:]]                       # (n_ref, k), self dropped
@@ -193,6 +232,9 @@ def local_neighborhood(
         for g in groups:
             df[f"prop_{g}"] = df[f"n_{g}"] / tot
         out.append(df)
+    if skipped:
+        warnings.warn(f"Images {skipped} have fewer than k + 1 = {k + 1} cells and are left out.",
+                      UserWarning, stacklevel=2)
     if not out:
         return pd.DataFrame(columns=["cell", "image"])
     return pd.concat(out, ignore_index=True)
@@ -201,21 +243,6 @@ def local_neighborhood(
 # ---------------------------------------------------------------------------
 # Niche assay  (Seurat v5 BuildNicheAssay)
 # ---------------------------------------------------------------------------
-
-def _centroid_coordinates(seurat, name: str) -> pd.DataFrame:
-    """One point per cell of an image: its centroids, whichever boundary is the default."""
-    from .centroids import Centroids
-
-    image = seurat.images[name]
-    boundaries = getattr(image, "boundaries", None)
-    if not boundaries:
-        return image.get_tissue_coordinates()
-    for boundary in boundaries.values():
-        if isinstance(boundary, Centroids):
-            return boundary.get_tissue_coordinates()
-    raise ValueError(f"Image {name!r} has no centroids, which the neighbourhoods are built from; "
-                     "`Segmentation.as_centroids()` makes them.")
-
 
 def _neighbourhood_counts(
     seurat, group_by: str, image: str | Sequence[str] | None, k: int
@@ -227,6 +254,10 @@ def _neighbourhood_counts(
     position = {c: i for i, c in enumerate(seurat.meta_data.index)}
     rows, neighbours, imaged = [], [], 0            # rows and neighbours index the object's cells
     for nm in _image_names(seurat, image):
+        boundaries = getattr(seurat.images[nm], "boundaries", None)
+        if boundaries and not any(isinstance(b, Centroids) for b in boundaries.values()):
+            raise ValueError(f"Image {nm!r} has no centroids, which the neighbourhoods are built "
+                             "from; `Segmentation.as_centroids()` makes them.")
         coords = _centroid_coordinates(seurat, nm)
         unknown = [c for c in coords.index if c not in position]
         if unknown:

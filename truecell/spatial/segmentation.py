@@ -74,6 +74,62 @@ def _ring_centroids(coords: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"x": cx, "y": cy, "cell": cells})
 
 
+def _distance_to_segment(xy: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Distance of each point to the segment from ``a`` to ``b``, or to ``a`` when equal."""
+    along = b - a
+    length2 = float(along @ along)
+    t = np.clip((xy - a) @ along / length2, 0, 1) if length2 > 0 else np.zeros(len(xy))
+    return np.hypot(*(xy - a - t[:, None] * along).T)
+
+
+def _douglas_peucker(xy: np.ndarray, tol: float) -> np.ndarray:
+    """Which vertices of a closed ring Douglas and Peucker (1973) keep, as a mask.
+
+    A run of vertices is replaced by the segment between its ends when none is further
+    than ``tol`` from it; otherwise the furthest is kept, and the two runs it makes are
+    looked at in turn. The ring's ends are one point, so its first split is at the vertex
+    furthest from there. At least a triangle is kept: with fewer corners a cell has no area.
+    """
+    keep = np.zeros(len(xy), dtype=bool)
+    keep[[0, -1]] = True
+    runs = [(0, len(xy) - 1)]
+    while runs:
+        start, end = runs.pop()
+        if end - start < 2:
+            continue
+        away = _distance_to_segment(xy[start + 1:end], xy[start], xy[end])
+        furthest = start + 1 + int(np.argmax(away))
+        if away[furthest - start - 1] > tol:
+            keep[furthest] = True
+            runs += [(start, furthest), (furthest, end)]
+    while keep.sum() < 4:                           # a triangle, its first corner repeated
+        corners = xy[keep]
+        away = _distance_to_segment(xy, corners[0], corners[-2])
+        away[keep] = -1.0
+        keep[int(np.argmax(away))] = True
+    return keep
+
+
+def _inside_ring(xy: np.ndarray, ring: np.ndarray) -> np.ndarray:
+    """Which points are inside a closed ring or on its edge, by ray casting.
+
+    A ray from the point towards larger x crosses the outline an odd number of times
+    when the point is inside. An edge counts from its lower end to just below its upper
+    one, so a ray through a corner is not counted twice.
+    """
+    block = max(1, 2_000_000 // len(ring))                  # points at a time, to bound the memory
+    if len(xy) > block:
+        return np.concatenate([_inside_ring(xy[i:i + block], ring)
+                               for i in range(0, len(xy), block)])
+    x, y = xy[:, :1], xy[:, 1:]
+    (x0, y0), (x1, y1) = ring[:-1].T, ring[1:].T
+    side = (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)      # which side of each edge
+    crossed = ((y0 <= y) != (y1 <= y)) & ((side > 0) == (y1 > y0))
+    on_edge = ((side == 0) & (x >= np.minimum(x0, x1)) & (x <= np.maximum(x0, x1))
+               & (y >= np.minimum(y0, y1)) & (y <= np.maximum(y0, y1)))
+    return (crossed.sum(axis=1) % 2 == 1) | on_edge.any(axis=1)
+
+
 class Segmentation(SpatialImage):
     """Cell boundary polygon coordinates.
 
@@ -158,32 +214,37 @@ class Segmentation(SpatialImage):
         return Centroids(coords=_ring_centroids(self._coords), assay=self.assay,
                          misc=dict(self.misc))
 
+    def _contains(self, xy: np.ndarray) -> np.ndarray:
+        """Which points are in any of the polygons, their edges included."""
+        found = np.zeros(len(xy), dtype=bool)
+        outline = self._coords[["x", "y"]].to_numpy(dtype=float)
+        for rows in self._coords.groupby("cell", sort=False).indices.values():
+            ring = outline[rows]
+            near = ~found & ((xy >= ring.min(axis=0)) & (xy <= ring.max(axis=0))).all(axis=1)
+            if near.any():
+                found[near] = _inside_ring(xy[near], ring)
+        return found
+
     # ------------------------------------------------------------------
     # Simplify polygons
     # ------------------------------------------------------------------
 
     def simplify(self, tol: float = 0.5) -> "Segmentation":
-        """Reduce polygon vertex count by removing vertices closer than tol.
+        """Outlines with fewer vertices, none of those left out further than ``tol``
+        from the new outline.
 
-        Simple Douglas–Peucker–style approximation per cell.
+        The Douglas–Peucker algorithm, on each cell's polygon by itself. ``tol`` is in
+        the units of the coordinates. A cell keeps at least three corners, however
+        large ``tol`` is. Neighbours that shared an edge may overlap or part by up to
+        ``tol``.
         """
-        groups = []
-        for cell_id, group in self._coords.groupby("cell", sort=False):
-            pts = group[["x", "y"]].values
-            if len(pts) <= 3:
-                groups.append(group)
-                continue
-            # keep[i] = True means retain pts[i]; always keep first and last
-            keep = np.zeros(len(pts), dtype=bool)
-            keep[0] = True
-            keep[-1] = True
-            diffs = np.linalg.norm(np.diff(pts, axis=0), axis=1)  # len(pts)-1
-            keep[1:-1] = diffs[:-1] > tol
-            groups.append(group.iloc[np.where(keep)[0]])
-
-        new_coords = pd.concat(groups, ignore_index=True)
+        xy = self._coords[["x", "y"]].to_numpy(dtype=float)
+        keep = np.ones(len(xy), dtype=bool)
+        for rows in self._coords.groupby("cell", sort=False).indices.values():
+            if len(rows) > 4:                       # more than a closed triangle
+                keep[rows] = _douglas_peucker(xy[rows], tol)
         return Segmentation(
-            coords=new_coords,
+            coords=self._coords[keep].reset_index(drop=True),
             assay=self.assay,
             key=self._key,
             misc=dict(self.misc),

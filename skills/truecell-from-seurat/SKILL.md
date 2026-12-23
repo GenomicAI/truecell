@@ -59,6 +59,7 @@ pbmc = pbmc.subset(cells=list(md.index[(md["nFeature_RNA"] > 200) & (md["percent
 | `pbmc@misc` | `pbmc.misc` |
 | `Idents(pbmc)` | `pbmc.idents` |
 | `Idents(pbmc) <- "col"` | `pbmc.set_ident(cells, ident)` / set from a metadata column |
+| `Idents(pbmc) <- named_vector` | `pbmc.idents = series`; the index names the cells, all or some of them |
 | `Cells(pbmc)` | `pbmc.cell_names()` |
 | `Features(pbmc)` / `rownames(pbmc)` | `truecell.generics.features(pbmc)` |
 | `LayerData(obj, "data")` | `truecell.generics.layer_data(obj, "data")` |
@@ -162,7 +163,7 @@ as `SplitObject` gives a list. To split the *layers* of one object, as v5 workfl
 do, assign the assay that comes back:
 
 ```python
-f = list(obj.meta_data["batch"])
+f = obj.meta_data["batch"]                                  # a Series, matched by cell name
 obj.assays["RNA"] = obj.assays["RNA"].split_layers(f)       # counts.<batch>, data.<batch>
 obj.assays["RNA"] = obj.assays["RNA"].join_layers()         # and back
 ```

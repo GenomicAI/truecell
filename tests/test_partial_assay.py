@@ -258,6 +258,14 @@ def test_subset_leaves_out_a_name_nothing_has_and_refuses_when_that_is_all(use_v
         merged.subset(cells=merged.cell_names()[:30])
 
 
+def _store_unchecked(obj, assay):
+    """Storing an assay of other cells raises; an object an older truecell saved may hold one."""
+    with pytest.raises(ValueError, match="Cannot add new cells: assay 'ADT' has 80 cell"):
+        obj.assays["ADT"] = assay
+    assay.key = "adt_"
+    dict.__setitem__(obj.assays, "ADT", assay)
+
+
 @pytest.mark.parametrize("use_v5", [True, False])
 @pytest.mark.parametrize("marker_call", [
     lambda o: tc.find_markers(o, "x", "y", **EVERY),
@@ -266,9 +274,9 @@ def test_subset_leaves_out_a_name_nothing_has_and_refuses_when_that_is_all(use_v
 def test_an_assay_named_unlike_the_object_is_not_read_by_position(marker_call, use_v5):
     obj = _merged("alone")
     make = tc.create_assay5_object if use_v5 else tc.create_assay_object
-    obj.assays["ADT"] = make(counts=obj.assays["ADT"].layer_data("counts"),
-                             feature_names=PROTEINS,
-                             cell_names=list(np.array([f"cell_{i}" for i in range(80)])))
+    _store_unchecked(obj, make(counts=obj.assays["ADT"].layer_data("counts"),
+                               feature_names=PROTEINS,
+                               cell_names=list(np.array([f"cell_{i}" for i in range(80)]))))
     with pytest.raises(ValueError, match=rf"the assay names its cells 'cell_0', ... and the "
                                          rf"object '{R['cells_with'][0]}'"):
         marker_call(obj)
@@ -412,9 +420,9 @@ def test_do_heatmap_reads_a_layer_by_its_own_cell_names():
 
 def test_do_heatmap_refuses_an_assay_named_unlike_the_object():
     obj = _merged("alone")
-    obj.assays["ADT"] = tc.create_assay5_object(
+    _store_unchecked(obj, tc.create_assay5_object(
         counts=obj.assays["ADT"].layer_data("counts"), feature_names=PROTEINS,
-        cell_names=[f"cell_{i}" for i in range(80)])
+        cell_names=[f"cell_{i}" for i in range(80)]))
     with pytest.raises(ValueError, match=r"Assay 'ADT' has cells the object does not: "
                                          r"\['cell_0'"):
         _heatmap(obj, layer="counts")
@@ -998,8 +1006,8 @@ def _unnamed(size, use_v5):
     """
     obj = _labelled(_merged("first", use_v5) if size == "merged" else _with_protein(use_v5))
     make = tc.create_assay5_object if use_v5 else tc.create_assay_object
-    obj.assays["ADT"] = make(counts=sp.csc_matrix(np.asarray(R["counts"], dtype=float)),
-                             feature_names=PROTEINS)
+    _store_unchecked(obj, make(counts=sp.csc_matrix(np.asarray(R["counts"], dtype=float)),
+                               feature_names=PROTEINS))
     assert obj.assays["ADT"].cells()[0] == "cell_0"
     tc.normalize_data(obj, assay="ADT")
     return obj
@@ -1050,11 +1058,11 @@ def test_readers_stop_on_an_assay_not_named_as_the_objects_cells(reader, size, u
     pd.testing.assert_frame_equal(obj.meta_data, before)
 
 
-def test_dot_plot_keeps_a_metadata_nan_as_before():
+def test_dot_plot_keeps_a_metadata_nan():
     # Only a cell the assay lacks is left out (#304). An NA of the object's own,
-    # here in a metadata column, is averaged as before #304: Seurat 6.0.1's
-    # DotPlot on pbmc_small with five NA in group 0 also gives that group an NA
-    # average and counts the NA cells as not expressing (31 of 36).
+    # here in a metadata column, is averaged: Seurat 6.0.1's DotPlot on pbmc_small
+    # with five NA in group 0 also gives that group an NA average, counts the NA
+    # cells as not expressing (31 of 36), and scales the other groups by themselves.
     from truecell.plotting import _dot_plot_data
 
     rng = np.random.default_rng(0)
@@ -1079,7 +1087,7 @@ def test_dot_plot_keeps_a_metadata_nan_as_before():
     # The values truecell gave before #304.
     np.testing.assert_allclose(avg[0, 1:], [1.59181077, 3.25653537], rtol=1e-8)
     np.testing.assert_array_equal(pct[0], [0.5, 1.0, 1.0])
-    assert np.isnan(colour[0]).all()
+    np.testing.assert_allclose(colour[0], [np.nan, -np.sqrt(0.5), np.sqrt(0.5)])
     np.testing.assert_array_equal(avg[1], gene_avg[0])
     np.testing.assert_array_equal(pct[1], gene_pct[0])
     np.testing.assert_array_equal(colour[1], gene_colour[0])
@@ -1203,16 +1211,15 @@ def test_feature_scatter_keeps_a_metadata_nan_in_the_legend_as_before():
 
 
 @pytest.mark.parametrize("plot", ["vln_plot", "ridge_plot"])
-def test_vln_and_ridge_plot_still_stop_on_a_metadata_nan(plot):
-    # A NaN of the object's own is read as before #304, and both stopped on it.
-    # Seurat 6.0.1's VlnPlot and RidgePlot stop too ("missing value where
-    # TRUE/FALSE needed"). Only a cell the layer lacks is left out.
+def test_vln_and_ridge_plot_leave_out_a_metadata_nan(plot):
+    # A NaN of the object's own is left out with a warning, as in Seurat 6.0.1 when the
+    # first cell drawn has a value; when it has none, Seurat stops.
     pytest.importorskip("matplotlib")
     obj = _with_partial_layer()
     score = obj.meta_data["score"].to_numpy().copy()
     score[:3] = np.nan
     obj.meta_data["score"] = score
-    with pytest.raises(ValueError):
-        getattr(tc, plot)(obj, "score")
     import matplotlib.pyplot as plt
+    with pytest.warns(UserWarning, match="'score' is missing or infinite in 3 of the cells"):
+        plt.close(getattr(tc, plot)(obj, "score"))
     plt.close(getattr(tc, plot)(obj, "P1"))

@@ -37,6 +37,13 @@ def _bh(pvals: np.ndarray) -> np.ndarray:
     return out
 
 
+def _log2_ratio(prop_test: float, prop_ref: float) -> float:
+    """``log2(prop_test / prop_ref)``: infinite for a group only one level has, positive
+    when that is the test level. NaN only when neither has it."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return float(np.log2(np.float64(prop_test) / np.float64(prop_ref)))
+
+
 def _finish(df: pd.DataFrame, ref: str, test: str) -> pd.DataFrame:
     """BH-adjust, label, direction and order a table of per-group tests."""
     df["padj"] = _bh(df["p"].to_numpy())
@@ -100,12 +107,10 @@ def _across_samples(md, group_by, split_by, sample_col, ref, test) -> pd.DataFra
         # adjusted p-value into NaN. There is nothing to tell the levels apart by.
         p = 1.0 if np.isnan(p) else p
         prop_test, prop_ref = x_test.mean(), x_ref.mean()
-        with np.errstate(divide="ignore"):
-            log2 = np.log2(prop_test / prop_ref) if prop_ref else np.nan
         rows.append({
             "group": grp, f"n_{ref}": cells.loc[grp, ref], f"n_{test}": cells.loc[grp, test],
             f"prop_{ref}": prop_ref, f"prop_{test}": prop_test,
-            "log2_ratio": log2, "p": p,
+            "log2_ratio": _log2_ratio(prop_test, prop_ref), "p": p,
         })
     df = _finish(pd.DataFrame(rows), ref, test)
     df.attrs.update(reference=ref, test=test, method="mannwhitneyu", sample_col=sample_col,
@@ -137,6 +142,8 @@ def composition_test(
     runs. Read the p-values as a ranking, or as a test for one sample per condition.
     For several donors per condition pass ``sample_col``.
 
+    A cell with no value of ``group_by`` or ``split_by`` is left out, with a warning.
+
     Parameters
     ----------
     group_by   : categorical metadata column tested for enrichment (rows).
@@ -158,12 +165,20 @@ def composition_test(
     -------
     A DataFrame ordered by ``log2_ratio``, with the columns ``group``,
     ``n_<ref>``, ``n_<test>``, ``prop_<ref>``, ``prop_<test>``, ``log2_ratio``,
-    ``odds_ratio``, ``p``, ``padj``, ``sig`` and ``enriched_in``.
+    ``odds_ratio``, ``p``, ``padj``, ``sig`` and ``enriched_in``. ``log2_ratio`` is
+    ``inf`` for a group the reference level has none of and ``-inf`` for one only it has.
     """
     md = seurat.meta_data
     for col in (group_by, split_by) + ((sample_col,) if sample_col is not None else ()):
         if col not in md.columns:
             raise KeyError(f"'{col}' not in meta_data.")
+    # Left to `astype(str)`, a missing label is a group called "nan" on pandas 2 and
+    # vanishes on pandas 3.
+    missing = md[group_by].isna() | md[split_by].isna()
+    if missing.any():
+        warnings.warn(f"{int(missing.sum())} cells have no {group_by!r} or no {split_by!r} "
+                      "and are left out.", UserWarning, stacklevel=2)
+        md = md[~missing]
     tab = pd.crosstab(md[group_by].astype(str), md[split_by].astype(str))
     conds = list(tab.columns)
     if len(conds) != 2:
@@ -185,12 +200,10 @@ def composition_test(
         odds, p = stats.fisher_exact([[a, b], [c, d]])
         prop_test = a / n_test if n_test else np.nan
         prop_ref = b / n_ref if n_ref else np.nan
-        with np.errstate(divide="ignore"):
-            log2 = np.log2(prop_test / prop_ref) if prop_ref else np.nan
         rows.append({
             "group": grp, f"n_{ref}": b, f"n_{test}": a,
             f"prop_{ref}": prop_ref, f"prop_{test}": prop_test,
-            "log2_ratio": log2, "odds_ratio": odds, "p": p,
+            "log2_ratio": _log2_ratio(prop_test, prop_ref), "odds_ratio": odds, "p": p,
         })
     df = _finish(pd.DataFrame(rows), ref, test)
     df.attrs["chisq_p"] = float(stats.chi2_contingency(tab.to_numpy())[1])

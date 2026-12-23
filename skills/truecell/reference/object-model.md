@@ -58,7 +58,19 @@ obj[key]      # assay by name
 levels are text, as in Seurat. Wherever an identity is asked for, a number stands for
 its name: `idents=[0, 3]` is `idents=["0", "3"]`. To compare by hand, use the text:
 `obj.idents == "0"`.
+Set it with a Series and each value goes to the cell its index names, whatever the order,
+as in Seurat; one that names some cells changes only those, and a name the object lacks
+raises `ValueError`. A list, an array or a Series pandas numbered itself goes by position
+and needs one value per cell.
 `obj.default_assay` is a property too.
+
+`obj.meta_data` keeps the object's cells as its index. Reorder it or assign a new table and
+the identities follow their cells; a table over other cells raises `ValueError`. pandas'
+`merge()` and `reset_index()` number the rows anew, so add columns with `join()`,
+`obj.add_meta_data(df)` or `obj.meta_data["col"] = ...`.
+
+`obj.assays["ADT"] = a` raises `ValueError` when `a` has a cell the object lacks, as Seurat
+stops: store `a.subset(cells=obj.cell_names())`. An assay over fewer cells is fine.
 
 `fetch_data` accepts metadata columns, feature names, and reduction columns
 (`"PC_1"`, `"umap_2"`) in one call, and returns plain numbers — not sparse
@@ -69,8 +81,9 @@ df = obj.fetch_data(["umap_1", "umap_2", "seurat_clusters", "MS4A1"])
 ```
 
 `"ident"` gives the active identities, and an assay's key in front of a gene
-(`"adt_CD3"`) reads it from that assay. A gene only one other assay has is read from
-there, under its keyed name and with a warning.
+(`"adt_CD3"`) reads it from that assay. A name that is a metadata column and a gene
+gives the column, with a warning; `"rna_MKI67"` gives the gene. A gene only one other
+assay has is read from there, under its keyed name and with a warning.
 
 A name found nowhere, or a gene the layer lacks (`layer="scale.data"` holds only the
 scaled genes), is left out with a `UserWarning`, as in Seurat: check the columns.
@@ -110,7 +123,9 @@ a.rename_cells(new_names)            -> Assay5           # a list, or {old: new}
 
 **Split / join is how v5 holds batches.** `split_layers(f)` turns `counts` into
 `counts.<level>` per level of `f`, and `data` likewise, as `split()` does (`layer=` for one
-of them); `join_layers()` puts them back. Group names are used as they are, where Seurat
+of them); `join_layers()` puts them back. A Series is matched to the cells by name, and
+cells with a missing value make the group `na`, both as in Seurat. `join_layers(["counts"])`
+joins that layer alone. You can name its parts instead, but all of them. Group names are used as they are, where Seurat
 rewrites some (`"day 1 (x)"` becomes `day_1_x`).
 As in Seurat, `normalize_data`, `find_variable_features` and `add_module_score` then work
 part by part, and `scale_data`, `fetch_data` and most plots read the parts together;
@@ -123,6 +138,8 @@ anchor.
 `set_layer_data` without names keeps the cells and features of the layer it replaces
 when the value fits them, and otherwise takes one spanning every cell or feature.
 Any other size raises `ValueError` and changes nothing.
+A DataFrame is matched by its gene and cell names, as in Seurat, and may cover some of them;
+a name the assay lacks raises `ValueError`.
 Pass `cell_names=` when the value's columns come from another layer, whose order may
 differ: `normalize_data`, `scale_data` and `sctransform` do.
 Read `a.layers[name]` with `a.features(name)` and `a.cells(name)`, never with the
@@ -158,7 +175,9 @@ the default of `features` but not of `loadings`, as in Seurat. Without loadings
 ## Graph
 
 A cell × cell sparse matrix plus `assay_used` and cell names.
-`truecell.generics.cells(graph)`, `as_graph(x, ...)`, `as_neighbor(x)`.
+`truecell.generics.cells(graph)`, `as_graph(x, ...)`, `as_neighbor(x)`. `as_neighbor` takes
+the entries for distances, nearest first, and raises `ValueError` when the cells have
+different numbers of them, as an SNN graph's do (both as in Seurat).
 
 `find_neighbors` stores Seurat's **directed** KNN graph (not a symmetrized one)
 and keeps the SNN diagonal — both matched to Seurat deliberately.
@@ -202,6 +221,8 @@ obj   = from_anndata(adata, assay=None, spatial_key="spatial", fov_key="fov")
 
 **Orientation flips.** truecell/Seurat store features × cells; AnnData stores
 cells × features. The conversion handles it — don't transpose by hand on top.
+Both ways copy, so changing `adata.X` in place leaves the object alone. `adata.raw` is not
+read, with a warning: `from_anndata(adata.raw.to_adata())` reads it.
 
 **Space travels in Scanpy's layout.** `obsm["spatial"]` holds one (x, y) per cell,
 from the first image that places it (NaN if none does); `obs["fov"]` names that image;

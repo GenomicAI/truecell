@@ -104,6 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`n_start` works for Leiden (#438).** `find_clusters(algorithm=4, n_start=10)` runs Leiden from
+  ten seeds and keeps the partition with the highest modularity; it was ignored without a
+  word. The clusters then depend less on the seed. On PBMC 8k, panc8 and ifnb (50 seeds),
+  two single runs agree at a mean ARI of 0.95 to 0.96 at resolution 0.8, and two bests of
+  ten at 0.98 to 1.00; at resolution 2, 0.86 to 0.97 against 0.89 to 0.98. They are no closer
+  to the published cell types of panc8 and ifnb, and ten runs take ten times as long.
+  The default is still one run, as Seurat does, so `n_start` is now `None`: 10 for
+  algorithms 1 to 3, one for Leiden.
 - **The donor-level DESeq2 test reports Benjamini-Hochberg p-values (#426).**
   `find_markers` and `find_all_markers` with `test_use="deseq2"` and `sample_col=` have a
   new last column of statistics, `p_val_adj_bh`: DESeq2's own `padj` with
@@ -648,6 +656,184 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   array to reduction operation". It now names the covariates.
 - **`mast` on `scale.data` warns (#434).** The hurdle model needs zeros that mean "not detected", and
   scaled values have none. The p-values mean little, and are not Seurat's.
+- **BREAKING: `sctransform(vst_flavor="v1")` gives Seurat's model (#436).** Four things differed. The
+  search for theta took one step more than R's `theta.ml`, so theta came out too large for
+  genes near Poisson. The lowest theta was 1e-10 where sctransform's is 1e-7. Regularized
+  thetas under 0.01 were raised to 0.01. And genes with equal residual variance were ranked in
+  reverse, in v2 too. On PBMC 8k v1 shared 2,947 of Seurat's 3,000 variable features, and
+  residuals were up to 0.46 off. On PBMC 8k and K562 theta is now within 1e-11 of Seurat's,
+  and the variable features are the same, in the same order. On ifnb, where rounding makes
+  18 of the 2,000 genes drawn for the fit differ, 2,983 are shared, against 2,928 before. The
+  default, v2, changes only in the order of tied genes.
+- **`sctransform(vst_flavor="v1")` works on cells of one depth (#436).** After downsampling every cell
+  to the same total, the fit had no answer and wandered off, so fitted means were far from the
+  genes' averages, without a word. The slope on depth is now 0 there, and a gene's mean is its
+  average. A gene whose fit does not settle is now reported in a warning.
+- **Stored zeros no longer change `sctransform` (#436).** If a counts matrix stored more zeros than
+  counts, the median UMI came out 0, and with it the lowest variance that v2 divides a residual
+  by. Seurat has the same problem. Counts in single precision now give the same residuals as in
+  double.
+- **BREAKING: `add_module_score(layer="counts")` draws Seurat's control genes (#436).** Genes with
+  equal totals, which counts often have, got averages that differed in the last bit when the
+  layer was sparse or on disk. They went to other bins, other controls were drawn, and the scores
+  had little to do with Seurat's. Scores from the default `data` layer do not change.
+- **`add_module_score` takes gene sets, arrays and single names (#436).** A Python `set` has an order
+  that changes from run to run, and the scores changed with it; it is now sorted. A list of
+  NumPy arrays or pandas Indexes stopped with "unhashable type", a flat `set` with "not
+  subscriptable", and a single name was read letter by letter.
+- **BREAKING: a cell without counts has a percentage of NaN (#436).** `percentage_feature_set` gave it 0,
+  so an empty cell passed `percent.mt < 5`. NaN is Seurat's answer, and fails the filter.
+- **BREAKING: `scale_data(features=)` stops when the assay has none of the genes (#436).** It wrote an
+  empty `scale.data`, also when one gene was given as a string, which was read letter by letter.
+  A string now works, no match raises `ValueError` as Seurat stops, and genes left out are
+  named in a warning.
+- **BREAKING: `normalize_data(normalization_method="CLR")` checks `margin` (#436).** Any value but 2 was
+  taken for 1. Values other than 1 and 2 now raise `ValueError`; Seurat stops too.
+- **BREAKING: Leiden clusters the graph Seurat gives it (#438).** With `algorithm=4`,
+  `find_clusters` left out each cell's edge to itself, which Seurat keeps. Leiden then saw a
+  lower resolution and could merge clusters: on one made-up population it found 7 or 8
+  where Seurat's graph gives 9 or 10. It now takes every entry of the graph, in both
+  directions. Leiden labels change; algorithms 1 to 3 do not.
+- **BREAKING: `jack_straw` tests a PCA only (#438).** It compares loadings with those of PCAs of
+  permuted data, so on an ICA of pure noise it called every component significant
+  (p = 1e-131). It now raises on ICA, sPCA and corrected reductions, and on an SCT assay,
+  where Seurat stops. A PCA under any name still runs, also one read from AnnData if it is
+  a PCA of the scaled layer.
+- **BREAKING: a uniform sketch of split layers takes `ncells` from each layer (#438).**
+  `sketch_data(method="Uniform")` drew `ncells` cells in all. Seurat draws that many from each
+  `data` layer, starting its seed again each time, and truecell now draws the same cells.
+  `"LeverageScore"` still asks for `join_layers()`.
+- **BREAKING: `run_pca` raises when there is no component to compute (#438).** `n_pcs=0` or a
+  single feature stored an empty reduction, and `n_pcs=-3` stored a few components.
+- **BREAKING: a cluster column has the resolution as R writes it (#438).** `np.arange(0.1, 1, 0.1)`
+  gave a column `RNA_snn_res.0.30000000000000004`. It is now `RNA_snn_res.0.3`, R's 15
+  digits. The resolution used is the one given.
+- **`sketch_data` draws the same cells for the same seed (#438).** The leverage scores of a small
+  dataset started from numpy's global random stream and moved in their last digit. Where
+  cells tie, only 86 to 92 of 100 cells were the same in two calls. The scores now start from
+  a fixed vector. They also leave out directions the data does not have, so with fewer than
+  50 independent ones they sum to that number, not to 50.
+- **`leverage_score` reads only its genes from a layer on disk (#438).** It built the whole dense
+  matrix of a `LazyMatrix` first: 1,284 MB against 86 MB for 20,000 cells and 4,000 genes.
+- **`find_neighbors` runs on fewer cells than `k_param` (#438).** It stopped with scikit-learn's
+  error. As in Seurat, it now warns and uses the number of cells less one.
+- **A cell is at distance 0 from itself (#438).** With more than 15 dimensions, the distances of
+  `find_neighbors(return_neighbor=True)` were off by up to 3e-6. The neighbours and graphs
+  are the same.
+- **BREAKING: values that come with names go to the cells and genes they name (#440).** A pandas
+  Series given to `obj.idents`, `split_layers` or `rename_cells`, and a DataFrame given to
+  `set_layer_data` or `set_assay_data`, were read by position. A label table in another order
+  than the object gave cells each other's labels, and `find_markers` other genes, without a
+  message. They are now matched by their index, as in Seurat. A Series that names some cells
+  sets only those identities, and a DataFrame may cover some genes or cells. A name the
+  object lacks raises `ValueError`. Lists, arrays and a Series pandas numbered itself still
+  go by position.
+- **BREAKING: identities stay with their cells (#440).** `obj.meta_data = obj.meta_data.sort_values(...)`,
+  or sorting it in place, left the identities in the old order, so `which_cells("A")` gave
+  other cells. An assigned table is now put in the object's order by cell name. After sorting
+  in place the identities follow the cells, with a warning, as the assays' matrices do not.
+  A table over other cells raises `ValueError`: use `subset()` to remove cells, and `join()`
+  where pandas' `merge()` drops the index. `obj.idents` also refuses a list or array with
+  fewer or more values than cells, which `find_markers` used to accept.
+- **BREAKING: a v5 assay refuses a repeated gene or cell name (#440).** The second of two genes with
+  one name could not be read, was missing from the averages, and was added to the first by
+  `merge`. `create_truecell_object`, `create_assay5_object` and `set_layer_data` now raise
+  `ValueError` and name it, as a v3 assay did and as Seurat stops. This includes names that
+  become one, such as `HLA_A` and `HLA-A`. The readers in `truecell.io` still make repeated
+  gene names unique.
+- **BREAKING: an assay with cells the object lacks cannot be stored (#440).** After
+  `obj.assays["ADT"] = adt` with every barcode in a filtered object, `scale_data` used the
+  removed cells and `merge` brought them back. It now raises `ValueError`, as Seurat stops
+  with "Cannot add new cells". Store `adt.subset(cells=obj.cell_names())`.
+- **BREAKING: `subset(features=)` stops when the default assay would have no feature left (#440)**, as
+  Seurat does, and for an empty list. It returned an object whose default assay was empty. For
+  v3 assays it also counts `nCount_RNA` and `nFeature_RNA` again, as Seurat does for them alone.
+- **BREAKING: named parts are joined into their own layers (#440).** `join_layers(["counts.x", "counts.y",
+  "data.x", "data.y"])` made one layer called `counts.x` and lost `data`. It now gives
+  `counts` and `data`. Naming only some parts of a layer raises `ValueError`: the cells of
+  the others were lost at the next `merge`. So does naming parts that cannot be joined.
+- **BREAKING: missing values stay missing (#440).** `add_meta_data(["a", np.nan, ...], "x")` made a group called
+  `nan`. In `split_layers(f)` they made two, `counts.nan` and `counts.None`; they now make
+  Seurat's `counts.na`.
+- **BREAKING: a v3 assay refuses a matrix of the wrong size (#440).** `set_assay_data("data", m)` took
+  any shape. It now needs the assay's genes and cells, and `scale.data` its cells.
+- **BREAKING: entries stored in parts are added up first (#440).** SciPy lets a sparse matrix hold several
+  entries for one gene and cell. Variable genes were then chosen from wrong variances. The
+  assay now keeps their sum; your matrix is not changed.
+- **BREAKING: selections are no longer ignored (#440).** `assay["CD3E"]` and `assay[pd.Index([...])]` returned the
+  whole assay, and `fetch_data(cells=[])` every cell. The first two now select, and the last
+  raises `ValueError`, as Seurat stops. `assay[0]` and `assay[0:5]` raise `TypeError`.
+- **A v3 object can be renamed after `diet_truecell` drops `scale.data` (#440).** `rename_cells` raised
+  "scaled_features has .. names for 0 rows".
+- **BREAKING: three smaller ones (#440).** `LazyMatrix[:, [-2]]` gave the last column, not the last but one, and
+  a position past the end now raises `IndexError`. `rename_cells(neighbor, {old: new})` gave
+  the old names. `write_lazy_matrix` sorted the entries of the matrix it was given.
+- **AnnData and the object no longer share memory (#442).** `as_anndata` and `from_anndata` passed
+  matrices on without copying, so a step that writes into `adata.X`, such as `np.log1p(...,
+  out=...)`, changed the object's raw counts too, and the reverse. Before normalising, `X`
+  and `layers["counts"]` of a v3 assay were one matrix. Everything is now copied: the layers,
+  embeddings, loadings, graphs, `uns` and Visium images. For 30,000 genes and 20,000 cells
+  with 40 million entries this takes about 0.01 s and 480 MB, the size of the counts.
+- **BREAKING: `Graph.as_neighbor` puts the nearest neighbour first (#442)**, as Seurat's `as.Neighbor`
+  does. It kept the cells' order, so `top_neighbors` gave the wrong cells. A graph whose cells
+  have different numbers of neighbours, such as an SNN graph, now raises `ValueError`, as
+  Seurat stops. The short rows were filled up with the first cell at distance 0.
+- **`as_anndata` keeps a metadata column of yours called `ident` (#442).** The identities overwrote it.
+  It now goes to `obs["ident_meta_data"]`, with a warning.
+- **`from_anndata` says that it does not read `adata.raw` (#442).** A file with scaled values in `X` and
+  the counts in `raw` gave a `counts` layer of scaled values, without a message. It now warns;
+  `from_anndata(adata.raw.to_adata())` makes the object from `raw`.
+- **BREAKING: cells with no label are drawn in every grouped plot (#446).** On pandas 3 `dim_plot`,
+  `vln_plot`, `ridge_plot`, `dot_plot`, `feature_scatter`, `image_dim_plot` and
+  `spatial_dim_plot` left them out without a word, and the legend or the axis still had a
+  "nan". They are now a group "nan", grey and last, as in Seurat, and take none of the other
+  groups' colours. `do_heatmap` drew them already, but in a palette colour and sorted among
+  the names. `dim_plot` puts no label on them. In a `split_by` column they are left out,
+  now with Seurat's warning and their number; `feature_plot`'s colour scale then spans only the
+  cells drawn, and `plot_perturb_score` no longer stops with a `TypeError`.
+- **BREAKING: a `palette` with too few colours raises `ValueError` (#446).** `feature_scatter` and
+  `ridge_plot` left the last groups out of the plot, `dim_plot` raised a `KeyError` and
+  `vln_plot` an `IndexError`. The message says how many are needed, as Seurat's does. With
+  more colours than groups `ridge_plot` used the last ones; every plot now gives the first
+  colour to the first group. `do_heatmap` still fills up a short palette, as `DoHeatmap` does.
+- **BREAKING: `spatial_dim_plot` and `spatial_feature_plot` refuse a `resolution` the image
+  does not hold (#446).** An image has one photo. With the other `resolution` the spots were scaled
+  for a photo that was not there and drawn in the wrong place on this one. It now raises
+  `ValueError`; `load_visium(image_resolution=)` picks the photo.
+- **A metadata column that has a gene's name is read with a warning, and plots take an assay's
+  key (#446).** `fetch_data` and the plots of a feature read the column, as Seurat does, but without a
+  word. They now give Seurat's warning, once a call. `rna_MKI67` names the gene, in the plots as
+  well, where it raised `KeyError`.
+- **A Visium photo that the spots cannot be placed on is not drawn (#446).** With no
+  `scalefactors_json.json`, or one without the photo's scale, the spots were drawn at
+  full-resolution coordinates, outside the photo. The plot is now the one an image without a
+  photo gets.
+- **`spatial_dim_plot` and `spatial_feature_plot` draw one spot per cell when a segmentation
+  is the image's default boundary (#446).** They drew one at every corner of every cell.
+- **`do_heatmap` lines the group bar up with the cells (#446).** The bar was about a fifth wider than
+  the heatmap under it, so its colours and names stood over other groups' cells, and each name was
+  half a cell to the right and on the bar's lower edge. `mixscape_heatmap` too. `palette` may
+  be an array.
+- **`vln_plot(split_by=)` lists every level in its legend (#446).** A level that no cell of the
+  first group has was missing. A level no cell has at all no longer leaves a gap in `vln_plot`
+  or an empty panel in `dim_plot` and `feature_plot`.
+- **`dim_heatmap` names the genes it leaves out (#446).** Genes missing from `scale.data` were dropped
+  without a word, and a PC with none left was an empty space. It now warns, and raises
+  `ValueError` for a PC with none left. Seurat stops in both cases.
+- **`elbow_plot` raises `ValueError` for a reduction with no standard deviations (#446)**, such as a
+  UMAP. It drew an empty plot. Seurat stops too.
+- **`dot_plot` scales a feature when one group's average is missing (#446).** One NaN, from a metadata
+  column, made every group's dot grey. The other groups are now scaled among themselves, as R's
+  `scale` does.
+- **`ridge_plot` draws a group whose cells all have one value (#446).** A group that does not express
+  the gene was left blank. It is now a narrow peak, as in Seurat.
+- **A group whose name starts with `_` is in the legend of `dim_plot` and `feature_scatter` (#446).**
+  matplotlib leaves such names out unless told.
+- **`vln_plot` and `ridge_plot` leave out cells with a missing or infinite value (#446)**, with a
+  warning that says how many, as in Seurat. They stopped with "array must not contain infs
+  or NaNs". One cell without counts is enough: its `percent.mt` is missing.
+- **A plot that stops leaves no figure open (#446).** Several opened the figure before they read the
+  data, the cutoffs or the colours.
 - **BREAKING: `only_pos=True` no longer weakens the donor-level DESeq2 test (#430).** With
   `test_use="deseq2"` and `sample_col=`, `find_markers` and `find_all_markers` dropped the
   falling genes before the test. DESeq2 then scaled the samples on the rising genes alone and
@@ -657,6 +843,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`tests/test_deseq2_pseudobulk.py`). About 5 % of those calls are false, where almost none
   were, and more when most real changes are falling. `deseq2` without `sample_col`, and every
   other test, drop them first, as Seurat does.
+- **BREAKING: `composition_test` calls a group that only one level has enriched there (#444).** With no
+  such cell in the reference its `log2_ratio` was NaN, and `enriched_in` then named the reference,
+  the level without any. The ratio is now `inf`, so the group is first in the table, not last. A
+  cell with no `group_by` or `split_by` value is left out with a warning; on pandas 2 it was
+  counted as a group "nan", and on pandas 3 it was left out without a word.
+- **BREAKING: spatial functions count a cell once when a segmentation is the image's default
+  boundary (#444).** `get_tissue_coordinates`, `nearest_neighbor_distance` and `local_neighborhood`
+  took every corner of every polygon for a cell, so a cell's nearest neighbours were its own
+  corners, and `find_spatially_variable_features` placed a cell at its first corner. They now use
+  the centroids, or the polygons' own centroids when the image has no others.
+- **BREAKING: `nearest_neighbor_distance` and `local_neighborhood` say what they leave out (#444).** A
+  `reference` or `target` that no cell has raises `ValueError`; it gave an empty table. A
+  warning names the images left out because they have too few cells or no `target` cell.
+- **BREAKING: `Segmentation.simplify` simplifies the outline (#444).** It dropped each vertex closer than
+  `tol` to the one before, however far that moved the outline: of a circle of radius 10 drawn
+  with 100 vertices it kept all at `tol=0.5` and one point at `tol=0.7`. It is now the
+  Douglas–Peucker algorithm, which leaves no vertex further than `tol` from the new outline,
+  and a cell keeps at least a triangle.
+- **BREAKING: `FOV.crop` and `FOV.overlay` select by position (#444).** `crop` kept the molecules of the
+  cells it kept, wherever they were, and every molecule when the table has no `cell` column. It
+  now keeps those in the box, as Seurat's `Crop` does. `overlay` with a segmentation took the
+  box around the polygons and now takes the polygons, as Seurat does. With a FOV it still takes
+  the box, as Seurat does.
+- **BREAKING: a `fov_column` that the file lacks raises `KeyError` (#444).** `load_xenium`, `load_cosmx`
+  and `load_merscope` put the whole run in one image and said nothing.
+- **BREAKING: `create_fovs` refuses two labels that give one image name (#444).** For "s 1" and "s_1" the
+  second image replaced the first. It now raises `ValueError`. It also warns about cells with no
+  label, which are in no image; on pandas 3 they left an empty image named "nan".
+- **`load_visium` warns about a photo that the spots cannot be placed on (#444)**, one with no
+  `scalefactors_json.json` or whose own scale factor is missing.
 - **A test that ignores `sample_col` says so (#430).** Only `deseq2` uses it. With another
   test, `find_markers` and `find_all_markers` returned per-cell p-values and no message. They
   now warn that every cell counts as a replicate.

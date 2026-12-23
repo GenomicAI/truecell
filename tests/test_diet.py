@@ -231,3 +231,16 @@ def test_neighbors_are_left_alone(obj):
     tc.find_neighbors(obj, dims=range(5), return_neighbor=True)
     assert list(obj.neighbors) == ["RNA.nn"]
     assert set(diet_truecell(obj).neighbors) == {"RNA.nn"}
+
+
+def test_a_v3_assay_without_its_scale_data_is_whole(obj):
+    """The names of the scaled genes stayed, and renaming the cells or storing the assay
+    again raised "scaled_features has .. names for 0 rows"."""
+    v3 = create_truecell_object(obj.assays["RNA"].layers["counts"], use_v5=False,
+                                feature_names=obj.feature_names(), cell_names=obj.cell_names())
+    tc.normalize_data(v3)
+    tc.scale_data(v3, features=v3.feature_names()[:5])
+    slim = diet_truecell(v3, layers=["counts", "data"])
+    assert slim.assays["RNA"].features("scale.data") == []
+    assert slim.rename_cells(add_cell_id="P").cell_names()[0] == f"P_{obj.cell_names()[0]}"
+    assert v3.assays["RNA"].features("scale.data") == v3.feature_names()[:5]
