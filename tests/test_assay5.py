@@ -230,9 +230,9 @@ def test_indexing_takes_names_in_any_list(make):
     for one in (["b"], "b", np.array(["b"]), pd.Index(["b"]), pd.Series(["b"])):
         assert assay[one].features() == ["b"] and assay[one].cells() == ["w", "x"]
     assert assay[:, "x"].cells() == ["x"] and assay[:, "x"].features() == ["a", "b", "c"]
-    for bad in (1, slice(0, 2)):
-        with pytest.raises(TypeError, match="indexed by names"):
-            assay[bad]
+    assert assay[0:2].features() == ["a", "b"]                 # by position (#454)
+    with pytest.raises(TypeError, match="features are given by name"):
+        assay[1]
 
 
 @pytest.mark.parametrize("make", [create_assay5_object, create_assay_object])

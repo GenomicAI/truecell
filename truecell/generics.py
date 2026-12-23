@@ -486,14 +486,14 @@ def _register_all() -> None:
         x.default_layer = value
 
     def _set_variable_features(x, features):
-        x.variable_features = list(features)
+        x.variable_features = features
 
     set_variable_features.register(Assay)(_set_variable_features)
     set_variable_features.register(StdAssay)(_set_variable_features)
 
     @set_variable_features.register(Truecell)
     def _svf_s(x, features, assay=None):
-        x.get_assay(assay).variable_features = list(features)
+        x.get_assay(assay).variable_features = features
 
     def _set_key(x, value):
         x.key = value

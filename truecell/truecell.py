@@ -20,7 +20,9 @@ from ._utils import (
     ident_labels,
     ident_name,
     ident_names,
+    name_list,
     named_values,
+    names_chosen,
     names_from_mapping,
     unknown_idents_message,
 )
@@ -328,14 +330,14 @@ class Truecell:
         else:
             raise TypeError(f"Cannot assign idents from {type(value).__name__}.")
 
-    def set_ident(self, cells: list[str], ident: str | float) -> None:
+    def set_ident(self, cells: str | list[str], ident: str | float) -> None:
         """Give ``cells`` the identity ``ident`` (a name, or a number for its name).
 
         As in Seurat, ``ident`` becomes the first level, the others keep their
         order, and a level no cell has any more is dropped.
         """
         name = _new_ident(ident)
-        self._assign_idents(dict.fromkeys(cells, name))
+        self._assign_idents(dict.fromkeys(name_list(cells), name))
 
     def _ident_order(self) -> list[str]:
         """The identity levels in the order plots and tables take them.
@@ -565,8 +567,8 @@ class Truecell:
 
     def fetch_data(
         self,
-        vars: list[str],
-        cells: Optional[list[str]] = None,
+        vars: str | list[str],
+        cells: str | list[str] | None = None,
         layer: Optional[str] = None,
     ) -> pd.DataFrame:
         """Metadata columns, genes, reduction columns and ``"ident"`` (the active
@@ -582,7 +584,8 @@ class Truecell:
         ``KeyError`` is raised when nothing asked for is found, or when genes were
         asked for and the layer holds none of them. ``cells=[]`` raises ``ValueError``.
         """
-        cells = self.cell_names() if cells is None else list(cells)
+        vars = name_list(vars)
+        cells = self.cell_names() if cells is None else name_list(cells)
         if not cells:
             raise ValueError("cells is empty; leave it out for every cell.")
         assay = self.get_assay()
@@ -788,7 +791,7 @@ class Truecell:
     def which_cells(
         self,
         ident: str | float | list[Any] | None = None,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
     ) -> list[str]:
         """The cells whose identity is one of ``ident``, as Seurat's
         ``WhichCells(idents = )``, in the order of ``cells`` (all cells if
@@ -806,7 +809,7 @@ class Truecell:
         result = all_cells
         if cells is not None:
             known = set(all_cells)
-            result = [c for c in ([cells] if isinstance(cells, str) else cells) if c in known]
+            result = [c for c in name_list(cells) if c in known]
 
         if ident is not None:
             wanted = ident_names(ident)
@@ -868,7 +871,7 @@ class Truecell:
             new_names = names_from_mapping(old_names, new_names)
         else:
             assert new_names is not None  # one of the two was given
-            new_names = list(new_names)
+            new_names = name_list(new_names)
         if len(new_names) != len(old_names):
             active = self.assays[self.active_assay].cells()
             if len(new_names) != len(active):
@@ -966,8 +969,8 @@ class Truecell:
 
     def subset(
         self,
-        cells: Optional[list[str]] = None,
-        features: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
+        features: str | list[str] | None = None,
         idents: str | float | list[Any] | None = None,
     ) -> "Truecell":
         """Restrict the object to ``cells`` and/or ``features``.
@@ -1011,7 +1014,7 @@ class Truecell:
         if cells is not None:
             # Checked before the identities narrow the list, which drops names
             # the object does not have.
-            cells = [cells] if isinstance(cells, str) else list(cells)
+            cells = name_list(cells)
             wanted = set(cells)
             if int(index.isin(wanted).sum()) < len(wanted):
                 known = set(index)
@@ -1034,7 +1037,7 @@ class Truecell:
         # refuse. So is every assay when none of the features asked for exists; a
         # feature no assay has is otherwise left out, as in Seurat.
         if features is not None:
-            features = [features] if isinstance(features, str) else list(features)
+            features = name_list(features)
             if not features:
                 raise ValueError("features is empty; leave it out for every feature.")
             known = {f for a in self.assays.values() for f in a.features()}
@@ -1143,6 +1146,7 @@ class Truecell:
         others = [y] if isinstance(y, Truecell) else y
         all_objects = [self] + others
 
+        add_cell_ids = [add_cell_ids] if isinstance(add_cell_ids, str) else add_cell_ids
         if add_cell_ids is not None and len(add_cell_ids) != len(all_objects):
             raise ValueError("add_cell_ids must have one entry per Truecell object.")
 
@@ -1245,13 +1249,20 @@ class Truecell:
     # ------------------------------------------------------------------
 
     def __getitem__(self, key):
+        """``obj[cells]`` or ``obj[cells, features]``, a new object (:meth:`subset`).
+
+        The cells come first, the reverse of Seurat's ``obj[features, cells]``. Each is
+        a name, a list of names, a boolean for each, as in
+        ``obj[obj.meta_data["nCount_RNA"] > 500]``, a slice of positions, or ``:`` for
+        all. The booleans and positions of ``features`` are those of the active assay's
+        features. A boolean Series is matched by the names in its index.
+        """
         if isinstance(key, tuple) and len(key) == 2:
             cells, features = key
         else:
             cells, features = key, None
-        cells = list(cells) if not isinstance(cells, (list, type(None))) else cells
-        features = list(features) if not isinstance(features, (list, type(None))) else features
-        return self.subset(cells=cells, features=features)
+        return self.subset(cells=names_chosen(cells, self.cell_names(), "cell"),
+                           features=names_chosen(features, self.feature_names(), "feature"))
 
     def __getattr__(self, name: str):
         # Mirrors R $ accessor — check metadata columns

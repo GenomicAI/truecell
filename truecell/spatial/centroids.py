@@ -6,7 +6,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .._utils import detached, new_cell_names
+from .._utils import detached, name_list, new_cell_names
 from ..io import _make_unique
 from .base import SpatialImage
 
@@ -81,11 +81,11 @@ class Centroids(SpatialImage):
 
     def get_tissue_coordinates(
         self,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
     ) -> pd.DataFrame:
         df = self._coords.set_index("cell")[["x", "y"]]
         if cells is not None:
-            df = df.loc[cells]
+            df = df.loc[name_list(cells)]
         df = df.copy()
         # Seurat's GetTissueCoordinates returns cell as a column *and* as the
         # row name. Keeping only the index is the pandas idiom but not the same
@@ -107,8 +107,8 @@ class Centroids(SpatialImage):
             misc=detached(self.misc),
         )
 
-    def subset(self, cells: list[str]) -> "Centroids":
-        mask = self._coords["cell"].isin(cells)
+    def subset(self, cells: str | list[str]) -> "Centroids":
+        mask = self._coords["cell"].isin(name_list(cells))
         return Centroids(
             coords=self._coords[mask].copy(),
             nsides=self.nsides,

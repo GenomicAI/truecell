@@ -14,6 +14,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._layers import layer_names
+from ._utils import name_list
 from .command import log_truecell_command
 from .lazy import is_lazy
 
@@ -1074,8 +1075,8 @@ def _dispersion_hvg(
 
 def scale_data(
     seurat,
-    features: Optional[list[str]] = None,
-    vars_to_regress: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
+    vars_to_regress: str | list[str] | None = None,
     assay: Optional[str] = None,
     do_scale: bool = True,
     do_center: bool = True,
@@ -1131,7 +1132,7 @@ def scale_data(
 
     # Each gene once, in the assay's order whatever order they are asked for in,
     # as ScaleData's rows are. A PCA takes them in the order of *its* features.
-    features = _vars_list(features)                 # one gene may be given as a string
+    features = name_list(features)                 # one gene may be given as a string
     wanted = set(features)
     rows = [f for f in assay_obj.features() if f in wanted]
     missing = [str(f) for f in wanted.difference(rows)]
@@ -1155,7 +1156,7 @@ def scale_data(
 
     # Regress out covariates
     if vars_to_regress:
-        as_genes = set(_vars_list(vars_to_regress)) - set(seurat.meta_data.columns)
+        as_genes = set(name_list(vars_to_regress)) - set(seurat.meta_data.columns)
         gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in as_genes}
         design = _latent_design(seurat.meta_data, vars_to_regress, cells, gene_rows)
         sub = _regress_out(sub, design)
@@ -1218,13 +1219,6 @@ def _scale_rows(
     # do.scale = FALSE and vars.to.regress — sets `x > scale.max` to
     # scale.max and leaves the negative tail alone.
     return np.minimum(sub, scale_max)
-
-
-def _vars_list(vars_to_regress) -> list[str]:
-    """``vars_to_regress`` as a list: one name may be given as a string."""
-    if isinstance(vars_to_regress, str):
-        return [vars_to_regress]
-    return list(vars_to_regress)
 
 
 def _as_numbers(col: pd.Series) -> np.ndarray:
@@ -1346,7 +1340,7 @@ def _latent_design(
     ``scale_data`` an absent name is skipped with a warning unless all are, as
     ScaleData does.
     """
-    vars_to_regress = _vars_list(vars_to_regress)
+    vars_to_regress = name_list(vars_to_regress)
     gene_rows = gene_rows or {}
     absent = [v for v in vars_to_regress
               if v not in meta_data.columns and v not in gene_rows]

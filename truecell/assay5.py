@@ -19,7 +19,8 @@ from ._utils import (
     frame_names,
     given_names,
     ident_name,
-    names_or_all,
+    name_list,
+    names_chosen,
     new_cell_names,
     sanitize_feature_names,
     validate_cell_names,
@@ -253,10 +254,8 @@ class StdAssay(KeyMixin, ABC):
         self.misc = misc or {}
         self.default = default
 
-        validate_feature_names(feature_names)
-        validate_cell_names(cell_names)
-        self._all_feature_names = list(feature_names)
-        self._all_cell_names = list(cell_names)
+        self._all_feature_names = validate_feature_names(feature_names)
+        self._all_cell_names = validate_cell_names(cell_names)
 
         self.layers: dict[str, Union[np.ndarray, sp.spmatrix]] = {}
         self._cells = LogMap()
@@ -294,8 +293,8 @@ class StdAssay(KeyMixin, ABC):
         self,
         name: str,
         mat: Union[np.ndarray, sp.spmatrix],
-        feature_names: Optional[list[str]] = None,
-        cell_names: Optional[list[str]] = None,
+        feature_names: str | list[str] | None = None,
+        cell_names: str | list[str] | None = None,
     ) -> None:
         """Register a layer, optionally spanning a feature / cell subset.
 
@@ -303,8 +302,8 @@ class StdAssay(KeyMixin, ABC):
         layer's rows / columns. When omitted the layer is assumed to span all
         of the assay's features / cells (the common case for counts / data).
         """
-        lf = list(feature_names) if feature_names is not None else list(self._all_feature_names)
-        lc = list(cell_names) if cell_names is not None else list(self._all_cell_names)
+        lf = name_list(feature_names) if feature_names is not None else list(self._all_feature_names)
+        lc = name_list(cell_names) if cell_names is not None else list(self._all_cell_names)
 
         if mat.shape[0] != len(lf):
             raise ValueError(
@@ -401,8 +400,8 @@ class StdAssay(KeyMixin, ABC):
     def layer_data(
         self,
         layer: Optional[str] = None,
-        cells: Optional[list[str]] = None,
-        features: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
+        features: str | list[str] | None = None,
     ):
         """One layer's matrix, or the given ``features`` and ``cells`` of it.
 
@@ -446,8 +445,8 @@ class StdAssay(KeyMixin, ABC):
         self,
         layer: str,
         value: Union[np.ndarray, sp.spmatrix, pd.DataFrame],
-        cell_names: Optional[list[str]] = None,
-        feature_names: Optional[list[str]] = None,
+        cell_names: str | list[str] | None = None,
+        feature_names: str | list[str] | None = None,
     ) -> None:
         """Store (or replace) a layer.
 
@@ -501,9 +500,9 @@ class StdAssay(KeyMixin, ABC):
 
     @variable_features.setter
     def variable_features(self, value: list[str]) -> None:
-        self._var_features = list(value)
+        self._var_features = name_list(value)
         # Also keep a boolean column for downstream use
-        self.meta_data["highly_variable"] = self.meta_data.index.isin(value)
+        self.meta_data["highly_variable"] = self.meta_data.index.isin(self._var_features)
 
     # ------------------------------------------------------------------
     # Join / split layers
@@ -581,7 +580,7 @@ class StdAssay(KeyMixin, ABC):
         new.default_layer = str(self._stem_of(str(default)) if default in old else default)
         return new
 
-    def join_layers(self, layers: Optional[list[str]] = None) -> Self:
+    def join_layers(self, layers: str | list[str] | None = None) -> Self:
         """Rejoin split layers, restoring the name, order and contents.
 
         Mirrors R's ``JoinLayers``. Each split *stem* is rejoined separately —
@@ -601,7 +600,7 @@ class StdAssay(KeyMixin, ABC):
         """
         groups = self._split_groups()
         if layers is not None:
-            groups = self._named_groups(list(layers), groups)
+            groups = self._named_groups(name_list(layers), groups)
         if not groups:
             return self
 
@@ -723,8 +722,8 @@ class StdAssay(KeyMixin, ABC):
 
     def subset(
         self,
-        cells: Optional[list[str]] = None,
-        features: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
+        features: str | list[str] | None = None,
     ) -> Self:
         all_feat = self._all_feature_names
         all_cells = self._all_cell_names
@@ -884,6 +883,7 @@ class StdAssay(KeyMixin, ABC):
         others = [y] if isinstance(y, StdAssay) else y
         all_assays = [self] + others
 
+        add_cell_ids = [add_cell_ids] if isinstance(add_cell_ids, str) else add_cell_ids
         if add_cell_ids is not None and len(add_cell_ids) != len(all_assays):
             raise ValueError("add_cell_ids must have one entry per assay.")
         if cell_maps is not None and len(cell_maps) != len(all_assays):
@@ -1071,7 +1071,8 @@ class StdAssay(KeyMixin, ABC):
             features, cells = key
         else:
             features, cells = key, None
-        return self.subset(cells=names_or_all(cells), features=names_or_all(features))
+        return self.subset(cells=names_chosen(cells, self.cells(), "cell"),
+                           features=names_chosen(features, self.features(), "feature"))
 
     def __repr__(self) -> str:
         n_feat = len(self._all_feature_names)

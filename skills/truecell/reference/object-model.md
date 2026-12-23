@@ -51,7 +51,8 @@ obj.stash_ident(save_name)           -> Truecell           # StashIdent(); a cat
 obj.get_tissue_coordinates(image=None) -> pd.DataFrame
 obj.tool(key) / obj.set_tool(key, value)
 len(obj)      # number of cells
-obj[key]      # assay by name
+obj[cells]    # subset(cells=), a NEW object; obj[cells, features] too. The cells come first, the reverse
+              # of Seurat. Names, a boolean for each (obj[obj.meta_data["nCount_RNA"] > 500]) or a slice
 ```
 
 `obj.idents` is a property — the active identity, a `pd.Categorical` over cells whose

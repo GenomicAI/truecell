@@ -23,7 +23,8 @@ from ._utils import (
     detached,
     frame_by_name,
     frame_names,
-    names_or_all,
+    name_list,
+    names_chosen,
     new_cell_names,
     sanitize_feature_names,
     validate_cell_names,
@@ -113,8 +114,8 @@ class Assay(KeyMixin):
         if cell_names is None:
             cell_names = [f"cell_{i}" for i in range(n_cells)]
 
-        validate_feature_names(feature_names)
-        validate_cell_names(cell_names)
+        feature_names = validate_feature_names(feature_names)
+        cell_names = validate_cell_names(cell_names)
 
         if len(feature_names) != n_features:
             raise ValueError(
@@ -125,8 +126,8 @@ class Assay(KeyMixin):
                 f"cell_names length {len(cell_names)} != matrix cols {n_cells}."
             )
 
-        self._feature_names = list(feature_names)
-        self._cell_names = list(cell_names)
+        self._feature_names = feature_names
+        self._cell_names = cell_names
 
         # Without counts the slot is 0 × 0, as in Seurat: a matrix of zeros would
         # read as counts.
@@ -135,7 +136,7 @@ class Assay(KeyMixin):
         self.scale_data = scale_data if scale_data is not None else empty_dense(0, n_cells)
         self._scaled_features = self._resolve_scaled_features(scaled_features)
         self.assay_orig = assay_orig
-        self.var_features = list(var_features) if var_features else []
+        self.var_features = name_list(var_features) if var_features else []
         self.meta_features = (
             meta_features
             if meta_features is not None
@@ -151,7 +152,7 @@ class Assay(KeyMixin):
         return list(self._cell_names)
 
     def _resolve_scaled_features(
-        self, scaled_features: Optional[list[str]]
+        self, scaled_features: str | list[str] | None
     ) -> list[str]:
         """Labels for `scale_data`'s rows, checked against its height.
 
@@ -163,12 +164,13 @@ class Assay(KeyMixin):
         """
         n_rows = self.scale_data.shape[0]
         if scaled_features is not None:
+            scaled_features = name_list(scaled_features)
             if len(scaled_features) != n_rows:
                 raise ValueError(
                     f"scaled_features has {len(scaled_features)} names for "
                     f"{n_rows} rows of scale_data."
                 )
-            return list(scaled_features)
+            return scaled_features
         if n_rows == 0:
             return []
         if n_rows == len(self._feature_names):
@@ -200,7 +202,7 @@ class Assay(KeyMixin):
     def get_assay_data(self, layer: str = "data"):
         return self.layer_data(layer)
 
-    def set_assay_data(self, layer: str, new_data, features: Optional[list[str]] = None) -> None:
+    def set_assay_data(self, layer: str, new_data, features: str | list[str] | None = None) -> None:
         """Replace ``counts``, ``data`` or ``scale.data``, as Seurat's ``SetAssayData``.
 
         The matrix has a column per cell and, but for ``scale.data``, a row per feature;
@@ -213,8 +215,8 @@ class Assay(KeyMixin):
     def layer_data(
         self,
         layer: str = "data",
-        cells: Optional[list[str]] = None,
-        features: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
+        features: str | list[str] | None = None,
     ):
         mat = self._get_layer(layer)
         if features is not None or cells is not None:
@@ -255,7 +257,8 @@ class Assay(KeyMixin):
             )
         return layers[layer]
 
-    def _set_layer(self, layer: str, value, features: Optional[list[str]] = None) -> None:
+    def _set_layer(self, layer: str, value,
+                   features: str | list[str] | None = None) -> None:
         self._get_layer(layer)  # stops for a layer this class does not have
         table = isinstance(value, pd.DataFrame)
         if table:
@@ -290,7 +293,7 @@ class Assay(KeyMixin):
 
     @variable_features.setter
     def variable_features(self, value: list[str]) -> None:
-        self.var_features = list(value)
+        self.var_features = name_list(value)
 
     # ------------------------------------------------------------------
     # Calc nCount / nFeature
@@ -344,8 +347,8 @@ class Assay(KeyMixin):
 
     def subset(
         self,
-        cells: Optional[list[str]] = None,
-        features: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
+        features: str | list[str] | None = None,
     ) -> "Assay":
         """Restrict the assay to ``cells`` and/or ``features``, in the order given.
 
@@ -430,6 +433,7 @@ class Assay(KeyMixin):
         others = [y] if isinstance(y, Assay) else y
         all_assays = [self] + others
 
+        add_cell_ids = [add_cell_ids] if isinstance(add_cell_ids, str) else add_cell_ids
         if add_cell_ids is not None and len(add_cell_ids) != len(all_assays):
             raise ValueError("add_cell_ids must have one entry per assay.")
         if cell_maps is not None and len(cell_maps) != len(all_assays):
@@ -480,7 +484,8 @@ class Assay(KeyMixin):
             features, cells = key
         else:
             features, cells = key, None
-        return self.subset(cells=names_or_all(cells), features=names_or_all(features))
+        return self.subset(cells=names_chosen(cells, self.cells(), "cell"),
+                           features=names_chosen(features, self.features(), "feature"))
 
     def __repr__(self) -> str:
         n_feat = len(self._feature_names)
@@ -498,10 +503,10 @@ class Assay(KeyMixin):
 # Factory
 # ------------------------------------------------------------------
 
-def _positions(names: list[str], within: list[str], kind: str, layer: str) -> list[int]:
+def _positions(names: str | list[str], within: list[str], kind: str, layer: str) -> list[int]:
     """Positions of ``names`` in ``within``; a name not there is an error.
-    Repeated names give repeated positions, in the order asked."""
-    names = list(names)  # walked twice: a generator would be empty the second time
+    Repeated names give repeated positions, in the order asked. A string is one name."""
+    names = name_list(names)
     where: dict[str, int] = {}
     for i, n in enumerate(within):
         where.setdefault(n, i)
@@ -513,10 +518,10 @@ def _positions(names: list[str], within: list[str], kind: str, layer: str) -> li
     return [where[n] for n in names]
 
 
-def _held(names: list[str], within: list[str], kind: str) -> list[str]:
+def _held(names: str | list[str], within: list[str], kind: str) -> list[str]:
     """The ``names`` that are in ``within``, for ``subset``: SeuratObject leaves out
     a name the assay lacks, and stops when it lacks all of them. A string is one name."""
-    names = [names] if isinstance(names, str) else list(names)
+    names = name_list(names)
     known = set(within)
     held = [n for n in names if n in known]
     if names and not held:

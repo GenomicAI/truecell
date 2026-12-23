@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ._utils import ident_name
+from ._utils import ident_name, name_list
 from .markers import _cells_held, _get_expression_layer
 
 # Metadata keys that resolve to the object's active identities rather than a
@@ -219,10 +219,9 @@ def _summed(seurat, name, layer, features, labels, groups, needed_by,
     """
     from .assay5 import Assay5
     from .markers import expm1_keeping_sparsity
-    from .preprocessing import _vars_list
 
     if features is not None:
-        features = _vars_list(features)             # one gene may be given as a string
+        features = name_list(features)             # one gene may be given as a string
     assay_obj = seurat.assays[name]
     parts = _layer_parts(seurat, name, layer, needed_by, back_transform)
     if parts is None:
@@ -302,7 +301,7 @@ def aggregate_expression(
     seurat,
     group_by: Union[str, list[str]] = "ident",
     assays: Optional[Union[str, list[str]]] = None,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     layer: str = "counts",
     return_object: bool = False,
     normalization_method: str = "LogNormalize",
@@ -418,7 +417,7 @@ def average_expression(
     seurat,
     group_by: Union[str, list[str]] = "ident",
     assays: Optional[Union[str, list[str]]] = None,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     layer: str = "data",
     return_object: bool = False,
 ):

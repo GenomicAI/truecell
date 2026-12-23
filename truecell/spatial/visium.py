@@ -245,7 +245,7 @@ class VisiumV2(FOV):
         out.scale_factors = detached(self.scale_factors)
         return out
 
-    def subset(self, cells: list[str]) -> "VisiumV2":
+    def subset(self, cells: str | list[str]) -> "VisiumV2":
         return self._with(super().subset(cells))
 
     def _with(self, fov: FOV) -> "VisiumV2":
@@ -276,7 +276,7 @@ class VisiumV2(FOV):
 
     def scale_coordinates(
         self,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
         resolution: Optional[str] = None,
     ) -> pd.DataFrame:
         """Tissue coordinates rescaled into the pixel space of the stored image.

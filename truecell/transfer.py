@@ -46,7 +46,7 @@ import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
 from ._sparse import as_dense
-from ._utils import ident_names, stop_if_reordered
+from ._utils import ident_names, name_list, stop_if_reordered
 from .anchors import (
     _anchor_weights,
     _cca,
@@ -161,7 +161,7 @@ class TransferAnchors:
         self.reference = reference
         self.query = query
         self.reduction = reduction
-        self.anchor_features = list(anchor_features)
+        self.anchor_features = name_list(anchor_features)
         self.dims = dims
         self.query_embedding = query_embedding
         self.reference_embedding = reference_embedding
@@ -201,7 +201,7 @@ class TransferAnchors:
 def find_transfer_anchors(
     reference,
     query,
-    anchor_features: list[str] | None = None,
+    anchor_features: str | list[str] | None = None,
     reduction: str = "pcaproject",
     dims: int | Sequence[int] = 30,
     k_anchor: int = 5,
@@ -480,7 +480,7 @@ def transfer_data(
     refdata: str | np.ndarray | list | pd.Series,
     k_weight: int = 50,
     sd_weight: float = 1.0,
-    refdata_features: list[str] | None = None,
+    refdata_features: str | list[str] | None = None,
     l2_norm: bool = False,
 ) -> pd.DataFrame:
     """Transfer labels or expression from reference to query (Seurat's ``TransferData``).
@@ -569,7 +569,7 @@ def _transfer(
     anchors: TransferAnchors,
     refdata,
     weights: np.ndarray,
-    refdata_features: list[str] | None = None,
+    refdata_features: str | list[str] | None = None,
 ) -> pd.DataFrame:
     """``TransferData`` over weights already computed."""
     query_cells = anchors.query.cell_names()
@@ -735,7 +735,7 @@ def _transfer_features(
             )
         candidates = [f for f in variable if f in in_query]
     else:
-        given = list(dict.fromkeys(anchor_features))
+        given = list(dict.fromkeys(name_list(anchor_features)))
         candidates = [f for f in given if f in in_query and f in in_ref]
         if len(candidates) < len(given):
             warnings.warn(
@@ -1327,7 +1327,7 @@ def _reference_columns(refdata, reference_cells: list[str]):
 def _transfer_expression(
     reference_cells: list[str],
     refdata,
-    refdata_features: list[str] | None,
+    refdata_features: str | list[str] | None,
     ref_cell1: np.ndarray,
     weights: np.ndarray,
     query_cells: list[str],
@@ -1350,9 +1350,11 @@ def _transfer_expression(
     n_features = anchor_ref.shape[0]
     imputed = anchor_ref @ weights.T           # features × n_query
 
-    if refdata_features is None:
+    if refdata_features is not None:
+        refdata_features = name_list(refdata_features)
+    else:
         refdata_features = [f"feature_{i}" for i in range(n_features)]
-    elif len(refdata_features) != n_features:
+    if len(refdata_features) != n_features:
         raise ValueError(
             f"refdata_features has {len(refdata_features)} names but refdata has "
             f"{n_features} rows."

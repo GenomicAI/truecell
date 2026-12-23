@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
 import scipy.sparse as sp
 
-from ._utils import detached, new_cell_names
+from ._utils import detached, name_list, new_cell_names
 
 if TYPE_CHECKING:
     # The other half of the Graph/Neighbor cycle — see the matching block in
@@ -40,7 +40,7 @@ class Neighbor:
     ) -> None:
         self.nn_idx = np.asarray(nn_idx, dtype=int)
         self.nn_dist = np.asarray(nn_dist, dtype=float)
-        self.cell_names = list(cell_names)
+        self.cell_names = name_list(cell_names)
         self.alg_idx = alg_idx
         self.alg_info = alg_info or {}
         self._validate()
@@ -96,7 +96,7 @@ class Neighbor:
                 alg_info=detached(self.alg_info),
             )
         if old_names is not None and new_names is not None:
-            mapping = dict(zip(old_names, new_names))
+            mapping = dict(zip(name_list(old_names), name_list(new_names)))
             updated = [mapping.get(c, c) for c in self.cell_names]
             return Neighbor(
                 nn_idx=self.nn_idx.copy(),

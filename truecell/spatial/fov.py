@@ -108,7 +108,7 @@ class FOV(SpatialImage):
 
     def get_tissue_coordinates(
         self,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
         boundary: Optional[str] = None,
     ) -> pd.DataFrame:
         bname = boundary or self._default_boundary
@@ -162,7 +162,7 @@ class FOV(SpatialImage):
         out.misc = detached(self.misc)
         return out
 
-    def subset(self, cells: list[str]) -> "FOV":
+    def subset(self, cells: str | list[str]) -> "FOV":
         new_boundaries = {k: b.subset(cells) for k, b in self.boundaries.items()}
         new_molecules = {k: m.subset(cells) for k, m in self.molecules.items()}
         return self._like(new_boundaries, new_molecules)

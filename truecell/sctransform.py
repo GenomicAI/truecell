@@ -839,7 +839,7 @@ def sctransform(
     n_genes: int = 2000,
     n_features: int = 3000,
     min_cells: int = 5,
-    vars_to_regress: Optional[list[str]] = None,
+    vars_to_regress: str | list[str] | None = None,
     clip_range: Optional[tuple] = None,
     gene_chunk: int = 500,
     seed: int = 1448145,

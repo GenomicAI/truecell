@@ -11,7 +11,7 @@ from __future__ import annotations
 import warnings
 from typing import Optional, Union
 
-from ._utils import slim_copy
+from ._utils import name_list, slim_copy
 from .assay import Assay
 from .assay5 import StdAssay, split_parts
 
@@ -84,7 +84,7 @@ def _v3_layers(assay: Assay) -> list[str]:
 def diet_truecell(
     seurat,
     layers: Optional[Union[str, list[str], dict[str, Union[str, list[str]]]]] = None,
-    features: Optional[list[str]] = None,
+    features: str | list[str] | None = None,
     assays: Optional[Union[str, list[str]]] = None,
     dimreducs: Optional[Union[str, list[str]]] = None,
     graphs: Optional[Union[str, list[str]]] = None,
@@ -177,7 +177,8 @@ def diet_truecell(
             slim = _slim_assay(assay, wanted)
 
         if features is not None:
-            present = [f for f in features if f in set(slim.features())]
+            held = set(slim.features())
+            present = [f for f in name_list(features) if f in held]
             if not present:
                 warnings.warn(
                     f"No features found in assay {name!r}, removing...",

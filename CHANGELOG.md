@@ -107,6 +107,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`obj[...]` takes booleans and slices (#454).** `obj[obj.meta_data["nCount_RNA"] > 500]`,
+  `obj[:100]` and `obj[:, :50]` work, for cells and for features. So do an assay's
+  `[features, cells]` and the `[cells]` of a reduction or of one boundary of an image. A boolean Series is
+  matched to the cells by its index: its order does not matter, and one made from the whole
+  object works on a part of it. A list of booleans of another length, or with
+  missing values, is an error. In `obj[cells, features]` the cells come first, the reverse of Seurat.
 - **`n_start` works for Leiden (#438).** `find_clusters(algorithm=4, n_start=10)` runs Leiden from
   ten seeds and keeps the partition with the highest modularity; it was ignored without a
   word. The clusters then depend less on the seed. On PBMC 8k, panc8 and ifnb (50 seeds),
@@ -569,6 +575,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **BREAKING: `find_markers(features=)` stops when it has none of the genes (#453).** A misspelt gene
+  gave an empty table, which reads as no difference. Seurat stops as well. When only
+  some are missing, a warning names them and the others are tested.
+- **BREAKING: one name can be given as text wherever a list of names is taken (#453).** Text is a sequence of
+  letters, so `fetch_data("CD3E")` looked for `C`, `D`, `3` and `E`,
+  `run_pca(features="CD3E")` said that no feature was found and advised to run
+  `scale_data`, `join_layers("counts")` joined nothing, and `variable_features = "CD3E"` stored four
+  letters. All now read it as one name: `obj[...]`, `fetch_data`, `set_ident`, `diet_truecell`,
+  every `features=`, `cells=` and `anchor_features=`, and the names given to a new
+  object, assay, reduction or graph. Where one entry per object or cell is needed, text is one entry:
+  `merge(b, add_cell_ids="AB")` gave the prefixes `A` and `B`, and is now an error.
+  When none of the features is there, `run_pca`, `run_ica`, `run_spca`, `leverage_score` and
+  `sketch_data` name them.
 - **BREAKING: anchors are refused once an object's cells are in another order (#450).** Anchors name cells by
   position. After `obj.meta_data.sort_values(..., inplace=True)`, `transfer_data`, `map_query` and
   `integrate_data` gave about two cells in three another cell's label or correction, without a

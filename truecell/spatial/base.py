@@ -6,6 +6,7 @@ from typing import Optional
 
 import pandas as pd
 
+from .._utils import detached, names_chosen
 from ..mixins import KeyMixin
 
 
@@ -50,7 +51,7 @@ class SpatialImage(KeyMixin, ABC):
     @abstractmethod
     def get_tissue_coordinates(
         self,
-        cells: Optional[list[str]] = None,
+        cells: str | list[str] | None = None,
     ) -> pd.DataFrame:
         ...
 
@@ -59,7 +60,7 @@ class SpatialImage(KeyMixin, ABC):
         ...
 
     @abstractmethod
-    def subset(self, cells: list[str]) -> "SpatialImage":
+    def subset(self, cells: str | list[str]) -> "SpatialImage":
         ...
 
     # ------------------------------------------------------------------
@@ -93,9 +94,9 @@ class SpatialImage(KeyMixin, ABC):
         return None
 
     def __getitem__(self, cells):
-        if isinstance(cells, list):
-            return self.subset(cells)
-        return self.subset([cells])
+        """The part of the image with these cells: names, a boolean for each, or a slice."""
+        chosen = names_chosen(cells, self.all_cells(), "cell")
+        return detached(self) if chosen is None else self.subset(chosen)
 
     def __repr__(self) -> str:
         return (
