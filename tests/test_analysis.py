@@ -215,6 +215,28 @@ def test_clr_margin_matches_r_ground_truth():
     assert not np.allclose(got2, _R_CLR_MARGIN1, atol=1e-3)
 
 
+def test_clr_refuses_other_margins(small_seurat):
+    """Anything but 2 was taken for 1. Seurat stops too, with "'MARGIN' does not match dim(X)"."""
+    for margin in (0, 3, "cells"):
+        with pytest.raises(ValueError, match="margin must be 1 .* or 2"):
+            normalize_data(small_seurat, normalization_method="CLR", margin=margin)
+
+
+def test_percentage_of_a_cell_without_counts():
+    """R gives 0/0 = NaN, whether or not a gene matches (PercentageFeatureSet, Seurat 6.0.1):
+    truecell gave 0, and the empty cell passed ``percent.mt < 5``."""
+    from truecell import create_truecell_object, percentage_feature_set
+    counts = np.array([[0, 1, 3], [0, 3, 1]], dtype=float)
+    for layer in (sp.csc_matrix(counts), counts):
+        obj = create_truecell_object(sp.csc_matrix(counts), feature_names=["MT-1", "A"],
+                                     cell_names=["c1", "c2", "c3"], min_cells=0, min_features=0)
+        obj.assays["RNA"].layers["counts"] = layer
+        percentage_feature_set(obj, "^MT-", "mt")
+        percentage_feature_set(obj, "^none", "none")
+        np.testing.assert_array_equal(obj.meta_data["mt"], [np.nan, 25, 75])
+        np.testing.assert_array_equal(obj.meta_data["none"], [np.nan, 0, 0])
+
+
 def test_clr_matches_seurat_formula():
     """CLR must equal Seurat's clr_function along the margin, NOT a simple
     log1p-then-mean-center (the two are not algebraically equal)."""

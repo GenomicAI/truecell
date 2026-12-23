@@ -19,7 +19,7 @@ from .markers import _cells_held, _get_expression_layer
 
 # Metadata keys that resolve to the object's active identities rather than a
 # meta_data column, matching Seurat's group.by = "ident".
-_IDENT_KEYS = ("ident", "idents", "seurat_annotations")
+_IDENT_KEYS = ("ident", "idents")
 
 
 def _levels(values: pd.Series) -> tuple[list[str], pd.Series]:
@@ -219,7 +219,10 @@ def _summed(seurat, name, layer, features, labels, groups, needed_by,
     """
     from .assay5 import Assay5
     from .markers import expm1_keeping_sparsity
+    from .preprocessing import _vars_list
 
+    if features is not None:
+        features = _vars_list(features)             # one gene may be given as a string
     assay_obj = seurat.assays[name]
     parts = _layer_parts(seurat, name, layer, needed_by, back_transform)
     if parts is None:

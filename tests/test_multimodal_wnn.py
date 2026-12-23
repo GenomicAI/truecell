@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from truecell.truecell import create_truecell_object  # noqa: E402
 from truecell.assay5 import create_assay5_object  # noqa: E402
+from truecell.dimreduc import DimReduc
 from truecell.preprocessing import (  # noqa: E402
     normalize_data,
     find_variable_features,
@@ -29,6 +30,7 @@ from truecell.neighbors import _build_knn  # noqa: E402
 from truecell.multimodal import (  # noqa: E402
     find_multi_modal_neighbors,
     _impute_dist,
+    _knn_self_first,
     _l2_norm,
     _modality_weights,
     _multi_modal_nn,
@@ -272,3 +274,61 @@ def test_joint_neighbours_beat_either_modality_alone():
     same_joint = (labels[joint] == labels[:, None]).mean()
     same_rna = (labels[rna_only[:, 1:]] == labels[:, None]).mean()
     assert same_joint > same_rna
+
+
+# ----------------------------------------------------------------------
+# Shared assays, equal cells and dimensions that are not there
+# ----------------------------------------------------------------------
+
+
+def _two_reductions(rna, adt, more=()):
+    """An object with 'pca' and 'apca' as given, and ``more`` further RNA reductions."""
+    n = len(rna)
+    cells = [f"c{i}" for i in range(n)]
+    obj = create_truecell_object(counts=sp.csc_matrix(np.ones((2, n))), assay="RNA",
+                                 feature_names=["a", "b"], cell_names=cells)
+    for name, emb, assay in [("pca", rna, "RNA"), ("apca", adt, "ADT"), *more]:
+        obj.reductions[name] = DimReduc(cell_embeddings=emb, key=f"{name}_", assay_used=assay,
+                                        cell_names=cells)
+    return obj
+
+
+def test_reductions_of_one_assay_get_their_own_weight_columns():
+    # Both wrote RNA.weight, and the second overwrote the first: weights summing to 0.6.
+    rng = np.random.default_rng(0)
+    obj = _two_reductions(rng.normal(size=(60, 5)), rng.normal(size=(60, 4)),
+                          [("ica", rng.normal(size=(60, 5)), "RNA")])
+    find_multi_modal_neighbors(obj, reduction_list=["pca", "ica", "apca"], k_nn=10)
+    columns = [c for c in obj.meta_data if c.endswith(".weight")]
+    assert columns == ["pca.weight", "ica.weight", "ADT.weight"]
+    np.testing.assert_allclose(obj.meta_data[columns].sum(axis=1), 1.0)
+
+
+def test_a_cell_is_never_its_own_neighbour():
+    # Cells with the same protein values are at distance 0 and come back in any order;
+    # the first was dropped as the cell itself, whichever it was.
+    rng = np.random.default_rng(0)
+    rna = rng.normal(size=(120, 5))
+    adt = rng.normal(size=(6, 3))[rng.integers(0, 6, 120)]       # six protein profiles
+    own = np.arange(120)
+    assert (_build_knn(_l2_norm(adt), 10)[0][:, 0] != own).any()
+    for k in (10, 60):                       # fewer, and more, than a profile's cells
+        idx, dist = _knn_self_first(_l2_norm(adt), k, 42)
+        assert (idx[:, 0] == own).all() and (dist[:, 0] == 0).all()
+        assert all(len(set(row)) == k for row in idx)
+        assert (np.diff(dist, axis=1) >= 0).all()
+    embs = [_l2_norm(rna), _l2_norm(adt)]
+    weights, sigmas, nearest = _modality_weights(embs, 10, 1.0, 1e-4, False, 42)
+    joint = _multi_modal_nn(embs, weights, sigmas, nearest, 10, 30, 42)
+    assert not (joint == own[:, None]).any()
+
+
+def test_dims_and_knn_range_that_do_not_fit_are_refused():
+    rng = np.random.default_rng(0)
+    obj = _two_reductions(rng.normal(size=(60, 5)), rng.normal(size=(60, 4)))
+    with pytest.raises(ValueError, match="cannot be negative"):      # took the last ones
+        find_multi_modal_neighbors(obj, dims_list=[range(5), [-1, -2]], k_nn=10)
+    with pytest.raises(ValueError, match="More dimensions specified"):
+        find_multi_modal_neighbors(obj, dims_list=[range(5), range(9)], k_nn=10)
+    with pytest.raises(ValueError, match="knn_range=5 gives a cell only .* Pass a knn_range above 20"):
+        find_multi_modal_neighbors(obj, k_nn=20, knn_range=5)

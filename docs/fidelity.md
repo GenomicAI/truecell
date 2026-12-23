@@ -42,7 +42,7 @@ measured in R under both versions, and then against truecell.
 | `ImageDimPlot` / `ImageFeaturePlot` orientation (6.0.0) | 5.5.1 swapped x and y; 6.0.1 draws x horizontally with y reversed | Already matched; now pinned by a test |
 | `FindNeighbors` cosine distance (5.6.0) | Euclidean distances identical in both versions; cosine distances changed about 2.6-fold | No cosine metric to fix: `find_neighbors` is exact Euclidean only, listed as partial in the parity table |
 | `FindSpatiallyVariableFeatures` edge cases (5.6.0) | 6.0.1 drops constant features and warns when none vary, and errors on mismatched cells | Errors on an unknown method and on fewer than three cells. Keeps constant features as rows; **not compared against R** |
-| `TransferData` with a named `refdata` | Fixed on Seurat's `main`, after 6.0.1 | Nothing to compare against yet |
+| `TransferData` with a named `refdata` | Fixed on Seurat's `main`, after 6.0.1 | Matches a `Series` or a `DataFrame` named with the reference's cells by name. Nothing to compare against yet |
 
 ### What moved between Seurat 5.5.1 and 6.0.1
 
@@ -266,6 +266,21 @@ comes from where MAST's optimiser stops. These cases can differ by more:
   thirty. In 2 panels of 480 MAST stopped with an error instead.
 - With one gene left to test, `FindMarkers` stops with an error and truecell gives its
   p-value.
+- **`scale.data`: not comparable.** The hurdle model needs zeros that mean "not detected", and
+  scaled values have none. MAST fits its variance prior to every value that is not exactly 0,
+  truecell to the positive ones, and p-values were up to 28 decades apart on made-up data.
+  Neither means much, so truecell warns.
+
+**`t` gives p = 0, with a warning, where Seurat stops on a gene with one value per group.**
+If every cell of group 1 has one value and every cell of group 2 another, there is no spread
+to judge the difference by. R's `t.test` stops with "data are essentially constant", and
+`FindMarkers` with it, whatever the other genes. truecell tests the others, gives this one the
+p-value of an infinite t statistic, and names it.
+
+**Donor-level `deseq2` (`sample_col`) is truecell's own.** Seurat's `FindMarkers` has no such
+argument. Its result is DESeq2's on the counts `aggregate_expression` gives: summed per group
+and sample, rounded after summing, without the cells that have no sample. All genes that pass
+the filters are tested, whatever `only_pos` and `features` ask for.
 
 **`latent_vars` stops where Seurat's p-values mean nothing.** Text and categorical
 covariates are fitted as in R, one effect per level, and the p-values are Seurat's (#382).
@@ -317,6 +332,14 @@ The computer matters as well: where its FFT rounds the other way, 90 genes
 change on PBMC 3k, which moves theta by up to 1.2 %. With 2,000 candidate genes
 or fewer nothing is drawn, and this does not arise.
 
+The table is for the default model, `vst_flavor="v2"`. `"v1"` draws its genes the same way. On
+PBMC 8k and K562 it draws Seurat's: theta is within 1e-11 (relative), and the 3,000 variable
+features are the same, in the same order. On ifnb 18 of the 2,000 differ, and 2,983 variable
+features are shared. Two things are better than Seurat's on purpose. On
+cells that all have one depth, v1 gives a gene its average as the fitted mean, where Seurat's
+slopes are noise. And zeros stored in a sparse counts matrix change nothing, where Seurat counts
+them as UMIs when it takes the median.
+
 A gene whose variance equals its mean exactly is modelled as Poisson or not by the
 last bit of the two. truecell rounds them as R does on an ARM Mac, where 2,000
 planted genes of this kind all fall on R's side. An x86 processor can round R's sum
@@ -326,6 +349,20 @@ Where a small panel leaves a wide gap in expression between the genes the model 
 estimated on, Seurat returns no model for the genes in the gap, and then no corrected
 counts or variable features at all. truecell interpolates their model and warns.
 Treat those genes' values as rough; the other genes are fitted as usual.
+
+**A query cell with nothing to go on gets no label.** Where every prediction score is 0,
+as when a query cell's anchors are all reference cells without a label, Seurat's
+`TransferData` and `MapQuery` name the first cell type, because `which.max` of all zeros
+is 1. `transfer_data` and `map_query` leave `predicted.id` missing (NaN) and warn with the
+number of cells. Seurat did this for all 42 such cells in the case it was run on. They also
+refuse `k_weight` below 2, and so does `integrate_data`: a single anchor always has weight
+0. Seurat's `TransferData` stops there too; its `IntegrateData` returns only NaN.
+
+**Mixscape runs with fewer control cells than Seurat accepts.** `CalcPerturbSig` stops when
+a `split.by` group has fewer non-targeting cells than `num.neighbors`. `calc_perturb_sig`
+averages all the group has and warns with the count; with none it stops too. In
+`run_mixscape`'s posterior column the cells no mixture was fit to are NaN, where Seurat
+writes 0.
 
 **R's `clara` is architecture-dependent.** It gives different answers on arm64
 and x86_64. The port targets IEEE/x86_64 semantics on purpose rather than
