@@ -248,6 +248,19 @@ def reset_theme() -> dict:
     return dict(_THEME)
 
 
+def _legend_of(where, handles: list, names, **style):
+    """A legend on a figure or panel with every one of ``names``.
+
+    matplotlib leaves out a name that starts with ``"_"``: before 3.10 also when it is given
+    with its handle. So those are put in without it first, then named.
+    """
+    names = [str(name) for name in names]
+    legend = where.legend(handles, [name.lstrip("_") or " " for name in names], **style)
+    for text, name in zip(legend.get_texts(), names):
+        text.set_text(name)
+    return legend
+
+
 _Plot = TypeVar("_Plot", bound=Callable)
 
 
@@ -1058,7 +1071,7 @@ def vln_plot(
         # of that group has was missing from the legend.
         from matplotlib.patches import Patch
 
-        fig.legend([Patch(facecolor=c, alpha=0.8, linewidth=0) for c in colors], sub_levels,
+        _legend_of(fig, [Patch(facecolor=c, alpha=0.8, linewidth=0) for c in colors], sub_levels,
                    title=split_by, fontsize=_fs("small"),
                    title_fontsize=_fs("small"), loc="center left",
                    bbox_to_anchor=(1.0, 0.5), frameon=False)
@@ -1445,19 +1458,18 @@ def dim_plot(
         axes_flat[i].set_visible(False)
 
     # One legend for the figure. Anchoring it to the first panel would put it
-    # inside the grid; on the figure it sits clear of every panel. The handles are
-    # given: matplotlib leaves out a label that starts with "_" when it finds them.
+    # inside the grid; on the figure it sits clear of every panel.
     handles = [points[g] for g in unique]
     if split_by is None:
-        axes_flat[0].legend(handles, unique, markerscale=2.5,
-                            fontsize=_fs("small"), bbox_to_anchor=(1.01, 1),
-                            loc="upper left", frameon=False)
+        _legend_of(axes_flat[0], handles, unique, markerscale=2.5,
+                   fontsize=_fs("small"), bbox_to_anchor=(1.01, 1),
+                   loc="upper left", frameon=False)
         fig.tight_layout()
     else:
         if title:
             fig.suptitle(title, fontsize=_fs("suptitle"), fontweight="bold")
         fig.tight_layout()
-        fig.legend(handles, unique, markerscale=2.5, fontsize=_fs("small"),
+        _legend_of(fig, handles, unique, markerscale=2.5, fontsize=_fs("small"),
                    loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False)
     return fig
 
@@ -1565,8 +1577,8 @@ def feature_scatter(
     ax.set_xlabel(feature1)
     ax.set_ylabel(feature2)
     ax.set_title(f"{feature1} vs {feature2}", fontsize=_fs("large"))
-    ax.legend([points[g] for g in unique], unique, markerscale=2.5, fontsize=_fs("small"),
-              bbox_to_anchor=(1.01, 1), loc="upper left", frameon=False)
+    _legend_of(ax, [points[g] for g in unique], unique, markerscale=2.5, fontsize=_fs("small"),
+               bbox_to_anchor=(1.01, 1), loc="upper left", frameon=False)
     _strip_axes(ax)
     fig.tight_layout()
     return fig
@@ -2649,7 +2661,7 @@ def image_dim_plot(
     # Outside the panels, where ggplot2 puts Seurat's legend. The fixed 12% strip
     # this had was narrower than a legend of cell-type names, which then lay
     # over the tissue: 4,151 cells in the Xenium tutorial's figure.
-    fig.legend(handles, uniq, title=group_by or "ident", loc="outside right center",
+    _legend_of(fig, handles, uniq, title=group_by or "ident", loc="outside right center",
                fontsize=_fs("small"), title_fontsize=_fs("small"), frameon=False)
     return fig
 
@@ -2957,7 +2969,7 @@ def spatial_dim_plot(
     # Outside the panels, where ggplot2 puts Seurat's legend. The fixed 12% strip
     # this had was narrower than a legend of long group names, which then lay
     # over the spots.
-    fig.legend(handles, uniq, title=group_by or "ident", loc="outside right center",
+    _legend_of(fig, handles, uniq, title=group_by or "ident", loc="outside right center",
                fontsize=_fs("small"), title_fontsize=_fs("small"), frameon=False)
     return fig
 

@@ -403,10 +403,14 @@ def test_the_first_colours_go_to_the_groups_in_order(unlabelled, plot, group_by)
 
 def test_a_group_whose_name_starts_with_an_underscore_is_in_the_legend(unlabelled):
     o = unlabelled
-    o.meta_data["z"] = ["_a", "b", "c"] * 20
-    for fig in (tc.dim_plot(o, group_by="z"), tc.feature_scatter(o, "A", "B", group_by="z")):
-        assert _legend(fig.axes[0]) == ["_a", "b", "c"]
-        assert len(fig.axes[0].get_legend().legend_handles) == 3
+    o.meta_data["z"] = ["_a", "b", "_"] * 20
+    o.meta_data["all"] = "x"
+    for fig in (tc.dim_plot(o, group_by="z"), tc.feature_scatter(o, "A", "B", group_by="z"),
+                tc.dim_plot(o, group_by="z", split_by="all"),
+                tc.vln_plot(o, "A", group_by="all", split_by="z")):
+        legend = fig.axes[0].get_legend() or fig.legends[0]
+        assert {t.get_text() for t in legend.get_texts()} == {"_a", "b", "_"}
+        assert len(legend.legend_handles) == 3
 
 
 @pytest.mark.parametrize("call", [
