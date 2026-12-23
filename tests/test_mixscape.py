@@ -746,6 +746,15 @@ def test_perturb_score_split_by_facets():
     fig = plot_perturb_score(obj, target_gene_ident="G1", split_by="rep")
     titles = {ax.get_title() for ax in fig.axes if ax.get_title()}
     assert titles == {"rep0", "rep1"}
+    # A cell with no value there is left out; on pandas 3 it stopped the plot with
+    # "'<' not supported between instances of 'float' and 'str'".
+    rep = obj.meta_data["rep"].to_numpy(dtype=object).copy()
+    nt = np.flatnonzero((obj.meta_data["gene"] == "NT").to_numpy())[:7]
+    rep[nt] = None
+    obj.meta_data["rep"] = rep
+    with pytest.warns(UserWarning, match="Removing 7 cells missing data .*'rep'"):
+        fig = plot_perturb_score(obj, target_gene_ident="G1", split_by="rep")
+    assert {ax.get_title() for ax in fig.axes if ax.get_title()} == {"rep0", "rep1"}
 
 
 def test_perturb_score_unknown_gene_raises():

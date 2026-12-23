@@ -357,8 +357,8 @@ def test_plots_name_groups_as_r(column, names):
     obj = _with_booleans()
     groups = _get_groups(obj, column)
     assert _group_levels(obj, column, groups) == names
-    labels, levels = _split_levels(obj, column)
-    assert levels == names and list(labels) == list(groups)
+    kept, labels, levels = _split_levels(obj, column)
+    assert levels == names and list(labels) == list(groups) and len(kept) == len(groups)
     obj.idents = obj.meta_data[column]
     assert list(_get_groups(obj, None)) == list(groups)
 

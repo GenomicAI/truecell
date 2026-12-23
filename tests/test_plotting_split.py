@@ -11,6 +11,7 @@ Probed against Seurat 5.5.1:
                             within each group's x position, not in new panels
 """
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.sparse as sp
 
@@ -292,9 +293,72 @@ def test_vln_plot_split_three_levels_stay_inside_the_group_slot(obj):
     plt.close(fig)
 
 
+def test_the_violin_legend_has_every_level(obj):
+    """Only the levels with a violin in the first group were listed."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    import matplotlib.colors as mc
+
+    obj.meta_data["only"] = np.where((obj.meta_data["cl"] == "c0").to_numpy(), "b1",
+                                     obj.meta_data["batch"].to_numpy(dtype=object))
+    fig = tc.vln_plot(obj, ["G00"], group_by="cl", split_by="only", pt_size=0)
+    (legend,) = fig.legends
+    assert [t.get_text() for t in legend.get_texts()] == ["b1", "b2", "b3"]
+    assert [mc.to_hex(h.get_facecolor()).upper() for h in legend.legend_handles] == tc.hue_pal(3)
+    plt.close(fig)
+
+
 # ---------------------------------------------------------------------------
 # shared
 # ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("fn,kw", [
+    (tc.dim_plot, {"group_by": "cl", "label": False}),
+    (tc.feature_plot, {"features": ["G00"]}),
+    (tc.vln_plot, {"features": ["G00"], "group_by": "cl"}),
+])
+def test_cells_with_no_split_value_are_left_out_with_a_warning(obj, fn, kw):
+    """Seurat: "Removing 60 cells missing data for vars requested". On pandas 3 they
+    were left out without a word, feature_plot's scale still running over them."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    values = obj.meta_data["stim"].to_numpy(dtype=object).copy()
+    values[:60] = None
+    obj.meta_data["holes"] = values
+    with pytest.warns(UserWarning, match="Removing 60 cells missing data .*'holes'") as heard:
+        fig = fn(obj, split_by="holes", **kw)
+    assert len([w for w in heard if "Removing" in str(w.message)]) == 1
+    assert sum(len(c.get_offsets()) for a in fig.axes for c in _scatters(a)) == 240
+    titles = [a.get_title() for a in fig.axes if a.get_visible() and a.get_title()]
+    assert not any("nan" in t for t in titles)
+    if fn is tc.feature_plot:
+        top = tc.plotting._get_expression(obj, "G00")[60:].max()
+        assert {c.get_clim()[1] for a in fig.axes[:2] for c in _scatters(a)
+                if c.get_array() is not None} == {top}
+    plt.close(fig)
+    obj.meta_data["holes"] = None
+    with pytest.raises(ValueError, match="'holes' has no value"):
+        fn(obj, split_by="holes", **kw)
+
+
+@pytest.mark.parametrize("fn,kw", [
+    (tc.dim_plot, {"label": False}),
+    (tc.feature_plot, {"features": ["G00"]}),
+    (tc.vln_plot, {"features": ["G00"], "group_by": "cl"}),
+])
+def test_a_split_level_no_cell_has_is_not_drawn(obj, fn, kw):
+    """It was an empty panel, or a gap beside every violin. ggplot drops it."""
+    plt = pytest.importorskip("matplotlib.pyplot")
+    obj.meta_data["f"] = pd.Categorical(obj.meta_data["stim"],
+                                        categories=["STIM", "absent", "CTRL"])
+    fig = fn(obj, split_by="f", **kw)
+    if fn is tc.vln_plot:
+        assert [t.get_text() for t in fig.legends[0].get_texts()] == ["STIM", "CTRL"]
+        assert _violin_centres(fig.axes[0]) == pytest.approx(
+            sorted(j + side for j in range(4) for side in (-0.2, 0.2)))
+    else:
+        titles = [a.get_title() for a in fig.axes if a.get_visible() and a.get_title()]
+        assert [t.split(" ")[-1] for t in titles] == ["STIM", "CTRL"]
+    plt.close(fig)
+
 
 @pytest.mark.parametrize("fn,kw", [
     (tc.dim_plot, {}),

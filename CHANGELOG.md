@@ -776,6 +776,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`from_anndata` says that it does not read `adata.raw` (#442).** A file with scaled values in `X` and
   the counts in `raw` gave a `counts` layer of scaled values, without a message. It now warns;
   `from_anndata(adata.raw.to_adata())` makes the object from `raw`.
+- **BREAKING: cells with no label are drawn in every grouped plot (#446).** On pandas 3 `dim_plot`,
+  `vln_plot`, `ridge_plot`, `dot_plot`, `feature_scatter`, `image_dim_plot` and
+  `spatial_dim_plot` left them out without a word, and the legend or the axis still had a
+  "nan". They are now a group "nan", grey and last, as in Seurat, and take none of the other
+  groups' colours. `do_heatmap` drew them already, but in a palette colour and sorted among
+  the names. `dim_plot` puts no label on them. In a `split_by` column they are left out,
+  now with Seurat's warning and their number; `feature_plot`'s colour scale then spans only the
+  cells drawn, and `plot_perturb_score` no longer stops with a `TypeError`.
+- **BREAKING: a `palette` with too few colours raises `ValueError` (#446).** `feature_scatter` and
+  `ridge_plot` left the last groups out of the plot, `dim_plot` raised a `KeyError` and
+  `vln_plot` an `IndexError`. The message says how many are needed, as Seurat's does. With
+  more colours than groups `ridge_plot` used the last ones; every plot now gives the first
+  colour to the first group. `do_heatmap` still fills up a short palette, as `DoHeatmap` does.
+- **BREAKING: `spatial_dim_plot` and `spatial_feature_plot` refuse a `resolution` the image
+  does not hold (#446).** An image has one photo. With the other `resolution` the spots were scaled
+  for a photo that was not there and drawn in the wrong place on this one. It now raises
+  `ValueError`; `load_visium(image_resolution=)` picks the photo.
+- **A metadata column that has a gene's name is read with a warning, and plots take an assay's
+  key (#446).** `fetch_data` and the plots of a feature read the column, as Seurat does, but without a
+  word. They now give Seurat's warning, once a call. `rna_MKI67` names the gene, in the plots as
+  well, where it raised `KeyError`.
+- **A Visium photo that the spots cannot be placed on is not drawn (#446).** With no
+  `scalefactors_json.json`, or one without the photo's scale, the spots were drawn at
+  full-resolution coordinates, outside the photo. The plot is now the one an image without a
+  photo gets.
+- **`spatial_dim_plot` and `spatial_feature_plot` draw one spot per cell when a segmentation
+  is the image's default boundary (#446).** They drew one at every corner of every cell.
+- **`do_heatmap` lines the group bar up with the cells (#446).** The bar was about a fifth wider than
+  the heatmap under it, so its colours and names stood over other groups' cells, and each name was
+  half a cell to the right and on the bar's lower edge. `mixscape_heatmap` too. `palette` may
+  be an array.
+- **`vln_plot(split_by=)` lists every level in its legend (#446).** A level that no cell of the
+  first group has was missing. A level no cell has at all no longer leaves a gap in `vln_plot`
+  or an empty panel in `dim_plot` and `feature_plot`.
+- **`dim_heatmap` names the genes it leaves out (#446).** Genes missing from `scale.data` were dropped
+  without a word, and a PC with none left was an empty space. It now warns, and raises
+  `ValueError` for a PC with none left. Seurat stops in both cases.
+- **`elbow_plot` raises `ValueError` for a reduction with no standard deviations (#446)**, such as a
+  UMAP. It drew an empty plot. Seurat stops too.
+- **`dot_plot` scales a feature when one group's average is missing (#446).** One NaN, from a metadata
+  column, made every group's dot grey. The other groups are now scaled among themselves, as R's
+  `scale` does.
+- **`ridge_plot` draws a group whose cells all have one value (#446).** A group that does not express
+  the gene was left blank. It is now a narrow peak, as in Seurat.
+- **A group whose name starts with `_` is in the legend of `dim_plot` and `feature_scatter` (#446).**
+  matplotlib leaves such names out unless told.
+- **`vln_plot` and `ridge_plot` leave out cells with a missing or infinite value (#446)**, with a
+  warning that says how many, as in Seurat. They stopped with "array must not contain infs
+  or NaNs". One cell without counts is enough: its `percent.mt` is missing.
+- **A plot that stops leaves no figure open (#446).** Several opened the figure before they read the
+  data, the cutoffs or the colours.
 - **BREAKING: `only_pos=True` no longer weakens the donor-level DESeq2 test (#430).** With
   `test_use="deseq2"` and `sample_col=`, `find_markers` and `find_all_markers` dropped the
   falling genes before the test. DESeq2 then scaled the samples on the rising genes alone and

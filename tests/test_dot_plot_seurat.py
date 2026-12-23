@@ -162,3 +162,17 @@ def test_another_layer_is_averaged_as_it_is():
     want = np.stack([counts[:, group == g].mean(axis=1) for g in levels], axis=1)
     np.testing.assert_allclose(avg, want, rtol=1e-12)
     np.testing.assert_allclose(color, want, rtol=1e-12)
+
+
+def test_a_group_with_a_missing_average_leaves_the_others_scaled():
+    """R's scale() leaves NA out of the mean and the SD, so Seurat's DotPlot colours
+    the other groups; one NaN made every group of the feature grey here."""
+    obj = _obj()
+    levels = [str(g) for g in obj.idents.categories]
+    first = np.asarray(obj.idents == levels[0])
+    score = np.linspace(0.1, 1.0, len(first))
+    obj.meta_data["score"] = np.where(first, np.nan, score)
+    got_levels, avg, _, color, _ = _dot_plot_data(obj, ["score"], None, None, None, True, -2.5, 2.5)
+    assert got_levels == levels and np.isnan([avg[0, 0], color[0, 0]]).all()
+    x = np.log1p(avg[0, 1:])
+    np.testing.assert_allclose(color[0, 1:], (x - x.mean()) / x.std(ddof=1), rtol=1e-12)

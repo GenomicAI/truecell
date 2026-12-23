@@ -14,6 +14,7 @@ from matplotlib.collections import EllipseCollection  # noqa: E402
 
 from truecell import load_visium, spatial_dim_plot, spatial_feature_plot  # noqa: E402
 from truecell.preprocessing import normalize_data  # noqa: E402
+from truecell.spatial import create_segmentation
 
 SPOT_DIAMETER = 20.0
 HIRES_SCALEF = 0.1
@@ -228,15 +229,56 @@ def test_feature_plot_falls_back_without_an_image(tmp_path):
     assert len(fig.axes) >= 2                          # colourbar still drawn
 
 
-def test_no_scalefactors_means_plain_scatter_points(tmp_path):
+def test_a_photo_the_spots_cannot_be_placed_on_is_not_drawn(tmp_path):
+    """With no scale factors, neither the spots' size nor their place on the photo is
+    known. The photo was drawn all the same, with the spots at their full-resolution
+    coordinates, outside it, so the panel zoomed to them showed no tissue."""
     _write_visium(tmp_path, with_scalefactors=False)
     obj = load_visium(tmp_path)
-    fig = spatial_dim_plot(obj)
-    # The photo is drawn, but with no spot_diameter_fullres we cannot size spots
-    # to scale, so they degrade to fixed-size scatter points.
-    assert len(fig.axes[0].images) == 1
-    assert _spots(fig) is None
-    assert len(fig.axes[0].collections) == 1
+    bare = _spots(spatial_dim_plot(load_visium(tmp_path, image=False)))
+    for fig in (spatial_dim_plot(obj), spatial_feature_plot(obj, "Gad1", layer="counts")):
+        assert len(fig.axes[0].images) == 0
+        spots = _spots(fig)                              # drawn as with image=False
+        np.testing.assert_allclose(spots.get_offsets(), bare.get_offsets())
+        np.testing.assert_allclose(spots.get_offsets()[:, 0], np.arange(N_SPOTS) * 200.0)
+        np.testing.assert_allclose(spots.get_widths(), bare.get_widths())
+
+
+def test_a_photo_without_its_own_scale_factor_is_not_drawn(tmp_path):
+    """The JSON has the spots' diameter but not this resolution's factor."""
+    _write_visium(tmp_path)
+    obj = load_visium(tmp_path)
+    (fov,) = obj.images.values()
+    fov.scale_factors.lowres = float("nan")
+    fig = spatial_dim_plot(obj, pt_size_factor=1.0)
+    assert len(fig.axes[0].images) == 0
+    offsets = np.asarray(_spots(fig).get_offsets())
+    np.testing.assert_allclose(offsets[:, 0], np.arange(N_SPOTS) * 200.0)
+    np.testing.assert_allclose(_spots(fig).get_widths(), SPOT_DIAMETER)
+
+
+@pytest.mark.parametrize("plot", [spatial_dim_plot,
+                                  lambda obj, **kw: spatial_feature_plot(obj, "Gad1", **kw)])
+def test_a_resolution_the_image_does_not_hold_is_refused(visium, plot):
+    """An image holds one photo. The spots were scaled for the other and drawn on it."""
+    assert len(plot(visium, resolution="lowres").axes[0].images) == 1
+    with pytest.raises(ValueError, match="'lowres' photo, not 'hires'.*image_resolution='hires'"):
+        plot(visium, resolution="hires")
+
+
+def test_each_cell_is_one_spot_when_the_polygons_are_the_default_boundary(visium):
+    """The corners of every cell were drawn as spots."""
+    cells = visium.cell_names()
+    square = np.array([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]])
+    (fov,) = visium.images.values()
+    centres = fov.get_tissue_coordinates()[["x", "y"]].to_numpy()
+    fov.boundaries["polygons"] = create_segmentation(pd.DataFrame(
+        np.concatenate([square + c for c in centres]), columns=["x", "y"]).assign(
+        cell=np.repeat(cells, len(square))))
+    before = _spots(spatial_dim_plot(visium)).get_offsets()
+    fov.set_default_boundary("polygons")
+    for fig in (spatial_dim_plot(visium), spatial_feature_plot(visium, "Gad1")):
+        np.testing.assert_allclose(_spots(fig).get_offsets(), before)
 
 
 # ---------------------------------------------------------------------------

@@ -75,6 +75,24 @@ def _warn_user(message: str) -> None:
     warnings.warn(message, skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
 
 
+def _warn_name_clash(obj, names: list[str], assay_name: str) -> None:
+    """Seurat's warning for a name that is a metadata column and a feature of the assay.
+
+    The column is read, as in Seurat. Without the warning a column named like a gene
+    hides it.
+    """
+    in_metadata = [n for n in dict.fromkeys(names) if n in obj.meta_data.columns]
+    if not in_metadata:
+        return
+    assay = obj.assays[assay_name]
+    features = set(assay.features())
+    both = [n for n in in_metadata if n in features]
+    if both:
+        _warn_user("The following variables were found in both object meta data and the "
+                   f"selected assay: {', '.join(both)}\nReturning meta data; if you want the "
+                   f"feature, please use the assay's key (eg. {assay.key}{both[0]})")
+
+
 class Truecell:
     """Top-level Truecell single-cell data object.
 
@@ -533,7 +551,9 @@ class Truecell:
         front, from that one. A name only one other assay has comes from it, under
         its keyed name and with a warning. A name found nowhere, or a gene ``layer``
         does not hold (``scale.data`` has only the scaled genes), is left out with a
-        warning. All of this is as in Seurat.
+        warning. A name that is a metadata column and a gene of the active assay gives
+        the column, with a warning; the assay's key in front gives the gene. All of
+        this is as in Seurat.
         ``KeyError`` is raised when nothing asked for is found, or when genes were
         asked for and the layer holds none of them. ``cells=[]`` raises ``ValueError``.
         """
@@ -549,6 +569,7 @@ class Truecell:
             unknown = [c for c in cells if c not in known]
             if unknown:
                 raise KeyError(f"{len(unknown)} cell(s) not in the object: {unknown[:5]}")
+        _warn_name_clash(self, vars, self.active_assay)
         result = {}
         missing = []
         genes = [v for v in vars if v in all_features and v not in self.meta_data.columns]
