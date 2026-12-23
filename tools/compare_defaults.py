@@ -253,6 +253,9 @@ EQUIVALENT: dict[tuple[str, str], str] = {
     ("truecell.find_transfer_anchors", "k_filter"):
         "None skips the anchor filter, as Seurat's NA does (FindAnchors tests "
         "!is.na(k.filter)).",
+    ("truecell.find_clusters", "n_start"):
+        "None is 10 for algorithms 1-3. For Leiden it is one run, because Seurat's "
+        "FindClusters does not pass n.start to RunLeiden.",
 }
 
 #: (function, argument) -> why truecell's default differs from Seurat's.

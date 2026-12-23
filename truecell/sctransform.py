@@ -47,8 +47,12 @@ comes out of an FFT, and R's FFT rounds differently from NumPy's. Genes whose we
 agree to the last bits then change places, and other genes are drawn. On the first
 2,500 cells of PBMC 8k, 95 of the 2,000 genes drawn differ from R's: theta is up to
 5.9 % off, and 2,999 of the 3,000 variable features are shared, in another order.
-Whether it happens depends on the counts, and on the computer too. v1 follows R less
-closely (PBMC 3k: median theta error 12 %, about 2,990 variable features shared).
+Whether it happens depends on the counts, and on the computer too.
+
+``vst_flavor="v1"`` agrees as closely. On PBMC 8k and on K562 cells theta is within 1e-11
+of R's (relative) and the 3,000 variable features are the same, in the same order. On ifnb
+18 of the 2,000 genes drawn differ, for the reason above: theta is up to 0.3 % off and 2,983
+variable features are shared.
 
 Those numbers are **reproduced by the tutorial**, not measured by hand:
 ``python tutorials/pbmc3k_sctransform_tutorial.py --report`` after running
@@ -387,11 +391,13 @@ def _theta_ml(Y: np.ndarray, mu: np.ndarray, limit: int = 10,
     Vectorised over genes (rows). The moment estimator this replaced ranked
     genes almost independently of the MLE (Spearman 0.18 against R on PBMC 3k),
     which inverted the regularized theta and flattened every residual.
+    ``limit`` counts as ``theta.ml``'s does: R's output shows ``limit - 1`` steps. It
+    matters for the genes near Poisson, whose theta grows with every step.
     """
     n = Y.shape[1]
     t0 = n / np.sum((Y / mu - 1) ** 2, axis=1)
     active = np.ones(t0.shape[0], dtype=bool)
-    for _ in range(limit):
+    for _ in range(limit - 1):
         t0 = np.abs(t0)
         tt = t0[:, None]
         score = np.sum(digamma(tt + Y) - digamma(tt) + np.log(tt) + 1
@@ -411,10 +417,17 @@ def _fit_poisson(counts_sub: np.ndarray, log10_umi: np.ndarray, gene_chunk: int,
     """v1 step 1: per-gene Poisson GLM ``log(mu) = b0 + b1*log10(umi)``, then theta.ml.
 
     ``counts_sub`` is genes x (subsampled) cells. The design matrix [1, log10_umi]
-    is shared across genes, so IRLS is vectorised within gene chunks.
+    is shared across genes, so IRLS is vectorised within gene chunks. The depth is
+    centred and scaled for the fit, so that a narrow range of depths still gives a
+    slope. Cells of one depth give none: it is 0, and a gene's mean is its average.
     """
     G = counts_sub.shape[0]
-    x, x2 = log10_umi, log10_umi * log10_umi
+    centre, spread = log10_umi.mean(), log10_umi.std()
+    if np.ptp(log10_umi) == 0:
+        spread = 0.0
+    x = (log10_umi - centre) / spread if spread else np.zeros_like(log10_umi)
+    x2 = x * x
+    unsettled = 0
     b0 = np.zeros(G)
     b1 = np.ones(G)
     theta = np.full(G, 10.0)
@@ -423,7 +436,7 @@ def _fit_poisson(counts_sub: np.ndarray, log10_umi: np.ndarray, gene_chunk: int,
         end = min(start + gene_chunk, G)
         Y = counts_sub[start:end]
         bb0 = np.log(Y.mean(axis=1) + 1e-9)
-        bb1 = np.ones(Y.shape[0])
+        bb1 = np.full(Y.shape[0], spread)          # a slope of 1 on log10_umi itself
 
         for _ in range(n_iter):
             eta = np.clip(bb0[:, None] + bb1[:, None] * x[None, :], -30, 30)
@@ -434,21 +447,28 @@ def _fit_poisson(counts_sub: np.ndarray, log10_umi: np.ndarray, gene_chunk: int,
             s11 = (mu * x2[None, :]).sum(axis=1)
             t0_ = wz.sum(axis=1)
             t1_ = (wz * x[None, :]).sum(axis=1)
-            det = s00 * s11 - s01 * s01
-            det = np.where(np.abs(det) < 1e-12, 1e-12, det)
-            nb0 = (s11 * t0_ - s01 * t1_) / det
-            nb1 = (s00 * t1_ - s01 * t0_) / det
-            done = (np.max(np.abs(nb0 - bb0)) < tol and np.max(np.abs(nb1 - bb1)) < tol)
+            if spread:
+                det = s00 * s11 - s01 * s01
+                nb0 = (s11 * t0_ - s01 * t1_) / det
+                nb1 = (s00 * t1_ - s01 * t0_) / det
+            else:
+                nb0, nb1 = t0_ / s00, bb1
+            settled = (np.abs(nb0 - bb0) < tol) & (np.abs(nb1 - bb1) < tol)
             bb0, bb1 = nb0, nb1
-            if done:
+            if settled.all():
                 break
+        unsettled += int((~settled).sum())
 
         mu = np.exp(np.clip(bb0[:, None] + bb1[:, None] * x[None, :], -30, 30))
-        b0[start:end] = bb0
-        b1[start:end] = bb1
+        b1[start:end] = bb1 / spread if spread else 0.0
+        b0[start:end] = bb0 - b1[start:end] * centre
         theta[start:end] = _theta_ml(Y, mu)
 
-    return b0, b1, np.maximum(theta, 1e-10)
+    if unsettled:
+        warnings.warn(
+            f"The v1 model of {unsettled} gene(s) had not settled after {n_iter} rounds of "
+            "fitting, so it may be far off.", UserWarning, stacklevel=3)
+    return b0, b1, np.maximum(theta, 1e-7)
 
 
 def _fit_nb_offset(counts_sub: np.ndarray, log10_umi: np.ndarray, gene_chunk: int):
@@ -916,6 +936,12 @@ def sctransform(
     held = set(layer_cells)
     cell_names = [c for c in seurat.cell_names() if c in held]
     counts = in_order(counts, (all_genes, layer_cells), cells=cell_names)
+    counts = counts.astype(float, copy=False)       # single precision would reach the logs
+    if not counts.data.all():
+        # A stored zero is not a count. Seurat keeps them, and with more zeros stored than
+        # counts its median UMI, and the floor on the model variance, are 0.
+        counts = _canonical(counts).copy()
+        counts.eliminate_zeros()
     G_all, N = counts.shape
     # The covariates are checked before the model is fitted, as SCTransform
     # checks them: a name not in the meta data stops it.
@@ -1013,8 +1039,6 @@ def sctransform(
                            b0r)
         theta_r = np.where(poisson_genes, np.inf, theta_r)
         b1r = np.full(G, np.log(10.0))  # fix_slope
-    else:
-        theta_r = np.clip(np.where(np.isfinite(theta_r), theta_r, 1e6), 1e-2, 1e6)
 
     # ---- step 3: residuals ----
     # Two different clips, as in R. Residual *variance* — which ranks the
@@ -1059,7 +1083,8 @@ def sctransform(
 
     # ---- variable features by residual variance ----
     n_feat = min(n_features, G)
-    top = np.argsort(res_var)[::-1][:n_feat]
+    # Stable, so tied genes keep the assay's order, as R's order() leaves them.
+    top = np.argsort(-res_var, kind="stable")[:n_feat]
     var_features = [genes[i] for i in top]
 
     # ---- scale.data: residuals for the variable features only ----

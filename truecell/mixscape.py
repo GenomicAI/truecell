@@ -90,13 +90,14 @@ Two deliberate, documented choices differ from a literal reading of R:
 """
 from __future__ import annotations
 
+import warnings
 from typing import Any, Optional, Sequence
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ._utils import ident_name, named_values
+from ._utils import drop_meta_columns, ident_name, named_values
 
 
 # ----------------------------------------------------------------------
@@ -151,10 +152,13 @@ def calc_perturb_sig(
     nt_class      : the value in ``labels`` marking non-targeting control cells.
     split_by      : optional metadata column; neighbours are found only within the
                     same group (e.g. replicate), so batch is not mistaken for signal.
-    num_neighbors : NT neighbours averaged per cell (Seurat default 20); capped at
-                    the number of NT cells available in the group.
+                    A group without NT cells raises ``ValueError``.
+    num_neighbors : NT neighbours averaged per cell (Seurat default 20). A group
+                    with fewer NT cells uses all it has, with a warning; Seurat
+                    stops there.
     reduction     : reduction whose embedding defines "nearest" (default ``"pca"``).
-    ndims         : leading dimensions of ``reduction`` to use (default 15).
+    ndims         : leading dimensions of ``reduction`` to use (default 15). More
+                    than it has raises ``ValueError``, as Seurat stops.
     new_assay     : name of the perturbation-signature assay to create (default
                     ``"PRTB"``).
 
@@ -177,13 +181,19 @@ def calc_perturb_sig(
                          f"reduction {reduction!r}")
     emb = seurat.embeddings(reduction)
     if ndims is not None:
+        if not 1 <= ndims <= emb.shape[1]:
+            raise ValueError(
+                f"calc_perturb_sig cannot use ndims={ndims}: reduction {reduction!r} has "
+                f"{emb.shape[1]} dimensions. Pass ndims={emb.shape[1]} or fewer, or "
+                "compute more."
+            )
         emb = emb[:, :ndims]
     emb = _taken(np.asarray(emb, dtype=float), rows, axis=0)
 
     if features is None:
         features = list(getattr(src, "variable_features", []) or []) or all_feats
     present = set(all_feats)
-    feats = [f for f in features if f in present]
+    feats = [f for f in dict.fromkeys(features) if f in present]
     if not feats:
         raise ValueError("No features selected for the perturbation signature.")
     data = _taken(_layer_rows(src, layer, feats), columns, axis=1)
@@ -197,6 +207,7 @@ def calc_perturb_sig(
         )
 
     groups = _split_groups(seurat, split_by, cells)
+    _check_nt_cells(seurat, split_by, cells, groups, nt_mask, nt_class, num_neighbors)
 
     signature = np.empty_like(data)
     # Keyed by group number, arrays only, so the record survives as_anndata
@@ -204,14 +215,8 @@ def calc_perturb_sig(
     neighbors: dict[str, dict[str, np.ndarray]] = {}
     for gidx in groups:
         nt_local = gidx[nt_mask[gidx]]
-        if nt_local.size == 0:
-            # No controls in this split: every NT cell in the dataset stands in
-            # as each cell's neighbours (Seurat would stop here).
-            nt_local = np.where(nt_mask)[0]
-            idx = np.tile(np.arange(nt_local.size), (gidx.size, 1))
-        else:
-            k = int(min(num_neighbors, nt_local.size))
-            idx = _nt_neighbor_index(emb, gidx, nt_local, k)
+        k = int(min(num_neighbors, nt_local.size))
+        idx = _nt_neighbor_index(emb, gidx, nt_local, k)
         signature[:, gidx] = _perturb_diff(data, gidx, nt_local, idx)
         neighbors[str(len(neighbors))] = {
             "cells": np.array([cells[i] for i in gidx], dtype=str),
@@ -287,7 +292,9 @@ def run_mixscape(
     The object is mutated in place: ``mixscape_class`` (also set as the active
     identity), ``mixscape_class.global``, and ``mixscape_class_p_<type>`` metadata
     columns are written, and per-gene bookkeeping is stashed in
-    ``obj.misc["mixscape"]``. Any DE gene the ``assay`` signature does not hold
+    ``obj.misc["mixscape"]``. The posterior is NaN, where Seurat writes 0, for
+    cells no mixture was fit to: the NT cells, and guides with too few cells or
+    DE genes. Any DE gene the ``assay`` signature does not hold
     yet is added to it, computed on :func:`calc_perturb_sig`'s NT neighbours, as
     ``RunMixscape`` adds it through ``GetMissingPerturb``. The new rows follow
     the old ones, guide by guide in the order guides first appear in ``labels``.
@@ -340,8 +347,9 @@ def run_mixscape(
     Raises
     ------
     ValueError
-        If ``de_assay`` was never normalised or its layers are split. Seurat hides
-        the error and calls every cell non-perturbed.
+        If a cell has no value in ``labels``, as Seurat stops. If ``de_assay`` was
+        never normalised or its layers are split; Seurat hides that error and
+        calls every cell non-perturbed.
     """
     if layer not in ("data", "scale.data"):
         raise ValueError(
@@ -352,7 +360,7 @@ def run_mixscape(
     # only decides whether ScaleData runs on each gene's DE genes first.
     _, cells = _layer_names(seurat.assays[assay], "data", "run_mixscape", assay)
 
-    labels_vec = named_values(_aligned_meta(seurat, labels, cells))
+    labels_vec = named_values(_filled_meta(seurat, labels, cells))
     nt_class = ident_name(nt_class)
     nt_idx = np.where(labels_vec == nt_class)[0]
     if nt_idx.size == 0:
@@ -601,18 +609,20 @@ def mixscape_lda(
     -------
     Truecell
         ``seurat``, with the ``reduction_name`` LDA reduction and the
-        ``lda_assignments`` / ``LDAP_<class>`` metadata columns.
+        ``lda_assignments`` / ``LDAP_<class>`` metadata columns. ``LDAP_`` columns
+        of an earlier call are removed.
 
     Raises
     ------
     ValueError
-        If ``de_assay`` was never normalised or its layers are split.
+        If a cell has no value in ``labels``, as Seurat stops, or if ``de_assay``
+        was never normalised or its layers are split.
     """
     from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 
     have, cells = _layer_names(seurat.assays[assay], layer, "mixscape_lda", assay)
 
-    labels_vec = named_values(_aligned_meta(seurat, labels, cells))
+    labels_vec = named_values(_filled_meta(seurat, labels, cells))
     nt_class = ident_name(nt_class)
     nt_idx = np.where(labels_vec == nt_class)[0]
     if nt_idx.size == 0:
@@ -729,6 +739,7 @@ def mixscape_lda(
         )
 
     put("lda_assignments", assignments)
+    drop_meta_columns(seurat, "LDAP_")          # an earlier call's classes
     for j, cls in enumerate(classes):
         put(f"LDAP_{cls}", posterior[:, j])
     return seurat
@@ -750,6 +761,20 @@ def _aligned_meta(seurat, column: str, cells) -> np.ndarray:
     if column not in seurat.meta_data.columns:
         raise KeyError(f"Metadata column {column!r} not found.")
     return seurat.meta_data[column].reindex(cells).to_numpy()
+
+
+def _filled_meta(seurat, column: str, cells) -> np.ndarray:
+    """:func:`_aligned_meta`, for a column that must have a value for every cell."""
+    vals = _aligned_meta(seurat, column, cells)
+    blank = pd.isna(vals)
+    if blank.any():
+        raise ValueError(
+            f"Metadata column {column!r} has no value for {int(blank.sum())} of the "
+            f"{len(cells)} cells, as Seurat finds too (\"Cannot find the following identities "
+            "in the object: NA\"). Fill it in, or keep the cells that have one: "
+            f"obj.subset(cells=list(obj.meta_data.index[obj.meta_data[{column!r}].notna()]))."
+        )
+    return vals
 
 
 def _positions_of(cells, names, where: str) -> np.ndarray:
@@ -782,19 +807,39 @@ def _split_groups(seurat, split_by: Optional[str], cells) -> list[np.ndarray]:
     n = len(cells)
     if split_by is None:
         return [np.arange(n)]
-    vals = _aligned_meta(seurat, split_by, cells)
-    blank = pd.isna(vals)
-    if blank.any():
-        # Those cells would be in no group, and their signature left unset.
-        raise ValueError(
-            f"Metadata column {split_by!r} has no value for {int(blank.sum())} of the "
-            f"{n} cells, as Seurat finds too (\"Cannot find the following identities in "
-            "the object: NA\"). Fill it in, or subset to the cells that have one."
-        )
+    # A cell with no value would be in no group, and its signature left unset.
+    vals = _filled_meta(seurat, split_by, cells)
     groups = []
     for level in pd.unique(vals):
         groups.append(np.where(vals == level)[0])
     return groups
+
+
+def _check_nt_cells(seurat, split_by, cells, groups, nt_mask, nt_class, num_neighbors) -> None:
+    """Stop when a group has no NT cells; warn when one has fewer than ``num_neighbors``.
+
+    Seurat stops at both: "Cannot find more nearest neighbours than there are points".
+    """
+    values = None if split_by is None else _aligned_meta(seurat, split_by, cells)
+    few = []
+    for gidx in groups:
+        name = "the object" if values is None else f"{split_by} {ident_name(values[gidx[0]])!r}"
+        n_nt = int(nt_mask[gidx].sum())
+        if n_nt == 0:
+            raise ValueError(
+                f"calc_perturb_sig: {name} has no {nt_class!r} cells, so its {gidx.size} "
+                "cells have no controls to be compared with. Leave them out, or use "
+                "split_by=None to take the controls from the whole object."
+            )
+        if n_nt < num_neighbors:
+            few.append(f"{name} has {n_nt}")
+    if few:
+        warnings.warn(
+            f"Fewer {nt_class!r} cells than num_neighbors ({num_neighbors}): "
+            f"{', '.join(few)}. All of them are averaged for every cell there, which "
+            "makes the signature noisier and can call unaffected cells perturbed.",
+            stacklevel=3,
+        )
 
 
 def _layer_names(assay_obj, layer: str, needed_by: str = "Mixscape",

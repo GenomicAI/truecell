@@ -258,6 +258,14 @@ def test_subset_leaves_out_a_name_nothing_has_and_refuses_when_that_is_all(use_v
         merged.subset(cells=merged.cell_names()[:30])
 
 
+def _store_unchecked(obj, assay):
+    """Storing an assay of other cells raises; an object an older truecell saved may hold one."""
+    with pytest.raises(ValueError, match="Cannot add new cells: assay 'ADT' has 80 cell"):
+        obj.assays["ADT"] = assay
+    assay.key = "adt_"
+    dict.__setitem__(obj.assays, "ADT", assay)
+
+
 @pytest.mark.parametrize("use_v5", [True, False])
 @pytest.mark.parametrize("marker_call", [
     lambda o: tc.find_markers(o, "x", "y", **EVERY),
@@ -266,9 +274,9 @@ def test_subset_leaves_out_a_name_nothing_has_and_refuses_when_that_is_all(use_v
 def test_an_assay_named_unlike_the_object_is_not_read_by_position(marker_call, use_v5):
     obj = _merged("alone")
     make = tc.create_assay5_object if use_v5 else tc.create_assay_object
-    obj.assays["ADT"] = make(counts=obj.assays["ADT"].layer_data("counts"),
-                             feature_names=PROTEINS,
-                             cell_names=list(np.array([f"cell_{i}" for i in range(80)])))
+    _store_unchecked(obj, make(counts=obj.assays["ADT"].layer_data("counts"),
+                               feature_names=PROTEINS,
+                               cell_names=list(np.array([f"cell_{i}" for i in range(80)]))))
     with pytest.raises(ValueError, match=rf"the assay names its cells 'cell_0', ... and the "
                                          rf"object '{R['cells_with'][0]}'"):
         marker_call(obj)
@@ -412,9 +420,9 @@ def test_do_heatmap_reads_a_layer_by_its_own_cell_names():
 
 def test_do_heatmap_refuses_an_assay_named_unlike_the_object():
     obj = _merged("alone")
-    obj.assays["ADT"] = tc.create_assay5_object(
+    _store_unchecked(obj, tc.create_assay5_object(
         counts=obj.assays["ADT"].layer_data("counts"), feature_names=PROTEINS,
-        cell_names=[f"cell_{i}" for i in range(80)])
+        cell_names=[f"cell_{i}" for i in range(80)]))
     with pytest.raises(ValueError, match=r"Assay 'ADT' has cells the object does not: "
                                          r"\['cell_0'"):
         _heatmap(obj, layer="counts")
@@ -998,8 +1006,8 @@ def _unnamed(size, use_v5):
     """
     obj = _labelled(_merged("first", use_v5) if size == "merged" else _with_protein(use_v5))
     make = tc.create_assay5_object if use_v5 else tc.create_assay_object
-    obj.assays["ADT"] = make(counts=sp.csc_matrix(np.asarray(R["counts"], dtype=float)),
-                             feature_names=PROTEINS)
+    _store_unchecked(obj, make(counts=sp.csc_matrix(np.asarray(R["counts"], dtype=float)),
+                               feature_names=PROTEINS))
     assert obj.assays["ADT"].cells()[0] == "cell_0"
     tc.normalize_data(obj, assay="ADT")
     return obj

@@ -370,7 +370,7 @@ def test_mixscape_and_spatial_labels_may_be_numbers():
     genes = list(obj.assays["RNA"].features())
     tc.scale_data(obj, features=genes)
     tc.run_pca(obj, features=genes, n_pcs=5)
-    tc.calc_perturb_sig(obj, labels="dbl", nt_class=0, num_neighbors=5)
+    tc.calc_perturb_sig(obj, labels="dbl", nt_class=0, num_neighbors=5, ndims=5)
     tc.run_mixscape(obj, labels="dbl", nt_class=0, min_de_genes=1)
     assert set(obj.meta_data["mixscape_class.global"]) >= {"NT"}
     assert (np.asarray(obj.meta_data["mixscape_class"])[:20] == "0").all()

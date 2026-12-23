@@ -273,10 +273,9 @@ def split_join_roundtrip(assay, groups, layer="counts") -> dict:
 def graph_neighbor_roundtrip(obj, graph_name="RNA_nn") -> dict:
     """``Graph`` ↔ ``Neighbor`` conversion — a within-tool invariant.
 
-    Not compared against R, and kept out of the anchor tree for that reason:
-    ``as.Neighbor`` reads a *directed* kNN graph, and truecell's is symmetrized
-    (one of the two divergences this tutorial reports but does not fix), so the
-    two tools are not being asked the same question here.
+    Not compared against R, and kept out of the anchor tree for that reason.
+    Like ``as.Neighbor``, it takes a graph that gives every cell the same number
+    of neighbours, as the directed kNN graph does and an SNN graph does not.
 
     What is checked is the round trip's own consistency: a graph converted to a
     neighbour list and back must describe the same edges it started with.
@@ -292,11 +291,8 @@ def graph_neighbor_roundtrip(obj, graph_name="RNA_nn") -> dict:
     return {
         "available": True,
         "n_cells": original.shape[0],
-        # Seurat's kNN graph gives every cell exactly `k.param` neighbours, so
-        # these three numbers would all read 20. They do not, because the graph
-        # is symmetrized — and `as_neighbor` pads its index matrix out to the
-        # widest row, so the resulting Neighbor's second dimension is the max
-        # degree rather than any meaningful k.
+        # The kNN graph gives every cell exactly `k_param` neighbours, so these
+        # three numbers and the width of the Neighbor all read 20.
         "degree_min": int(degrees.min()),
         "degree_max": int(degrees.max()),
         "degree_mean": round(float(degrees.mean()), 2),

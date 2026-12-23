@@ -126,6 +126,36 @@ def test_a_cell_with_no_sample_is_left_out_whatever_the_pandas_version():
     assert got[["n_A", "n_B"]].to_numpy().sum() == len(left_in.meta_data)
 
 
+@pytest.mark.parametrize("sample_col", [None, "donor"])
+def test_a_group_only_one_level_has_is_enriched_there(sample_col):
+    """Its log2 ratio was NaN with none in the reference, and it was then called
+    enriched in the level that has none."""
+    obj = _simulate(0)
+    md = obj.meta_data
+    md.loc[(md["ct"] == "T0") & (md["cond"] == "A"), "ct"] = "T1"      # only B has T0
+    for reference, ratio in (("A", np.inf), ("B", -np.inf)):
+        res = composition_test(obj, "ct", "cond", reference=reference, sample_col=sample_col)
+        row = res.set_index("group").loc["T0"]
+        assert row["log2_ratio"] == ratio and row["enriched_in"] == "B"
+        assert res["group"].iloc[0 if ratio > 0 else -1] == "T0"       # sorted by the ratio
+
+
+@pytest.mark.parametrize("sample_col", [None, "donor"])
+def test_a_cell_with_no_group_or_level_is_left_out_with_a_warning(sample_col):
+    """Left to `astype(str)` it is a group called "nan" on pandas 2 and vanishes on pandas 3."""
+    whole = _simulate(2)
+    no_group, no_level = whole.meta_data.index[::7], whole.meta_data.index[3::7]
+    gaps = SimpleNamespace(meta_data=whole.meta_data.copy())
+    gaps.meta_data.loc[no_group, "ct"] = np.nan
+    gaps.meta_data.loc[no_level, "cond"] = np.nan
+    n = len(no_group) + len(no_level)
+    with pytest.warns(UserWarning, match=f"{n} cells have no 'ct' or no 'cond'"):
+        got = composition_test(gaps, "ct", "cond", sample_col=sample_col)
+    rest = SimpleNamespace(meta_data=whole.meta_data.drop(index=no_group.union(no_level)))
+    pd.testing.assert_frame_equal(got, composition_test(rest, "ct", "cond", sample_col=sample_col))
+    assert gaps.meta_data["ct"].isna().sum() == len(no_group)          # the object is as it was
+
+
 def test_a_level_whose_cells_have_no_sample_is_an_error_not_a_scipy_one():
     obj = _simulate(0)
     obj.meta_data["donor"] = obj.meta_data["donor"].where(obj.meta_data["cond"] == "A")   # B has none

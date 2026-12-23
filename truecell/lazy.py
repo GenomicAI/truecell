@@ -57,7 +57,7 @@ from typing import Iterator, Optional, Tuple, Union
 import numpy as np
 import scipy.sparse as sp
 
-from ._sparse import as_sparse
+from ._sparse import as_sparse, without_repeats
 
 _FORMAT = "truecell-lazy-csc-v1"
 _META = "meta.json"
@@ -156,6 +156,7 @@ class LazyMatrix:
         if isinstance(cols, slice):
             start, stop, step = cols.indices(self.ncol)
             if step == 1:
+                stop = max(start, stop)         # m[:, 5:2] is no columns
                 s, e = int(indptr[start]), int(indptr[stop])
                 data = np.array(self._data[s:e])
                 indices = np.array(self._indices[s:e])
@@ -188,13 +189,20 @@ class LazyMatrix:
 
     @staticmethod
     def _resolve(sel, n: int) -> Union[slice, np.ndarray]:
-        """Normalise one axis selector to a plain slice or an integer index array."""
+        """Normalise one axis selector to a plain slice or an array of positions from 0.
+
+        A negative one counts from the end, as in NumPy; one out of range raises.
+        """
         if isinstance(sel, slice):
             return sel
         arr = np.asarray(sel)
         if arr.dtype == bool:
-            return np.flatnonzero(arr)
-        return arr.ravel().astype(np.intp)
+            arr = np.flatnonzero(arr)
+        arr = arr.ravel().astype(np.intp)
+        outside = arr[(arr < -n) | (arr >= n)]
+        if outside.size:
+            raise IndexError(f"index {outside[0]} is out of bounds for an axis of size {n}")
+        return np.where(arr < 0, arr + n, arr)
 
     def __getitem__(self, key) -> sp.csc_matrix:
         if isinstance(key, tuple):
@@ -334,15 +342,14 @@ def write_lazy_matrix(
 
     ``matrix`` may be a scipy sparse matrix, a dense array-like, or another
     :class:`LazyMatrix`; it is canonicalised to sorted, duplicate-summed CSC
-    before being saved as three ``.npy`` arrays plus a JSON header. Returns a
-    :class:`LazyMatrix` mapping the freshly written store.
+    (on a copy: ``matrix`` is not changed) before being saved as three ``.npy``
+    arrays plus a JSON header. Returns a :class:`LazyMatrix` mapping the freshly
+    written store.
     """
     path = Path(path)
     if isinstance(matrix, LazyMatrix):
         matrix = matrix.to_scipy()
-    m = as_sparse(matrix, "csc")
-    m.sum_duplicates()
-    m.sort_indices()
+    m = without_repeats(as_sparse(matrix, "csc"))
 
     if path.exists():
         looks_like_store = (path / _META).exists()
