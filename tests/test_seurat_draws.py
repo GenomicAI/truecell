@@ -71,6 +71,31 @@ def test_module_score():
         1.74161648361254], rtol=1e-11)
 
 
+@pytest.mark.parametrize("store", ["sparse", "dense", "lazy"])
+def test_module_score_on_counts(store, tmp_path):
+    """Counts tie: 120 genes have 16 different totals here. scipy's sparse mean multiplies
+    by 1/90 before it adds, so tied genes had averages a last bit apart, went to other bins
+    and drew other controls than Seurat's."""
+    i, j = np.arange(1, 121)[:, None], np.arange(1, 91)[None, :]
+    counts = np.maximum((i * i * 7 + j * 13 + i * j * j * 3) % 23 - 19, 0).astype(float)
+    assert len(set(counts.sum(axis=1))) == 16
+    obj = truecell.create_truecell_object(
+        sp.csc_matrix(counts), feature_names=_genes(*range(1, 121)),
+        cell_names=[f"c{k}" for k in range(1, 91)], min_cells=0, min_features=0)
+    if store == "dense":
+        obj.assays["RNA"].layers["counts"] = counts
+    elif store == "lazy":
+        obj.assays["RNA"].layers["counts"] = truecell.write_lazy_matrix(
+            sp.csc_matrix(counts), tmp_path / "counts.lazy")
+    truecell.add_module_score(obj, [_genes(3, 50, 77), _genes(10, 11)], nbin=6, ctrl=8,
+                              name="p", layer="counts")
+    np.testing.assert_allclose(obj.meta_data["p1"].to_numpy()[:8], [
+        0.333333333333333, -0.285714285714286, 0.476190476190476, 0, 0, -0.19047619047619,
+        0.19047619047619, -0.0952380952380952], atol=1e-14)
+    np.testing.assert_allclose(obj.meta_data["p2"].to_numpy()[:8], [
+        -0.25, 0, -0.4375, 0, 0.4375, 0.25, -0.125, -0.0625], atol=1e-14)
+
+
 def test_module_score_on_a_split_layer_goes_on_drawing():
     obj = _object()
     obj.assays["RNA"] = obj.assays["RNA"].split_layers(["a", "b"] * 45)

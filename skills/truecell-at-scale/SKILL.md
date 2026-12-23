@@ -66,6 +66,9 @@ separate object**, matching its `subset` model. The sketch's active assay is
 renamed to `sketched_assay` (default `"sketch"`) so the provenance is visible, and
 `obj.misc["sketch"]` records how it was drawn.
 
+With `data` split into layers, `method="Uniform"` keeps `ncells` cells **of each layer**,
+as Seurat does. `"LeverageScore"` raises; run `join_layers()` first.
+
 ## `project_data` does three things
 
 1. **PCA** — every full-dataset cell's `data` is scaled with the **sketch's**

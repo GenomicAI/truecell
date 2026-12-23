@@ -15,8 +15,8 @@ import truecell as tc
 CELLS = [f"c{i}" for i in range(1, 5)]
 
 
-def _assay(prefix, make=tc.create_assay5_object, **kwargs):
-    return make(np.arange(1.0, 13).reshape(3, 4), cell_names=CELLS,
+def _assay(prefix, make=tc.create_assay5_object, cells=CELLS, **kwargs):
+    return make(np.arange(1.0, 13).reshape(3, 4)[:, :len(cells)], cell_names=cells,
                 feature_names=[f"{prefix}{i}" for i in range(1, 4)], **kwargs)
 
 
@@ -99,7 +99,7 @@ def test_a_copy_works_the_same(again):
     obj.assays["ADT"] = _assay("p")
     new = again(obj)
     assert _keys(new) == {"RNA": "rna_", "ADT": "adt_"}
-    new.assays["HTO"] = _assay("h")
+    new.assays["HTO"] = _assay("h", cells=new.cell_names())
     assert _keys(new)["HTO"] == "hto_"
 
 

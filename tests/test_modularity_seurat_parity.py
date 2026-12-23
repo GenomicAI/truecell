@@ -25,8 +25,9 @@ import scipy.sparse as sp
 pytest.importorskip("numba")
 
 from truecell import _modularity as modularity
-from truecell import clustering, create_truecell_object, find_clusters
+from truecell import clustering, create_truecell_object, find_clusters, find_neighbors
 from truecell.clustering import _group_singletons, _r_sample_index
+from truecell.dimreduc import DimReduc
 from truecell.graph import Graph
 
 REFERENCE = json.loads(
@@ -271,14 +272,64 @@ def test_leiden_turns_a_seed_of_0_into_1_as_seurat_does(snn_object, monkeypatch)
     seen = []
     real = clustering._leiden_clustering
 
-    def spy(graph, resolution, seed, n_iterations):
+    def spy(graph, resolution, seed, n_iterations, n_start):
         seen.append((seed, n_iterations))
-        return real(graph, resolution, seed, n_iterations)
+        return real(graph, resolution, seed, n_iterations, n_start)
 
     monkeypatch.setattr(clustering, "_leiden_clustering", spy)
     with pytest.warns(UserWarning, match="greater than 0"):
         find_clusters(snn_object, algorithm=4)
     assert seen == [(1, 10)]
+
+
+def _leiden_by_hand(graph, resolution, seeds):
+    """leidenalg on the graph of Seurat's ``BuildLeidenGraph``, which is
+    ``graph_from_adjacency_matrix(snn, weighted = TRUE)``: directed, with the diagonal."""
+    igraph, leidenalg = pytest.importorskip("igraph"), pytest.importorskip("leidenalg")
+    entries = sp.coo_matrix(sp.csc_matrix(graph._matrix))
+    g = igraph.Graph(n=entries.shape[0], edges=np.column_stack([entries.row, entries.col]),
+                     directed=True)
+    return [leidenalg.find_partition(
+        g, leidenalg.RBConfigurationVertexPartition, resolution_parameter=resolution,
+        weights=entries.data, n_iterations=10, seed=seed) for seed in seeds]
+
+
+def _same_partition(labels, membership):
+    pairs = set(zip(labels.astype(str), membership))
+    return len(pairs) == len(set(labels.astype(str))) == len(set(membership))
+
+
+@pytest.fixture
+def one_blob():
+    """Cells of one population, where every partition is a close call."""
+    cells = [f"c{i}" for i in range(150)]
+    obj = create_truecell_object(sp.csc_matrix(np.ones((2, 150))), feature_names=["a", "b"],
+                                 cell_names=cells)
+    obj.reductions["pca"] = DimReduc(np.random.default_rng(1).normal(size=(150, 10)),
+                                     cell_names=cells, assay_used="RNA")
+    find_neighbors(obj)
+    return obj
+
+
+def test_leiden_runs_on_seurats_graph(one_blob):
+    """Each edge in both directions, and each cell's edge to itself. The self-edges
+    were left out, which gave fewer clusters."""
+    for seed in (1, 2, 3):
+        [want] = _leiden_by_hand(one_blob.graphs["RNA_snn"], 0.8, [seed])
+        find_clusters(one_blob, algorithm=4, random_seed=seed, group_singletons=False)
+        assert _same_partition(one_blob.meta_data["seurat_clusters"], want.membership)
+
+
+def test_leiden_keeps_the_best_of_n_start(one_blob):
+    """``n_start`` was ignored. Seurat passes none to Leiden, so the default is one."""
+    runs = _leiden_by_hand(one_blob.graphs["RNA_snn"], 0.8, range(1, 5))
+    best = max(runs, key=lambda run: run.quality())
+    assert best.quality() > runs[0].quality()
+    for n_start, want in ((None, runs[0]), (1, runs[0]), (4, best)):
+        find_clusters(one_blob, algorithm=4, random_seed=1, n_start=n_start)
+        assert _same_partition(one_blob.meta_data["seurat_clusters"], want.membership)
+    with pytest.raises(ValueError, match="`n_start` must be at least 1"):
+        find_clusters(one_blob, algorithm=4, random_seed=1, n_start=0)
 
 
 def test_optimizer_igraph_is_one_igraph_pass(snn_object, monkeypatch):

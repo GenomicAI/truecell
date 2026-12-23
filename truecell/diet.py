@@ -171,6 +171,8 @@ def diet_truecell(
                                ("scale.data", "scale_data")):
                 if slot not in wanted:
                     setattr(slim, attr, _empty_like(getattr(assay, attr)))
+                    if slot == "scale.data":
+                        slim._scaled_features = []
         else:
             slim = _slim_assay(assay, wanted)
 

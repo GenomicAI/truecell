@@ -68,7 +68,9 @@ from ._keys import key_from_name
 from ._layers import in_order, layer_names
 from ._r_random import RRandom
 from ._utils import ident_name, ident_names
+from .assay5 import split_parts
 from .dimreduc import DimReduc, store_reduction
+from .lazy import LazyMatrix
 from .mixins.key_mixin import update_key
 from .reduction import _default_features, _get_scaled_data, _layer_feature_names
 
@@ -97,10 +99,10 @@ def leverage_score(
 
     Which of the two regimes runs is decided exactly as Seurat decides it. With
     fewer than ``nsketch * 1.5`` cells the scores come from a rank-``50`` truncated
-    SVD and sum to 50; above that a ``CountSketch`` embedding, a ``QR`` and a
-    Johnson–Lindenstrauss projection stand in for the SVD, and the scores are on
-    the projection's scale rather than summing to 50. Compare scores *within* one
-    call, never across the two regimes.
+    SVD and sum to 50, or to the data's rank when that is lower; above that a
+    ``CountSketch`` embedding, a ``QR`` and a Johnson–Lindenstrauss projection stand
+    in for the SVD, and the scores are on the projection's scale. Compare scores
+    *within* one call, never across the two regimes.
 
     Parameters
     ----------
@@ -192,7 +194,10 @@ def sketch_data(
     Parameters
     ----------
     obj            : a :class:`~truecell.Truecell` object (normalized).
-    ncells         : cells to keep (capped at the number available).
+    ncells         : cells to keep (capped at the number available). When ``layer`` is
+                     split (``data.x``, ``data.y``), ``"Uniform"`` keeps ``ncells``
+                     from each part, as Seurat does; ``"LeverageScore"`` stops and
+                     asks for ``join_layers()``.
     method         : ``"LeverageScore"`` (leverage-weighted) or ``"Uniform"``
                      (equal weights), as in Seurat. ``"Uniform"`` is the control
                      that shows what leverage weighting is buying.
@@ -216,7 +221,8 @@ def sketch_data(
 
     # Only the cells the assay has can be drawn, as in Seurat.
     source = assay or obj.active_assay
-    cell_names = obj.assays[source].cells()
+    assay_obj = obj.assays[source]
+    cell_names = assay_obj.cells()
     row = {c: i for i, c in enumerate(obj.cell_names())}
     n = len(cell_names)
     if method == "Uniform":
@@ -229,11 +235,16 @@ def sketch_data(
             var_name=var_name, seed=seed,
         )
 
-    k = min(ncells, n)
-    scores = scores[[row[c] for c in cell_names]]
-    probs = scores if scores.sum() > 0 else np.ones(n)
-    idx = np.arange(n) if n < ncells else np.sort(RRandom(seed).sample_prob(probs, k))
-    cells = [cell_names[i] for i in idx]
+    # A draw per part of a split layer, each from the same seed.
+    cells = []
+    for held in [assay_obj.cells(part) for part in split_parts(assay_obj, layer)] or [cell_names]:
+        if len(held) < ncells:
+            cells += held
+            continue
+        probs = scores[[row[c] for c in held]]
+        if not probs.sum() > 0:
+            probs = np.ones(len(held))
+        cells += [held[i] for i in np.sort(RRandom(seed).sample_prob(probs, ncells))]
 
     view = copy.copy(obj)
     view.active_assay = source      # the assay sketched is the one renamed below
@@ -246,7 +257,7 @@ def sketch_data(
         sketched.active_assay = sketched_assay
     sketched.misc["sketch"] = {
         "method": method,
-        "ncells": k,
+        "ncells": len(cells),
         "from_cells": n,
         "source_assay": source,
         "leverage_var": var_name,
@@ -549,6 +560,9 @@ def _leverage_matrix(assay_obj, features: list[str], layer: str, assay: str | No
     idx = sorted(set(idx), key=lambda i: place[stored[i]])
     if sp.issparse(mat):
         return sp.csr_matrix(mat)[idx, :].astype(float)
+    if isinstance(mat, LazyMatrix):    # on disk: the genes asked for, a block of cells at a time
+        return sp.hstack([block[idx, :] for _, _, block in mat.col_blocks()],
+                         format="csr").astype(float)
     return np.asarray(mat, dtype=float)[idx, :]
 
 
@@ -601,6 +615,9 @@ def _leverage_exact(A) -> np.ndarray:
     Seurat hardcodes 50 and would fail on a matrix with fewer rows than that (it
     computes the smaller fallback and then does not use it); the fallback its own
     code names is applied here instead.
+
+    A component whose singular value is zero to rounding is left out: its vector is
+    any one the data does not span, so counting it gave each call other scores.
     """
     n_features, n_cells = A.shape
     k = min(_EXACT_NDIMS, min(n_features, n_cells) - 1)
@@ -610,11 +627,14 @@ def _leverage_exact(A) -> np.ndarray:
     if sp.issparse(A):
         from scipy.sparse.linalg import svds
 
-        # svds returns ascending singular values; the leading k are the last k.
-        _, _, vt = svds(A, k=k)
+        # Without v0 the start comes from numpy's global stream. The scores then moved in
+        # their last digit, which is enough to draw other cells where some are equal.
+        v0 = np.random.default_rng(0).standard_normal(min(A.shape))
+        _, d, vt = svds(A, k=k, v0=v0)
     else:
-        _, _, vt = np.linalg.svd(A, full_matrices=False)
-        vt = vt[:k]
+        _, d, vt = np.linalg.svd(A, full_matrices=False)
+        d, vt = d[:k], vt[:k]
+    vt = vt[d > d.max() * max(A.shape) * np.finfo(float).eps]
     return np.einsum("ij,ij->j", vt, vt)
 
 

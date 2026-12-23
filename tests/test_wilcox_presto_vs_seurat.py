@@ -10,6 +10,9 @@ followed before, does neither. On the transfer bundle that put truecell up to
 """
 from __future__ import annotations
 
+import math
+from fractions import Fraction
+
 import numpy as np
 import pytest
 
@@ -46,3 +49,24 @@ def test_wilcoxon_p_value_is_prestos(case):
 
 def test_identical_values_give_one():
     assert _presto_wilcox_pvalue(np.full(5, 2.0), np.full(4, 2.0)) == 1.0
+
+
+def test_large_groups_keep_every_digit_of_the_rank_sum():
+    """scipy >= 1.18 ranks float32 values in float32, where whole numbers run out at 2^24
+    (16.8 million): 6,000 cells a side already pass it. Against the same formula in exact
+    arithmetic."""
+    rng = np.random.default_rng(1)
+    n1 = n2 = 6000
+    x = np.concatenate([rng.poisson(1.0, n1), rng.poisson(1.25, n2)]).astype(float)
+    n, sizes = n1 + n2, np.bincount(x.astype(int)).tolist()
+    below = np.concatenate([[0], np.cumsum(sizes)[:-1]]).tolist()
+    rank = [b + Fraction(t + 1, 2) for b, t in zip(below, sizes)]       # each value's mean rank
+    in_1 = np.bincount(x[:n1].astype(int), minlength=len(sizes)).tolist()
+    rank_sum = sum(k * r for k, r in zip(in_1, rank))
+    assert rank_sum > 2 ** 24 and float(np.float32(rank_sum)) != rank_sum
+    z = abs(rank_sum - Fraction(n1 * (n1 + 1), 2) - Fraction(n1 * n2, 2)) - Fraction(1, 2)
+    ties = sum(t ** 3 - t for t in sizes[:-1])                          # all but the top value's
+    variance = Fraction(n1 * n2, 12) * (n ** 3 - n - ties) / (n ** 2 - n)
+    exact = math.erfc(math.sqrt(z * z / variance / 2))
+    assert 0 < exact < 1e-20
+    assert _presto_wilcox_pvalue(x[:n1], x[n1:]) == pytest.approx(exact, rel=1e-11, abs=0)

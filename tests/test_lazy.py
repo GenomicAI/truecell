@@ -238,3 +238,21 @@ def test_lazy_layer_roundtrips_through_assay5(tmp_path):
     fidx = [features.index(f) for f in fsub]
     cidx = [cells.index(c) for c in csub]
     assert np.array_equal(as_dense(block), original[np.ix_(fidx, cidx)])
+
+
+def test_negative_and_reversed_positions(tmp_path):
+    dense = np.arange(1.0, 13).reshape(3, 4)
+    lazy = write_lazy_matrix(dense, tmp_path / "m")
+    for key in (np.s_[:, [-2]], np.s_[:, [-1, 0]], np.s_[[-1], :], np.s_[-1, :], np.s_[:, 3:1],
+                np.s_[:, -3:-1]):
+        np.testing.assert_array_equal(lazy[key].toarray(), np.atleast_2d(dense[key]), err_msg=str(key))
+    for key in (np.s_[:, [4]], np.s_[:, [-5]], np.s_[[3], :]):
+        with pytest.raises(IndexError, match="out of bounds"):
+            lazy[key]
+
+
+def test_writing_leaves_the_matrix_as_it_was(tmp_path):
+    m = sp.csc_matrix((np.array([1.0, 2, 3]), np.array([2, 0, 1]), np.array([0, 2, 3])), shape=(3, 2))
+    lazy = write_lazy_matrix(m, tmp_path / "m")
+    assert m.indices.tolist() == [2, 0, 1] and m.data.tolist() == [1, 2, 3]
+    np.testing.assert_array_equal(lazy.toarray(), m.toarray())

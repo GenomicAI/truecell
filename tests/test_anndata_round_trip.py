@@ -591,7 +591,8 @@ def test_cells_renamed_after_others_were_taken_out(trip, sct_objects, kept, gone
         back = trip(merged, change)
     assert list(back.assays["SCT"].misc) == ["SCTModel.dropped"]
     assert list(back.assays["SCT"].misc["SCTModel.dropped"]) == gone
-    back.assays["RNA"] = merged.assays["RNA"]
+    back.assays["RNA"] = merged.subset(cells=merged.cell_names()[kept]).rename_cells(
+        back.cell_names()).assays["RNA"]
     with pytest.raises(KeyError, match="'model1.1'"):
         truecell.prep_sct_find_markers(back, verbose=False)
     back.idents = pd.Categorical(back.meta_data["group"])

@@ -181,3 +181,39 @@ def test_neighbor_survives_a_rename(r_object):
     renamed = nn.rename_cells([f"x_{c}" for c in nn.cells()])
     assert renamed.cells()[0].startswith("x_")
     assert np.array_equal(renamed.indices(), nn.indices())
+
+
+# ---------------------------------------------------------------------------
+# Few cells, and exact distances
+# ---------------------------------------------------------------------------
+
+def _points(n_cells, n_dims):
+    obj = create_truecell_object(sp.csc_matrix((2, n_cells)), feature_names=["a", "b"],
+                                 cell_names=[f"c{i}" for i in range(n_cells)])
+    obj.reductions["pca"] = DimReduc(np.random.default_rng(0).normal(size=(n_cells, n_dims)) * 9,
+                                     cell_names=obj.cell_names(), assay_used="RNA")
+    return obj
+
+
+def test_more_neighbours_than_cells_warns_and_takes_cells_less_one():
+    """Seurat 6.0.1 on 12 cells: "k.param set larger than number of cells", 11 per row
+    of ``nn`` and 10 / 12 between cells in ``snn``. scikit-learn's error stopped it."""
+    obj = _points(12, 10)
+    with pytest.warns(UserWarning, match=r"number of cells - 1 \(11\)"):
+        tc.find_neighbors(obj)
+    assert set(np.asarray(obj.graphs["RNA_nn"]._matrix.sum(axis=1)).ravel()) == {11.0}
+    assert obj.commands[-1].params["k_param"] == 11
+    with pytest.raises(ValueError, match="2 cells or more"):
+        tc.find_neighbors(_points(1, 10))
+
+
+def test_a_cell_is_at_distance_zero_from_itself_in_any_dimension():
+    """Above 15 dimensions it was up to 3e-6, from a formula that loses digits."""
+    obj = _points(300, 30)
+    tc.find_neighbors(obj, dims=range(30), return_neighbor=True)
+    nn = obj.neighbors["RNA.nn"]
+    assert np.array_equal(nn.indices()[:, 0], np.arange(300))
+    assert not nn.distances()[:, 0].any()
+    points = obj.reductions["pca"].cell_embeddings
+    np.testing.assert_allclose(
+        nn.distances(), np.linalg.norm(points[nn.indices()] - points[:, None], axis=2), rtol=1e-14)

@@ -71,3 +71,20 @@ def test_no_normalization_leaves_the_sums_in_data():
     layers = bulk.assays["RNA"].layers
     np.testing.assert_array_equal(layers["data"].toarray(), layers["counts"].toarray())
     assert layers["data"] is not layers["counts"]
+
+
+def test_a_column_the_object_lacks_is_an_error():
+    """`seurat_annotations` gave the active identities, without a word. Seurat stops: "None of
+    the requested variables were found"."""
+    obj, _ = _object()
+    for function in (tc.aggregate_expression, tc.average_expression):
+        with pytest.raises(KeyError, match="'seurat_annotations' not found in meta_data"):
+            function(obj, group_by="seurat_annotations")
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("function", [tc.aggregate_expression, tc.average_expression])
+def test_one_gene_may_be_given_as_a_string(function):
+    obj, _ = _object()
+    pd.testing.assert_frame_equal(function(obj, group_by="half", features="g11"),
+                                  function(obj, group_by="half", features=["g11"]))

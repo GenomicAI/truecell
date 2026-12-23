@@ -29,7 +29,12 @@ from truecell.preprocessing import (  # noqa: E402
 )
 from truecell.reduction import run_pca, _default_features  # noqa: E402
 from truecell.umap import run_umap  # noqa: E402
-from truecell.sketch import leverage_score, sketch_data, project_data  # noqa: E402
+from truecell.sketch import (  # noqa: E402
+    _leverage_exact,
+    leverage_score,
+    project_data,
+    sketch_data,
+)
 from truecell.dimreduc import DimReduc
 from sklearn.neighbors import NearestNeighbors
 
@@ -1152,3 +1157,35 @@ def test_an_unlabelled_sketch_cell_votes_for_nothing(categorical):
     sk.meta_data["none"] = None
     with pytest.raises(ValueError, match="No sketch cell has a value in 'none'"):
         project_data(obj, sk, refdata={"n": "none"}, project_umap=False)
+
+
+# ----------------------------------------------------------------------
+# the truncated SVD's scores
+# ----------------------------------------------------------------------
+
+
+def test_the_same_seed_draws_the_same_cells_when_cells_tie():
+    """The SVD started from numpy's global stream, so equal cells got scores that
+    differed in the last digit, another way each call: 88 to 92 of 100 cells agreed."""
+    rng = np.random.default_rng(0)
+    half = rng.poisson(rng.gamma(1, 1, (120, 4))[:, rng.integers(0, 4, 150)])
+    obj = create_truecell_object(sp.csc_matrix(np.hstack([half, half]).astype(float)),
+                                 feature_names=[f"g{i}" for i in range(120)],
+                                 cell_names=[f"c{i}" for i in range(300)])
+    normalize_data(obj)
+    obj.get_assay().variable_features = [f"g{i}" for i in range(120)]
+    np.random.seed(0)
+    state = np.random.get_state()[1].copy()
+    drawn = [sketch_data(obj, ncells=100, seed=5).cell_names() for _ in range(4)]
+    assert drawn == drawn[:1] * 4
+    assert np.array_equal(np.random.get_state()[1], state)
+
+
+@pytest.mark.parametrize("layout", [sp.csr_matrix, np.asarray])
+def test_leverage_counts_only_the_directions_the_data_has(layout):
+    """Data of rank 12: the exact scores, which sum to 12. The other 38 vectors of
+    the rank-50 SVD span nothing, and each call counted other ones."""
+    A = np.random.default_rng(0).poisson(1.0, (80, 200)).astype(float)
+    A[12:] = 0
+    _, _, vt = np.linalg.svd(A[:12], full_matrices=False)
+    np.testing.assert_allclose(_leverage_exact(layout(A)), (vt ** 2).sum(axis=0), rtol=1e-9)
