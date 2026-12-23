@@ -191,8 +191,7 @@ class DimReduc(KeyMixin):
     def rename_cells(self, new_names: list[str] | Mapping[str, str]) -> "DimReduc":
         """A copy with ``new_names[i]`` for the i-th cell, or renamed by ``{old: new}``.
 
-        It shares nothing mutable with this one, so a reduction holding a UMAP model
-        copies that model's search index, which can take seconds the first time.
+        It shares nothing mutable with this one but a fitted UMAP model, which is only read.
         """
         new_names = new_cell_names(self._cell_names, new_names)
         obj = DimReduc(
@@ -218,9 +217,10 @@ class DimReduc(KeyMixin):
     def _lacks_loadings_for(self, features: set[str]) -> bool:
         """Whether Seurat's ``subset(features = )`` removes this reduction: it has
         loadings, and they, or the projected ones beside them, are for none of ``features``."""
-        return bool(self._feature_names) and any(
-            names and features.isdisjoint(names)
-            for names in (self._feature_names, self._feature_names_projected))
+        # `features` and not the names stored: a UMAP names its dimensions there.
+        own, projected = self.features(projected=False), self.features(projected=True)
+        return bool(own) and (features.isdisjoint(own) or (
+            bool(projected) and features.isdisjoint(projected)))
 
     def subset(
         self,
