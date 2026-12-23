@@ -491,6 +491,9 @@ def transfer_data(
       per-reference-cell labels. Returns a DataFrame indexed by query cell with
       ``predicted.id``, one ``prediction.score.<class>`` column per reference
       class (each query cell's rows sum to 1), and ``prediction.score.max``.
+      The scores compare the reference's own classes: a query cell of a type the
+      reference lacks can have a high one, so check marker genes in the query's
+      own clusters too.
     * **imputation** — a 2-D ``features × reference-cells`` matrix (an array, a
       sparse matrix or a ``DataFrame``). Returns a DataFrame of predicted query
       expression (features × query cells); name the rows with

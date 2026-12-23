@@ -113,7 +113,8 @@ def find_neighbors(
                   dimension past the reduction's last stops, as in Seurat.
                   ``None`` raises: Seurat's ``dims = NULL`` builds the graph on
                   the assay's variable features instead, a path truecell does
-                  not have
+                  not have. Ten can be too few to separate rare or similar
+                  cell types: compare with ``range(30)``
     k_param     : number of nearest neighbors, **including the cell itself**
     assay       : not used when the reduction records its assay, as Seurat's
                   ``FindNeighbors`` does not use it when ``dims`` is given: the

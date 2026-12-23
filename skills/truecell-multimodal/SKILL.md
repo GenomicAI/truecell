@@ -148,6 +148,16 @@ order of the cells.
 truecell.multiseq_demux(obj, autothresh=True, maxiter=5)   # sweep for the best singlet rate
 ```
 
+**Filter the barcodes before `multiseq_demux`.** It learns its thresholds from all
+barcodes, and empty or broken droplets shift them:
+`obj = obj.subset(cells=list(obj.meta_data.index[obj.meta_data["nFeature_RNA"] >= 200]))`.
+On GSE108313 it then finds more of the droplets that carry two samples. For `hto_demux`
+it changed little.
+
+**`autothresh=True` finds more doublets** than the default `quantile=0.7`, but it picks the
+threshold with the most singlets, so more cells that carry no tag get a sample. Use it on
+filtered barcodes when every cell was tagged; keep 0.7 when some were not.
+
 Parameters worth knowing:
 
 - `kfunc="clara"` (default) is Seurat's k-medoids; `"kmeans"` is the alternative.

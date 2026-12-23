@@ -24,6 +24,11 @@ which each guide population separates.
 
 ## Cell hashing
 
+Before `multiseq_demux`, filter out low-quality barcodes, for example those with fewer
+than 200 genes: they shift its thresholds, and it then misses more doublets.
+`autothresh=True` finds more doublets than the default
+`quantile=0.7`, and gives more untagged cells a sample.
+
 ::: truecell.hto.hto_demux
 
 ::: truecell.multiseq.multiseq_demux

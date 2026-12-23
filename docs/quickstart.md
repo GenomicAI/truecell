@@ -170,6 +170,21 @@ fig = truecell.dim_plot(pbmc, reduction="umap", label=True)
 fig.savefig("umap.png", dpi=150, bbox_inches="tight")
 ```
 
+## Before you rely on a result
+
+- **Try more PCs.** 10 is Seurat's default. Rare or similar cell types can need 30.
+  Copy `pbmc.meta_data["seurat_clusters"]` to another column, run `find_neighbors` with
+  `dims=range(30)` and `find_clusters` again, and compare the two.
+- **Compare conditions between donors, not cells, and one cell type at a time.** With
+  several donors per condition, subset to a cell type, use
+  `find_markers(..., test_use="deseq2", sample_col="donor")` and call genes on
+  `p_val_adj_bh`. [Which test for which question](api/markers.md#choosing-a-test-for-your-question)
+  also covers groups of unequal depth or size.
+- **A mapped label can be wrong and still score high.** If the reference lacks a cell
+  type, its cells get the nearest label. Check marker genes in the query's own clusters.
+- **Filter barcodes before `multiseq_demux`** on hashed samples
+  ([cell hashing](api/demux.md#cell-hashing)).
+
 ## Next
 
 - [The full PBMC 3k tutorial](tutorials/pbmc3k_tutorial.md) — the same workflow

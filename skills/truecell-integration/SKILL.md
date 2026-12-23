@@ -219,10 +219,27 @@ Seurat 6.0.1's `MapQuery` to 1.1e-7. Balanced, skewed and one-type queries, the 
 `reduction="cca"`, `reference_reduction`, SCT mapping (given the same model
 parameters) and `map_query` are tested against stored Seurat results.
 
-**Always keep the prediction score.** `prediction.score.max` is how you find the
-query cells whose type is absent from the reference — they get a confident-looking
-label and a low score. A mapping result reported without its score distribution
-is not a finished analysis.
+**A high prediction score does not mean the reference has the cell's type.** The scores
+compare the reference's own types with each other and sum to 1, so a cell of a type the
+reference lacks goes to the nearest one, often with a high score. With one type at a time
+taken out of a pancreas reference, most of its query cells usually still scored above 0.5.
+A low `prediction.score.max` is a warning, but a high one is no all-clear. Keep the score,
+and look for missing types separately:
+
+- Before mapping, check that the reference holds every type you expect in the query.
+- Cluster the query on its own (`find_clusters`), and compare the clusters with the labels:
+
+  ```python
+  import pandas as pd
+  pd.crosstab(qry.meta_data["seurat_clusters"], qry.meta_data["predicted.id"])
+  markers = ["CD3D", "MS4A1", "LYZ", "NKG7"]       # one or more for every type you expect
+  truecell.dot_plot(qry, markers, group_by="seurat_clusters")
+  ```
+
+  A cluster that lacks the markers of its label is a type the reference does not have, or a
+  wrong label. Read the colour (mean expression), since ambient RNA makes the dots large.
+  Do not group by `predicted.id`: the misplaced cells are then averaged with the true ones,
+  and every label looks right.
 
 ## Did it work? Score it
 
@@ -254,7 +271,7 @@ biology; cell-type ARI alone is maximised by not integrating at all.
 | `< 2 levels; nothing to integrate` | Every cell is in one batch of `group_by`. All three methods stop, as Seurat's do. |
 | Anchor finding crashes or is empty | No shared variable features, or `scale=False` with objects scaled on different genes (the warning names the features each pair leaves out). |
 | Cell types merge that shouldn't | CCA over-correcting; try `rpca`, or reduce `k_anchor`. |
-| Query cells confidently mislabelled | A type missing from the reference. Check `prediction.score.max`. |
+| Query cells confidently mislabelled | A type missing from the reference. `prediction.score.max` can be high for these: check marker genes in the query. |
 | Clusters differ from Seurat's | `find_clusters` runs Seurat's own modularity optimiser, so the same graph gives Seurat's partition. Look at the graph: Seurat's default annoy neighbours are approximate (`nn.method = "rann"` for a like-for-like check), or the embeddings differ. On ifnb RPCA both tools split CD14 Mono **on batch**; `optimizer="igraph"`'s shallower single pass does not. |
 
 ## Reference
