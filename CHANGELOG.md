@@ -69,6 +69,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs in full, and so does any case the script cannot decide. Pull requests, the weekly
   run and manual runs are as before.
 
+### Fixed
+
+- **`subset` keeps the neighbour objects when it keeps every cell.** (#466)
+  `obj.subset(features=...)` and `obj[:]` removed what
+  `find_neighbors(return_neighbor=True)` had stored, although its indices were still right,
+  and said nothing. Seurat empties the slot only when some cells go, and so does truecell now.
+
 ## [3.0.0] - 2026-12-24
 
 truecell now follows Seurat 6.0.1. A review of the ported functions against Seurat
