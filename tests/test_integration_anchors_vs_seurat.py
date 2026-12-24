@@ -211,3 +211,19 @@ def test_a_reference_that_is_not_first(batches):
     rows = [assay.features().index(f) for f in run["features"]]
     np.testing.assert_allclose(np.asarray(assay.data)[np.ix_(rows, order)],
                                run["integrated"], atol=1e-7)
+
+
+def test_add_cell_ids_go_with_their_own_dataset_when_the_reference_is_not_first():
+    """The objects are merged with the reference first, so the prefixes have to be put in
+    that order too (#467). Given in the list's order, they name another dataset's cells."""
+    objects = _batches()
+    for obj, name in zip(objects, BATCHES):
+        obj.meta_data["src"] = name
+    anchors = tc.find_integration_anchors(objects, anchor_features=150, dims=10, reference=2)
+    merged = tc.integrate_data(anchors, k_weight=20, add_cell_ids=["A", "B", "C"])
+    prefix = [cell.partition("_")[0] for cell in merged.cell_names()]
+    of = dict(zip(BATCHES, "ABC"))
+    assert prefix == [of[src] for src in merged.meta_data["src"]]
+    assert list(dict.fromkeys(prefix)) == ["C", "A", "B"]
+    names = {f"{p}_{cell}" for p, obj in zip("ABC", objects) for cell in obj.cell_names()}
+    assert set(merged.cell_names()) == names
