@@ -51,6 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `keep_zeros=True` leaves those zeros in `counts` and `data`; the residuals and the other
   counts do not change, and `prep_sct_find_markers` keeps the zeros of every sample fitted with
   it.
+- **`aggregate_expression(totals_from_all_features=True)` normalises a few genes by the total of
+  all of them.** (#473) With `features=` and `return_object=True` the `data` layer is divided by
+  the total of the genes asked for, so a gene has another value in every list: in the issue's
+  example 4.04, 6.29 or 8.97. A short list can also hide a difference between the groups: one
+  gene alone has the same value in each that has counts of it. Seurat does the same, so the
+  default values have not changed, but they now come with a warning. With the new argument a
+  gene has the value it has without `features=`.
 
 ### Changed
 

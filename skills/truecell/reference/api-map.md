@@ -232,7 +232,8 @@ find_conserved_markers(seurat, ident_1, grouping_var, ident_2=None, assay=None,
                        min_cells_group=3) -> pd.DataFrame
 aggregate_expression(seurat, group_by="ident", assays=None, features=None,
                      layer="counts", return_object=False,
-                     normalization_method="LogNormalize", scale_factor=10000.0)
+                     normalization_method="LogNormalize", scale_factor=10000.0,
+                     totals_from_all_features=False)
 ```
 
 `test_use`: `wilcox` · `t` · `bimod` · `LR` · `negbinom` · `poisson` · `mast` · `deseq2` · `roc`.

@@ -390,6 +390,13 @@ cells that all have one depth, v1 gives a gene its average as the fitted mean, w
 slopes are noise. And zeros stored in a sparse counts matrix change nothing, where Seurat counts
 them as UMIs when it takes the median.
 
+`aggregate_expression(features=, return_object=True)` divides each group by the total of the
+features asked for, as Seurat does, and warns: the same gene gets another value in each list,
+and one gene alone the same value in every group that has counts of it, however different they
+are.
+`totals_from_all_features=True`, which Seurat does not have, divides by the total of every
+feature instead (#473). It is off by default.
+
 Corrected counts are what the model expects at the median depth, not reads. In a cell much
 shallower than that, a raw count of 0 can come back as 1 or more, in truecell as in Seurat.
 On PBMC 3k and 8k, ifnb and panc8, each fitted whole, this is in at most about 8 % of the cells

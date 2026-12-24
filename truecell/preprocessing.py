@@ -139,6 +139,17 @@ def percentage_feature_set(
 # NormalizeData  (mirrors R NormalizeData())
 # ------------------------------------------------------------------
 
+def _normalized(counts, normalization_method: str, scale_factor: float, margin: int):
+    """``counts`` normalized as :func:`normalize_data` normalizes a layer."""
+    if normalization_method == "LogNormalize":
+        return _log_normalize(counts, scale_factor)
+    if normalization_method == "CLR":
+        return _clr_normalize(counts, margin=margin)
+    if normalization_method == "RC":
+        return _rc_normalize(counts, scale_factor)
+    raise ValueError(f"Unknown normalization_method: {normalization_method!r}")
+
+
 def normalize_data(
     seurat,
     normalization_method: str = "LogNormalize",
@@ -169,13 +180,7 @@ def normalize_data(
     assay_obj = seurat.assays[assay_name]
 
     def normalized(counts):
-        if normalization_method == "LogNormalize":
-            return _log_normalize(counts, scale_factor)
-        if normalization_method == "CLR":
-            return _clr_normalize(counts, margin=margin)
-        if normalization_method == "RC":
-            return _rc_normalize(counts, scale_factor)
-        raise ValueError(f"Unknown normalization_method: {normalization_method!r}")
+        return _normalized(counts, normalization_method, scale_factor, margin)
 
     from .assay5 import split_parts
 
