@@ -128,7 +128,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `RunSPCA` | `run_spca` |  |
 | `RunTSNE` | `run_tsne` |  |
 | `RunUMAP` | `run_umap` |  |
-| `SCTransform` | `sctransform` |  |
+| `SCTransform` | `sctransform` | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat |
 | `ScaleData` | `scale_data` |  |
 | `ScaleFactors` | `ScaleFactors` |  |
 | `ScoreJackStraw` | `score_jackstraw` |  |

@@ -39,6 +39,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   too, and gives the control features the assays Seurat's `LoadXenium` gives them:
   `ControlProbe`, `ControlCodeword`, `BlankCodeword` and `GenomicControl`. On 10x's mouse brain
   slide their counts are Seurat's.
+- **`sctransform` says when it gives counts to cells that had no read of a gene, and
+  `keep_zeros=True` stops it.** (#470) SCTransform corrects every cell to the median depth. In a
+  sample much shallower than the rest, a gene that is clearly expressed elsewhere then gets
+  counts in cells with a raw count of 0, even when none of the sample's cells had a read of it:
+  XIST can show up in a male donor. Seurat does the same, so the default counts have not
+  changed. `sctransform` and `prep_sct_find_markers` now warn when this happens in 10 % or more
+  of the cells of a model and at least 10 of them, and name the genes.
+  `sctransform(sample_col=)` counts them in each sample, so that a small shallow one is not lost
+  among the rest. A tissue section, whose spots differ a lot in depth, can give the warning too.
+  `keep_zeros=True` leaves those zeros in `counts` and `data`; the residuals and the other
+  counts do not change, and `prep_sct_find_markers` keeps the zeros of every sample fitted with
+  it.
 
 ### Changed
 

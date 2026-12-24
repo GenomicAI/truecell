@@ -385,6 +385,8 @@ PAGES = {
         "fig = truecell.dot_plot(obj, canonical_markers)":
             _set(canonical_markers=lambda: ["LYZ", "MS4A1"]),
     }, aside=('truecell.sctransform(obj, vst_flavor="v2")',
+              'truecell.sctransform(obj, sample_col="orig.ident")',
+              'truecell.sctransform(obj, keep_zeros=True)',
               'truecell.sctransform(obj, vars_to_regress=["percent.mt"])')),
     "skills/truecell-differential-expression/SKILL.md": Page(_skill(_obj), before={
         "merged = a.merge(b": lambda names: (

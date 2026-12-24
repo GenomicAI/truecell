@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import os
 import warnings
+from collections.abc import Sequence
 from fractions import Fraction
 from typing import Any, Optional
 
@@ -730,7 +731,8 @@ def _pearson_residuals(y: np.ndarray, b0: np.ndarray, b1: np.ndarray, theta: np.
 
 def _counts_at_depth(counts: sp.csr_matrix, model: dict[str, np.ndarray],
                      cell_log10_umi: np.ndarray, log10_umi: float,
-                     min_variance: float = 0.0) -> sp.csc_matrix:
+                     min_variance: float = 0.0, keep_zeros: bool = False,
+                     samples: np.ndarray | None = None) -> tuple[sp.csc_matrix, np.ndarray]:
     """The counts the model expects had every cell been sequenced to one depth.
 
     Hafemeister & Satija (2019, Genome Biology 20:296, Methods) reverse the regression:
@@ -751,7 +753,14 @@ def _counts_at_depth(counts: sp.csr_matrix, model: dict[str, np.ndarray],
 
     ``model`` holds ``intercept``, ``slope`` and ``theta``, one value for each row of
     ``counts``.
+
+    In a cell much shallower than the common depth a count of 0 can come back as 1 or
+    more. ``keep_zeros`` leaves it at 0. Without it, the second value returned is the
+    number of cells this happened in, genes × samples: ``samples`` numbers each cell's
+    sample from 0, with -1 for a cell in none, and is by default one sample of every cell.
     """
+    samples = np.zeros(counts.shape[1], dtype=int) if samples is None else samples
+    n_samples = samples.max(initial=-1) + 1
     def moments(genes: slice, depth):
         """Mean and variance of ``genes`` (rows) at each of ``depth`` (columns)."""
         mean = np.exp(model["intercept"][genes, None]
@@ -759,14 +768,56 @@ def _counts_at_depth(counts: sp.csr_matrix, model: dict[str, np.ndarray],
         return mean, mean + mean ** 2 / model["theta"][genes, None]
 
     common = np.array([log10_umi])
-    parts = []
+    parts, filled = [], []
     for start in range(0, counts.shape[0], _CORRECT_AT_ONCE):
         genes = slice(start, start + _CORRECT_AT_ONCE)
+        raw = counts[genes].toarray()
         mean, variance = moments(genes, cell_log10_umi)
-        residual = (counts[genes].toarray() - mean) / np.sqrt(np.maximum(variance, min_variance))
+        residual = (raw - mean) / np.sqrt(np.maximum(variance, min_variance))
         mean, variance = moments(genes, common)
-        parts.append(sp.csr_matrix(np.maximum(np.rint(mean + residual * np.sqrt(variance)), 0.0)))
-    return sp.vstack(parts, format="csc")
+        corrected = np.maximum(np.rint(mean + residual * np.sqrt(variance)), 0.0)
+        gene, cell = np.nonzero((raw == 0) & (corrected > 0))
+        if keep_zeros:
+            corrected[gene, cell] = 0.0
+        in_one = samples[cell] >= 0
+        at = gene[in_one] * n_samples + samples[cell[in_one]]
+        filled.append(np.bincount(at, minlength=len(raw) * n_samples).reshape(-1, n_samples))
+        parts.append(sp.csr_matrix(corrected))
+    return sp.vstack(parts, format="csc"), np.vstack(filled)
+
+
+# A few raw zeros become counts in any dataset. On PBMC 3k and 8k, ifnb and panc8, each
+# fitted whole, it is at most about 8 % of a gene's cells. Where the depth varies more it can be
+# above this limit: 14 % on a Visium section of a mouse brain.
+_FILLED_SHARE, _FILLED_CELLS = 0.1, 10
+
+
+def _warn_zeros_filled(function: str, filled: np.ndarray, genes: Sequence[str],
+                       sizes: np.ndarray, samples: Sequence[str] | None = None,
+                       kind: str = "sample") -> None:
+    """Name the genes whose raw zeros became counts in many of a sample's cells.
+
+    ``filled`` is what :func:`_counts_at_depth` counted and ``sizes`` the cells of each
+    sample. ``samples`` names them, or is ``None`` for one sample of every cell, and
+    ``kind`` says what they are.
+    """
+    share = np.where(filled >= _FILLED_CELLS, filled / sizes, 0.0)
+    worst, where = share.max(axis=1), share.argmax(axis=1)
+    listed = np.flatnonzero(worst >= _FILLED_SHARE)
+    if not listed.size:
+        return
+    top = listed[np.argsort(-worst[listed], kind="stable")][:5]
+    named = ", ".join(
+        f"{genes[g]} ({worst[g]:.0%} of the {sizes[where[g]]} cells"
+        + (")" if samples is None else f" of {samples[where[g]]!r})") for g in top)
+    warnings.warn(
+        f"{function} gave counts to cells with no read of the gene, for {listed.size} "
+        f"{'gene' if listed.size == 1 else 'genes'} in {_FILLED_SHARE:.0%} or more of the cells"
+        f"{'' if samples is None else f' of a {kind}'}: {named}"
+        f"{f' and {listed.size - 5} more' if listed.size > 5 else ''}. Corrected counts are "
+        "what the model expects at a common depth, not reads. sctransform(keep_zeros=True) "
+        "keeps these zeros.", UserWarning,
+        skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
 
 
 def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
@@ -848,6 +899,8 @@ def sctransform(
     bw_adjust: float = 3.0,
     verbose: bool = False,
     do_center: bool = True,
+    keep_zeros: bool = False,
+    sample_col: str | None = None,
 ) -> "object":
     """Run SCTransform and attach a normalized assay.
 
@@ -897,19 +950,42 @@ def sctransform(
                   are R's, the genes not always (see Fidelity in the module docstring).
     bw_adjust   : multiplier on the Sheather-Jones smoothing bandwidth (R's 3).
     set_default : make the new assay the active assay.
+    keep_zeros  : leave a count of 0 at 0 in the corrected ``counts`` and in ``data``
+                  (see Notes). The residuals, and what is computed from them, do not
+                  change. The model records it, so :func:`prep_sct_find_markers` keeps
+                  the zeros of this object too. Default ``False``, as in Seurat, which
+                  has no such option.
+    sample_col  : metadata column with each cell's sample or donor, for the warning
+                  below only: without it a shallow sample is lost among the other cells.
 
     Returns
     -------
     ``seurat``, with the new assay added.
 
+    Notes
+    -----
+    **Corrected counts are not reads.** They are the counts the model expects had every
+    cell been sequenced to the median depth. In a sample much shallower than the rest, a
+    gene that is clearly expressed elsewhere gets counts in cells that had no read of it,
+    even when none of the sample's cells had one: a sex-linked gene can show up in a donor
+    of the other sex. ``keep_zeros=True`` keeps those zeros, and the other corrected
+    counts are the same.
+
     Warns
     -----
+    When the correction gave a gene counts in 10 % or more of a sample's cells, and at
+    least 10 of them, that had no read of it. The warning names the genes it did so for
+    in the most cells. Cells of much the same depth do not set it off. A tissue section
+    can, since the depth of its spots varies a lot.
+
     When genes are expressed at levels far from every gene the model could be
     estimated on, as a small panel can have. Their model is interpolated, which
     is rough. Seurat gives missing counts for every gene there.
     """
     if vst_flavor not in ("v1", "v2"):
         raise ValueError(f"vst_flavor must be 'v1' or 'v2', got {vst_flavor!r}")
+    if sample_col is not None and sample_col not in seurat.meta_data.columns:
+        raise KeyError(f"sample_col {sample_col!r} not found in meta_data.")
 
     umi_assay_name = _counts_assay_for_sctransform(seurat, assay)
     src = seurat.assays[umi_assay_name]
@@ -943,6 +1019,14 @@ def sctransform(
         counts = _canonical(counts).copy()
         counts.eliminate_zeros()
     G_all, N = counts.shape
+    sample_of, sample_names = np.zeros(N, dtype=int), None
+    if sample_col is not None:
+        sample_of, found = pd.factorize(seurat.meta_data.loc[cell_names, sample_col])
+        # A column of whole numbers with a value missing holds 1.0 for 1.
+        sample_names = [str(int(name)) if isinstance(name, float) and name.is_integer()
+                        else str(name) for name in found]
+        if not sample_names:
+            raise ValueError(f"sample_col {sample_col!r} has no value in any cell.")
     # The covariates are checked before the model is fitted, as SCTransform
     # checks them: a name not in the meta data stops it.
     design = (_latent_design(seurat.meta_data, vars_to_regress, cell_names,
@@ -1077,9 +1161,13 @@ def sctransform(
     # Corrected counts, at this object's median depth: the median of log10(umi), where
     # `prep_sct_find_markers` takes log10 of the median umi. Seurat does the same, and the
     # two differ when the number of cells is even.
-    corrected = _counts_at_depth(
+    corrected, filled = _counts_at_depth(
         counts_csr, {"intercept": b0r, "slope": b1r, "theta": theta_r}, log10_umi,
-        median_log10_umi, min_variance=max(min_var, 0.0))
+        median_log10_umi, min_variance=max(min_var, 0.0), keep_zeros=keep_zeros,
+        samples=sample_of)
+    if not keep_zeros:
+        _warn_zeros_filled("sctransform", filled, genes,
+                           np.bincount(sample_of[sample_of >= 0]), sample_names)
 
     # ---- variable features by residual variance ----
     n_feat = min(n_features, G)
@@ -1162,6 +1250,8 @@ def sctransform(
             "clip_range": (float(clip_lo), float(clip_hi)),
             "min_variance": float(min_var),
             "min_variance_original": "umi_median" if vst_flavor == "v2" else float(min_var),
+            # Only when asked for: for prep_sct_find_markers.
+            **({"keep_zeros": True} if keep_zeros else {}),
         }
     }
 
@@ -1375,6 +1465,11 @@ def prep_sct_find_markers(
     `sctransform` uses when it corrects counts, is not used here, as in Seurat. So
     a gene with a small mean can get higher counts from this function than from
     `sctransform`, even at the same depth.
+
+    **Zeros.** A model fitted with ``sctransform(keep_zeros=True)`` keeps its cells' raw
+    zeros here too. For any other, this function warns as `sctransform` does when many of
+    a model's cells get counts of a gene they had no read of. It looks at the cells of a
+    model together: only `sctransform` takes a ``sample_col``.
     """
     sct = seurat.assays[assay]
     # Each model is copied before its median_umi is rewritten: an object made
@@ -1465,7 +1560,7 @@ def prep_sct_find_markers(
     cols: list[np.ndarray] = []
     vals: list[np.ndarray] = []
 
-    for model in models.values():
+    for model_name, model in models.items():
         fa = model["feature_attributes"]
         ca = model["cell_attributes"]
         # R: theta not NA and both coefficients finite. A gene the regularization
@@ -1482,8 +1577,13 @@ def prep_sct_find_markers(
         sub = raw[[raw_gene_pos[g] for g in genes], :][:, [raw_cell_pos[c] for c in cells]]
         fitted = {part: fa.loc[genes, column].to_numpy(dtype=float) for part, column in
                   (("intercept", "(Intercept)"), ("slope", "log_umi"), ("theta", "theta"))}
-        corrected = _counts_at_depth(
-            sub.tocsr(), fitted, ca.loc[cells, "log_umi"].to_numpy(dtype=float), target)
+        keep_zeros = bool(model.get("keep_zeros"))
+        corrected, filled = _counts_at_depth(
+            sub.tocsr(), fitted, ca.loc[cells, "log_umi"].to_numpy(dtype=float), target,
+            keep_zeros=keep_zeros)
+        if not keep_zeros:
+            _warn_zeros_filled("prep_sct_find_markers", filled, genes,
+                               np.array([len(cells)]), [model_name], kind="model")
         coo = corrected.tocoo()
         finite = np.isfinite(coo.data)
         gidx = np.array([gene_pos[g] for g in genes])

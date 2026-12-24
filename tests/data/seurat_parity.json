@@ -1073,7 +1073,8 @@
   },
   "SCTransform": {
    "status": "ported",
-   "truecell": "sctransform"
+   "truecell": "sctransform",
+   "note": "`keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat"
   },
   "SVFInfo": {
    "status": "partial",

@@ -115,11 +115,15 @@ scale_data(seurat, features=None, vars_to_regress=None, assay=None, do_scale=Tru
 sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000,
             n_features=3000, min_cells=5, vars_to_regress=None, clip_range=None,
             gene_chunk=500, seed=1448145, set_default=True, vst_flavor="v2",
-            bw_adjust=3.0, verbose=False, do_center=True)
+            bw_adjust=3.0, verbose=False, do_center=True, keep_zeros=False,
+            sample_col=None)
 ```
 
 - `normalization_method`: `"LogNormalize"`, `"CLR"`, `"RC"`. `margin=1` = per
   feature, `2` = per cell (matters for CLR on protein/HTO assays).
+- `sctransform(keep_zeros=True)` leaves a raw 0 at 0 in the corrected counts, where
+  Seurat's correction can give a shallow cell a count of a gene it had no read of.
+  `sample_col` is for the warning about that only. Neither is in Seurat.
 - `selection_method`: `"vst"` (default; honours `nfeatures`), `"mvp"` /
   `"dispersion"` (honours `mean_cutoff` / `dispersion_cutoff` instead).
 - `scale_data(features=None)` scales the **variable features**, as Seurat does.
