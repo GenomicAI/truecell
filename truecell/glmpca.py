@@ -252,13 +252,14 @@ def _init_factors(Y, intercept, offsets, L, seed, target_spread: float = 0.5):
     k = min(L, min(residual.shape) - 1)
     exact = k >= min(residual.shape) // 2
     if not exact:
-        from scipy.sparse.linalg import ArpackNoConvergence, svds
+        from scipy.sparse.linalg import ArpackError, svds
         try:
             P, S, Qt = svds(residual, k=k, random_state=seed)
             order = np.argsort(S)[::-1]                 # svds returns ascending
             P, S, Qt = P[:, order], S[order], Qt[order]
-        except ArpackNoConvergence:                     # singular values that are equal, from
-            exact = True                                # cells whose only gene no other has
+        except ArpackError:                             # singular values that are equal, from
+            exact = True                                # cells whose only gene no other has,
+                                                        # or residuals that are all 0
     if exact:
         P, S, Qt = np.linalg.svd(residual, full_matrices=False)
 

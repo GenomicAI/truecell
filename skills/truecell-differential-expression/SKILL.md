@@ -230,7 +230,10 @@ pb_obj = truecell.aggregate_expression(obj, group_by="cell_type", return_object=
 ```
 
 Sums counts per group. `return_object=True` gives a Truecell object with one cell
-per group instead of a matrix.
+per group instead of a matrix, log-normalised. With `features=` too, pass
+`totals_from_all_features=True`: by default each group is divided by the total of the
+genes asked for, as in Seurat, so a gene's `data` value depends on the rest of the list, and
+a short list can hide a difference between the groups (there is a warning).
 
 Both functions group and name as Seurat 6.0.1 does. They read **every assay** unless
 `assays=` says otherwise, so an object with RNA and ADT gives a dict of two frames.

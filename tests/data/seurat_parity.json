@@ -89,7 +89,8 @@
   },
   "AggregateExpression": {
    "status": "ported",
-   "truecell": "aggregate_expression"
+   "truecell": "aggregate_expression",
+   "note": "`totals_from_all_features=True`, which divides by the total of every feature when `features` names a few, is not in Seurat"
   },
   "AnnotateAnchors": {
    "status": "planned",
@@ -1073,7 +1074,8 @@
   },
   "SCTransform": {
    "status": "ported",
-   "truecell": "sctransform"
+   "truecell": "sctransform",
+   "note": "`keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat"
   },
   "SVFInfo": {
    "status": "partial",

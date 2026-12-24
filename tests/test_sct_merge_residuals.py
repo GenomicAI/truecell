@@ -61,7 +61,7 @@ def _object(key, raw="RNA", **raw_kw):
     model = pd.DataFrame({"theta": [float(t) for t in spec["theta"]],
                           "(Intercept)": spec["intercept"], "log_umi": spec["log_umi"]}, index=fitted)
     depth = pd.DataFrame({"umi": spec["umi"], "log_umi": spec["cell_log_umi"]}, index=spec["cells"])
-    corrected = _counts_at_depth(
+    corrected, _ = _counts_at_depth(
         counts.tocsr()[[spec["genes"].index(g) for g in fitted]],
         {"intercept": model["(Intercept)"].to_numpy(), "slope": model["log_umi"].to_numpy(),
          "theta": model["theta"].to_numpy()},

@@ -390,6 +390,23 @@ cells that all have one depth, v1 gives a gene its average as the fitted mean, w
 slopes are noise. And zeros stored in a sparse counts matrix change nothing, where Seurat counts
 them as UMIs when it takes the median.
 
+`aggregate_expression(features=, return_object=True)` divides each group by the total of the
+features asked for, as Seurat does, and warns: the same gene gets another value in each list,
+and one gene alone the same value in every group that has counts of it, however different they
+are.
+`totals_from_all_features=True`, which Seurat does not have, divides by the total of every
+feature instead (#473). It is off by default.
+
+Corrected counts are what the model expects at the median depth, not reads. In a cell much
+shallower than that, a raw count of 0 can come back as 1 or more, in truecell as in Seurat.
+On PBMC 3k and 8k, ifnb and panc8, each fitted whole, this is in at most about 8 % of the cells
+for any gene, and on a Visium section of a mouse brain in up to 14 % (v2). A shallow sample next
+to a deep one can get counts in all its cells for a gene none of them had a read of. Two things
+here are not in Seurat (#470): a warning that names the genes when it happens in 10 % or more
+of the cells and at least 10 of them, counted in each sample with `sample_col=`, and
+`sctransform(keep_zeros=True)`, which leaves those zeros. It is off by default, so the counts
+are Seurat's.
+
 A gene whose variance equals its mean exactly is modelled as Poisson or not by the
 last bit of the two. truecell rounds them as R does on an ARM Mac, where 2,000
 planted genes of this kind all fall on R's side. An x86 processor can round R's sum

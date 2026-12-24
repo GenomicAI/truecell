@@ -1009,6 +1009,9 @@ class Truecell:
         v3 assay are counted again over the features kept; those of a v5 assay stay those
         of the whole assay. All of this is as in Seurat, but for the warnings.
 
+        The neighbour objects (``find_neighbors(return_neighbor=True)``) are kept when
+        every cell is, and dropped when some go, as in Seurat: they number the cells.
+
         The result can be changed without changing this object. It shares a fitted UMAP
         model, layers on disk, and a Visium image's pixels, which are read only in the
         result.
@@ -1105,10 +1108,12 @@ class Truecell:
         # Subset each cell×cell graph to the retained cells. Mirrors Seurat,
         # which subsets graphs rather than carrying the full-size matrix.
         new_graphs = {name: g.subset(cells) for name, g in self.graphs.items()}
-        # Neighbor objects store integer KNN indices into the original cell
-        # ordering; those indices are invalidated by subsetting, so (as Seurat
-        # does) drop them — re-run find_neighbors() on the subset.
-        new_neighbors: dict[str, Neighbor] = {}
+        # A Neighbor object holds integer indices into the object's cells. They stay
+        # right while every cell is kept, in the object's order. When some go, the
+        # indices are wrong, so (as Seurat does) drop them: re-run find_neighbors() on
+        # the subset.
+        new_neighbors: dict[str, Neighbor] = (
+            detached(self.neighbors) if len(positions) == len(index) else {})
 
         return Truecell(
             assays=new_assays,

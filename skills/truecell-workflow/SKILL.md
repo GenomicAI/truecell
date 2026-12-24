@@ -140,6 +140,19 @@ Seurat; fill it in or drop those cells first. `scale_data` skips a name the meta
 data lacks with a warning (and may name one of the genes it scales);
 `sctransform` raises on it before fitting, as `SCTransform` does.
 
+**The SCT assay's counts are not reads.** They are what the model expects at the median
+depth, so in a shallow sample a gene can have counts in cells that had no read of it (XIST
+in a male donor). Seurat does the same. `sctransform` warns and names the genes when that is
+10 % or more of the cells and at least 10 of them; pass `sample_col=` when samples were fitted
+together, so that each is looked at by itself. `keep_zeros=True` leaves the zeros in `counts` and `data`:
+
+```python
+truecell.sctransform(obj, sample_col="orig.ident")     # warns sample by sample
+truecell.sctransform(obj, keep_zeros=True)             # a raw 0 stays 0
+```
+
+To say whether a gene was detected at all, read the raw counts of the RNA assay.
+
 **Merging several SCTransformed samples? Run `prep_sct_find_markers` first.**
 SCTransform corrects each object's counts to *its own* median sequencing depth,
 so a merge leaves the halves on different scales and a fold change across it

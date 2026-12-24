@@ -206,7 +206,8 @@ def _summed(seurat, name, layer, features, labels, groups, needed_by,
     """One assay's ``layer`` summed within each group, or None when the assay is
     skipped, with Seurat's warning saying why.
 
-    Returns the sums (features x groups) and each group's size. The rows are the
+    Returns the sums (features x groups), each group's size, and how many features
+    there are to sum when every one is asked for. The rows are the
     features asked for that the assay has (in every layer summed): on a v5
     assay in the assay's own order and on a v3 assay in the order asked, as
     Seurat returns them. Cells are found by name, not by position: after
@@ -294,7 +295,7 @@ def _summed(seurat, name, layer, features, labels, groups, needed_by,
         part = data @ indicator
         summed += part.toarray() if sp.issparse(part) else np.asarray(part)
     return (pd.DataFrame(summed, index=feature_names, columns=groups),
-            sizes.astype(float))
+            sizes.astype(float), len(usable))
 
 
 def aggregate_expression(
@@ -306,6 +307,7 @@ def aggregate_expression(
     return_object: bool = False,
     normalization_method: str = "LogNormalize",
     scale_factor: float = 10000.0,
+    totals_from_all_features: bool = False,
 ):
     """Sum counts within cell groups to form a pseudobulk profile.
 
@@ -340,6 +342,15 @@ def aggregate_expression(
                     or ``None`` to leave ``data`` as the raw sums. (Seurat
                     6.0.1 log-normalizes when given ``NULL`` too.)
     scale_factor  : the scale factor for that normalization (Seurat: 10000).
+    totals_from_all_features : which total a group's sums are divided by when ``features``
+                    and ``return_object=True`` are used together. False (the default), the
+                    total of the ``features`` asked for, as in Seurat: a gene's ``data``
+                    value then depends on which other genes are in the list, and a short
+                    list can hide a difference between the groups (one gene alone has the
+                    same value in each that has counts of it), so a warning is given. True, the total of
+                    every feature: a gene's ``data`` value is the one it has without
+                    ``features``. ``counts``, ``nCount_`` and ``nFeature_`` are those of
+                    the features asked for either way. Not in Seurat.
 
     Notes
     -----
@@ -366,7 +377,8 @@ def aggregate_expression(
     ``return_object=True`` **normalizes**, which is easy to miss and was wrong
     here until it was checked against R: Seurat's ``return.seurat = TRUE`` runs
     ``NormalizeData`` over the pseudobulk, so ``data`` holds
-    ``log1p(sums / colSums × 10000)`` and not the sums. Leaving the sums in
+    ``log1p(sums / colSums × 10000)`` and not the sums (with ``features``, see
+    ``totals_from_all_features`` for whose ``colSums``). Leaving the sums in
     ``data`` — which is what this did — hands every downstream function that
     reads that layer un-normalized library-size-confounded values.
 
@@ -387,18 +399,39 @@ def aggregate_expression(
     labels, groups, group_cols = _groups(seurat, group_cols)
 
     agg_frames: dict[str, pd.DataFrame] = {}
+    # What to normalize in place of the sums asked for, where the two are not the same.
+    all_sums: dict[str, pd.DataFrame] = {}
+    by_total = normalization_method in ("LogNormalize", "RC")
     for name in assay_names:
         result = _summed(seurat, name, layer, features, labels, groups,
                          "aggregate_expression")
-        if result is not None:
-            agg_frames[name] = result[0]
+        if result is None:
+            continue
+        agg_frames[name] = result[0]
+        n_asked, n_features = len(result[0]), result[2]
+        if not (return_object and by_total and n_asked < n_features):
+            continue
+        if totals_from_all_features:
+            with warnings.catch_warnings():             # given above, for the same layers
+                warnings.simplefilter("ignore", UserWarning)
+                every = _summed(seurat, name, layer, None, labels, groups,
+                                "aggregate_expression")
+            if every is not None:
+                all_sums[name] = every[0]
+        else:
+            warnings.warn(
+                f"The 'data' layer of {name} is normalized by the total of the features asked "
+                f"for ({n_asked} of {n_features}), as in Seurat. A value then depends on the "
+                "rest of the list, and a short list can hide a difference between the groups. "
+                "totals_from_all_features=True divides by the total of every feature.",
+                UserWarning, stacklevel=2)
     if not agg_frames:
         raise ValueError(f"No assay had the {layer!r} layer and the features asked for.")
     assay_names = list(agg_frames)
 
     if return_object:
         obj = _to_truecell(seurat, agg_frames, groups, group_cols, "Aggregate")
-        from .preprocessing import _set_layer, normalize_data
+        from .preprocessing import _normalized, _set_layer, normalize_data
         for name in assay_names:
             if normalization_method is None:
                 _set_layer(obj.assays[name], "data", obj.assays[name].layer_data("counts").copy())
@@ -406,6 +439,11 @@ def aggregate_expression(
                 normalize_data(obj, assay=name,
                                normalization_method=normalization_method,
                                scale_factor=scale_factor)
+            if name in all_sums:
+                data = _normalized(sp.csc_matrix(all_sums[name].to_numpy()),
+                                   normalization_method, scale_factor, margin=1)
+                rows = all_sums[name].index.get_indexer(agg_frames[name].index)
+                _set_layer(obj.assays[name], "data", data[rows], like="counts")
         return obj
 
     if len(assay_names) == 1:
@@ -484,7 +522,7 @@ def average_expression(
             # are rarely balanced and Seurat averages within each. The size
             # counts the group's cells in the assay, even those a v5 layer
             # lacks, as Seurat's.
-            frame, sizes = result
+            frame, sizes, _ = result
             avg_frames[name] = frame / sizes
     if not avg_frames:
         raise ValueError(f"No assay had the {layer!r} layer and the features asked for.")

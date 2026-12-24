@@ -23,7 +23,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `.__C__VisiumV2` | `VisiumV2` |  |
 | `AddMetaData` | `Truecell.add_meta_data` |  |
 | `AddModuleScore` | `add_module_score` |  |
-| `AggregateExpression` | `aggregate_expression` |  |
+| `AggregateExpression` | `aggregate_expression` | `totals_from_all_features=True`, which divides by the total of every feature when `features` names a few, is not in Seurat |
 | `Assays` | `Truecell.assays` |  |
 | `AverageExpression` | `average_expression` |  |
 | `BuildNicheAssay` | `build_niche_assay` |  |
@@ -128,7 +128,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `RunSPCA` | `run_spca` |  |
 | `RunTSNE` | `run_tsne` |  |
 | `RunUMAP` | `run_umap` |  |
-| `SCTransform` | `sctransform` |  |
+| `SCTransform` | `sctransform` | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat |
 | `ScaleData` | `scale_data` |  |
 | `ScaleFactors` | `ScaleFactors` |  |
 | `ScoreJackStraw` | `score_jackstraw` |  |

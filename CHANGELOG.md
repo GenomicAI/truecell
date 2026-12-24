@@ -39,6 +39,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   too, and gives the control features the assays Seurat's `LoadXenium` gives them:
   `ControlProbe`, `ControlCodeword`, `BlankCodeword` and `GenomicControl`. On 10x's mouse brain
   slide their counts are Seurat's.
+- **`sctransform` says when it gives counts to cells that had no read of a gene, and
+  `keep_zeros=True` stops it.** (#470) SCTransform corrects every cell to the median depth. In a
+  sample much shallower than the rest, a gene that is clearly expressed elsewhere then gets
+  counts in cells with a raw count of 0, even when none of the sample's cells had a read of it:
+  XIST can show up in a male donor. Seurat does the same, so the default counts have not
+  changed. `sctransform` and `prep_sct_find_markers` now warn when this happens in 10 % or more
+  of the cells of a model and at least 10 of them, and name the genes.
+  `sctransform(sample_col=)` counts them in each sample, so that a small shallow one is not lost
+  among the rest. A tissue section, whose spots differ a lot in depth, can give the warning too.
+  `keep_zeros=True` leaves those zeros in `counts` and `data`; the residuals and the other
+  counts do not change, and `prep_sct_find_markers` keeps the zeros of every sample fitted with
+  it.
+- **`aggregate_expression(totals_from_all_features=True)` normalises a few genes by the total of
+  all of them.** (#473) With `features=` and `return_object=True` the `data` layer is divided by
+  the total of the genes asked for, so a gene has another value in every list: in the issue's
+  example 4.04, 6.29 or 8.97. A short list can also hide a difference between the groups: one
+  gene alone has the same value in each that has counts of it. Seurat does the same, so the
+  default values have not changed, but they now come with a warning. With the new argument a
+  gene has the value it has without `features=`.
 
 ### Changed
 
@@ -49,6 +68,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   push of documentation alone runs the tests that read the documentation. Everything else
   runs in full, and so does any case the script cannot decide. Pull requests, the weekly
   run and manual runs are as before.
+- **Two behaviours that no test checked have one.** (#467) Nothing failed when
+  `integrate_data(add_cell_ids=)` gave the cells of one dataset the prefix of another, for a
+  `reference` that is not the first object, or when `subset(features=)` kept a reduction whose
+  projected loadings have none of the features. Both were right; only the tests are new.
+
+### Fixed
+
+- **`subset` keeps the neighbour objects when it keeps every cell.** (#466)
+  `obj.subset(features=...)` and `obj[:]` removed what
+  `find_neighbors(return_neighbor=True)` had stored, although its indices were still right,
+  and said nothing. Seurat empties the slot only when some cells go, and so does truecell now.
+- **`glm_pca` fits counts with no structure with a few components too.** (#468) When every
+  residual is 0, as when every count is 1, it starts from small random factors. With few
+  components it stopped before that, with `ArpackError: Starting vector is zero`. Counts from
+  an experiment do not do this.
 
 ## [3.0.0] - 2026-12-24
 

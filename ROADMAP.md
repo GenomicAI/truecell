@@ -8,21 +8,21 @@ what shipped in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 > 148 are ported, 31 are covered in part and 88 are planned, each under a milestone below;
 > [`docs/parity.md`](https://genomicai.github.io/truecell/parity/) lists them all. M0
 > (the move to Seurat 6.0.1) is done except for its leftovers, and M1 has begun: readers
-> (#163), object helpers (#164) and the fixes in #165 to #171. The rest has not started.
+> (#163), object helpers (#164) and the fixes in #165 to #171. Four results that could
+> mislead got a warning or an option after 3.0.0, for the next release
+> ([history](https://genomicai.github.io/truecell/roadmap-history/)). The rest has not started.
 
 ## Order
 
-1. **[Do next](#do-next):** three open issues, then the four results that can mislead.
-2. **M1a**, SCTransform across several samples, with **A**, the audit against R, going on
+1. **M1a**, SCTransform across several samples, with **A**, the audit against R, going on
    beside it.
-3. **M3's two memory items.** They do not wait for the benchmark.
-4. **M4**, spatial platforms.
-5. **Everything else**, as the diagram allows.
+2. **M3's two memory items.** They do not wait for the benchmark.
+3. **M4**, spatial platforms.
+4. **Everything else**, as the diagram allows.
 
 Every line below can start now. What stands to the right waits for what is on its left.
 
 ```
-Do next (one small change each)
 A   (per function, in parallel) ─────────── parity gate
 M1a (SCTransform across samples) ─┬─ M6
 M1b (one export at a time) ───────┘
@@ -33,44 +33,7 @@ M5
 B0 ── B1, B3, B5 (and gates every B feature)
 ```
 
-B0, M4, M5 and the engineering items share no files. Two items under *Do next* touch
-`spatial/loaders.py`, as M4 does, and one touches `sctransform.py`, as M1a does: finish
-those first.
-
-## Do next
-
-### Open issues
-
-- **#466:** `subset(features=)` and `obj[:]` remove the neighbour objects although every
-  cell is kept.
-- **#467:** no test notices if `integrate_data` gives cells another dataset's prefix, or
-  if `subset` ignores projected loadings.
-- **#468:** `glm_pca` stops with an `ArpackError` on counts with no structure, instead of
-  using its random start.
-
-### G: results that can mislead
-
-Each of these runs without a word today and gives a number that is easy to misread.
-The defaults stay Seurat's unless an item says otherwise.
-
-- **Corrected counts must not invent reads.** SCTransform corrects each cell to the
-  median depth, so a gene with no reads in a shallow sample can get counts there. On
-  planted data, 20 genes absent from a shallow sample were given a count of 1 in 94 to
-  100 % of its cells when their mean in the deep sample was 6 or more. `sctransform`
-  should report the genes whose raw zeros became counts, sample by sample, and take an
-  option that keeps those zeros. Test: sex-linked genes across donors of both sexes.
-- **Visium gene and protein bundles.** `load_visium` puts the antibody counts in the
-  same assay as the genes, so `nCount_Spatial` is the sum of both, and normalisation
-  follows the antibodies where they outnumber the reads. Give `Antibody Capture` its own
-  assay, with its own totals.
-- **CosMx control probes.** `load_cosmx` counts the negative and system control probes
-  as genes, so its totals are higher than the instrument's own. Add `keep_controls=`, as
-  `load_xenium` and `load_merscope` have, and an option that puts each kind of probe in
-  an assay of its own.
-- **Pseudobulk on a few genes.** `aggregate_expression(features=, return_object=True)`
-  normalises by the totals of the genes asked for, so a gene's value changes with the
-  list it is asked for in. Add an option to normalise by every gene's total, and say in
-  the docstring which one is used.
+B0, M4, M5 and the engineering items share no files.
 
 ## Part A: parity with Seurat 6.0.1
 
@@ -300,6 +263,9 @@ velocity.
 
 Candidates, not commitments. Each says why it is open.
 
+- **Defaults that wait for the next major release,** because they change results:
+  `load_visium` giving antibodies an assay of their own (#477), and `load_xenium` reading a
+  feature file with quotes or a blank line as Seurat does (#475).
 - **Name the missing extra in import errors.** On a core-only install,
   `find_markers(test_use="LR")` (statsmodels), `find_neighbors` (scikit-learn) and
   `run_umap` (umap-learn) raise a bare `ModuleNotFoundError` rather than naming the

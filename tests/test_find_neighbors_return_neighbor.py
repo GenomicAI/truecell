@@ -115,6 +115,26 @@ def test_return_neighbor_stores_a_neighbor_and_no_graphs(r_object):
     assert obj.graphs == {}
 
 
+def test_subset_keeps_the_neighbors_while_every_cell_stays(r_object):
+    """Seurat's ``subset`` empties the slot only when some cells go (#466). The indices
+    number the object's cells, so with every cell kept they are still right."""
+    obj, _ = r_object
+    tc.find_neighbors(obj, dims=range(10), k_param=K, return_neighbor=True)
+    nn, cells = obj.neighbors["RNA.nn"], obj.cell_names()
+    for part in (obj.subset(features=obj.feature_names()[:30]), obj[:], obj.subset(),
+                 obj.subset(cells=cells[::-1])):                # cells keep the object's order
+        assert part.cell_names() == cells and list(part.neighbors) == ["RNA.nn"]
+        kept = part.neighbors["RNA.nn"]
+        assert kept is not nn and kept.cell_names == cells
+        np.testing.assert_array_equal(kept.indices(), nn.indices())
+        np.testing.assert_array_equal(kept.distances(), nn.distances())
+        kept.nn_idx[:] = -1                                     # a copy, not the object's own
+        assert nn.indices().min() == 0
+    assert obj.subset(cells=cells[1:]).neighbors == {}
+    assert obj.subset(cells=cells[:5], features=obj.feature_names()[:30]).neighbors == {}
+    assert list(obj.neighbors) == ["RNA.nn"]
+
+
 def test_default_still_stores_the_two_graphs_and_no_neighbor(r_object):
     """The existing behaviour must not move; this is the path everything uses."""
     obj, _ = r_object

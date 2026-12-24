@@ -22,6 +22,7 @@ import scipy.sparse as sp
 import truecell as tc
 from truecell.dimreduc import DimReduc
 from truecell.graph import Graph
+from truecell.neighbor import Neighbor
 from truecell.spatial import VisiumV2, create_centroids, create_fov, create_molecules
 from truecell.spatial.segmentation import create_segmentation
 from truecell.spatial.visium import ScaleFactors
@@ -112,6 +113,21 @@ def test_a_reductions_loadings_are_cut_to_features():
     with pytest.raises(ValueError, match="Cannot find features provided"):
         pca.subset(features=["g8"])                # among the projected loadings only
     assert pca.subset(features="g1").features(projected=False) == ["g1"]
+
+
+def test_a_reduction_goes_when_its_projected_loadings_have_none_of_the_features():
+    """Even if its own loadings have one (#467). SeuratObject 5.4.0 stops at this reduction
+    with "Cannot find features provided", and its ``subset(object, features = )`` drops it."""
+    obj = _object("x", 5, "v5")
+    obj.reductions["split"] = _reduction(obj.cell_names(), "SPLIT_", "RNA", ["g1", "g2"],
+                                         ["g3", "g4"])
+    with pytest.raises(ValueError, match="Cannot find features provided"):
+        obj.reductions["split"].subset(features=["g1"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert "split" not in obj.subset(features=["g1"]).reductions
+        part = obj.subset(features=["g1", "g4"]).reductions["split"]
+    assert part.features(projected=False) == ["g1"] and part.features(projected=True) == ["g4"]
 
 
 def test_a_reduction_with_only_projected_loadings_stays():
@@ -206,6 +222,8 @@ def _full_object(tag, version):
     tc.scale_data(obj, features=GENES)
     obj.graphs["RNA_snn"] = Graph(matrix=sp.csc_matrix(np.ones((6, 6))), cell_names=cells,
                                   assay_used="RNA")
+    obj.neighbors["RNA.nn"] = Neighbor(np.zeros((6, 2)), np.zeros((6, 2)), cells,
+                                       alg_info={"metric": "euclidean"})
     where = pd.DataFrame({"x": np.arange(6.0), "y": np.arange(6.0), "cell": cells})
     corners = pd.concat([where, where.assign(x=where.x + 1), where.assign(y=where.y + 1)])
     spots = pd.DataFrame({"x": [0.5, 1.5], "y": [0.5, 1.5], "gene": ["g1", "g2"]})
