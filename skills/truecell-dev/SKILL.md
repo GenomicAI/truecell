@@ -42,10 +42,10 @@ tests in.
 ## The checks
 
 ```bash
-pytest tests/ -q          # 1846 passed, 34 skipped in CI at 50f464c (2.2.0)
-ruff check truecell       # what CI runs: 642 findings at 50f464c
+pytest tests/ -q          # 6046 passed, 42 skipped in CI at ac18cf2 (3.0.0)
+ruff check truecell       # what CI runs: 538 findings at ac18cf2
 ruff check .              # the whole repo (tests/ and tutorials/ ignore E402 by scope)
-mypy                      # 4 errors in 2 files at 50f464c, 59 source files
+mypy                      # 2 errors in 1 file at ac18cf2, 66 source files
 mkdocs build --strict     # the docs check CI runs
 ```
 
