@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/GenomicAI/truecell/security/advisories/new
+    about: Please report it privately, not in a public issue.
+  - name: Differences from Seurat
+    url: https://genomicai.github.io/truecell/fidelity/
+    about: Some differences are deliberate. Check here first.

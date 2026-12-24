@@ -245,19 +245,15 @@ velocity.
 
 ## Project engineering
 
-- **Contributing guide:** how to claim work, what a pull request needs (CI green, a
-  changelog entry, an R check for anything that claims Seurat parity), who reviews,
-  and the release steps. With two maintainers, each pull request gets an approval
-  from the other one.
 - **Releases:** a release workflow with trusted publishing.
 - **R side:** try `renv::restore()` on `renv.lock`, which has not been done. Keep the
   Seurat 5.5.1 reference snapshot as a release asset rather than on one machine.
 - **CI:** ruff and mypy gate (a rule set chosen in `pyproject.toml`); a coverage
   floor; actions pinned by SHA; a `permissions:` block in `ci.yml`; Dependabot; a
   Windows job, since the install page gives a Windows command.
-- **Repository:** CONTRIBUTING, SECURITY, issue and pull-request templates; move
-  `REVIEW_PLAN.md` out of the root; checksums and atomic writes for dataset downloads; a
-  `Development Status` classifier that matches a 3.x release.
+- **Repository:** checksums and atomic writes for dataset downloads; a
+  `Development Status` classifier that matches a 3.x release; the release steps written
+  down for both maintainers.
 
 ## Smaller open items
 
@@ -293,8 +289,10 @@ Candidates, not commitments. Each says why it is open.
 
 ## How to pick up work
 
-- **Claim an issue by commenting on it** before you start, and open one pull request
-  per issue. Unclaimed issues are free to take.
+- **Read the [contributing guide](https://github.com/GenomicAI/truecell/blob/main/CONTRIBUTING.md)**
+  first. It says who can contribute and what a pull request needs.
+- **Claim an issue by commenting on it** before you start. Small related issues can share
+  one pull request, with one commit for each. Unclaimed issues are free to take.
 - **Labels:** `priority: high` means a common call gives a wrong result or loses
   data. `changes results` means the fix changes default output, so its changelog
   entry says so and it waits for a major release (see *Releases*).

@@ -49,6 +49,8 @@ exclude_docs: |
   # docs_dir, so building it would mean either a broken link here or a link
   # that is wrong on GitHub. The assets themselves are still published.
   assets/logo/README.md
+  # Working notes from past reviews, kept for the record.
+  notes/
 
 not_in_nav: |
   tutorials/*.py

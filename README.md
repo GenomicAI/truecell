@@ -527,6 +527,14 @@ A green unit suite says nothing about the tutorials on its own.
 
 ---
 
+## Contributing
+
+Truecell welcomes issues and pull requests from people who work with biological or
+single-cell data. Please read the
+[contributing guide](https://github.com/GenomicAI/truecell/blob/main/CONTRIBUTING.md) first.
+Report a security problem
+[privately](https://github.com/GenomicAI/truecell/blob/main/SECURITY.md), not in an issue.
+
 ## Citation
 
 If you use Truecell in published work, please cite the paper that describes it:

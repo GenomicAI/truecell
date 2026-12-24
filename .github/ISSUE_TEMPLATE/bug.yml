@@ -1,0 +1,44 @@
+name: Bug report
+description: Something stops with an error, or gives a wrong result
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Please read the [contributing guide](https://github.com/GenomicAI/truecell/blob/main/CONTRIBUTING.md)
+        first. Never post patient data or unpublished data.
+  - type: textarea
+    id: example
+    attributes:
+      label: A short example that shows the problem
+      description: Use made-up or public data, so that we can run it.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What you got, and what you expected
+      description: Include the full error message, if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: seurat
+    attributes:
+      label: What Seurat gives
+      description: If you compared the two, the R code, the result and the Seurat version.
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: The output of `truecell.show_versions()`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: background
+    attributes:
+      label: Your work with single-cell or spatial data
+      description: One or two sentences, such as the kind of data and what you are analysing.
+    validations:
+      required: true

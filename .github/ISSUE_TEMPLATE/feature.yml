@@ -1,0 +1,34 @@
+name: Feature request
+description: Something an analysis needs and Truecell cannot do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Please check the [roadmap](https://genomicai.github.io/truecell/ROADMAP/) and the
+        [contributing guide](https://github.com/GenomicAI/truecell/blob/main/CONTRIBUTING.md) first.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you are trying to find out from the data
+      description: The biological question and the kind of data, before the feature itself.
+    validations:
+      required: true
+  - type: textarea
+    id: feature
+    attributes:
+      label: What Truecell should do
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Where this exists today
+      description: The Seurat function, another package, or the paper that describes the method.
+  - type: textarea
+    id: background
+    attributes:
+      label: Your work with single-cell or spatial data
+      description: One or two sentences.
+    validations:
+      required: true
