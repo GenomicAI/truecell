@@ -26,6 +26,7 @@ from __future__ import annotations
 import gzip
 import re
 import warnings
+from collections import Counter
 from pathlib import Path
 from typing import Optional, Union
 
@@ -33,9 +34,11 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ..io import _read_10x_all_features, _read_10x_h5_all_features
+from ..io import _GENE_EXPRESSION, _read_10x_all_features, _read_10x_h5_all_features
 from .centroids import _auto_radius
 from .fov import create_fov, create_fovs
+
+FeatureRows = tuple[sp.spmatrix, list[str]]     # some features' counts, and their names
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +105,37 @@ def _split_column(fov_column: str | None, table: pd.DataFrame, what: str) -> lis
     return [fov_column]
 
 
+def _types_named(types: list[str | None] | None) -> list[str]:
+    """Each feature's type. One the file gives no type counts as a gene."""
+    return [t or _GENE_EXPRESSION for t in types or []]
+
+
+def _split_assays(
+    counts: sp.spmatrix, feature_names: list[str], homes: list[str | None], assay: str,
+) -> tuple[sp.spmatrix, list[str], dict[str, FeatureRows]]:
+    """Take the features that are not genes out of the gene matrix.
+
+    ``homes`` names each feature's assay, ``None`` for a gene. Returns the genes'
+    counts and names, and the counts and names for each other assay, by assay name:
+    the order Seurat's ``LoadXenium`` adds them in.
+    """
+    others = sorted({home for home in homes if home is not None})
+    if None not in homes:
+        raise ValueError(f"There is no gene to put in the {assay!r} assay: every feature "
+                         f"belongs in {', '.join(others)}.")
+
+    def rows(home: str | None) -> FeatureRows:
+        index = [i for i, h in enumerate(homes) if h == home]
+        return counts[index, :], [feature_names[i] for i in index]
+
+    return (*rows(None), {home: rows(home) for home in others})
+
+
+def _stop_unless_keep_controls(keep_controls: bool | str) -> None:
+    if isinstance(keep_controls, str) and keep_controls != "separate":
+        raise ValueError(f"keep_controls is True, False or 'separate', not {keep_controls!r}.")
+
+
 def _build_spatial_object(
     counts: sp.spmatrix,
     feature_names: list[str],
@@ -113,6 +147,7 @@ def _build_spatial_object(
     meta_data: Optional[pd.DataFrame] = None,
     image_name: Optional[str] = None,
     radius: Optional[float] = None,
+    other_assays: dict[str, FeatureRows] | None = None,
 ):
     """Assemble a Truecell object + images from expression + coordinate parts.
 
@@ -123,13 +158,26 @@ def _build_spatial_object(
     keep the object's cells, so its automatic radius spans the whole table; the
     imaging loaders pass that. ``None`` takes the automatic radius of the cells
     placed, as Visium's plain FOV always has.
+
+    ``other_assays`` are counts of the same cells for assays beside ``assay``, each
+    added with its own ``nCount_`` and ``nFeature_`` columns, as Seurat's ``[[<-`` adds
+    one.
     """
+    from ..assay5 import create_assay5_object
     from ..truecell import create_truecell_object
 
+    if assay in (other_assays or {}):
+        raise ValueError(f"The genes and other features would both be in {assay!r}: pass "
+                         "another name as assay=.")
     obj = create_truecell_object(
         counts, assay=assay, project=project,
         feature_names=feature_names, cell_names=cell_names,
     )
+    for name, (rows, names) in (other_assays or {}).items():
+        added = create_assay5_object(rows, feature_names=names, cell_names=cell_names)
+        obj.assays[name] = added
+        for column, values in added.calc_n().items():
+            obj.meta_data[f"{column}_{name}"] = values.to_numpy()
     kept = obj.cell_names()
     # The object's cells, in its order, selected rather than reindexed: a reindex
     # fills the cells a table lacks with NaN, which turned an integer FOV column
@@ -157,13 +205,25 @@ def _build_spatial_object(
 # Xenium
 # ---------------------------------------------------------------------------
 
+# The assay LoadXenium puts each feature type in. A type it does not know, and so leaves
+# out ("Deprecated Codeword"), gets its own name without the spaces.
+_XENIUM_ASSAYS = {
+    "Blank Codeword": "BlankCodeword",
+    "Unassigned Codeword": "BlankCodeword",
+    "Negative Control Codeword": "ControlCodeword",
+    "Negative Control Probe": "ControlProbe",
+    "Genomic Control": "GenomicControl",
+    "Protein Expression": "ProteinExpression",
+}
+
+
 def load_xenium(
     path: Union[str, Path],
     assay: str = "Xenium",
     fov: str = "fov",
     fov_column: Optional[str] = None,
     project: str = "SeuratProject",
-    keep_controls: bool = False,
+    keep_controls: bool | str = False,
 ):
     """Load a 10x Xenium output bundle into a Truecell object with images.
 
@@ -175,9 +235,14 @@ def load_xenium(
     Builds what Seurat's ``LoadXenium(molecule.coordinates = FALSE)`` builds from
     the same files:
 
-    * the assay holds the ``Gene Expression`` features. Seurat routes the control
-      and codeword features to separate assays; ``load_xenium`` drops them, and
-      ``keep_controls=True`` keeps every row in the one assay instead;
+    * the assay holds the ``Gene Expression`` features. ``keep_controls`` says what
+      becomes of the control and codeword features. False (the default) drops them.
+      ``"separate"`` puts each kind in the assay ``LoadXenium`` puts it in
+      (``ControlProbe``, ``ControlCodeword``, ``BlankCodeword``, ``GenomicControl``,
+      ``ProteinExpression``), with its own ``nCount_`` and ``nFeature_``; a type
+      ``LoadXenium`` leaves out, such as ``Deprecated Codeword``, gets an assay too.
+      True keeps every row in the gene assay, so ``nCount_Xenium`` counts them. A
+      bundle whose features are all of one type is loaded into one assay;
     * ``cells.parquet`` is read when pandas has a parquet engine, as
       ``ReadXenium`` reads it when ``arrow`` is installed, and ``cells.csv.gz``
       otherwise. A ``cell_id`` stored as bytes is decoded, as ``ReadXenium``
@@ -194,8 +259,11 @@ def load_xenium(
     Checked against ``LoadXenium`` on 10x's Xenium Onboard Analysis 1.0.1 mouse
     brain, and on synthetic bundles in the XOA 1.x and 2.0+ layouts.
     ``LoadXenium`` can also read ``cell_feature_matrix.h5``; ``load_xenium``
-    needs the MTX directory.
+    needs the MTX directory. Protein counts can differ by that: ``LoadXenium`` divides
+    the ones in the ``.h5`` file by its ``protein_scaling_factor``, and the folder's
+    are loaded as they are.
     """
+    _stop_unless_keep_controls(keep_controls)
     path = Path(path)
     mtx_dir = path / "cell_feature_matrix"
     if not mtx_dir.exists():
@@ -203,14 +271,21 @@ def load_xenium(
             f"{mtx_dir} not found. load_xenium expects the unpacked "
             "cell_feature_matrix/ MTX directory."
         )
-    counts, feats, cells = _read_10x_all_features(mtx_dir)
+    counts, feats, cells, read_types = _read_10x_all_features(mtx_dir)
+    others: dict[str, FeatureRows] = {}
 
+    # Drop negative-control / codeword features, keeping only genes — matches
+    # Seurat LoadXenium, which routes controls to separate assays.
     if not keep_controls:
         types = _feature_types(mtx_dir)
         if types is not None and len(types) == len(feats) and "Gene Expression" in types:
             mask = np.array([t == "Gene Expression" for t in types])
             counts = counts[mask, :]
             feats = [f for f, m in zip(feats, mask) if m]
+    elif keep_controls == "separate" and len(set(_types_named(read_types))) > 1:
+        homes = [None if t == _GENE_EXPRESSION else _XENIUM_ASSAYS.get(t, t.replace(" ", ""))
+                 for t in _types_named(read_types)]
+        counts, feats, others = _split_assays(counts, feats, homes, assay)
 
     cell_candidates = [path / n for n in ("cells.parquet", "cells.csv.gz", "cells.csv")
                        if (path / n).exists()]
@@ -242,7 +317,8 @@ def load_xenium(
     meta = cdf.set_index("cell").drop(columns=["x", "y"], errors="ignore")
     return _build_spatial_object(counts, feats, [str(c) for c in cells], coords,
                                  assay, project, fov=fov_column, meta_data=meta,
-                                 image_name=fov, radius=_auto_radius(coords))
+                                 image_name=fov, radius=_auto_radius(coords),
+                                 other_assays=others)
 
 
 # ---------------------------------------------------------------------------
@@ -284,6 +360,7 @@ def load_visium(
     filter_by_tissue: bool = True,
     slice_name: str = "slice1",
     filename: str = _VISIUM_H5,
+    separate_assays: bool | None = None,
 ):
     """Load a 10x Visium output into a Truecell object with spot coordinates.
 
@@ -292,9 +369,8 @@ def load_visium(
         ``Load10X_Spatial`` reads by default, or the ``filtered_feature_bc_matrix/``
         folder (an MTX triplet; ``raw_feature_bc_matrix/`` if there is no filtered
         one), which is read when there is no ``.h5`` file or when ``h5py`` is not
-        installed. Both hold the same matrix. Every feature goes into one counts
-        layer in file order, whatever its type; ``Load10X_Spatial`` keeps one
-        layer per type, features grouped by type.
+        installed. Both hold the same matrix. A bundle of genes and antibodies
+        holds two feature types: see ``separate_assays``.
       * ``spatial/tissue_positions.csv`` (or ``tissue_positions_list.csv``) with
         barcode, in_tissue, array row/col and pixel row/col columns
 
@@ -327,12 +403,29 @@ def load_visium(
                        ``raw_feature_bc_matrix.h5`` gives the tissue's spots;
                        Seurat keeps every spot in the counts and drops them from
                        the image only.
+    separate_assays  : for a bundle with more than one feature type, such as
+                       ``Gene Expression`` and ``Antibody Capture``. True puts the
+                       genes in ``assay`` and every other type in an assay of its
+                       own, each with its own ``nCount_`` and ``nFeature_``. That
+                       assay is named after the type, without spaces:
+                       ``"AntibodyCapture"``. False puts every feature in
+                       ``assay``, in file order, so ``nCount_Spatial`` and the
+                       normalised values mix the types. None (the default) does
+                       what False does, with a warning; the next major release will
+                       do what True does. Names are the same either way: where a
+                       gene and an antibody share one, the second in the file
+                       becomes ``CD8A.1``, as in Seurat. A bundle of one type is
+                       not affected.
 
     Notes
     -----
     Spot coordinates stay in **full-resolution pixels**, matching
     ``tissue_positions.csv``. The scale factors convert them to image pixels —
     see :meth:`VisiumV2.scale_coordinates`.
+
+    ``Load10X_Spatial`` keeps one assay with a layer for each feature type.
+    ``NormalizeData`` then divides each type by its own total, which gives the values
+    ``separate_assays=True`` does, but ``nCount_Spatial`` adds the types up.
 
     The three defaults above changed to match Seurat. Reading a bundle the way
     earlier versions did is ``load_visium(path, image_resolution="hires",
@@ -341,7 +434,16 @@ def load_visium(
     from .visium import VisiumV2, read_scale_factors, read_tissue_image
 
     path = Path(path)
-    counts, feats, cells = _read_visium_matrix(path, filename)
+    counts, feats, cells, read_types = _read_visium_matrix(path, filename)
+    types = _types_named(read_types)
+    held = Counter(types)
+    if separate_assays is None and len(held) > 1:
+        warnings.warn(
+            f"This bundle holds {' and '.join(f'{n} {t}' for t, n in held.items())} features, "
+            f"all put in the {assay!r} assay, so nCount_{assay} and the normalised values mix "
+            "them. separate_assays=True gives each type an assay of its own, and becomes the "
+            "default in the next major release. separate_assays=False keeps one assay without "
+            "this warning.", UserWarning, stacklevel=2)
 
     pos_file = _first_existing(path / "spatial",
                                ["tissue_positions.csv", "tissue_positions_list.csv"])
@@ -364,9 +466,14 @@ def load_visium(
         counts = counts[:, idx]              # drop off-tissue spots from the matrix too
         cells = [cells[i] for i in idx]
 
+    others: dict[str, FeatureRows] = {}
+    if separate_assays and len(held) > 1:
+        homes = [None if t == _GENE_EXPRESSION else t.replace(" ", "") for t in types]
+        counts, feats, others = _split_assays(counts, feats, homes, assay)
+
     coords = pos[["cell", "x", "y"]]
     obj = _build_spatial_object(counts, feats, cells, coords, assay, project,
-                                image_name=slice_name)
+                                image_name=slice_name, other_assays=others)
 
     if not image:
         return obj
@@ -397,6 +504,20 @@ def _cosmx_cell_names(df: pd.DataFrame) -> np.ndarray:
     return (df["cell_ID"].astype(str) + "_" + df["fov"].astype(str)).to_numpy()
 
 
+# "NegPrb7" in older exports, "Negative7" and "SystemControl7" in newer ones. Nothing else may
+# be in the name, so that a gene such as NEGR1 is not taken for a probe. pandas adds the last
+# ".1" to a column the file has twice.
+_COSMX_PROBE = re.compile(r"(negprb|negative|systemcontrol)[-_. ]?\d+(\.\d+)?", re.IGNORECASE)
+
+
+def _cosmx_probe_assay(column: str) -> str | None:
+    """The assay for a control probe's column, or ``None`` for a gene's."""
+    probe = _COSMX_PROBE.fullmatch(column)
+    if probe is None:
+        return None
+    return "SystemControl" if probe[1].lower() == "systemcontrol" else "NegativeProbe"
+
+
 def load_cosmx(
     path: Union[str, Path],
     expr_file: Optional[str] = None,
@@ -405,6 +526,7 @@ def load_cosmx(
     fov: str = "fov",
     fov_column: Optional[str] = None,
     project: str = "SeuratProject",
+    keep_controls: bool | str = True,
 ):
     """Load NanoString CosMx output (exprMat + metadata CSVs) into a Truecell object.
 
@@ -414,8 +536,8 @@ def load_cosmx(
     * cells are named ``<cell_ID>_<fov>``, as ``ReadNanostring`` names them;
     * the ``cell_ID`` 0 row each FOV carries, for transcripts outside any cell, is
       dropped, and so is every cell with no counts;
-    * every column but ``fov`` and ``cell_ID`` is a feature, the negative probes
-      included;
+    * every column but ``fov`` and ``cell_ID`` is a feature, the control probes
+      included, unless ``keep_controls`` says otherwise;
     * one image, named ``fov`` (``LoadNanostring``'s argument), holds each cell's
       ``CenterX_global_px`` / ``CenterY_global_px``, for the cells in the object.
 
@@ -425,6 +547,24 @@ def load_cosmx(
     ``meta_data``, which Seurat does not. ``fov_column`` splits the cells into one
     image per value of that metadata column instead, named by the value.
 
+    ``keep_controls`` says what becomes of the control probes: the negative probes
+    (``NegPrb1`` or ``Negative1``, by the version of the export) and the system
+    controls (``SystemControl1``), in upper or lower case, with or without a ``-``, ``_``,
+    ``.`` or space before the number. Only these names are recognised: the isotype
+    controls of a protein panel, for one, stay with the other features.
+
+    * True (the default) counts them as genes, as ``LoadNanostring`` does, so they are
+      in ``nCount_Nanostring`` and in the normalised values, and one can be picked as
+      a variable feature. ``load_xenium`` and ``load_merscope`` drop theirs by default;
+    * False drops them;
+    * ``"separate"`` puts them in assays of their own, ``NegativeProbe`` and
+      ``SystemControl``, each with its own ``nCount_`` and ``nFeature_``. The negative
+      probes measure a cell's background.
+
+    With False and ``"separate"`` a cell whose only counts are of control probes is
+    dropped too, since it has no counts of genes, and a file with no column named like a
+    control probe gives a warning.
+
     ``expr_file`` / ``meta_file`` default to the files ``ReadNanostring`` finds in
     ``path``: the last name, in sorted order, matching ``*_exprMat_file.csv`` and
     ``*_metadata_file.csv``.
@@ -432,6 +572,7 @@ def load_cosmx(
     Checked against ``LoadNanostring`` (Seurat 5.5.1) on a synthetic bundle in
     CosMx's file layout; not compared with R on a real run.
     """
+    _stop_unless_keep_controls(keep_controls)
     path = Path(path)
     expr = (Path(expr_file) if expr_file
             else _file_like_r(path, r"[_a-zA-Z0-9]*_exprMat_file.csv"))
@@ -451,9 +592,20 @@ def load_cosmx(
     edf = edf[edf["cell_ID"] != 0]
     gene_cols = [c for c in edf.columns if c not in ("fov", "cell_ID")]
     counts = sp.csc_matrix(edf[gene_cols].to_numpy(dtype=float).T)   # genes × cells
+    others: dict[str, FeatureRows] = {}
+    if not keep_controls or keep_controls == "separate":
+        homes = [_cosmx_probe_assay(c) for c in gene_cols]
+        if not any(homes):
+            warnings.warn(f"keep_controls={keep_controls!r}, but no column of {expr.name} is "
+                          "named like a control probe (NegPrb1, Negative1, SystemControl1), so "
+                          f"every column is in the {assay!r} assay.", UserWarning, stacklevel=2)
+        counts, gene_cols, others = _split_assays(counts, gene_cols, homes, assay)
+        if not keep_controls:
+            others = {}
     cell_ids = _cosmx_cell_names(edf)
     has_counts = np.asarray(counts.sum(axis=0)).ravel() != 0
     counts, cell_ids = counts[:, has_counts], cell_ids[has_counts]
+    others = {name: (rows[:, has_counts], probes) for name, (rows, probes) in others.items()}
 
     mdf = mdf.copy()
     mdf["cell"] = _cosmx_cell_names(mdf)
@@ -466,7 +618,8 @@ def load_cosmx(
     return _build_spatial_object(counts, gene_cols, list(cell_ids), coords,
                                  assay, project, fov=fov_column,
                                  meta_data=mdf.set_index("cell"),
-                                 image_name=fov, radius=_auto_radius(coords))
+                                 image_name=fov, radius=_auto_radius(coords),
+                                 other_assays=others)
 
 
 # ---------------------------------------------------------------------------
@@ -515,6 +668,8 @@ def load_merscope(
     Checked against ``LoadVizgen`` (Seurat 5.5.1) on a synthetic bundle in
     MERSCOPE's file layout; not compared with R on a real run.
     """
+    if isinstance(keep_controls, str):
+        raise ValueError(f"load_merscope takes keep_controls=True or False, not {keep_controls!r}.")
     path = Path(path)
     expr = (Path(expr_file) if expr_file
             else _file_like_r(path, r"cell_by_gene[_a-zA-Z0-9]*.csv"))

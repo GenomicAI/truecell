@@ -17,15 +17,23 @@ import truecell
 obj = truecell.load_xenium(path, assay="Xenium", fov="fov", keep_controls=False)
 obj = truecell.load_visium(path, assay="Spatial", image=True,
                          image_resolution="lowres", filter_by_tissue=True)
-obj = truecell.load_cosmx(path, assay="Nanostring", fov="fov")
+obj = truecell.load_cosmx(path, assay="Nanostring", fov="fov", keep_controls=False)
 obj = truecell.load_merscope(path, assay="Vizgen", fov="fov", keep_controls=False)
 ```
 
 All four default to `project="SeuratProject"`, as Seurat's do. With plain barcodes that
 is every cell's `orig.ident`, so pass `project=` per section before merging several.
 
-`keep_controls=False` drops the negative-control / blank probes — keep them only
-when auditing the run's background.
+`keep_controls=False` drops the negative-control / blank probes. It is the default for
+Xenium and MERSCOPE. **For CosMx it is not: pass it.** `load_cosmx` counts the probes as
+genes by default, as Seurat's `LoadNanostring` does, so they are in `nCount_Nanostring`,
+in the normalised values, and among the possible variable features.
+
+To audit a run's background, `keep_controls="separate"` (CosMx and Xenium) puts each kind
+of probe in an assay of its own: `NegativeProbe` and `SystemControl` for CosMx, and
+Seurat's `ControlProbe`, `ControlCodeword`, `BlankCodeword` and `GenomicControl` for
+Xenium. The gene assay is then the genes alone, and `nCount_NegativeProbe` is a cell's
+background. `keep_controls=True` mixes them with the genes.
 
 Each loader builds the object Seurat's reader builds from the same files: the same
 cells under the same names, the same features, and one image named by `fov`,
@@ -46,6 +54,21 @@ matrix. `filename="raw_feature_bc_matrix.h5"` reads another file, as
 tissue from the counts as well, where Seurat drops them from the image only, so
 from the raw file it keeps the tissue's spots; `filter_by_tissue=False` keeps
 them all, as `filter.matrix = FALSE` does.
+
+**A Visium bundle of genes and antibodies needs `separate_assays=True`.** The genes then
+stay in `Spatial` and the antibodies go to `obj.assays["AntibodyCapture"]`, each with its
+own `nCount_`. Without it every feature is in one assay, with a warning, and the
+antibodies' counts swamp `nCount_Spatial` and the normalised genes. `load_visium` will
+separate them by default from the next major release; `separate_assays=False` keeps one
+assay and stops the warning. Normalise each assay by itself, and read an antibody by its
+assay's key. One that shares a gene's name is `CD8A.1`, as in Seurat:
+
+```python
+obj = truecell.load_visium(path, separate_assays=True)
+truecell.normalize_data(obj)
+truecell.normalize_data(obj, assay="AntibodyCapture", normalization_method="CLR", margin=2)
+truecell.spatial_feature_plot(obj, "antibodycapture_CD8A.1")
+```
 
 Test data:
 
@@ -244,7 +267,7 @@ the recipes, checked through zarr.
 | Plot is mirrored vertically | `flip_y`; toggle it. |
 | `find_spatially_variable_features` never returns | `weights="inverse_square"` is O(n²) over all cells. Restrict `features=`, or use `weights="knn"` and note the approximation. |
 | Spots overlap on the H&E | Radius vs diameter — see above. truecell is deliberately half of Seurat. |
-| Control probes dominate the variable features | Loaded with `keep_controls=True`. |
+| Control probes among the variable features, or `nCount_Nanostring` too high | Loaded with `keep_controls=True`, which is `load_cosmx`'s default. |
 | Niches look like cell types | `k` too small; the niche assay degenerates to the cell's own identity. |
 
 ## Reference
