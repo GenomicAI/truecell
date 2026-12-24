@@ -646,7 +646,8 @@
   },
   "LoadNanostring": {
    "status": "ported",
-   "truecell": "load_cosmx"
+   "truecell": "load_cosmx",
+   "note": "keep_controls= can also drop the control probes, or give them their own assays"
   },
   "LoadSTARmap": {
    "status": "planned",
@@ -658,7 +659,8 @@
   },
   "LoadXenium": {
    "status": "ported",
-   "truecell": "load_xenium"
+   "truecell": "load_xenium",
+   "note": "the control features are dropped by default; keep_controls=\"separate\" gives them Seurat's assays"
   },
   "Loadings": {
    "status": "ported",
@@ -952,7 +954,7 @@
   "ReadXenium": {
    "status": "partial",
    "truecell": "load_xenium",
-   "note": "no gene/region selection or protein yet (M4)"
+   "note": "no gene/region selection yet; protein counts are loaded with keep_controls=, not scaled (M4)"
   },
   "Reductions": {
    "status": "ported",

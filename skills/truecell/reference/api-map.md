@@ -330,7 +330,7 @@ load_visium(path, assay="Spatial", project="SeuratProject", image=True,
             image_resolution="lowres", filter_by_tissue=True, slice_name="slice1",
             filename="filtered_feature_bc_matrix.h5", separate_assays=None)
 load_cosmx(path, expr_file=None, meta_file=None, assay="Nanostring", fov="fov",
-           fov_column=None, project="SeuratProject")
+           fov_column=None, project="SeuratProject", keep_controls=True)
 load_merscope(path, expr_file=None, meta_file=None, assay="Vizgen", fov="fov",
               fov_column=None, project="SeuratProject", keep_controls=False)
 
@@ -355,6 +355,8 @@ composition_test(seurat, group_by, split_by, reference=None, sample_col=None) ->
 The loaders' `fov` names the one image they build, as Seurat's `fov` argument does
 (`load_visium` calls it `slice_name`); `fov_column` splits the cells into one image
 per value of that column instead, and raises `KeyError` when the file has no such column.
+`load_xenium` and `load_cosmx` also take `keep_controls="separate"`: an assay for each
+kind of control probe.
 
 Spatial classes: `SpatialImage`, `Centroids`, `Segmentation`, `Molecules`, `FOV`,
 `VisiumV2`, `ScaleFactors`.

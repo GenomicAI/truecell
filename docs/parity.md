@@ -77,9 +77,9 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `Key<-` | `KeyMixin` |  |
 | `LeverageScore` | `leverage_score` |  |
 | `Load10X_Spatial` | `load_visium` | Seurat keeps one layer per feature type. Here every feature goes into one layer, or each type into an assay of its own with separate_assays=True |
-| `LoadNanostring` | `load_cosmx` |  |
+| `LoadNanostring` | `load_cosmx` | keep_controls= can also drop the control probes, or give them their own assays |
 | `LoadVizgen` | `load_merscope` |  |
-| `LoadXenium` | `load_xenium` |  |
+| `LoadXenium` | `load_xenium` | the control features are dropped by default; keep_controls="separate" gives them Seurat's assays |
 | `Loadings` | `DimReduc.loadings` |  |
 | `Loadings<-` | `DimReduc.set_loadings` |  |
 | `LogNormalize` | `normalize_data` | normalization_method="LogNormalize" |
@@ -181,7 +181,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `PrepLDA` | `mixscape_lda` |  |
 | `ReadNanostring` | `load_cosmx` |  |
 | `ReadVizgen` | `load_merscope` |  |
-| `ReadXenium` | `load_xenium` | no gene/region selection or protein yet (M4) |
+| `ReadXenium` | `load_xenium` | no gene/region selection yet; protein counts are loaded with keep_controls=, not scaled (M4) |
 | `RunCCA` | `find_integration_anchors` | the CCA step runs inside the anchor functions; no standalone call |
 | `RunLDA` | `mixscape_lda` |  |
 | `SCTResults` | `sctransform` | models are stored on the assay; no accessor |

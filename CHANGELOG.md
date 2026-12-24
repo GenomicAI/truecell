@@ -29,6 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and from the matrix folder. **The default result is unchanged**, but a bundle that holds more
   than one type now gives a warning. The next major release will separate them by default;
   `separate_assays=False` keeps one assay and stops the warning.
+- **`load_cosmx(keep_controls=)` can leave the control probes out, or apart (#472).** Every
+  column of a CosMx expression file was a gene, the negative and system control probes included,
+  so the totals and the normalised values counted them. `keep_controls=False` drops them, and
+  `keep_controls="separate"` puts them in assays of their own, `NegativeProbe` and
+  `SystemControl`, so that the background can still be measured. Both then drop a cell that has
+  no counts of genes, and warn when no column is named like a control probe. **The default
+  result is unchanged**: `True`, as Seurat's `LoadNanostring`. `load_xenium` takes `"separate"`
+  too, and gives the control features the assays Seurat's `LoadXenium` gives them:
+  `ControlProbe`, `ControlCodeword`, `BlankCodeword` and `GenomicControl`. On 10x's mouse brain
+  slide their counts are Seurat's.
 
 ### Changed
 
