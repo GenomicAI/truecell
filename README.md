@@ -456,11 +456,12 @@ Truecell
 
 ## Roadmap
 
-See **[`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md)** for the full
-development plan, and **[`CHANGELOG.md`](https://github.com/GenomicAI/truecell/blob/main/CHANGELOG.md)**
-for what has actually shipped. The two are not the same thing: these milestones are planning
-labels, not release versions. Every milestone below is released, the last of them in 0.9.0,
-and the current release is **3.0.0**. Milestones:
+See **[`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md)** for what comes
+next, and **[`CHANGELOG.md`](https://github.com/GenomicAI/truecell/blob/main/CHANGELOG.md)**
+for what has actually shipped. The milestones below are finished. They are planning labels,
+not release versions: the last of them was released in 0.9.0, and the current release is
+**3.0.0**. Their notes and measurements are in the
+[roadmap history](https://genomicai.github.io/truecell/roadmap-history/). Milestones:
 
 | Milestone | Focus |
 |-----------|-------|
@@ -486,7 +487,7 @@ The releases since then have been about fidelity to Seurat rather than new miles
 | 2.2.0 | Python 3.14 support; no result changes on 3.12 or 3.13 |
 | 3.0.0 | About 140 issues from a review against Seurat 6.0.1, fixed. A major version because results change and calls that used to fall back silently now stop; see [Upgrading from 2.2.0](https://github.com/GenomicAI/truecell/blob/main/CHANGELOG.md#300---2026-12-24) |
 
-What comes next is the first section of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md); smaller open items are in its last, *After 2.0.0*.
+What comes next is in [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md): what to do first, parity with Seurat 6.0.1, then features Seurat does not have.
 
 ---
 

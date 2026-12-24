@@ -5,8 +5,8 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Milestones are not releases.** [`ROADMAP.md`](ROADMAP.md) tracks progress in
-> `v0.N.0` *milestones*, named after the slice of Seurat they port. Those are
+> **Milestones are not releases.** The [roadmap history](https://genomicai.github.io/truecell/roadmap-history/)
+> tracks progress in `v0.N.0` *milestones*, named after the slice of Seurat they port. Those are
 > planning labels and never become version numbers on their own. Before 0.9.0
 > the two sequences had drifted a long way apart — the tags stopped at 0.2.0
 > while the milestones had run through v0.9.0, with a milestone able to span

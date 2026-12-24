@@ -1823,7 +1823,8 @@ if you diff against R: clara accepts a swap on any improvement below zero (R
 really does take swaps worth `-2.2e-16`), so its answer is decided at the last
 bit, and R's own clara returns different clusterings on arm64 vs x86_64. truecell
 follows plain IEEE arithmetic — identical to R's on x86_64, and to R everywhere
-the two agree. See `ROADMAP.md` for the measurements.
+the two agree. The measurements are in the
+[roadmap history](https://genomicai.github.io/truecell/roadmap-history/#note-claras-answer-depends-on-the-cpu-it-was-compiled-for).
 
 **MULTI-seq — the other demultiplexer.** MULTI-seq (McGinnis et al.) uses
 lipid-anchored barcodes instead of antibodies, and Seurat's `MULTIseqDemux` calls
