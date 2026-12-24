@@ -18,92 +18,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Documentation
+## [3.0.0] - 2026-12-24
 
-- **`docs/fidelity.md` has a table of the ported functions on three datasets (#450).** They were compared
-  with Seurat 6.0.1 on three or more datasets, and the table gives the result and what differs.
-  The guided tour's cell-cycle numbers and marker heatmap are those of this release.
-- **Advice on five analysis choices, one of them corrected (#427).** The integration skill
-  said query cells whose type the reference lacks get a low prediction score. They often
-  score high, so the skill, the tutorials and `transfer_data` now say to check marker
-  genes. New advice, also in the quickstart: try 30 PCs before deciding a cell type is
-  absent; compare conditions between donors, one cell type at a time; which tests to use for
-  groups of unequal depth or size; and filter barcodes before `multiseq_demux`.
-- **`ROADMAP.md` holds the plan from 2.2.0.** `docs/parity.md` and
-  `tools/seurat_parity.py` name milestones M1 to M6 after `ROADMAP.md`, which did not
-  define them. Its first section now does: the fixes found in a review against
-  Seurat 6.0.1 (issues #172 to #219), an audit of every ported function against R,
-  what is left of M0, milestones M1 to M6 with the exports the parity table plans for
-  each, Part B beyond Seurat (B0 to B4), project engineering, and which work can run
-  at the same time. A table of lanes says which issues touch the same files. The
-  count of planned exports reads 88, as in the parity table, not 99.
-- **The guided tour's closing examples run (#294; part of #216).** The tour ends with a
-  short example per topic, in Markdown cells that building the tour does not run.
-  Four of the eight raised as written. Each now runs on a small synthetic object,
-  given the steps its `# ...` line leaves to the reader.
-  - Mixscape: `calc_perturb_sig(obj, assay="RNA", nt_cell_class="NT")`. The argument
-    is `nt_class`, Seurat's `nt.cell.class`; the example now passes
-    `labels="gene", nt_class="NT"`. Its comment adds the `"<gene> NP"` label
-    `run_mixscape` writes.
-  - Integration: `run_harmony(obj, group_by_vars="batch")` is now `group_by="batch"`,
-    and both `integrate_layers` calls pass the `group_by` that CCA and RPCA need.
-  - Spatial: `build_niche_assay(obj, fov="fov", ...)` is now `image="fov"`. The
-    example normalises before `find_spatially_variable_features(layer="data")`, and
-    says the cells are labelled before `build_niche_assay` groups by them.
-  - Sketching: `sketch_data` returns the sketch, which the example dropped, and
-    `project_data(obj)` lacked it. Now `sketch = sketch_data(...)`, then
-    `project_data(obj, sketch, refdata="celltype")`.
-- **Agreement figures from before later fixes (part of #216).** The tour, the README
-  and the multimodal skill quoted 97.68 % agreement on Mixscape calls, a figure from
-  before `GetMissingPerturb` was ported. All 20,729 THP-1 cells now get Seurat's call,
-  as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
-  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.915, and all three are within
-  0.003 of Seurat's, as the README says.
-- **Every Python example in the README, the docs, the skills and the tutorials is
-  tested (#216).** `tests/test_doc_examples.py` runs each page's blocks in order on
-  small synthetic data. Calls in the Scanpy, SpatialData, geopandas and shapely
-  recipes, which need packages truecell does not install, have their arguments
-  checked against the signatures instead, and so do the vignettes' blocks. The tour's
-  code cells run on PBMC 3k in `tests/test_tutorial_smoke.py`, which CI's tutorial job
-  selects. The examples that failed are corrected:
-  - README: the object is created with its gene and cell names, and the DESeq2 example
-    sets the identities it compares.
-  - The workflow skill computed `percent.mt` with the human pattern and then
-    overwrote it with the mouse one, which is 0 in every cell of human data.
-  - The differential-expression and integration skills used `...` for values that
-    have to be given, and the integration skill's RPCA example reused the name `obj`.
-  - `docs/saving.md` used `truecell` without importing it.
-- **Advice in the docs and skills that no longer held (#216).**
-  - The skills said to rebind only for `subset`, `merge`, `sketch_data` and
-    `integrate_data`. `rename_cells`, `diet_truecell`, `split_object` and an assay's
-    `split_layers` and `join_layers` return new objects too; `rename_idents` and
-    `stash_ident` work in place.
-  - `docs/api/io.md` said the dataset loaders return a `Truecell` object. They return
-    matrices and names, or a folder; a table says which.
-  - The object-model reference said the integration functions need split layers.
-    `integrate_layers` gives the same result on joined ones.
-  - The differential-expression skill said that `max_cells_per_ident` changes the
-    p-values only, which was not so until #177.
-  - Counts of public names, generics, modules and tests are gone from the texts, and
-    counts of lint and type errors from the comments in `pyproject.toml`.
-  - The reference-mapping vignette gave two figures for `ref.pca` against Seurat 6.0.1.
-    Both now read 1.1e-7, which its script prints. The share of query cells with the
-    same reference type around them is 99.71 % (99.75 % against 5.5.1), and the three
-    UMAP figures are rendered again: #236's rounding gives the UMAP another layout.
-- **`docs/fidelity.md` lists the known differences from Seurat that are still open
-  (#216)**, each with its issue. Its note on what the tutorials do not show named
-  `ProjectData`'s factor levels, SCT re-correction, the PCA feature cap and the image
-  orientation as unchecked; the table above it records all four as checked.
-- **`seed` is documented as having no effect where it has none.**
-  `find_neighbors`, `find_integration_anchors` and `find_multi_modal_neighbors`
-  described `seed` as seeding their PCA or neighbour steps, but only handed it to
-  helpers that ignore it: the PCA is an exact SVD and the neighbour searches are
-  exact, so every seed gives the same result. Seurat 6.0.1's `FindNeighbors`,
-  `FindIntegrationAnchors`, `FindTransferAnchors` and `FindMultiModalNeighbors` take
-  no seed. The docstrings of these three and of `find_transfer_anchors` now say so,
-  and that the argument is kept so calls passing it still run. Results do not change.
-  `tools/find_dead_args.py` now follows a parameter into the helpers it is handed to,
-  and reports one that only reaches helpers that never read it, naming them. (#214)
+truecell now follows Seurat 6.0.1. A review of the ported functions against Seurat
+6.0.1, and two reviews of the code after it, found functions that gave other
+results than Seurat, gave cells each other's values, or carried on without a word where
+Seurat stops. This release fixes them: about 140 issues, #172 to #464.
+
+**A major version, because results change and some calls that used to run now stop.** A
+default run gives other neighbours, clusters, control genes and SCTransform values than
+2.2.0, and a script that relied on a silent fallback now gets an error that says what to
+do. Finish an analysis on the version you started it with, or run it again from the
+counts.
+
+**Upgrading from 2.2.0.** These are the changes a script is most likely to meet. Every
+change that can alter a result or stop a call is marked **BREAKING** below.
+
+| What changes | What to do |
+|---|---|
+| `find_neighbors` uses dimensions 1 to 10 when `dims` is left out, `run_tsne` 1 to 5, and `run_umap` needs `dims=` or `graph=`. All three used every dimension | Pass `dims=`, for example `dims=range(30)`. With the same `dims` and the same PCA the graph, t-SNE and UMAP are 2.2.0's |
+| `run_pca`, `run_ica` and `run_spca` stop when there are no variable features | `find_variable_features` first, or pass `features=` |
+| `orig.ident` and the first identities come from the cell names, `S1` for `S1_AAAC`, not the project | `names_delim="\t"`, or any text your names lack, gives the project name again |
+| `obj.idents` holds text, so `obj.idents == 1` is false everywhere, and booleans are `"TRUE"` and `"FALSE"` | Compare with `"1"` |
+| `rename_idents` keeps the order you give, and `stash_ident` saves a categorical column | Plots and tables follow the new order; `.astype(str)` turns the column into text |
+| `average_expression` and `aggregate_expression` read every assay, a dict of tables when there are several, and name the clusters `g0`, `g1` | `assays="RNA"` for one table; look columns up by the new names |
+| `merge` keeps every gene, assay and image, not only the shared ones | List the genes and proteins to keep in `subset(features=)` |
+| `layer_data()` and `get_assay_data()` read `data`, not `counts`, when no layer is named | Name the layer: `layer_data("counts")` |
+| A missing layer is an error. Another layer was used instead | Run `normalize_data` or `scale_data` first, or pass `layer="counts"` to use the counts on purpose |
+| `scale_data` stores genes in the assay's order, not by rank | Read the names with `assay.features("scale.data")` |
+| `find_markers` does not test a group of one or two cells, and takes fold changes from `data` whichever layer it tests | `min_cells_group=1` tests small groups; `fc_layer=` names another layer for the fold change |
+| `find_conserved_markers` has no `combined_p_val`. Its default is Seurat's `minimump_p_val`, and a gene must hold in every level | `meta_method="sumlog"` gives Fisher's method again, in `sumlog_p_val` |
+| `sctransform` centres its residuals, and its model and corrected counts are Seurat's | `do_center=False` leaves the residuals uncentred; the model has no way back |
+| `find_transfer_anchors`, `map_query` and `project_data` scale the query with the reference's means and SDs, and `k_filter` is off by default | None. The query no longer needs `scale.data` |
+| `find_integration_anchors` compares every pair of objects and combines them along a guide tree; with `"rpca"` each object needs its own `pca` | `reference=0` combines everything onto the first object; `run_pca` on each object for `"rpca"` |
+| `find_spatially_variable_features` defaults to the mark variogram, scores one image, and ranks Moran's I by its size | `method="moransi"` for the same I values; call it once per image |
+| `build_niche_assay` numbers its niches from 1 and makes the new assay active | Set `obj.active_assay` back afterwards |
+| Mixscape signatures have the opposite sign and hold every DE gene | Run `calc_perturb_sig` again before `run_mixscape` |
+| Graphs are named after the reduction's assay, and keys are unique: `ADT_snn` for a protein PCA, `pcafull_1` for `pca.full`, `sketch_` for a sketch | Use the new names |
+| `viz_dim_loadings` draws 30 genes of 5 PCs, `dim_heatmap` 30 genes with the most negative on top | `dims=(1, 2), balanced=True` draws 2.2.0's genes; `nfeatures=20` for `dim_heatmap`, in the new order |
+| `fetch_data` leaves out a name it cannot find, with a warning. An identity no cell has is an error in `subset` and `find_markers` | Correct the name |
+
+**New alongside:** SCTransform reference mapping, Seurat's other count readers in
+`truecell.io` (`read_10x_h5`, `read_mtx`, `read_starsolo`, `read_parse_bio`), object helpers such as
+`split_object` and `top_features`, `obj[...]` with booleans and slices, Benjamini-Hochberg
+p-values for the donor-level DESeq2 test, objects that keep their PCA and names through
+`.h5ad`, and [a table of every Seurat export](https://genomicai.github.io/truecell/parity/)
+with what truecell does about it.
+
+**Checked before release:** 17 tutorials were run in truecell and in Seurat 6.0.1 on the
+same machine, for 2.2.0 and for this release. All 217 numbers that have a declared range
+are inside it. Cluster ARI, label agreement and correlation with Seurat are higher than
+2.2.0's or within 0.01 of them, but for the CCA clusters on ifnb (ARI 0.91, from 0.98).
+Seurat's default neighbour search is approximate there: with exact neighbours the PCA,
+CCA and RPCA clusters are Seurat's cell for cell. The upgrade notes above were run on
+both versions.
 
 ### Added
 
@@ -534,7 +502,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1,106 / 1,025 / 507 (1,168 / 1,046 / 424 with this release's other changes), and the default lists now lack 5 S and 11 G2/M genes
   there (7 and 10 before). The cell-cycle tutorial's R side now scores Seurat's
   own list and stops unless it is the one truecell scored; on THP-1 per-cell
-  phase agreement with R is 95.98 % (it was 95.86 %).
+  phase agreement with R was then 95.98 % (95.86 % before); since #407, above, it is every
+  cell.
 
 - **BREAKING: `viz_dim_loadings` draws the genes `VizDimLoadings` draws (#281).**
   It drew the `n_features=15` most positive and 15 most negative genes of each
@@ -875,7 +844,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   assay now keeps their sum; your matrix is not changed.
 - **BREAKING: selections are no longer ignored (#440).** `assay["CD3E"]` and `assay[pd.Index([...])]` returned the
   whole assay, and `fetch_data(cells=[])` every cell. The first two now select, and the last
-  raises `ValueError`, as Seurat stops. `assay[0]` and `assay[0:5]` raise `TypeError`.
+  raises `ValueError`, as Seurat stops. `assay[0]` raises `TypeError`; `assay[0:5]` takes
+  the first five features (#454, under Added).
 - **A v3 object can be renamed after `diet_truecell` drops `scale.data` (#440).** `rename_cells` raised
   "scaled_features has .. names for 0 rows".
 - **BREAKING: three smaller ones (#440).** `LazyMatrix[:, [-2]]` gave the last column, not the last but one, and
@@ -1108,9 +1078,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `avg_log2FC`, `pct.1`, `pct.2` and the genes that pass `min_pct` and
   `logfc_threshold` came from the sample: on PBMC 3k with 50 cells per group, `pct.1`
   moved by up to 0.21. They now come from every cell, and are the same with and without
-  the option. The cells drawn for a `random_seed` are the same as before, so a gene
-  that was tested before keeps its p-value (`mast` and `deseq2` also learn from the
-  other genes tested, so theirs can move).
+  the option. The cells drawn for the test are Seurat's since #407, under Changed.
 - **BREAKING: `transfer_data` and `map_query` check that a `refdata` matrix is about the
   reference's cells (#224).** One with too many or too few columns was used all the same,
   and the result looked normal.
@@ -1332,7 +1300,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   `vst_flavor="v1"` changes too: its draw, its cell depths and its bandwidth are the new
   ones. On PBMC 3k its theta moves by up to 62 %. It shares about 2,990 variable features
-  with R (2,961 before), but its median theta error is 12 % (9 % before).
+  with R (2,961 before), but its median theta error is 12 % (9 % before). #436, above, has
+  since given v1 Seurat's model.
 - **Every R reference says which Seurat it came from, and `--report` checks it (#218).** 17
   of the 18 `tutorials/*_verify.R` scripts recorded no version, and no `--report` stopped
   for one. Each now ends by writing `r_versions.json`: the versions of R, Seurat,
@@ -1578,8 +1547,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `find_transfer_anchors`, `split_layers`, `as_anndata` and `variable_feature_plot` with
   no statistics stored. `add_module_score` and `jack_straw` drew other random genes or
   shuffles for the same seed.
-  - **`as_anndata` could mislabel genes in an ordinary object too.** `scale_data` stores
-    the variable features by rank, so with every gene variable (or all of them scaled in
+  - **`as_anndata` could mislabel genes in an ordinary object too.** `scale_data` stored the
+    variable features by rank (until #244, above), so with every gene variable (or all of
+    them scaled in
     another order) the `scale.data` layer and the PCA loadings went under the wrong
     genes of `var`. A graph over the cells in another order is reordered as well.
   - `calc_n` and `percentage_feature_set` accept a layer over some of the cells, as
@@ -1908,8 +1878,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `subset(cells=["c5"], idents="A")` when c5 is not an A returned an object
     with no cells, which then failed later, in normalisation, PCA or a plot.
     They now raise `ValueError("No cells found")`, as Seurat's `subset` stops.
-    One caller can still reach it: `integrate_layers` with a missing value in
-    `group_by`, which failed before too, later and less clearly.
+    `integrate_layers` with a missing value in `group_by` says so itself (#404, above).
   - A cell with no identity came out of a subset with a real `"nan"` level, so
     `which_cells("nan")` raised on the object but selected cells after any
     subset of it. The identity now stays missing, as `NA` stays `NA` in R,
@@ -1994,8 +1963,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SCTransform query without a word: the query's SCT `data` (log1p of the corrected
   counts) was scaled with the reference's log-normalised means and SDs, and anchors
   and labels came back. Seurat 6.0.1 stops on the same cells with "An SCT assay
-  (SCT) was provided for query.assay but normalization.method was set as
-  LogNormalize". Now:
+  (SCT) was provided for query.assay but normalization.method was set as LogNormalize". When
+  both are SCTransform assays they are now mapped with `normalization_method="SCT"` (#225,
+  under Added). When only the query is:
   - `find_transfer_anchors` raises a `ValueError` when the query's active assay is
     an SCTransform assay, as it does for the reference.
   - `project_umap`, when it projects the query (no `query_reduction`), and
@@ -2189,14 +2159,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     PCA's genes, and with a PCA run on other genes. Anchors with more
     dimensions than the reference's PCA are an error, as in Seurat.
   - `find_transfer_anchors` refuses an SCTransform reference, as Seurat's
-    `FindTransferAnchors` does without `normalization.method = "SCT"`, which
-    truecell does not offer, and so does `project_umap` when it projects the
+    `FindTransferAnchors` does without `normalization.method = "SCT"` (offered since #225,
+    under Added), and so does `project_umap` when it projects the
     query. A `query_reduction` is placed whatever the normalisation, as
     `ProjectUMAP` places one.
-  - A query that lacks some of the reference PCA's genes cannot get Seurat's
-    `ref.pca` yet: Seurat finds the anchors in the reference's own PCA, and
-    `find_transfer_anchors` has no `reference_reduction` to do the same, so
-    it computes a PCA on the genes the two share. The warning above says so.
+  - For a query that lacks some of the reference PCA's genes, `find_transfer_anchors`
+    computes a PCA on the genes the two share, and the warning above says so. Seurat finds
+    the anchors in the reference's own PCA; `reference_reduction="pca"` does the same (#225,
+    under Added).
   - `map_query` writes to the query only once every step has run, so a call
     that fails leaves the query as it was. A reference subset after `run_umap`
     is refused with that reason.
@@ -2400,8 +2370,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (largest difference 0.0). Every guide's DE-gene count is R's. The LDA agrees
   on all 20,729 assignments, up from 73.7 % (5,446 cells differed), and
   posteriors agree to 9.3e-11. The tutorial now reports it (`R_lda` in
-  `r_calls.csv`). Mixscape calls agree for 98.53 % of cells (304 differ), up
-  from 97.68 % (481). What is left is in the mixture step. Guards (13 mutants,
+  `r_calls.csv`). Mixscape calls agree for 98.53 % of cells (304 differ), up from 97.68 %
+  (481). What was left was in the mixture step, fixed above. Guards (13 mutants,
   all killed): an oracle for `PerturbDiff` written cell by cell from Seurat's
   source, with and without `split_by`. Runs whose signature lacks the DE genes
   must match runs whose signature has them all along, for both functions. The
@@ -2531,8 +2501,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     first, as `subset(cells=...)` already did; with `idents` they were
     dropped. `which_cells(cells=[])` selects no cells rather than all.
   - A `pandas.Series` with the default 0..n index names no cell; pass a list
-    to add by position. Metadata that names only some cells still leaves the
-    others missing without a word, as Seurat does.
+    to add by position. Metadata that names only some cells leaves the others missing in a
+    new column, as Seurat does; in a column the object has they keep their values (#195,
+    above).
 - **`jack_straw` refits its null with `run_pca`'s estimator, as R does.** R's
   `JackRandom` calls `RunPCA`, the same uncentred `irlba` fit that made the
   observed loadings. truecell refit each replicate with
@@ -2881,13 +2852,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `project_umap` or `map_query` with an ICA reference) gives Seurat's
     `ProjectCellEmbeddings` result, which no longer reproduces the ICA scores
     of the reference's own cells;
-  - `jack_straw(reduction="ica")` scores change too (meaningless for ICA, in
-    both tools).
+  - `jack_straw(reduction="ica")` is refused since #438, above: its scores mean nothing for
+    an ICA, in either tool.
 - **`tools/compare_defaults.py` decodes R's string escapes.** It compared `ReadMtx`'s
   deparsed `"\t"` (a backslash and a `t`) with a tab, and called them different.
-
-Both found by measuring Seurat's own 5.6 and 6.0 fixes one at a time in R, under 5.5.1
-and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
 
 - **BREAKING: `orig.ident` and the starting identities come from the cell
   names, as `CreateSeuratObject` sets them (#187, #253).** Every cell got the
@@ -2969,8 +2937,7 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   as before. One over some of the cells is now read by cell name where it was read
   by position:
   - `subset` keeps a reduction over the requested cells it has, and drops one left
-    with none, as Seurat does (a request for no cells keeps them all, empty, as
-    before). It raised.
+    with none, as Seurat does (a request for no cells raises since #261, above). It raised.
   - `fetch_data` gives NaN to a cell the reduction lacks, as Seurat's `FetchData`
     gives NA. Seurat then drops the rows that are NA throughout; `fetch_data` keeps
     them. A reduction in another order gave other cells' coordinates.
@@ -2987,8 +2954,9 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
     object does not have stops them too. On a reduction in another order all seven
     ran and gave cells other cells' neighbours, coordinates or colours, and
     `find_neighbors` and `feature_plot` ran on one over some of the cells too.
-    Seurat's `FindNeighbors` and `RunUMAP` run on the reduction's cells (its
-    `RunTSNE` stops); running them here is left to #291.
+    Seurat's `FindNeighbors` and `RunUMAP` run on the reduction's cells (its `RunTSNE`
+    stops). Since #291, above, all seven read the reduction by cell name, and
+    `find_neighbors`, `run_umap` and `run_harmony` run on its cells.
 - **`aggregate_expression`, `average_expression`, the expression plots,
   `add_module_score` and `fetch_data` read an assay only some cells have (#304).**
   They read the assay's columns as the object's cells, so on such an assay, which
@@ -3003,9 +2971,8 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   `dot_plot` still gives its group a NaN average (Seurat's `DotPlot` stops
   there), `feature_scatter` still keeps its group in the legend (Seurat's
   `FeatureScatter` does when the other feature has a value, and leaves out a
-  cell that is NA in both), and `vln_plot` and
-  `ridge_plot` still stop on it, as Seurat's `VlnPlot` and `RidgePlot` stop
-  ("missing value where TRUE/FALSE needed"). One whose cells are not named as
+  cell that is NA in both), and `vln_plot` and `ridge_plot` leave the cell out, with a
+  warning (#446, above). One whose cells are not named as
   the object's, such as one made without `cell_names`, now stops in each of
   these functions ("No cell of assay ... is in the object"), as it does in
   `find_markers`; one that held every cell was read by position before. On a
@@ -3050,7 +3017,9 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   Seurat 6.0 skips only when every stored depth equals the minimum. Separately,
   `Assay5.subset` copied each model's cell table whole, so a subset could never
   lower the observed minimum; it now trims the table to the cells that remain and
-  drops a model left with none, as `subset.SCTAssay` does.
+  drops a model left with none, as `subset.SCTAssay` does. This and the categorical labels
+  of `project_data`, above, were found by measuring Seurat's own 5.6 and 6.0 fixes one at a
+  time in R, then against truecell (the full list is in `docs/fidelity.md`).
 - **The sdist carried files its include list did not mean to.** The patterns
   matched at any depth, so `README.md` also took `docs/tutorials/README.md`, the
   tutorial benchmark README and the logo README, `truecell/` took the
@@ -3143,9 +3112,96 @@ and 6.0.1, then against truecell (the full list is in `docs/fidelity.md`).
   either. On an asymmetric graph, such as a kNN graph, with another metric the
   layout moves: on nine asymmetric 40-cell blocks with `metric="euclidean"`,
   Seurat's `RunUMAP.Graph` code through reticulate (with the two argument fixes
-  umap-learn 0.5.12 needs, 200 epochs, and the graph laid out symmetrized as
-  `run_umap` still does, #274) was up to 23.9 away from `run_umap` before and is
+  umap-learn 0.5.12 needs, 200 epochs, and the graph laid out symmetrized as `run_umap` did
+  until #274, under Changed) was up to 23.9 away from `run_umap` before and is
   now within 4e-15 after centring.
+
+### Documentation
+
+- **`docs/fidelity.md` has a table of the ported functions on three datasets (#450).** They were compared
+  with Seurat 6.0.1 on three or more datasets, and the table gives the result and what differs.
+  The guided tour's cell-cycle numbers and marker heatmap are those of this release.
+- **Advice on five analysis choices, one of them corrected (#427).** The integration skill
+  said query cells whose type the reference lacks get a low prediction score. They often
+  score high, so the skill, the tutorials and `transfer_data` now say to check marker
+  genes. New advice, also in the quickstart: try 30 PCs before deciding a cell type is
+  absent; compare conditions between donors, one cell type at a time; which tests to use for
+  groups of unequal depth or size; and filter barcodes before `multiseq_demux`.
+- **`ROADMAP.md` holds the plan from 2.2.0.** `docs/parity.md` and
+  `tools/seurat_parity.py` name milestones M1 to M6 after `ROADMAP.md`, which did not
+  define them. Its first section now does: the fixes found in a review against
+  Seurat 6.0.1 (issues #172 to #219), an audit of every ported function against R,
+  what is left of M0, milestones M1 to M6 with the exports the parity table plans for
+  each, Part B beyond Seurat (B0 to B4), project engineering, and which work can run
+  at the same time. A table of lanes says which issues touch the same files. The
+  count of planned exports reads 88, as in the parity table, not 99.
+- **The guided tour's closing examples run (#294; part of #216).** The tour ends with a
+  short example per topic, in Markdown cells that building the tour does not run.
+  Four of the eight raised as written. Each now runs on a small synthetic object,
+  given the steps its `# ...` line leaves to the reader.
+  - Mixscape: `calc_perturb_sig(obj, assay="RNA", nt_cell_class="NT")`. The argument
+    is `nt_class`, Seurat's `nt.cell.class`; the example now passes
+    `labels="gene", nt_class="NT"`. Its comment adds the `"<gene> NP"` label
+    `run_mixscape` writes.
+  - Integration: `run_harmony(obj, group_by_vars="batch")` is now `group_by="batch"`,
+    and both `integrate_layers` calls pass the `group_by` that CCA and RPCA need.
+  - Spatial: `build_niche_assay(obj, fov="fov", ...)` is now `image="fov"`. The
+    example normalises before `find_spatially_variable_features(layer="data")`, and
+    says the cells are labelled before `build_niche_assay` groups by them.
+  - Sketching: `sketch_data` returns the sketch, which the example dropped, and
+    `project_data(obj)` lacked it. Now `sketch = sketch_data(...)`, then
+    `project_data(obj, sketch, refdata="celltype")`.
+- **Agreement figures from before later fixes (part of #216).** The tour, the README
+  and the multimodal skill quoted 97.68 % agreement on Mixscape calls, a figure from
+  before `GetMissingPerturb` was ported. All 20,729 THP-1 cells now get Seurat's call,
+  as the Mixscape tutorial says. The tour also said Harmony, CCA and RPCA all reach
+  batch mixing 0.991, above Seurat's 0.917. RPCA's is 0.915, and all three are within
+  0.003 of Seurat's, as the README says.
+- **Every Python example in the README, the docs, the skills and the tutorials is
+  tested (#216).** `tests/test_doc_examples.py` runs each page's blocks in order on
+  small synthetic data. Calls in the Scanpy, SpatialData, geopandas and shapely
+  recipes, which need packages truecell does not install, have their arguments
+  checked against the signatures instead, and so do the vignettes' blocks. The tour's
+  code cells run on PBMC 3k in `tests/test_tutorial_smoke.py`, which CI's tutorial job
+  selects. The examples that failed are corrected:
+  - README: the object is created with its gene and cell names, and the DESeq2 example
+    sets the identities it compares.
+  - The workflow skill computed `percent.mt` with the human pattern and then
+    overwrote it with the mouse one, which is 0 in every cell of human data.
+  - The differential-expression and integration skills used `...` for values that
+    have to be given, and the integration skill's RPCA example reused the name `obj`.
+  - `docs/saving.md` used `truecell` without importing it.
+- **Advice in the docs and skills that no longer held (#216).**
+  - The skills said to rebind only for `subset`, `merge`, `sketch_data` and
+    `integrate_data`. `rename_cells`, `diet_truecell`, `split_object` and an assay's
+    `split_layers` and `join_layers` return new objects too; `rename_idents` and
+    `stash_ident` work in place.
+  - `docs/api/io.md` said the dataset loaders return a `Truecell` object. They return
+    matrices and names, or a folder; a table says which.
+  - The object-model reference said the integration functions need split layers.
+    `integrate_layers` gives the same result on joined ones.
+  - The differential-expression skill said that `max_cells_per_ident` changes the
+    p-values only, which was not so until #177.
+  - Counts of public names, generics, modules and tests are gone from the texts, and
+    counts of lint and type errors from the comments in `pyproject.toml`.
+  - The reference-mapping vignette gave two figures for `ref.pca` against Seurat 6.0.1.
+    Both now read 1.1e-7, which its script prints. The share of query cells with the
+    same reference type around them is 99.71 % (99.75 % against 5.5.1), and the three
+    UMAP figures are rendered again: #236's rounding gives the UMAP another layout.
+- **`docs/fidelity.md` lists the known differences from Seurat that are still open
+  (#216)**, each with its issue. Its note on what the tutorials do not show named
+  `ProjectData`'s factor levels, SCT re-correction, the PCA feature cap and the image
+  orientation as unchecked; the table above it records all four as checked.
+- **`seed` is documented as having no effect where it has none.**
+  `find_neighbors`, `find_integration_anchors` and `find_multi_modal_neighbors`
+  described `seed` as seeding their PCA or neighbour steps, but only handed it to
+  helpers that ignore it: the PCA is an exact SVD and the neighbour searches are
+  exact, so every seed gives the same result. Seurat 6.0.1's `FindNeighbors`,
+  `FindIntegrationAnchors`, `FindTransferAnchors` and `FindMultiModalNeighbors` take
+  no seed. The docstrings of these three and of `find_transfer_anchors` now say so,
+  and that the argument is kept so calls passing it still run. Results do not change.
+  `tools/find_dead_args.py` now follows a parameter into the helpers it is handed to,
+  and reports one that only reaches helpers that never read it, naming them. (#214)
 
 ## [2.2.0] - 2026-12-06
 

@@ -4,8 +4,8 @@ This document tracks features planned for future releases, organized by mileston
 Each item includes the R Seurat equivalent, implementation notes, and dependencies
 so any item can be picked up and scoped independently.
 
-> **Status at 2.2.0 (2026-12-19):** the plan for what comes next (the open fixes,
-> parity with Seurat 6.0.1 in milestones M0 to M6, and Part B beyond Seurat) is the
+> **Status at 3.0.0 (2026-12-24):** the plan for what comes next (parity with
+> Seurat 6.0.1 in milestones M0 to M6, and Part B beyond Seurat) is the
 > first section below. Every milestone after it, v0.2.0 to v0.10.0, is delivered and
 > released; 0.9.0 released the last of them. The releases since then are in
 > [`CHANGELOG.md`](CHANGELOG.md). Smaller open items are in the last section,
@@ -24,11 +24,11 @@ Spatial data structures (FOV/Centroids/Segmentation/Molecules)
 
 ## Plan from 2.2.0: fixes, Seurat 6.0.1 parity, and beyond
 
-> **Status, 19 December 2026.** 2.2.0 is the latest release. M0 (the re-baseline on
+> **Status, 24 December 2026.** 3.0.0 is the latest release. M0 (the re-baseline on
 > Seurat 6.0.1) is merged in #160 to #162. M1 has nine merged pull requests
 > (#163 to #171). Nothing in M2 to M6 or B0 to B4 has started. A review against
-> Seurat 6.0.1 found 48 problems in functions marked *ported*; they are issues #172
-> to #219 and come first (F below). The parity table in
+> Seurat 6.0.1 found 48 problems in functions marked *ported*, issues #172 to #219.
+> All are fixed in 3.0.0, with those found while fixing them (F below). The parity table in
 > [`docs/parity.md`](https://genomicai.github.io/truecell/parity/) names its milestones after the sections here.
 
 ### How to pick up work
@@ -60,7 +60,9 @@ Spatial data structures (FOV/Centroids/Segmentation/Molecules)
 named and listed, so one person taking the four together is simplest. #197 touches
 `preprocessing.py` and `plotting.py` and is best done after #191.
 
-### F: fix what is marked ported but differs (before new features)
+### F: fix what is marked ported but differs (before new features) — ✅ released in 3.0.0
+
+Three small issues from the review before the release are open: #466, #467 and #468.
 
 1. **Wrong or lost results, first:** label transfer (#172), integration anchors
    (#174), fold change on CLR data and other layers (#176), conserved markers
@@ -228,10 +230,8 @@ velocity.
   changelog entry, an R check for anything that claims Seurat parity), who reviews,
   and the release steps. With two maintainers, each pull request gets an approval
   from the other one.
-- **Releases:** the unreleased section already holds a `BREAKING` entry, and the
-  project follows Semantic Versioning, so the next release is 3.0.0. To decide:
-  release it now and collect the `changes results` fixes for 4.0.0, or hold 3.0.0
-  until the high-priority ones are in. A release workflow with trusted publishing.
+- **Releases:** 3.0.0 holds the `changes results` fixes. A release workflow with
+  trusted publishing.
 - **R side:** an R lock file and the Seurat version in every reference (#218). Keep
   the Seurat 5.5.1 reference snapshot as a release asset rather than on one machine.
 - **CI:** ruff and mypy gate (a rule set chosen in `pyproject.toml`); a coverage
@@ -1050,7 +1050,7 @@ regime. Don't "simplify" them.
 
 ### PyPI publication — ✅ delivered
 - `pip install truecell` works: published as [`truecell`](https://pypi.org/project/truecell/),
-  currently 2.2.0 (`build` + `twine` added to `[dev]` extras; published to
+  currently 3.0.0 (`build` + `twine` added to `[dev]` extras; published to
   TestPyPI then PyPI; verified with a clean-venv install + import + mini-pipeline
   smoke test)
 - ~~Still open: replace the hard-coded `__version__` string~~ — ✅ delivered:
@@ -1768,5 +1768,5 @@ Candidates, not commitments. Each says why it is open.
   `h5py` and `harmonypy` have no cp315 wheel and about twenty locked versions
   (numpy, scipy, pandas, scikit-learn, numba) have none, so there is no locked leg
   (checked 2026-12-05).
-- **Type annotations:** 4 `mypy` errors on default settings, and `--strict` not
+- **Type annotations:** 2 `mypy` errors on default settings, and `--strict` not
   started (see *Type annotations* above).
