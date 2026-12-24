@@ -5,7 +5,8 @@ at the time. The plan for what comes next is the [roadmap](ROADMAP.md), and
 [the changelog](CHANGELOG.md) says what shipped in each release.
 
 The notes are kept as they were written, so a number here belongs to its date. Every
-milestone below is delivered and released.
+milestone below is delivered. What is under *Finished after 3.0.0* comes out with the
+releases after that one.
 
 **What v0.1.0 already covers** (not listed below):  
 LogNormalize · CLR · VST · ScaleData (+ covariate regression) · SCTransform ·
@@ -1492,3 +1493,40 @@ to #219. All are fixed in 3.0.0, with those found while fixing them.
   What moved is recorded in `docs/fidelity.md`. The parity table names what is left:
   88 exports planned across M1 to M6 (see the
   [roadmap](ROADMAP.md)).
+
+---
+
+## Finished after 3.0.0
+
+### G: results that can mislead — done (2026-12-24)
+
+Each of these ran without a word and gave a number that was easy to misread. The defaults
+stay Seurat's; the new behaviour is optional.
+
+- **Corrected counts that no read stands behind (#470).** SCTransform corrects each cell to
+  the median depth, so a gene with no reads in a shallow sample can get counts there. On
+  planted data, 20 genes absent from a shallow sample were given a count of 1 in 94 to
+  100 % of its cells when their mean in the deep sample was 6 or more. `sctransform` and
+  `prep_sct_find_markers` now name the genes this happens to in 10 % or more of the cells and
+  at least 10 of them, `sctransform(sample_col=)` looks at each sample, and `keep_zeros=True`
+  keeps the zeros.
+- **Visium gene and protein bundles (#471).** `load_visium` puts the antibody counts in the
+  same assay as the genes, so `nCount_Spatial` is the sum of both, and normalisation follows
+  the antibodies where they outnumber the reads. It now warns, and
+  `separate_assays=True` gives each feature type its own assay and totals.
+- **CosMx control probes (#472).** `load_cosmx` counts the negative and system control
+  probes as genes, so its totals are higher than the instrument's own. `keep_controls=False` leaves them out, and `"separate"` gives each kind
+  an assay of its own, in `load_xenium` too.
+- **Pseudobulk on a few genes (#473).** `aggregate_expression(features=, return_object=True)`
+  normalises by the totals of the genes asked for, so a gene's value changes with the list,
+  and a short list can hide a difference between the groups.
+  It now warns, and `totals_from_all_features=True` divides by every gene's total.
+
+### Issues
+
+- **#466:** `subset(features=)` and `obj[:]` keep the neighbour objects, since every cell is
+  kept.
+- **#467:** tests for the prefixes `integrate_data` gives when the reference is not first,
+  and for `subset` on a reduction with projected loadings.
+- **#468:** `glm_pca` fits counts with no structure with a few components too, instead of
+  stopping with an `ArpackError`.
