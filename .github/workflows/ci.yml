@@ -11,7 +11,61 @@ on:
   workflow_dispatch:
 
 jobs:
+  scope:
+    name: What this push still has to test
+    # A merge into main re-ran every test on files that had just passed in the pull
+    # request: main only takes branches that are up to date, so the two are identical.
+    # That was 94 of the 99 runs on main in the ten days before this job was added.
+    # `tools/ci_scope.sh` says none, docs or full, and full whenever it cannot tell.
+    #
+    # Pushes only. On a pull request, the weekly run and a manual run this job is
+    # skipped, and the jobs below run: they stop only for a scope job that succeeded
+    # and did not say full.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scope=$(bash tools/ci_scope.sh "$BEFORE")
+          echo "scope=$scope" | tee -a "$GITHUB_OUTPUT"
+
+  docs-tests:
+    name: Test the documentation
+    # For a push to main that changed documentation only. Every test module that names
+    # a Markdown file, mkdocs or CITATION.cff, so a new one is picked up by itself.
+    needs: scope
+    if: needs.scope.outputs.scope == 'docs'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Create venv and install
+        run: uv sync --all-extras --locked --python 3.12
+
+      - name: Run the tests that read the documentation
+        run: uv run pytest -q $(grep -lE '\.md\b|mkdocs|CITATION' tests/test_*.py)
+
   test:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.scope == 'full') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -90,6 +144,8 @@ jobs:
 
   tutorials:
     name: Run the PBMC 3k tutorials against real data
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.scope == 'full') }}
     # The `test` job runs 1,179 unit tests and cannot see any of this. The
     # tutorials are scripts run end to end against a real dataset, gated behind
     # `TRUECELL_TUTORIAL_SMOKE=1` because most of them need ~200 MB of cached
@@ -190,6 +246,8 @@ jobs:
 
   wheel-tutorials:
     name: Run the PBMC 3k tutorials against the built wheel
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.scope == 'full') }}
     # A reviewer installs a release and runs the tutorials from a checkout, so the
     # scripts have to work against truecell from site-packages. Every other job
     # here has the checkout on sys.path, because `uv sync` installs the project
@@ -320,6 +378,8 @@ jobs:
 
   lowest:
     name: Lowest supported versions (3.12)
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.scope == 'full') }}
     # pyproject.toml's `>=` floors are a promise that those versions work, and
     # nothing tested it: they sat at versions with no Python 3.12 wheels, so no one
     # could install them, and statsmodels 0.14.0, which the floor allowed, crashes on

@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **CI no longer repeats a pull request's tests after the merge.** A merge into `main` ran
+  the whole suite again on files that had just passed: 94 of the 99 runs on `main` from 15
+  to 24 December. `tools/ci_scope.sh` now decides what a push to `main` still has to test.
+  A merge runs nothing again if its files are the ones the pull request passed with, and a
+  push of documentation alone runs the tests that read the documentation. Everything else
+  runs in full, and so does any case the script cannot decide. Pull requests, the weekly
+  run and manual runs are as before.
+
 ## [3.0.0] - 2026-12-24
 
 truecell now follows Seurat 6.0.1. A review of the ported functions against Seurat
