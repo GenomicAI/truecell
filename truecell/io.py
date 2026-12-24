@@ -39,6 +39,8 @@ import scipy.sparse as sp
 
 PathLike = str | Path
 Triple = tuple[sp.csc_matrix, list[str], list[str]]
+# A Triple and each feature's type, None where the file names none.
+TypedMatrix = tuple[sp.csc_matrix, list[str], list[str], list[str | None] | None]
 
 #: Seurat moves this type to the front of the list ``Read10X`` returns.
 _GENE_EXPRESSION = "Gene Expression"
@@ -149,20 +151,38 @@ def read_10x(
     return combined
 
 
-def _read_10x_all_features(run: PathLike, gene_column: int = 2) -> Triple:
-    """One directory with every feature in file order, whatever its type.
+def _read_10x_all_features(run: PathLike, gene_column: int = 2) -> TypedMatrix:
+    """One directory with every feature in file order, and each feature's type.
 
     For truecell's own loaders (``load_xenium``, ``load_visium``, the bundled
-    datasets), which take the whole matrix and filter by feature type themselves, as
-    Seurat's ``ReadXenium`` does with the list ``Read10X`` returns.
+    datasets), which take the whole matrix and sort the features by type themselves, as
+    Seurat's ``ReadXenium`` does with the list ``Read10X`` returns. The types are
+    ``None`` when the features file has no type column, and one is ``None`` when its line
+    ends before that column.
     """
-    return _read_10x_run(Path(run), gene_column, 1, True, False, split=False)[""]
+    return _read_10x_files(Path(run), gene_column, 1, True, False)
 
 
 def _read_10x_run(run: Path, gene_column: int, cell_column: int,
-                  unique_features: bool, strip_suffix: bool,
-                  split: bool = True) -> dict[str, Triple]:
-    """One directory, split by feature type. The key is ``""`` when not split."""
+                  unique_features: bool, strip_suffix: bool) -> dict[str, Triple]:
+    """One directory, split by feature type. The key is ``""`` when it names no types."""
+    data, names, cells, types = _read_10x_files(run, gene_column, cell_column,
+                                                unique_features, strip_suffix)
+    if types is None or None in types:
+        return {"": (data, names, cells)}
+    levels = sorted({t for t in types if t is not None})
+    if _GENE_EXPRESSION in levels:
+        levels = [_GENE_EXPRESSION] + [t for t in levels if t != _GENE_EXPRESSION]
+    out: dict[str, Triple] = {}
+    for t in levels:
+        idx = [i for i, x in enumerate(types) if x == t]
+        out[t] = (data[idx, :], [names[i] for i in idx], list(cells))
+    return out
+
+
+def _read_10x_files(run: Path, gene_column: int, cell_column: int,
+                    unique_features: bool, strip_suffix: bool) -> TypedMatrix:
+    """The three files of one directory: matrix, feature names, cells, feature types."""
     if not run.is_dir():
         raise FileNotFoundError(f"Directory provided does not exist: {run}")
     if (run / "genes.tsv").exists():
@@ -197,25 +217,15 @@ def _read_10x_run(run: Path, gene_column: int, cell_column: int,
     raw = [r[gene_column - 1] for r in rows]
     if any(n is None for n in raw):
         warnings.warn("Some features names are NA. Replacing NA names with ID from the "
-                      "opposite column requested", stacklevel=3)
+                      "opposite column requested", stacklevel=4)
         other = 1 if gene_column == 2 else 2
         raw = [r[other - 1] if n is None else n for n, r in zip(raw, rows)]
     names = _na_as_text(raw)
     if unique_features:
         names = _make_unique(names)
     _check_shape(data, names, cells)
-
-    if split and ncol > 2:
-        types = _na_as_text([r[2] for r in rows])
-        levels = sorted(set(types))
-        if _GENE_EXPRESSION in levels:
-            levels = [_GENE_EXPRESSION] + [t for t in levels if t != _GENE_EXPRESSION]
-        out: dict[str, Triple] = {}
-        for t in levels:
-            idx = [i for i, x in enumerate(types) if x == t]
-            out[t] = (data[idx, :], [names[i] for i in idx], list(cells))
-        return out
-    return {"": (data, names, cells)}
+    types = [_na_as_text(r[2:3])[0] if len(r) > 2 else None for r in rows]
+    return data, names, cells, types if any(types) else None
 
 
 # ---------------------------------------------------------------------------
@@ -423,11 +433,11 @@ def read_10x_h5(
     return output
 
 
-def _read_10x_h5_all_features(filename: PathLike) -> Triple:
-    """One HDF5 matrix with every feature in file order, whatever its type.
+def _read_10x_h5_all_features(filename: PathLike) -> TypedMatrix:
+    """One HDF5 matrix with every feature in file order, and each feature's type.
 
     For :func:`truecell.load_visium`, as :func:`_read_10x_all_features` is for a
-    matrix folder: the same matrix, features and barcodes, the names made unique
+    matrix folder: the same matrix, features, barcodes and types, the names made unique
     with R's ``make.unique``, and the ``"Protein Expression"`` rows divided by the
     file's ``protein_scaling_factor``, as :func:`read_10x_h5` and Seurat's
     ``Read10X_h5`` divide them: only when the file holds more than one feature
@@ -451,16 +461,18 @@ def _read_10x_h5_all_features(filename: PathLike) -> Triple:
         mat = sp.csc_matrix((g["data"][()], g["indices"][()], g["indptr"][()]), shape=shape)
         features = _make_unique(_decode(g[name_slot][()]))
         barcodes = _decode(g["barcodes"][()])
-        if "features/feature_type" in g and "protein_scaling_factor" in f.attrs:
-            types = np.array(_decode(g["features/feature_type"][()]))
-            protein = types == "Protein Expression"
+        types: list[str | None] | None = None
+        if "features/feature_type" in g:
+            types = list(_decode(g["features/feature_type"][()]))
+        if types is not None and "protein_scaling_factor" in f.attrs:
+            protein = np.array(types) == "Protein Expression"
             # Read10X_h5 scales only when it splits the file by type, so a file
             # whose features are all "Protein Expression" keeps its counts.
             if protein.any() and not protein.all():
                 factor = float(np.asarray(f.attrs["protein_scaling_factor"]).ravel()[0])
                 scale = np.where(protein, 1.0 / factor, 1.0)
                 mat = sp.csc_matrix(sp.diags(scale) @ mat)
-    return mat, features, barcodes
+    return mat, features, barcodes, types
 
 
 def read_10x_probe_metadata(data_dir: PathLike, filename: str = "raw_probe_bc_matrix.h5"):

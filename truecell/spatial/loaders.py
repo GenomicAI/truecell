@@ -26,6 +26,7 @@ from __future__ import annotations
 import gzip
 import re
 import warnings
+from collections import Counter
 from pathlib import Path
 from typing import Optional, Union
 
@@ -33,10 +34,11 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ..io import _read_10x_all_features, _read_10x_h5_all_features
+from ..io import _GENE_EXPRESSION, _read_10x_all_features, _read_10x_h5_all_features
 from .centroids import _auto_radius
 from .fov import create_fov, create_fovs
 
+FeatureRows = tuple[sp.spmatrix, list[str]]     # some features' counts, and their names
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -102,6 +104,35 @@ def _split_column(fov_column: str | None, table: pd.DataFrame, what: str) -> lis
     return [fov_column]
 
 
+def _types_named(types: list[str | None] | None) -> list[str]:
+    """Each feature's type. One the file gives no type counts as a gene."""
+    return [t or _GENE_EXPRESSION for t in types or []]
+
+
+def _split_assays(
+    counts: sp.spmatrix, feature_names: list[str], homes: list[str | None], assay: str,
+) -> tuple[sp.spmatrix, list[str], dict[str, FeatureRows]]:
+    """Take the features that are not genes out of the gene matrix.
+
+    ``homes`` names each feature's assay, ``None`` for a gene. Returns the genes'
+    counts and names, and the counts and names for each other assay, by assay name:
+    the order Seurat's ``LoadXenium`` adds them in.
+    """
+    others = sorted({home for home in homes if home is not None})
+    if None not in homes:
+        raise ValueError(f"There is no gene to put in the {assay!r} assay: every feature "
+                         f"belongs in {', '.join(others)}.")
+    if assay in others:
+        raise ValueError(f"The genes and other features would both be in {assay!r}: pass "
+                         "another name as assay=.")
+
+    def rows(home: str | None) -> FeatureRows:
+        index = [i for i, h in enumerate(homes) if h == home]
+        return counts[index, :], [feature_names[i] for i in index]
+
+    return (*rows(None), {home: rows(home) for home in others})
+
+
 def _build_spatial_object(
     counts: sp.spmatrix,
     feature_names: list[str],
@@ -113,6 +144,7 @@ def _build_spatial_object(
     meta_data: Optional[pd.DataFrame] = None,
     image_name: Optional[str] = None,
     radius: Optional[float] = None,
+    other_assays: dict[str, FeatureRows] | None = None,
 ):
     """Assemble a Truecell object + images from expression + coordinate parts.
 
@@ -123,13 +155,23 @@ def _build_spatial_object(
     keep the object's cells, so its automatic radius spans the whole table; the
     imaging loaders pass that. ``None`` takes the automatic radius of the cells
     placed, as Visium's plain FOV always has.
+
+    ``other_assays`` are counts of the same cells for assays beside ``assay``, each
+    added with its own ``nCount_`` and ``nFeature_`` columns, as Seurat's ``[[<-`` adds
+    one.
     """
+    from ..assay5 import create_assay5_object
     from ..truecell import create_truecell_object
 
     obj = create_truecell_object(
         counts, assay=assay, project=project,
         feature_names=feature_names, cell_names=cell_names,
     )
+    for name, (rows, names) in (other_assays or {}).items():
+        added = create_assay5_object(rows, feature_names=names, cell_names=cell_names)
+        obj.assays[name] = added
+        for column, values in added.calc_n().items():
+            obj.meta_data[f"{column}_{name}"] = values.to_numpy()
     kept = obj.cell_names()
     # The object's cells, in its order, selected rather than reindexed: a reindex
     # fills the cells a table lacks with NaN, which turned an integer FOV column
@@ -203,7 +245,7 @@ def load_xenium(
             f"{mtx_dir} not found. load_xenium expects the unpacked "
             "cell_feature_matrix/ MTX directory."
         )
-    counts, feats, cells = _read_10x_all_features(mtx_dir)
+    counts, feats, cells, _ = _read_10x_all_features(mtx_dir)
 
     if not keep_controls:
         types = _feature_types(mtx_dir)
@@ -284,6 +326,7 @@ def load_visium(
     filter_by_tissue: bool = True,
     slice_name: str = "slice1",
     filename: str = _VISIUM_H5,
+    separate_assays: bool | None = None,
 ):
     """Load a 10x Visium output into a Truecell object with spot coordinates.
 
@@ -292,9 +335,8 @@ def load_visium(
         ``Load10X_Spatial`` reads by default, or the ``filtered_feature_bc_matrix/``
         folder (an MTX triplet; ``raw_feature_bc_matrix/`` if there is no filtered
         one), which is read when there is no ``.h5`` file or when ``h5py`` is not
-        installed. Both hold the same matrix. Every feature goes into one counts
-        layer in file order, whatever its type; ``Load10X_Spatial`` keeps one
-        layer per type, features grouped by type.
+        installed. Both hold the same matrix. A bundle of genes and antibodies
+        holds two feature types: see ``separate_assays``.
       * ``spatial/tissue_positions.csv`` (or ``tissue_positions_list.csv``) with
         barcode, in_tissue, array row/col and pixel row/col columns
 
@@ -327,12 +369,29 @@ def load_visium(
                        ``raw_feature_bc_matrix.h5`` gives the tissue's spots;
                        Seurat keeps every spot in the counts and drops them from
                        the image only.
+    separate_assays  : for a bundle with more than one feature type, such as
+                       ``Gene Expression`` and ``Antibody Capture``. True puts the
+                       genes in ``assay`` and every other type in an assay of its
+                       own, each with its own ``nCount_`` and ``nFeature_``. That
+                       assay is named after the type, without spaces:
+                       ``"AntibodyCapture"``. False puts every feature in
+                       ``assay``, in file order, so ``nCount_Spatial`` and the
+                       normalised values mix the types. None (the default) does
+                       what False does, with a warning; the next major release will
+                       do what True does. Names are the same either way: where a
+                       gene and an antibody share one, the second in the file
+                       becomes ``CD8A.1``, as in Seurat. A bundle of one type is
+                       not affected.
 
     Notes
     -----
     Spot coordinates stay in **full-resolution pixels**, matching
     ``tissue_positions.csv``. The scale factors convert them to image pixels —
     see :meth:`VisiumV2.scale_coordinates`.
+
+    ``Load10X_Spatial`` keeps one assay with a layer for each feature type.
+    ``NormalizeData`` then divides each type by its own total, which gives the values
+    ``separate_assays=True`` does, but ``nCount_Spatial`` adds the types up.
 
     The three defaults above changed to match Seurat. Reading a bundle the way
     earlier versions did is ``load_visium(path, image_resolution="hires",
@@ -341,7 +400,16 @@ def load_visium(
     from .visium import VisiumV2, read_scale_factors, read_tissue_image
 
     path = Path(path)
-    counts, feats, cells = _read_visium_matrix(path, filename)
+    counts, feats, cells, read_types = _read_visium_matrix(path, filename)
+    types = _types_named(read_types)
+    held = Counter(types)
+    if separate_assays is None and len(held) > 1:
+        warnings.warn(
+            f"This bundle holds {' and '.join(f'{n} {t}' for t, n in held.items())} features, "
+            f"all put in the {assay!r} assay, so nCount_{assay} and the normalised values mix "
+            "them. separate_assays=True gives each type an assay of its own, and becomes the "
+            "default in the next major release. separate_assays=False keeps one assay without "
+            "this warning.", UserWarning, stacklevel=2)
 
     pos_file = _first_existing(path / "spatial",
                                ["tissue_positions.csv", "tissue_positions_list.csv"])
@@ -364,9 +432,14 @@ def load_visium(
         counts = counts[:, idx]              # drop off-tissue spots from the matrix too
         cells = [cells[i] for i in idx]
 
+    others: dict[str, FeatureRows] = {}
+    if separate_assays and len(held) > 1:
+        homes = [None if t == _GENE_EXPRESSION else t.replace(" ", "") for t in types]
+        counts, feats, others = _split_assays(counts, feats, homes, assay)
+
     coords = pos[["cell", "x", "y"]]
     obj = _build_spatial_object(counts, feats, cells, coords, assay, project,
-                                image_name=slice_name)
+                                image_name=slice_name, other_assays=others)
 
     if not image:
         return obj

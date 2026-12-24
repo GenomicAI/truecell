@@ -414,6 +414,18 @@ averages all the group has and warns with the count; with none it stops too. In
 `run_mixscape`'s posterior column the cells no mixture was fit to are NaN, where Seurat
 writes 0.
 
+**Antibodies on a Visium slide can have an assay of their own.** For a bundle of genes and
+antibodies, Seurat's `Load10X_Spatial` keeps one assay with a layer for each feature type.
+`load_visium(separate_assays=True)` keeps the genes in `Spatial` and puts the antibodies in
+`AntibodyCapture`. The normalised values are the same in both, to 5e-15 on a planted bundle,
+because `NormalizeData` divides each layer by its own total. The totals are not:
+`nCount_Spatial` is the genes' alone here, and genes and antibodies together in Seurat. By
+default `load_visium` still puts every feature in one layer, with a warning, and each gene is
+then divided by a total that includes the antibodies, which Seurat does not do. The next major
+release will separate them by default. A bundle with several types and no genes stops with
+`separate_assays=True`; Seurat loads it
+([#471](https://github.com/GenomicAI/truecell/issues/471)).
+
 **R's `clara` is architecture-dependent.** It gives different answers on arm64
 and x86_64. The port targets IEEE/x86_64 semantics on purpose rather than
 emulating whichever one a given laptop produces.

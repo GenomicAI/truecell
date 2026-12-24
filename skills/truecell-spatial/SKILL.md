@@ -47,6 +47,21 @@ tissue from the counts as well, where Seurat drops them from the image only, so
 from the raw file it keeps the tissue's spots; `filter_by_tissue=False` keeps
 them all, as `filter.matrix = FALSE` does.
 
+**A Visium bundle of genes and antibodies needs `separate_assays=True`.** The genes then
+stay in `Spatial` and the antibodies go to `obj.assays["AntibodyCapture"]`, each with its
+own `nCount_`. Without it every feature is in one assay, with a warning, and the
+antibodies' counts swamp `nCount_Spatial` and the normalised genes. `load_visium` will
+separate them by default from the next major release; `separate_assays=False` keeps one
+assay and stops the warning. Normalise each assay by itself, and read an antibody by its
+assay's key. One that shares a gene's name is `CD8A.1`, as in Seurat:
+
+```python
+obj = truecell.load_visium(path, separate_assays=True)
+truecell.normalize_data(obj)
+truecell.normalize_data(obj, assay="AntibodyCapture", normalization_method="CLR", margin=2)
+truecell.spatial_feature_plot(obj, "antibodycapture_CD8A.1")
+```
+
 Test data:
 
 ```python

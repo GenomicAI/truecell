@@ -315,6 +315,17 @@ def _spatial_study(names):
         [pd.DataFrame(square + 10 * i, columns=["x", "y"]).assign(cell=f"c{i}") for i in range(3)])
 
 
+def _with_antibodies(names):
+    """The page's next bundle holds genes and antibodies, one of them named like a gene."""
+    bundle = Path("section_with_antibodies")
+    shutil.copytree(names["path"], bundle)
+    table = bundle / "filtered_feature_bc_matrix" / "features.tsv.gz"
+    rows = gzip.decompress(table.read_bytes()).decode().splitlines()
+    rows[-3:] = [f"{name}\t{name}\tAntibody Capture" for name in ("CD8A", "CD4", "CD19")]
+    table.write_bytes(gzip.compress(("\n".join(rows) + "\n").encode()))
+    names["path"] = bundle
+
+
 def _polygons(names):
     coords = names["obj"].images["fov"].get_tissue_coordinates().reset_index(drop=True)
     names["obj"].images["fov"].boundaries["segmentation"] = truecell.create_segmentation(
@@ -396,6 +407,7 @@ PAGES = {
         "truecell.calc_perturb_sig(obj, assay=": _set(obj=lambda: add_guides(study())),
     }),
     "skills/truecell-spatial/SKILL.md": Page(lambda: {"path": Path("section")}, before={
+        "obj = truecell.load_visium(path, separate_assays=True)": _with_antibodies,
         "obj.image_names()": _spatial_study,
         "d = truecell.nearest_neighbor_distance(": _only_image("fov"),
         "fig = truecell.spatial_dim_plot(": _only_image("slice1"),
