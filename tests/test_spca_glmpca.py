@@ -19,6 +19,7 @@ from truecell.reduction import run_pca, run_spca  # noqa: E402
 from truecell.glmpca import (  # noqa: E402
     glm_pca,
     _counts_for,
+    _init_factors,
     _orthogonalize,
     _poisson_deviance,
     _nb_deviance,
@@ -293,6 +294,28 @@ def test_glmpca_embeddings_feed_downstream_steps(counts_obj):
     glm_pca(obj, n_components=3, seed=0)
     find_neighbors(obj, reduction="glmpca", dims=range(3), graph_name="glmpca")
     assert "glmpca_snn" in obj.graphs
+
+
+@pytest.mark.parametrize("family", ["poisson", "nb"])
+@pytest.mark.parametrize("n_components", [2, 12])
+def test_glmpca_fits_counts_with_no_structure(family, n_components):
+    """Every residual is 0. ARPACK, used for a few components, refuses a matrix of zeros and
+    the fit stopped (#468). The full SVD, used for many, reached the random start."""
+    counts = np.ones((20, 30))
+    obj = create_truecell_object(sp.csc_matrix(counts), feature_names=[f"g{i}" for i in range(20)],
+                                 cell_names=[f"c{i}" for i in range(30)])
+    glm_pca(obj, features=obj.feature_names(), n_components=n_components, family=family)
+    embedding = obj.reductions["glmpca"].embeddings()
+    assert embedding.shape == (30, n_components)
+    np.testing.assert_allclose(embedding, 0, atol=1e-6)            # there is nothing to find
+
+    # `seed` is what the start is drawn with, and nothing else is.
+    zero = np.zeros(20), np.zeros(30)
+    start = [_init_factors(counts, *zero, n_components, seed) for seed in (1, 1, 2)]
+    for one, same, other in zip(*start, strict=True):
+        assert one.any() and np.isfinite(one).all()
+        np.testing.assert_array_equal(one, same)
+        assert not np.allclose(one, other)
 
 
 def test_glmpca_rejects_an_unknown_family(counts_obj):

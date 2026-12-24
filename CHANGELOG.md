@@ -79,6 +79,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `obj.subset(features=...)` and `obj[:]` removed what
   `find_neighbors(return_neighbor=True)` had stored, although its indices were still right,
   and said nothing. Seurat empties the slot only when some cells go, and so does truecell now.
+- **`glm_pca` fits counts with no structure with a few components too.** (#468) When every
+  residual is 0, as when every count is 1, it starts from small random factors. With few
+  components it stopped before that, with `ArpackError: Starting vector is zero`. Counts from
+  an experiment do not do this.
 
 ## [3.0.0] - 2026-12-24
 
