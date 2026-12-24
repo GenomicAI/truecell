@@ -26,7 +26,7 @@ Spatial data structures (FOV/Centroids/Segmentation/Molecules)
 
 > **Status, 24 December 2026.** 3.0.0 is the latest release. M0 (the re-baseline on
 > Seurat 6.0.1) is merged in #160 to #162. M1 has nine merged pull requests
-> (#163 to #171). Nothing in M2 to M6 or B0 to B4 has started. A review against
+> (#163 to #171). Nothing in G, M2 to M6 or B0 to B5 has started. A review against
 > Seurat 6.0.1 found 48 problems in functions marked *ported*, issues #172 to #219.
 > All are fixed in 3.0.0, with those found while fixing them (F below). The parity table in
 > [`docs/parity.md`](https://genomicai.github.io/truecell/parity/) names its milestones after the sections here.
@@ -74,6 +74,30 @@ Three small issues from the review before the release are open: #466, #467 and #
 4. **Tell 2.2.0 users.** A list of known differences in `docs/fidelity.md`, kept
    until each is fixed (#216).
 
+### G: results that can mislead (do these first)
+
+Each of these runs without a word today and gives a number that is easy to misread.
+The defaults stay Seurat's unless an item says otherwise.
+
+- **Corrected counts must not invent reads.** SCTransform corrects each cell to the
+  median depth, so a gene with no reads in a shallow sample can get counts there. On
+  planted data, 20 genes absent from a shallow sample were given a count of 1 in 94 to
+  100 % of its cells when their mean in the deep sample was 6 or more. `sctransform`
+  should report the genes whose raw zeros became counts, sample by sample, and take an
+  option that keeps those zeros. Test: sex-linked genes across donors of both sexes.
+- **Visium gene and protein bundles.** `load_visium` puts the antibody counts in the
+  same assay as the genes, so `nCount_Spatial` is the sum of both, and normalisation
+  follows the antibodies where they outnumber the reads. Give `Antibody Capture` its own
+  assay, with its own totals.
+- **CosMx control probes.** `load_cosmx` counts the negative and system control probes
+  as genes, so its totals are higher than the instrument's own. Add `keep_controls=`, as
+  `load_xenium` and `load_merscope` have, and an option that puts each kind of probe in
+  an assay of its own.
+- **Pseudobulk on a few genes.** `aggregate_expression(features=, return_object=True)`
+  normalises by the totals of the genes asked for, so a gene's value changes with the
+  list it is asked for in. Add an option to normalise by every gene's total, and say in
+  the docstring which one is used.
+
 ### A: audit every ported function against R
 
 Re-running the tutorials did not catch the problems in F: they sit on calls the
@@ -95,7 +119,9 @@ Argument-level gaps are not in the table yet: the defaults checker finds no
 same-named parameter for 375 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json` (#217, closed). Examples that matter: `min.diff.pct` in `FindMarkers` (its
 `fc.slot` is `fc_layer` since #176), `weight.reduction` in `TransferData`,
-`split.by` and `model.use` in `ScaleData`.
+`split.by` and `model.use` in `ScaleData`. `split.by` scales group by group, so its
+result must go back to the cells by name: their order in the object is rarely the
+groups' order.
 
 ### M0 leftovers
 
@@ -127,9 +153,29 @@ Done: readers (#163), object helpers (#164), and the fixes in #165 to #171.
   `ElbowPlot(plot_type)`, `RunUMAP(uwot.init)`, `DimPlot(label.size.cutoff,
   stroke.size)`, `VlnPlot(raster.dpi)`, `DimHeatmap(legend.position)`, the igraph
   Leiden option, `FindTransferAnchors(reduction = "rpca")`.
+- **Multi-sample SCTransform, start to finish.** The SCT integration path is done when:
+  variable genes can be chosen by a residual-variance cutoff (`variable.features.rv.th`)
+  in each sample; every variable gene has a residual in every sample, also in one whose
+  model lacks it; and samples with different genes give the same result merged before or
+  after the per-sample step, or the docs say why not.
+- **`exclude=` when choosing variable genes** (`find_variable_features`, `sctransform`,
+  `select_integration_features`): leave out a list, such as T-cell receptor,
+  immunoglobulin or sex-linked genes, and still return the number asked for.
+- **`feature_map=` in `find_transfer_anchors`:** match a query to a reference whose
+  genes have other names, such as symbols to Ensembl IDs, or one-to-one orthologs
+  between species. Names must be identical today. Genes with no match, or several, are
+  reported.
+- **Map onto part of a reference.** When a reference is subset after `run_umap`,
+  `map_query` stops and asks for a new UMAP, which changes the layout. Subset the stored
+  model with the cells, so the query lands on the same picture.
+- **CLR says which way it went.** `normalize_data(normalization_method="CLR")` centres
+  each feature across cells, Seurat's default, while protein panels are usually centred
+  within each cell (`margin=2`). Say which one was used when `margin` is not given.
 - **Order:** the SCT integration path and residuals are the largest item, and need
   the object fixes in F (#188 to #191) first.
-- **New tutorial:** SCT-integrated reference mapping on panc8. **Extended:** pbmc8k
+- **New tutorials:** SCT-integrated reference mapping on panc8; several samples through
+  SCTransform, integration and marker genes, from raw counts, on one page.
+  **Extended:** pbmc8k
   with `FindSubCluster` and `BuildClusterTree`; tutorial 11 with `JackStrawPlot`;
   hashing with `HTOHeatmap`.
 
@@ -152,7 +198,7 @@ Done: readers (#163), object helpers (#164), and the fixes in #165 to #171.
   that only the M2 scripts load: glmGamPoi in the main library changes the path R's
   `SCTransform` takes.
 
-### M3: speed
+### M3: speed and memory
 
 `setThreads` / `getThreads` as `set_threads` / `get_threads` (numba, BLAS through
 threadpoolctl, joblib); threaded normalise, vst and scale; PCA on an implicitly
@@ -160,10 +206,20 @@ centred sparse operator; approximate neighbours as an option, exact stays the
 default; a one-pass Wilcoxon for `find_all_markers` (now 60 to 80 times slower than
 Seurat with presto); parallel modularity starts.
 
+- **Integration memory.** `integrate_data` holds its anchor weights as a dense anchors ×
+  cells table, although a cell uses at most 100 anchors (`k_weight`): 125,000 anchors on
+  50,000 cells would take 50 GB. Keep the weights sparse and correct the genes in blocks,
+  with results equal to today's.
+- **On-disk counts that stay on disk.** Pickling an object with a `LazyMatrix` copies the
+  whole matrix into the file, and loading it reads it all into memory. Save the reference
+  instead, and let it be pointed to a folder that has moved.
+- **Approximate neighbours** report their recall against the exact ones.
+
 **Gate:** each step's wall time at or below Seurat 6.0.1's on PBMC 3k and on a named
 dataset of more than 100,000 cells, with the thread setting stated for both tools,
-and every anchor unchanged. The benchmark is rerun after the loess port (#165)
-before targets are set.
+and every anchor unchanged. Peak memory is measured beside the time. Clusters and UMAP
+stay the same at any thread count, as they are now on PBMC 3k with 1 and 8 threads. The
+benchmark is rerun after the loess port (#165) before targets are set.
 
 ### M4: spatial platforms
 
@@ -175,6 +231,20 @@ and region selection and protein; `LoadAkoya`, `ReadAkoya`, `LoadHuBMAPCODEX`,
 `SpatialPlot(stroke.alpha)`; spatial plots that follow a categorical's order (see
 *After 2.0.0*). Each loader gets an R comparison on a public sample, cropped where it
 is several GB. New tutorial: Visium HD.
+
+- **Cell outlines and transcripts.** The Xenium, CosMx and MERSCOPE loaders read cell
+  centres only, and the plots draw one point a cell. Load the outlines and transcripts,
+  draw cells as outlines, and draw chosen transcripts with or without the cells. A cell
+  with no label keeps its shape and is drawn as missing; an outline with a missing
+  coordinate is named, not drawn wrong.
+- **Stereo-seq reader:** GEF and GEM files, by bin size or by cell.
+- **Full-resolution tissue photo.** Read the region being drawn from the original TIFF,
+  for samples too small for Space Ranger's `hires` picture.
+- **QuPath tables in `LoadAkoya`:** the coordinate columns change name and unit between
+  exports, so accept the variants, and name the column when none is found.
+- **Spatially variable genes over several slices.** `find_spatially_variable_features`
+  scores one image a call. Score each slice, then combine the ranks into one table that
+  keeps each slice's score.
 
 ### M5: interactive plots (optional `[interactive]` extra)
 
@@ -190,8 +260,9 @@ A light chromatin assay (peaks × cells, optional fragments), TF-IDF and LSI,
 `FindBridgeTransferAnchors`, `FindBridgeIntegrationAnchors`, `ProjectIntegration`,
 `ProjectCellEmbeddings`, `ProjectDimReduc`, `BridgeCellsRepresentation`,
 `RunGraphLaplacian`, `CountSketch`, `GaussianSketch`, `PredictAssay`; a 10x multiome
-h5 reader. Checked against Signac and Seurat's multiome bridge vignette. Signac's
-genome-annotation features stay out of M6.
+h5 reader; ATAC samples integrated from their LSI through `integrate_layers`. Checked
+against Signac and Seurat's multiome bridge vignette. Signac's genome-annotation features
+stay out of M6.
 
 **Parity gate (end of Part A):** every applicable Seurat 6.0.1 export is ported with a
 recorded check (A), or not applicable with a reason, and every tutorial passes its
@@ -207,8 +278,9 @@ docstring and the parity row name the oracle. truecell is MIT: GPL tools are
 reimplemented from their papers, never translated, and bundled resources
 (ligand–receptor databases, gene sets, marker lists) each get a licence check.
 
-- **B1, QC:** doublet scores (scDblFinder-style and Scrublet-style), ambient RNA
-  (SoupX-style), EmptyDrops-style cell calling.
+- **B1, QC:** doublet scores (scDblFinder-style and Scrublet-style), run sample by
+  sample, since doublets form within one; ambient RNA (SoupX-style); EmptyDrops-style
+  cell calling.
 - **B2, trajectory** (needs M2): diffusion pseudotime, a PAGA-style cluster graph,
   Slingshot-style lineages, `traj_de_test` per lineage, Milo-style differential
   abundance building on `composition_test`.
@@ -220,6 +292,10 @@ reimplemented from their papers, never translated, and bundled resources
   logistic regression beside `transfer_data` (after #172), RCTD-style Visium
   deconvolution, spatial domains building on `build_niche_assay`. The
   Visium HD part needs M4.
+- **B5, gene-level batch correction:** corrected counts for pseudobulk and plots, in the
+  style of ComBat-seq or RUV-III-NB. Integration returns embeddings or corrected `data`,
+  never counts. Its tests plant a batch effect and a real difference between conditions:
+  the first must go, the second must stay.
 
 Later candidates: GPU (CuPy), MuData and SpatialData, Signac's annotation layer, RNA
 velocity.
@@ -245,16 +321,18 @@ velocity.
 ### Order and what can run at once
 
 ```
+G (now, one small change each)
 F (lanes in parallel) ──┬─ A (per function, in parallel) ── parity gate
                         ├─ M1 (SCT integration after #188–#191) ── M6
                         ├─ M3 (after the benchmark rerun)
                         ├─ M2 ── B2
                         ├─ M4 ── B4
                         └─ M5
-B0 (now) ── B1, B3 (and gates every B feature)
+B0 (now) ── B1, B3, B5 (and gates every B feature)
 ```
 
-F, B0, M4, M5 and the engineering items share no files and can start together.
+F, B0, M4, M5 and the engineering items share no files and can start together. G's two
+loader items touch `spatial/loaders.py`, as M4 does, so do them before it.
 
 ---
 
