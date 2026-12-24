@@ -71,6 +71,11 @@ declares, and the bottom leg is the only thing that proves the floor still works
 `pyproject.toml` asks for 2.1.0 only on 3.14 and later, so `uv.lock` carries both
 versions and 3.12 and 3.13 install what they always did.
 
+A push to `main` runs the full suite only when it has something new to test
+(`tools/ci_scope.sh`). A merge whose files are the ones its pull request passed with
+runs nothing again, and a push of documentation alone runs the tests that read the
+documentation. A pull request, the weekly run and a manual run always run everything.
+
 3.15 is not supported yet: about twenty locked versions (numpy, scipy, pandas,
 scikit-learn, numba) and h5py and harmonypy have no 3.15 wheel, so there is no
 `--locked` install to test.
