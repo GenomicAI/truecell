@@ -66,7 +66,7 @@ import os
 import warnings
 from collections.abc import Sequence
 from fractions import Fraction
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -80,12 +80,11 @@ from .assay5 import (
     DROPPED_SCT_MODELS,
     Assay5,
     _is_sct_assay,
-    missing_layer_message,
-    one_part,
+    _rows_placed,
     read_joined,
     split_parts,
 )
-from .preprocessing import _latent_design, _regress_out
+from .preprocessing import _consensus_features, _latent_design, _regress_out
 
 # R scales ksmooth's normal kernel so its quartiles sit at +/-0.25*bandwidth.
 _KSMOOTH_SD = 0.3706506
@@ -781,7 +780,7 @@ def _counts_at_depth(counts: sp.csr_matrix, model: dict[str, np.ndarray],
             corrected[gene, cell] = 0.0
         in_one = samples[cell] >= 0
         at = gene[in_one] * n_samples + samples[cell[in_one]]
-        filled.append(np.bincount(at, minlength=len(raw) * n_samples).reshape(-1, n_samples))
+        filled.append(np.bincount(at, minlength=len(raw) * n_samples).reshape(len(raw), n_samples))
         parts.append(sp.csr_matrix(corrected))
     return sp.vstack(parts, format="csc"), np.vstack(filled)
 
@@ -882,157 +881,60 @@ def _counts_assay_for_sctransform(seurat, assay: str | None) -> str:
     return source
 
 
-def sctransform(
-    seurat,
-    assay: Optional[str] = None,
-    new_assay_name: str = "SCT",
-    n_cells: int = 5000,
-    n_genes: int = 2000,
-    n_features: int = 3000,
-    min_cells: int = 5,
-    vars_to_regress: str | list[str] | None = None,
-    clip_range: Optional[tuple] = None,
-    gene_chunk: int = 500,
-    seed: int = 1448145,
-    set_default: bool = True,
-    vst_flavor: str = "v2",
-    bw_adjust: float = 3.0,
-    verbose: bool = False,
-    do_center: bool = True,
-    keep_zeros: bool = False,
-    sample_col: str | None = None,
-) -> "object":
-    """Run SCTransform and attach a normalized assay.
+class _Fit(NamedTuple):
+    """One SCTransform model and what it makes of the counts it was fitted on."""
 
-    Mirrors R's ``SCTransform(object)``. Fits the regularized NB model on the
-    raw counts of ``assay`` (below) and stores the result as
-    ``new_assay_name`` ("SCT").
+    genes: list[str]
+    cells: list[str]
+    counts: sp.csr_matrix           # raw, the modelled genes
+    corrected: sp.csc_matrix
+    filled: np.ndarray              # as _counts_at_depth counts them
+    table: pd.DataFrame             # Seurat's feature.attributes, one row per gene
+    umi: np.ndarray
+    log10_umi: np.ndarray
+    min_variance: float
 
-    Parameters
-    ----------
-    assay       : the assay whose counts are modelled. Default: the active
-                  assay, or, when that is an assay ``sctransform`` made, the
-                  assay its model was fitted on, so a second call fits the raw
-                  counts again rather than the corrected ones. Naming an SCT
-                  assay does the same, with Seurat's warning. (Seurat's default
-                  is ``"RNA"`` whatever the active assay, and it switches only
-                  an assay literally named "SCT"; truecell follows any assay
-                  ``sctransform`` made, and a chain of them, back to the raw
-                  counts.)
-    n_cells     : cells subsampled for parameter estimation (Seurat default 5000).
-    n_genes     : genes used for step-1 estimation, sampled to spread evenly over
-                  expression (Seurat default 2000). ``None`` uses every gene.
-    n_features  : number of variable features by residual variance (default 3000).
-    min_cells   : drop genes detected in fewer than this many cells (default 5).
-                  Detected means a count of at least 0.01, sctransform's
-                  ``rowSums(umi >= 0.01)``; explicitly stored zeros in a sparse
-                  counts layer are not detections. The same count, over all
-                  cells, is ``detection_rate``.
-    vars_to_regress : metadata columns (e.g. 'percent.mt') regressed out of the
-                  Pearson residuals, mirroring SCTransform's vars.to.regress;
-                  fitted as :func:`scale_data` fits them (text and categorical
-                  columns as one indicator per level; a missing or infinite
-                  value raises). A name not in the meta data raises before
-                  the model is fitted, as SCTransform stops.
-    clip_range  : residual clip for ``scale.data``; default (-√(N/30), √(N/30)).
-                  Note this is *not* the clip used when ranking variable features
-                  — see below. The residuals are centred after the clip, as in
-                  Seurat, so a stored value can pass it by its gene's mean.
-    do_center   : subtract each gene's mean from the clipped residuals, as
-                  Seurat's ``do.center`` (default ``True``). ``False`` keeps
-                  them uncentred, as truecell did before 2.3; ``run_pca`` does
-                  not centre, so those give PCA an extra component. With
-                  ``vars_to_regress`` the regression centres them either way,
-                  as in Seurat.
-    vst_flavor  : "v2" (default, as Seurat 5) or "v1". See the module docstring.
-    seed        : seeds the draw of the step-1 cells and genes, made as R's ``sample()``
-                  makes it after ``set.seed(seed)``; Seurat's ``seed.use``. The cells
-                  are R's, the genes not always (see Fidelity in the module docstring).
-    bw_adjust   : multiplier on the Sheather-Jones smoothing bandwidth (R's 3).
-    set_default : make the new assay the active assay.
-    keep_zeros  : leave a count of 0 at 0 in the corrected ``counts`` and in ``data``
-                  (see Notes). The residuals, and what is computed from them, do not
-                  change. The model records it, so :func:`prep_sct_find_markers` keeps
-                  the zeros of this object too. Default ``False``, as in Seurat, which
-                  has no such option.
-    sample_col  : metadata column with each cell's sample or donor, for the warning
-                  below only: without it a shallow sample is lost among the other cells.
+    def ranked(self, n_features: int | None, cutoff: float) -> list[str]:
+        """The variable genes, the highest residual variance first: ``n_features`` of
+        them or, with ``None``, every gene that reaches ``cutoff``."""
+        res_var = self.table["residual_variance"].to_numpy()
+        # Stable, so tied genes keep the assay's order, as R's order() leaves them.
+        order = np.argsort(-res_var, kind="stable")
+        order = order[res_var[order] >= cutoff] if n_features is None else order[:n_features]
+        return [self.genes[i] for i in order]
 
-    Returns
-    -------
-    ``seurat``, with the new assay added.
+    def model(self, clip_range, umi_assay: str, vst_flavor: str, keep_zeros: bool) -> dict:
+        """The entry of ``SCTModel.list``."""
+        return {
+            "feature_attributes": self.table[["theta", "(Intercept)", "log_umi",
+                                              "residual_mean", "residual_variance"]].copy(),
+            "cell_attributes": pd.DataFrame(
+                {"umi": self.umi, "log_umi": self.log10_umi}, index=list(self.cells)),
+            # R's `median(cell.attributes[, "umi"])` — the median on the *count*
+            # scale, which is what `PrepSCTFindMarkers` minimises over. Not the
+            # same as the median of `log_umi` for an even number of cells.
+            "median_umi": float(np.median(self.umi)),
+            "umi_assay": umi_assay,
+            # Seurat's `clips$sct` and `arguments$min_variance`, as fitted: what
+            # a gene outside scale.data needs to get its residuals later, and,
+            # with the rule the floor came from (`min_variance_original`), which
+            # Seurat applies afresh to a query, what
+            # find_transfer_anchors(normalization_method="SCT") gives a query.
+            "clip_range": (float(clip_range[0]), float(clip_range[1])),
+            "min_variance": float(self.min_variance),
+            "min_variance_original": "umi_median" if vst_flavor == "v2"
+                                     else float(self.min_variance),
+            # Only when asked for: for prep_sct_find_markers.
+            **({"keep_zeros": True} if keep_zeros else {}),
+        }
 
-    Notes
-    -----
-    **Corrected counts are not reads.** They are the counts the model expects had every
-    cell been sequenced to the median depth. In a sample much shallower than the rest, a
-    gene that is clearly expressed elsewhere gets counts in cells that had no read of it,
-    even when none of the sample's cells had one: a sex-linked gene can show up in a donor
-    of the other sex. ``keep_zeros=True`` keeps those zeros, and the other corrected
-    counts are the same.
 
-    Warns
-    -----
-    When the correction gave a gene counts in 10 % or more of a sample's cells, and at
-    least 10 of them, that had no read of it. The warning names the genes it did so for
-    in the most cells. Cells of much the same depth do not set it off. A tissue section
-    can, since the depth of its spots varies a lot.
-
-    When genes are expressed at levels far from every gene the model could be
-    estimated on, as a small panel can have. Their model is interpolated, which
-    is rough. Seurat gives missing counts for every gene there.
-    """
-    if vst_flavor not in ("v1", "v2"):
-        raise ValueError(f"vst_flavor must be 'v1' or 'v2', got {vst_flavor!r}")
-    if sample_col is not None and sample_col not in seurat.meta_data.columns:
-        raise KeyError(f"sample_col {sample_col!r} not found in meta_data.")
-
-    umi_assay_name = _counts_assay_for_sctransform(seurat, assay)
-    src = seurat.assays[umi_assay_name]
-    # A layer may be dense, sparse, or an on-disk LazyMatrix — `sp.csc_matrix`
-    # is what accepts all three, so keep `issparse` as the discriminator below.
-    counts: Any
-    if isinstance(src, Assay5):
-        name = one_part(src, "counts") or "counts"
-        counts = src.layers.get(name)
-        all_genes, layer_cells = ([], []) if counts is None else (
-            src.features(name), src.cells(name))
-    else:
-        counts = src.counts if src.has_layer("counts") else None
-        all_genes, layer_cells = src._feature_names, src._cell_names
-    if counts is None:
-        if split_parts(src, "counts"):
-            raise ValueError(missing_layer_message("counts", src.layers, "sctransform",
-                                                   umi_assay_name))
-        raise ValueError("SCTransform requires a counts layer.")
-
-    counts = counts.tocsc() if sp.issparse(counts) else sp.csc_matrix(counts)
-    # The layer's own cells, put in the object's order: its columns may be in
-    # another order, or be some of the object's cells.
-    held = set(layer_cells)
-    cell_names = [c for c in seurat.cell_names() if c in held]
-    counts = in_order(counts, (all_genes, layer_cells), cells=cell_names)
-    counts = counts.astype(float, copy=False)       # single precision would reach the logs
-    if not counts.data.all():
-        # A stored zero is not a count. Seurat keeps them, and with more zeros stored than
-        # counts its median UMI, and the floor on the model variance, are 0.
-        counts = _canonical(counts).copy()
-        counts.eliminate_zeros()
-    G_all, N = counts.shape
-    sample_of, sample_names = np.zeros(N, dtype=int), None
-    if sample_col is not None:
-        sample_of, found = pd.factorize(seurat.meta_data.loc[cell_names, sample_col])
-        # A column of whole numbers with a value missing holds 1.0 for 1.
-        sample_names = [str(int(name)) if isinstance(name, float) and name.is_integer()
-                        else str(name) for name in found]
-        if not sample_names:
-            raise ValueError(f"sample_col {sample_col!r} has no value in any cell.")
-    # The covariates are checked before the model is fitted, as SCTransform
-    # checks them: a name not in the meta data stops it.
-    design = (_latent_design(seurat.meta_data, vars_to_regress, cell_names,
-                             function="sctransform")
-              if vars_to_regress else None)
-
+def _fit_layer(counts: sp.csc_matrix, all_genes: Sequence[str], cells: list[str], *,
+               n_cells: int, n_genes: int | None, min_cells: int, seed: int, vst_flavor: str,
+               bw_adjust: float, gene_chunk: int, keep_zeros: bool,
+               samples: np.ndarray, verbose: bool) -> _Fit:
+    """Fit one model on ``counts`` (genes × cells): sctransform's ``vst``."""
+    N = counts.shape[1]
     # A cell's depth counts every gene, those dropped next included.
     total_umi = np.asarray(counts.sum(axis=0)).ravel().astype(float)
     total_umi[total_umi == 0] = 1.0
@@ -1048,7 +950,7 @@ def sctransform(
     G = len(genes)
     counts_csr = counts.tocsr()
     if verbose:
-        print(f"  SCTransform ({vst_flavor}): {G}/{G_all} genes kept "
+        print(f"  SCTransform ({vst_flavor}): {G}/{len(all_genes)} genes kept "
               f"(>= {min_cells} cells), {N} cells")
 
     log10_gmean = np.log10(_row_gmean(counts_csr, eps=1.0))
@@ -1131,12 +1033,6 @@ def sctransform(
     # tight clip for both crushes exactly the marker genes that define rare
     # subsets, so the ranking loses them.
     res_clip = np.sqrt(N)
-    if clip_range is None:
-        c = np.sqrt(N / 30.0)
-        clip_lo, clip_hi = -c, c
-    else:
-        clip_lo, clip_hi = clip_range
-
     min_var = -np.inf
     if vst_flavor == "v2":
         # R: (median non-zero UMI / 5)^2 — a floor on model variance that stops
@@ -1158,120 +1054,375 @@ def sctransform(
         res_var[start:end] = z_clipped.var(axis=1, ddof=1)
         res_mean[start:end] = z_clipped.mean(axis=1)
 
-    # Corrected counts, at this object's median depth: the median of log10(umi), where
+    # Corrected counts, at these cells' median depth: the median of log10(umi), where
     # `prep_sct_find_markers` takes log10 of the median umi. Seurat does the same, and the
     # two differ when the number of cells is even.
     corrected, filled = _counts_at_depth(
         counts_csr, {"intercept": b0r, "slope": b1r, "theta": theta_r}, log10_umi,
         median_log10_umi, min_variance=max(min_var, 0.0), keep_zeros=keep_zeros,
-        samples=sample_of)
+        samples=samples)
+
+    # Column names are Seurat's, from `obj[["SCT"]]@SCTModel.list[[1]]@feature.attributes`
+    # — including the awkward `(Intercept)`, because this table exists to be read
+    # alongside Seurat's and renaming the columns would defeat that. `b0r`/`b1r` are the
+    # *regularized* coefficients, which is what R stores here too (the unregularized
+    # step-1 fits are separate `step1_*` columns there).
+    table = pd.DataFrame({
+        # sctransform's own feature attribute, the row variance of the counts over every
+        # cell, and the middle column of Seurat's HVFInfo on an SCT assay.
+        "variance": gene_var, "residual_variance": res_var, "residual_mean": res_mean,
+        "theta": theta_r, "gmean": 10.0 ** log10_gmean,
+        # sctransform's `genes_cell_count[genes] / ncol(umi)`, the `>= 0.01` count
+        # that also chose the genes.
+        "detection_rate": cells_per_gene[keep] / float(N),
+        "(Intercept)": b0r, "log_umi": b1r}, index=genes)
+    return _Fit(genes, list(cells), counts_csr, corrected, filled, table, total_umi,
+                log10_umi, float(min_var))
+
+
+def _model_residuals(counts, attributes: pd.DataFrame, log10_umi: np.ndarray,
+                     min_variance: float, clip_range, center: bool | np.ndarray = True,
+                     gene_chunk: int = 500) -> np.ndarray:
+    """Clipped Pearson residuals of ``counts`` (its rows those of ``attributes``).
+
+    Centred after the clip, as Seurat's SCTransform (do.center = TRUE): its
+    residual matrix clips and then subtracts each gene's mean, so stored values
+    can pass the clip by that mean. ``center`` may be the means to subtract instead.
+    """
+    b0, b1, theta = (attributes[k].to_numpy(dtype=float)
+                     for k in ("(Intercept)", "log_umi", "theta"))
+    counts = sp.csr_matrix(counts)
+    out = np.empty(counts.shape)
+    for start in range(0, len(out), gene_chunk):
+        at = slice(start, start + gene_chunk)
+        z = np.clip(_pearson_residuals(counts[at].toarray().astype(float), b0[at], b1[at],
+                                       theta[at], log10_umi, min_variance), *clip_range)
+        if center is True:
+            z -= z.mean(axis=1, keepdims=True)
+        elif center is not False:
+            z -= center[at, None]
+        out[at] = z
+    return out
+
+
+def _features_past_cutoff(lists: list[list[str]]) -> list[str]:
+    """Genes past a residual-variance cutoff, by the number of ``lists`` that hold them,
+    then by median rank, then by name (code points): ``SCTransform.StdAssay``'s order
+    with ``variable.features.n = NULL``. One list keeps its order."""
+    if len(lists) == 1:
+        return lists[0]
+    ranks: dict[str, list[int]] = {}
+    for genes in lists:
+        for rank, gene in enumerate(genes):
+            ranks.setdefault(gene, []).append(rank)
+    return sorted(ranks, key=lambda g: (-len(ranks[g]), float(np.median(ranks[g])), g))
+
+
+def _count_layers(assay_obj, name: str) -> list[tuple[str, Any, Sequence[str], Sequence[str]]]:
+    """``(label, matrix, genes, cells)`` of the counts, one for each part of a split layer.
+
+    A layer may be dense, sparse, or an on-disk LazyMatrix.
+    """
+    found: list[tuple[str, Any, Sequence[str], Sequence[str]]]
+    if isinstance(assay_obj, Assay5):
+        parts = split_parts(assay_obj, "counts") or [n for n in assay_obj.layers if n == "counts"]
+        found = [(p.removeprefix("counts."), assay_obj.layers[p], assay_obj.features(p),
+                  assay_obj.cells(p)) for p in parts]
+    else:
+        found = [("counts", assay_obj.counts, assay_obj._feature_names, assay_obj._cell_names)
+                 ] if assay_obj.has_layer("counts") else []
+    if not found:
+        raise ValueError(f"SCTransform requires a counts layer, and assay {name!r} has none.")
+    return found
+
+
+def _joined_filled(fits: list[_Fit], n_samples: int) -> tuple[list[str], np.ndarray]:
+    """The genes of ``fits`` and in how many of each sample's cells a zero was filled."""
+    genes = list(dict.fromkeys(g for fit in fits for g in fit.genes))
+    row = {g: i for i, g in enumerate(genes)}
+    total = np.zeros((len(genes), n_samples), dtype=int)
+    for fit in fits:
+        total[[row[g] for g in fit.genes], :fit.filled.shape[1]] += fit.filled
+    return genes, total
+
+
+def sctransform(
+    seurat,
+    assay: Optional[str] = None,
+    new_assay_name: str = "SCT",
+    n_cells: int = 5000,
+    n_genes: int = 2000,
+    n_features: int | None = 3000,
+    min_cells: int = 5,
+    vars_to_regress: str | list[str] | None = None,
+    clip_range: Optional[tuple] = None,
+    gene_chunk: int = 500,
+    seed: int = 1448145,
+    set_default: bool = True,
+    vst_flavor: str = "v2",
+    bw_adjust: float = 3.0,
+    verbose: bool = False,
+    do_center: bool = True,
+    keep_zeros: bool = False,
+    sample_col: str | None = None,
+    variance_cutoff: float = 1.3,
+) -> "object":
+    """Run SCTransform and attach a normalized assay.
+
+    Mirrors R's ``SCTransform(object)``. Fits the regularized NB model on the
+    raw counts of ``assay`` (below) and stores the result as
+    ``new_assay_name`` ("SCT").
+
+    Parameters
+    ----------
+    assay       : the assay whose counts are modelled. Default: the active
+                  assay, or, when that is an assay ``sctransform`` made, the
+                  assay its model was fitted on, so a second call fits the raw
+                  counts again rather than the corrected ones. Naming an SCT
+                  assay does the same, with Seurat's warning. (Seurat's default
+                  is ``"RNA"`` whatever the active assay, and it switches only
+                  an assay literally named "SCT"; truecell follows any assay
+                  ``sctransform`` made, and a chain of them, back to the raw
+                  counts.)
+    n_cells     : cells subsampled for parameter estimation (Seurat default 5000).
+    n_genes     : genes used for step-1 estimation, sampled to spread evenly over
+                  expression (Seurat default 2000). ``None`` uses every gene.
+    n_features  : number of variable features by residual variance (default 3000).
+                  ``None`` keeps every gene whose residual variance reaches
+                  ``variance_cutoff`` instead. Use it when the samples differ in how
+                  much structure they have: a fixed number fills up with genes that
+                  only carry noise in a sample of one cell type, where few genes
+                  pass the cutoff. A gene without structure has a residual variance
+                  near 1.
+    variance_cutoff : the residual variance a gene needs with ``n_features=None``;
+                  Seurat's ``variable.features.rv.th`` (1.3). Not used otherwise.
+    min_cells   : drop genes detected in fewer than this many cells (default 5).
+                  Detected means a count of at least 0.01, sctransform's
+                  ``rowSums(umi >= 0.01)``; explicitly stored zeros in a sparse
+                  counts layer are not detections. The same count, over all
+                  cells, is ``detection_rate``.
+    vars_to_regress : metadata columns (e.g. 'percent.mt') regressed out of the
+                  Pearson residuals, mirroring SCTransform's vars.to.regress;
+                  fitted as :func:`scale_data` fits them (text and categorical
+                  columns as one indicator per level; a missing or infinite
+                  value raises). A name not in the meta data raises before
+                  the model is fitted, as SCTransform stops.
+    clip_range  : residual clip for ``scale.data``; default (-√(N/30), √(N/30)), with
+                  N the cells of the whole assay, also when its counts are split.
+                  Note this is *not* the clip used when ranking variable features
+                  — see below. The residuals are centred after the clip, as in
+                  Seurat, so a stored value can pass it by its gene's mean.
+    do_center   : subtract each gene's mean from the clipped residuals, as
+                  Seurat's ``do.center`` (default ``True``). ``False`` keeps
+                  them uncentred, as truecell did before 2.3; ``run_pca`` does
+                  not centre, so those give PCA an extra component. With
+                  ``vars_to_regress`` the regression centres them either way,
+                  as in Seurat.
+    vst_flavor  : "v2" (default, as Seurat 5) or "v1". See the module docstring.
+    seed        : seeds the draw of the step-1 cells and genes, made as R's ``sample()``
+                  makes it after ``set.seed(seed)``; Seurat's ``seed.use``. The cells
+                  are R's, the genes not always (see Fidelity in the module docstring).
+    bw_adjust   : multiplier on the Sheather-Jones smoothing bandwidth (R's 3).
+    set_default : make the new assay the active assay.
+    keep_zeros  : leave a count of 0 at 0 in the corrected ``counts`` and in ``data``
+                  (see Notes). The residuals, and what is computed from them, do not
+                  change. The model records it, so :func:`prep_sct_find_markers` keeps
+                  the zeros of this object too. Default ``False``, as in Seurat, which
+                  has no such option.
+    sample_col  : metadata column with each cell's sample or donor, for the warning
+                  below only: without it a shallow sample is lost among the other cells.
+                  With split counts, each layer is a sample unless this names another.
+
+    Returns
+    -------
+    ``seurat``, with the new assay added.
+
+    Notes
+    -----
+    **Several samples.** When the counts are split by sample (``split_layers``), each layer
+    gets a model of its own, as in Seurat: its cells and genes are drawn, fitted,
+    corrected and centred, and regressed on ``vars_to_regress``, apart from the others'.
+    The assay then holds
+
+    * the corrected counts of every gene any model has, 0 in the samples without it, each
+      sample at its own median depth. Run :func:`prep_sct_find_markers` before comparing
+      samples;
+    * residuals for the genes variable in any sample that every model has;
+    * one list of variable genes: those variable in the most samples, then by their median
+      rank. It can name a gene that a sample's model lacks, which has no residuals;
+      :func:`select_sct_integration_features` leaves those out;
+    * the models, ``model1`` for the first layer and so on, each with its genes' statistics.
+      ``meta_data`` has none then, so :func:`hvf_info` has nothing to show.
+
+    **Corrected counts are not reads.** They are the counts the model expects had every
+    cell been sequenced to the median depth. In a sample much shallower than the rest, a
+    gene that is clearly expressed elsewhere gets counts in cells that had no read of it,
+    even when none of the sample's cells had one: a sex-linked gene can show up in a donor
+    of the other sex. ``keep_zeros=True`` keeps those zeros, and the other corrected
+    counts are the same.
+
+    Warns
+    -----
+    When the correction gave a gene counts in 10 % or more of a sample's cells, and at
+    least 10 of them, that had no read of it. The warning names the genes it did so for
+    in the most cells. Cells of much the same depth do not set it off. A tissue section
+    can, since the depth of its spots varies a lot.
+
+    When genes are expressed at levels far from every gene the model could be
+    estimated on, as a small panel can have. Their model is interpolated, which
+    is rough. Seurat gives missing counts for every gene there.
+    """
+    if vst_flavor not in ("v1", "v2"):
+        raise ValueError(f"vst_flavor must be 'v1' or 'v2', got {vst_flavor!r}")
+    if sample_col is not None and sample_col not in seurat.meta_data.columns:
+        raise KeyError(f"sample_col {sample_col!r} not found in meta_data.")
+
+    umi_assay_name = _counts_assay_for_sctransform(seurat, assay)
+    held_layers = _count_layers(seurat.assays[umi_assay_name], umi_assay_name)
+    held = {c for *_, cells in held_layers for c in cells}
+    cell_names = [c for c in seurat.cell_names() if c in held]
+
+    # Which sample each cell is in, for the warning: the column's, or the layer's.
+    sample_names = None
+    if sample_col is not None:
+        codes, found = pd.factorize(seurat.meta_data.loc[cell_names, sample_col])
+        # A column of whole numbers with a value missing holds 1.0 for 1.
+        sample_names = [str(int(name)) if isinstance(name, float) and name.is_integer()
+                        else str(name) for name in found]
+        if not sample_names:
+            raise ValueError(f"sample_col {sample_col!r} has no value in any cell.")
+        sample_of = dict(zip(cell_names, codes))
+    else:
+        sample_of = {c: i for i, (*_, cells) in enumerate(held_layers) for c in cells}
+        if len(held_layers) > 1:
+            sample_names = [label for label, *_ in held_layers]
+
+    # Each layer's own cells, put in the object's order: its columns may be in
+    # another order, or be some of the object's cells.
+    layers = []
+    for label, mat, all_genes, layer_cells in held_layers:
+        own = set(layer_cells)
+        cells = [c for c in cell_names if c in own]
+        # The covariates are checked before any model is fitted, as SCTransform
+        # checks them: a name not in the meta data stops it.
+        design = (_latent_design(seurat.meta_data, vars_to_regress, cells,
+                                 function="sctransform") if vars_to_regress else None)
+        layers.append((label, mat, all_genes, layer_cells, cells, design))
+
+    fits: list[_Fit] = []
+    for label, mat, all_genes, layer_cells, cells, _ in layers:
+        counts: Any = mat.tocsc() if sp.issparse(mat) else sp.csc_matrix(mat)
+        if len(layers) > 1:     # Seurat reads a layer's genes in the assay's order
+            named = set(all_genes)
+            in_assay = [g for g in seurat.assays[umi_assay_name].features() if g in named]
+            counts = in_order(counts, (all_genes, layer_cells), features=in_assay, cells=cells)
+            all_genes = in_assay
+        else:
+            counts = in_order(counts, (all_genes, layer_cells), cells=cells)
+        counts = counts.astype(float, copy=False)   # single precision would reach the logs
+        if not counts.data.all():
+            # A stored zero is not a count. Seurat keeps them, and with more zeros stored than
+            # counts its median UMI, and the floor on the model variance, are 0.
+            counts = _canonical(counts).copy()
+            counts.eliminate_zeros()
+        if verbose and len(layers) > 1:
+            print(f"  layer {label!r}:")
+        fits.append(_fit_layer(
+            counts, all_genes, cells, n_cells=n_cells, n_genes=n_genes, min_cells=min_cells,
+            seed=seed, vst_flavor=vst_flavor, bw_adjust=bw_adjust, gene_chunk=gene_chunk,
+            keep_zeros=keep_zeros, samples=np.array([sample_of[c] for c in cells]),
+            verbose=verbose))
     if not keep_zeros:
-        _warn_zeros_filled("sctransform", filled, genes,
-                           np.bincount(sample_of[sample_of >= 0]), sample_names)
+        codes = np.array([sample_of[c] for c in cell_names])
+        sizes = np.bincount(codes[codes >= 0])
+        genes, filled = _joined_filled(fits, len(sizes))
+        _warn_zeros_filled("sctransform", filled, genes, sizes, sample_names)
 
     # ---- variable features by residual variance ----
-    n_feat = min(n_features, G)
-    # Stable, so tied genes keep the assay's order, as R's order() leaves them.
-    top = np.argsort(-res_var, kind="stable")[:n_feat]
-    var_features = [genes[i] for i in top]
+    lists = [fit.ranked(n_features, variance_cutoff) for fit in fits]
+    if n_features is None:
+        var_features = _features_past_cutoff(lists)
+        if not var_features:
+            raise ValueError(
+                f"No gene has a residual variance of {variance_cutoff} or more. Lower "
+                "variance_cutoff, or give n_features a number.")
+    elif len(fits) == 1:
+        var_features = lists[0]
+    else:
+        var_features = _consensus_features(lists, [], n_features)
 
     # ---- scale.data: residuals for the variable features only ----
-    top_sorted = np.sort(top)
-    y = counts_csr[top_sorted].toarray().astype(float)
-    resid = np.clip(_pearson_residuals(y, b0r[top_sorted], b1r[top_sorted], theta_r[top_sorted],
-                                       log10_umi, min_var), clip_lo, clip_hi)
-    # Centred after the clip, as Seurat's SCTransform (do.center = TRUE): its
-    # residual matrix clips and then subtracts each gene's mean, so stored values
-    # can pass the clip by that mean. run_pca does not centre, so uncentred
-    # residuals gave PCA an extra component made of the gene means.
-    if do_center:
-        resid -= resid.mean(axis=1, keepdims=True)
-    scale_feats = [genes[i] for i in top_sorted]
+    # Those variable in any layer that every layer's model has, each layer's from its
+    # own model. The clip follows the number of cells in the assay, not in the layer.
+    if clip_range is None:
+        c = np.sqrt(len(cell_names) / 30.0)
+        clip_range = (-c, c)
+    wanted = {g for genes in lists for g in genes}.intersection(*(fit.genes for fit in fits))
+    scale_feats = [g for g in fits[0].genes if g in wanted]
+    blocks = []
+    for fit, (*_, design) in zip(fits, layers):
+        row = {g: i for i, g in enumerate(fit.genes)}
+        # run_pca does not centre, so uncentred residuals gave PCA an extra component
+        # made of the gene means.
+        resid = _model_residuals(fit.counts[[row[g] for g in scale_feats]],
+                                 fit.table.loc[scale_feats], fit.log10_umi, fit.min_variance,
+                                 clip_range, center=do_center, gene_chunk=gene_chunk)
+        blocks.append(sp.csc_matrix(resid if design is None else _regress_out(resid, design)))
 
-    if design is not None:
-        resid = _regress_out(resid, design)
-
+    # ---- the assay: every gene a layer's model has, 0 where another's lacks it ----
+    genes = list(dict.fromkeys(g for fit in fits for g in fit.genes))
+    if len(fits) == 1:
+        corrected, scaled = fits[0].corrected, blocks[0]
+    else:
+        order = [c for fit in fits for c in fit.cells]
+        corrected = in_order(
+            sp.hstack([_rows_placed(fit.corrected, fit.genes, genes) for fit in fits],
+                      format="csc"), (genes, order), cells=cell_names)
+        scaled = in_order(sp.hstack(blocks, format="csc"), (scale_feats, order), cells=cell_names)
     sct = Assay5(
         layers={"counts": corrected, "data": _log1p_sparse(corrected)},
         feature_names=list(genes),
         cell_names=list(cell_names),
         assay_orig=umi_assay_name,  # Seurat's SCTAssay(assay.orig = assay)
     )
-    sct.set_layer_data("scale.data", sp.csc_matrix(resid), feature_names=scale_feats)
-    sct._scaled_features = scale_feats
+    if scale_feats:
+        sct.set_layer_data("scale.data", scaled, feature_names=scale_feats)
+        sct._scaled_features = scale_feats
     sct.variable_features = var_features
-    # The fitted model, per gene. Column names are Seurat's, from
-    # `obj[["SCT"]]@SCTModel.list[[1]]@feature.attributes` — including the
-    # awkward `(Intercept)`, because this table exists to be read alongside
-    # Seurat's and renaming the columns would defeat that. `b0r`/`b1r` are the
-    # *regularized* coefficients, which is what R stores here too (the
-    # unregularized step-1 fits are separate `step1_*` columns there).
-    # sctransform's `genes_cell_count[genes] / ncol(umi)`, the `>= 0.01` count
-    # that also chose the genes.
-    detection_rate = cells_per_gene[keep] / float(N)
-    # `variance` is sctransform's own feature attribute, the row variance of the
-    # counts over every cell, and the middle column of Seurat's HVFInfo on an SCT
-    # assay.
-    sct.meta_data["variance"] = pd.Series(gene_var, index=genes)
-    sct.meta_data["residual_variance"] = pd.Series(res_var, index=genes)
-    sct.meta_data["residual_mean"] = pd.Series(res_mean, index=genes)
-    sct.meta_data["theta"] = pd.Series(theta_r, index=genes)
-    sct.meta_data["gmean"] = pd.Series(10.0 ** log10_gmean, index=genes)
-    sct.meta_data["detection_rate"] = pd.Series(detection_rate, index=genes)
-    sct.meta_data["(Intercept)"] = pd.Series(b0r, index=genes)
-    sct.meta_data["log_umi"] = pd.Series(b1r, index=genes)
+    # The fitted model, per gene. With several there is no one table for the assay, and
+    # each model keeps its own.
+    if len(fits) == 1:
+        for column in fits[0].table:
+            sct.meta_data[column] = fits[0].table[column]
 
-    # The fitted model, recorded whole. `meta_data` above is per *assay*, so a
+    # The fitted models, recorded whole. `meta_data` above is per *assay*, so a
     # merge of two SCTransformed objects collapses it to one table and the fact
     # that the two halves were corrected at different sequencing depths is
     # lost. This is Seurat's `SCTModel.list`: keyed by model, carrying the cells
     # it was fitted on and the median UMI it corrected to, which is exactly what
     # `prep_sct_find_markers` needs to put them back on a common scale.
     sct.misc["SCTModel.list"] = {
-        "model1": {
-            "feature_attributes": pd.DataFrame(
-                {"theta": theta_r, "(Intercept)": b0r, "log_umi": b1r,
-                 "residual_mean": res_mean},
-                index=list(genes),
-            ),
-            "cell_attributes": pd.DataFrame(
-                {"umi": total_umi, "log_umi": log10_umi}, index=list(cell_names),
-            ),
-            # R's `median(cell.attributes[, "umi"])` — the median on the *count*
-            # scale, which is what `PrepSCTFindMarkers` minimises over. Not the
-            # same as `median_log10_umi` above for an even number of cells.
-            "median_umi": float(np.median(total_umi)),
-            "umi_assay": umi_assay_name,
-            # Seurat's `clips$sct` and `arguments$min_variance`, as fitted: what
-            # a gene outside scale.data needs to get its residuals later, and,
-            # with the rule the floor came from (`min_variance_original`), which
-            # Seurat applies afresh to a query, what
-            # find_transfer_anchors(normalization_method="SCT") gives a query.
-            "clip_range": (float(clip_lo), float(clip_hi)),
-            "min_variance": float(min_var),
-            "min_variance_original": "umi_median" if vst_flavor == "v2" else float(min_var),
-            # Only when asked for: for prep_sct_find_markers.
-            **({"keep_zeros": True} if keep_zeros else {}),
-        }
-    }
+        f"model{i}": fit.model(clip_range, umi_assay_name, vst_flavor, keep_zeros)
+        for i, fit in enumerate(fits, start=1)}
 
     seurat.assays[new_assay_name] = sct
     if set_default:
         seurat.active_assay = new_assay_name
     if verbose:
-        print(f"  SCT assay '{new_assay_name}' added: {G} genes, "
-              f"{n_feat} variable features")
+        print(f"  SCT assay '{new_assay_name}' added: {len(genes)} genes, "
+              f"{len(var_features)} variable features")
     return seurat
 
 
-def _raw_for_residuals(obj, assay) -> tuple[Any, str, set[str]] | None:
+def _raw_for_residuals(obj, assay, name: str | None = None) -> tuple[Any, str, set[str]] | None:
     """The assay with the raw counts ``assay``'s SCT models were fitted on, its name
     and the genes it has counts of; None when the residuals of another gene cannot be
-    computed from it.
+    computed from it. ``name`` reads the counts from another assay than the models say.
     """
     models = list((assay.misc.get("SCTModel.list") or {}).values())
     names = {m.get("umi_assay") for m in models}
-    name = names.pop() if len(names) == 1 else None
+    if name is None:
+        name = names.pop() if len(names) == 1 else None
     raw = obj.assays.get(name)
     needed = {"feature_attributes", "cell_attributes", "clip_range", "min_variance"}
     if raw is None or any(not needed <= m.keys() for m in models):
@@ -1308,18 +1459,11 @@ def _new_residuals(assay, raw, raw_name: str, genes: list[str], gene_chunk: int 
         own = [c for c in table.index if c in kept]
         if not own:
             continue
-        fit = model["feature_attributes"].loc[held]
-        b0, b1, theta = (fit[k].to_numpy(dtype=float) for k in ("(Intercept)", "log_umi", "theta"))
-        depth = table.loc[own, "log_umi"].to_numpy(dtype=float)
         mine = counts[:, [column[c] for c in own]]
-        blocks = []
-        for start in range(0, len(held), gene_chunk):
-            at = slice(start, start + gene_chunk)
-            z = _pearson_residuals(mine[at].toarray().astype(float), b0[at], b1[at],
-                                   theta[at], depth, model["min_variance"])
-            z = np.clip(z, *model["clip_range"])
-            blocks.append(sp.csr_matrix(z - z.mean(axis=1, keepdims=True)))
-        parts.append(sp.vstack(blocks, format="csc"))
+        parts.append(sp.csc_matrix(_model_residuals(
+            mine, model["feature_attributes"].loc[held],
+            table.loc[own, "log_umi"].to_numpy(dtype=float), model["min_variance"],
+            model["clip_range"], gene_chunk=gene_chunk)))
         order += own
     return in_order(sp.hstack(parts, format="csc"), (held, order), cells=cells)
 

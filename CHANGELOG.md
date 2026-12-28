@@ -20,6 +20,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`sctransform` fits one model per sample when the counts are split.** (#482) It used to stop
+  and ask for `join_layers()`. Each layer is now fitted, corrected and centred by itself, as in
+  Seurat 6.0.1. The assay holds every sample's corrected counts, also when the samples have
+  different genes, residuals for the genes variable in any sample that all the models have, and
+  one list of variable genes. `vars_to_regress` and `keep_zeros` work within each sample, and
+  the warning about filled zeros names the layer. **Counts in one piece give what they gave.**
+- **`sctransform(n_features=None)` keeps every gene whose residual variance reaches
+  `variance_cutoff`**, 1.3 as in Seurat (`variable.features.rv.th`). (#484) A sample with little
+  structure then gets few variable genes. The default is still 3,000.
+- **`fetch_residuals` and `get_residual` give the residuals of any gene an SCTransform model
+  has**, from one model or several: Seurat's `FetchResiduals` and `GetResidual`. (#483)
+- **`select_sct_integration_features` chooses variable genes for an assay with several
+  SCTransform models**, such as a merge, which has none of its own: Seurat's
+  `SelectSCTIntegrationFeatures`. (#485) `run_pca` names it where it stopped without saying
+  what to do. A model now also keeps its genes' residual variance, so samples fitted by 3.0 or
+  older need `sctransform` again first.
 - **`load_visium(separate_assays=True)` gives antibodies an assay of their own (#471).** A
   gene and protein bundle was loaded with every feature in one assay, without a word: in the
   issue's example `nCount_Spatial` was 1,050.6 a spot where the genes had 49.4, and
@@ -79,6 +95,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`glm_pca` works with numpy 2.0 and scipy 1.17**, where it stopped with a `TypeError`. (#478)
+  Results are the same to the last bit.
+- **`leverage_score`, `run_spca` and `find_integration_anchors` say so when there is nothing to
+  work with.** (#479, #481) With genes that have no counts, or a graph without edges, they
+  stopped with an error from ARPACK, or returned scores of 0, axes without meaning or anchors
+  between arbitrary cells. They now raise a `ValueError` that names the cause. Seurat stops on
+  each of these too.
 - **`mixscape_lda` gives Seurat's values with scikit-learn 1.10 too.** scikit-learn 1.10 divides
   the within-class variance by the number of cells, where R's `lda` and scikit-learn up to 1.9
   divide by cells minus classes. The scores came out a little larger and the `LDAP_` posteriors

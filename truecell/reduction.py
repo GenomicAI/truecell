@@ -240,6 +240,10 @@ def run_spca(
             f"Need at least 2 features to run sPCA; got {n_features}.")
 
     hsic = np.asarray(X.T @ (G @ X))                        # features × features
+    if not hsic.any():
+        raise ValueError(
+            f"run_spca has nothing to decompose: graph {graph!r} has no edges between the "
+            "cells. Pass another graph=, or run find_neighbors() again.")
     singular, loadings = _top_left_singular_vectors(hsic, npcs, seed=seed)
     loadings = _flip_signs(loadings)                        # reproducible signs
 
@@ -466,6 +470,13 @@ def _default_features(assay_obj, features: str | list[str] | None,
         if not features and not required:
             return everything
     if required and not len(features):
+        models = (getattr(assay_obj, "misc", None) or {}).get("SCTModel.list") or {}
+        if len(models) > 1:
+            raise ValueError(
+                f"No variable features. This assay holds {len(models)} SCTransform models, "
+                "as after a merge: choose genes for all of them with "
+                "select_sct_integration_features() and set them as the assay's "
+                "variable_features, or pass features=.")
         raise ValueError(
             "No variable features, run FindVariableFeatures() or provide a "
             "vector of features: run find_variable_features() first, or pass "

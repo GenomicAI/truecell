@@ -138,7 +138,16 @@ def leverage_score(
                  layer_names(assay_obj, layer),
                  cells=cells, what=f"Layer {layer!r} of assay {assay_name!r}")
     n_cells = A.shape[1]
+    # Seurat stops in both cases too, in its SVD or its projection.
+    if not (A.count_nonzero() if sp.issparse(A) else np.count_nonzero(A)):
+        raise ValueError(
+            f"leverage_score has nothing to score: the {A.shape[0]} feature(s) are 0 in every "
+            f"cell in layer {layer!r} of assay {assay_name!r}. Pass other features=.")
     if n_cells < nsketch * 1.5:
+        if min(A.shape) < 2:
+            raise ValueError(
+                f"Cannot compute leverage scores from {A.shape[0]} feature(s) and {n_cells} "
+                "cell(s): at least two of each are needed.")
         scores = _leverage_exact(A)
     else:
         try:
@@ -621,8 +630,6 @@ def _leverage_exact(A) -> np.ndarray:
     """
     n_features, n_cells = A.shape
     k = min(_EXACT_NDIMS, min(n_features, n_cells) - 1)
-    if k < 1:
-        return np.zeros(n_cells)
 
     if sp.issparse(A):
         from scipy.sparse.linalg import svds

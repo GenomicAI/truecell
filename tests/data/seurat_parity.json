@@ -330,8 +330,9 @@
    "truecell": "Truecell.fetch_data"
   },
   "FetchResiduals": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "fetch_residuals",
+   "note": "reads split and joined raw counts; Seurat's needs one layer for each model"
   },
   "FilterSlideSeq": {
    "status": "planned",
@@ -438,8 +439,8 @@
    "note": "R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart"
   },
   "GetResidual": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "get_residual"
   },
   "GetTissueCoordinates": {
    "status": "ported",
@@ -1111,8 +1112,8 @@
    "milestone": "M1"
   },
   "SelectSCTIntegrationFeatures": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "select_sct_integration_features"
   },
   "SetAssayData": {
    "status": "ported",

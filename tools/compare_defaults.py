@@ -70,6 +70,9 @@ FUNCTIONS: dict[str, tuple[str, ...]] = {
     "truecell.scale_data": (f"{S}:::ScaleData.Seurat", f"{S}:::ScaleData.default"),
     "truecell.sctransform": (f"{S}:::SCTransform.Seurat", f"{S}:::SCTransform.default"),
     "truecell.prep_sct_find_markers": (f"{S}::PrepSCTFindMarkers",),
+    "truecell.fetch_residuals": (f"{S}:::FetchResiduals.Seurat",),
+    "truecell.get_residual": (f"{S}::GetResidual",),
+    "truecell.select_sct_integration_features": (f"{S}::SelectSCTIntegrationFeatures",),
     "truecell.run_pca": (f"{S}:::RunPCA.Seurat", f"{S}:::RunPCA.default"),
     "truecell.run_ica": (f"{S}:::RunICA.Seurat", f"{S}:::RunICA.default"),
     "truecell.run_spca": (f"{S}:::RunSPCA.Seurat", f"{S}:::RunSPCA.default"),
@@ -161,7 +164,9 @@ FUNCTION_RENAMES: dict[str, dict[str, str]] = {
     # truecell spells them `de_assay` and `assay`.
     "truecell.mixscape_lda": {"assay": "de_assay", "pc.assay": "assay", "npcs": "npcs",
                               "nt.label": "nt_class"},
-    "truecell.sctransform": {"ncells": "n_cells", "variable.features.n": "n_features"},
+    "truecell.sctransform": {"ncells": "n_cells", "variable.features.n": "n_features",
+                             "variable.features.rv.th": "variance_cutoff"},
+    "truecell.fetch_residuals": {"reference.SCT.model": "reference_model"},
     "truecell.run_spca": {"npcs": "npcs"},
     "truecell.run_tsne": {"dim.embed": "n_components"},
     "truecell.find_multi_modal_neighbors": {"cross.contant.list": "cross_constant"},
@@ -270,6 +275,12 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     ("truecell.sctransform", "assay"):
         "Seurat names 'RNA' outright; truecell's None is the active assay, which is "
         "'RNA' unless it was changed.",
+    ("truecell.fetch_residuals", "umi_assay"):
+        "Seurat names 'RNA' outright; truecell's None is the assay the models were "
+        "fitted on, which each model records.",
+    ("truecell.get_residual", "umi_assay"):
+        "Seurat names 'RNA' outright; truecell's None is the assay the models were "
+        "fitted on, which each model records.",
     ("truecell.find_conserved_markers", "assay"):
         "Seurat names 'RNA' outright; truecell's None is the active assay, which is "
         "'RNA' unless it was changed.",

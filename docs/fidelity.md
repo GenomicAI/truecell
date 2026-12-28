@@ -407,6 +407,15 @@ of the cells and at least 10 of them, counted in each sample with `sample_col=`,
 `sctransform(keep_zeros=True)`, which leaves those zeros. It is off by default, so the counts
 are Seurat's.
 
+`fetch_residuals` and `get_residual` give Seurat's numbers, and differ in what they accept
+(#483). Seurat's `FetchResiduals` needs the raw counts split into one layer for each model, and
+its `GetResidual` stops on split counts whose samples have different genes; truecell finds each
+model's cells by name in either. `FetchResiduals(reference.SCT.model =)` stops in Seurat 6.0.1,
+so `reference_model=` is checked against `FetchResidualSCTModel`, the function under it. Where
+the raw counts are missing, or no gene asked for has residuals, Seurat returns the stored
+`scale.data` whatever was asked, and `fetch_residuals` raises. A gene left out because a model
+lacks it is named in a warning; `FetchResiduals` says so only when no gene is left.
+
 A gene whose variance equals its mean exactly is modelled as Poisson or not by the
 last bit of the two. truecell rounds them as R does on an ARM Mac, where 2,000
 planted genes of this kind all fall on R's side. An x86 processor can round R's sum

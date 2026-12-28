@@ -271,7 +271,6 @@ def test_a_uniform_sketch_takes_ncells_from_each_part(ncells, cells):
 @pytest.mark.parametrize("call", [
     lambda o: tc.do_heatmap(o, features=["g2"], layer="data"),
     lambda o: tc.hto_demux(o, assay="RNA"),
-    lambda o: tc.sctransform(o),
     lambda o: tc.leverage_score(o, features=GENES),
     lambda o: tc.glm_pca(o, features=GENES, n_components=2),
 ])
