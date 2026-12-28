@@ -43,6 +43,8 @@ TUTORIALS = [
     ("thp1_mixscape_tutorial.py", "thp1_eccite"),
     ("ifnb_integration_tutorial.py", "ifnb"),
     ("panc8_reference_mapping_tutorial.py", "panc8"),
+    ("ifnb_sct_integration_tutorial.py", "ifnb"),
+    ("panc8_sct_reference_tutorial.py", "panc8"),
     ("thp1_cellcycle_tutorial.py", "thp1_eccite"),
     ("pbmc3k_dimreduc_tutorial.py", "pbmc3k"),
     ("ifnb_sketch_tutorial.py", "ifnb"),

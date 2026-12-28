@@ -7,7 +7,7 @@ directory, an `.h5ad` file, or the built-in PBMC 3k), and QC → LogNormalize �
 variable features → PCA → neighbour graph → Louvain clustering → UMAP →
 Wilcoxon marker genes come out, written as cell metadata, marker tables,
 UMAP / feature / dot plots, `summary.json` and optionally `analysis.h5ad` into
-`--output-dir`. Unlike the eighteen R-versus-Python tutorials in `tutorials/`,
+`--output-dir`. Unlike the twenty R-versus-Python tutorials in `tutorials/`,
 it runs no fidelity check; it shows the shape of a real analysis job.
 
 ## Running it
@@ -62,7 +62,7 @@ still produced.
 #!/usr/bin/env python
 """A runnable application example: an scRNA-seq analysis from counts to results.
 
-Unlike the eighteen tutorials in ``tutorials/``, this is not an R-versus-Python
+Unlike the twenty tutorials in ``tutorials/``, this is not an R-versus-Python
 fidelity check. It is the shape of a real job: read a matrix, filter cells,
 cluster them, find marker genes, and write files someone else can use.
 

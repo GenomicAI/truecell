@@ -113,6 +113,27 @@
    "rpca: batch mixing, truecell - R": -0.00164142132503
   }
  },
+ "ifnb_sct_integration_tutorial": {
+  "6.0.1": {
+   "cells compared": 13999.0,
+   "variable genes in both, of 3,000": 3000.0,
+   "residuals, largest difference": 3.1041835768519377e-13,
+   "PCA, smallest correlation": 0.9999999999999988,
+   "integrated, smallest correlation": 0.9999999999999987,
+   "clusters before integration, ARI": 1.0,
+   "clusters after integration, ARI": 1.0,
+   "corrected counts of a cell, largest difference": 0.0,
+   "marker rows compared": 30081.0,
+   "marker rows in one tool only": 0.0,
+   "markers: fold change, largest difference": 8.881784197001252e-16,
+   "markers: percent, largest difference": 0.0,
+   "markers: log10 p, largest relative difference": 3.1570743963691885e-05,
+   "response rows compared": 6809.0,
+   "response rows in one tool only": 0.0,
+   "response: fold change, largest difference": 0.0,
+   "response: log10 p, largest relative difference": 5.457976397344726e-16
+  }
+ },
  "ifnb_sketch_tutorial": {
   "5.5.1": {
    "cells compared, fewest of the comparisons": 13999.0,
@@ -191,6 +212,20 @@
    "ref.pca, largest difference": 1.12439241917e-07,
    "cells placed from the same reference cells": 1.0,
    "same type around the cell in the UMAP": 0.997076023392
+  }
+ },
+ "panc8_sct_reference_tutorial": {
+  "6.0.1": {
+   "cells compared": 2394.0,
+   "integration genes in both, of 3,000": 2977.0,
+   "integration anchors, truecell - R": -7.0,
+   "reference PCA, smallest correlation": 0.9957958715710458,
+   "transfer anchors, truecell - R": -2.0,
+   "query PCA, smallest correlation": 0.9944146528432092,
+   "cells labelled the same": 0.9987468671679198,
+   "accuracy, truecell - R": 0.00041771094402676123,
+   "prediction score, mean difference": 0.0018978634516832742,
+   "least variance in the reference's model, relative difference": 0.0
   }
  },
  "pbmc3k_de_tutorial": {

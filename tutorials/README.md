@@ -1,6 +1,6 @@
 # Truecell Tutorials
 
-Eighteen end-to-end tutorials covering increasingly complex single-cell analysis workflows,
+Twenty end-to-end tutorials covering increasingly complex single-cell analysis workflows,
 each pairing **R Seurat** code side-by-side with the equivalent **Python Truecell** code.
 
 ---
@@ -24,7 +24,7 @@ out-of-core) and a Seurat → truecell translation table.
 render on GitHub without running anything. Click the badge to get a live copy — it
 downloads its own data and needs about 3–5 minutes end to end.
 
-How it differs from the eighteen below: this is an **on-ramp**, not a verification.
+How it differs from the twenty below: this is an **on-ramp**, not a verification.
 The tutorials in the table each run the same analysis in R and in Python and report
 how far apart the two land; the notebook teaches the workflow and the judgement calls
 around it — where QC thresholds come from, why `resolution` has no correct value, why
@@ -76,6 +76,8 @@ Tutorials 6 to 13 run the analysis and compare it with R's saved output in one g
 | 16 | [Out of Core — `LazyMatrix` vs BPCells](lazy_vignette.md) | 2,700 PBMCs · 10x Genomics (2016) | truecell's on-disk layer against **BPCells**, Seurat's: `write_lazy_matrix`/`open_lazy_matrix` ↔ `write_matrix_dir`/`open_matrix_dir` · streaming `LogNormalize`/`VST`/`ScaleData` ↔ Seurat's `IterableMatrix` methods · `.CalcN` · storage formats. The finding is each tool against *itself*: truecell's on-disk and in-memory paths are **bit-identical**, Seurat's differ by 1.0e-06 and pick a different variable feature. **Caught seven bugs, all fixed** (five functions that densified the whole store — so going on disk *raised* peak memory 4.6× — a constructor that ended laziness before analysis began, and a LOESS whose fit moved 28.8 % under a 1e-15 nudge) | **15 of 15 anchors match** (8 exactly); 1,999/2,000 variable features shared (the other an exact tie); `variance.standardized` to 2.6e-13 | **15 of 15 anchors match** (8 exactly); 1,999/2,000 variable features shared (the other an exact tie); `variance.standardized` to 2.6e-13 | Advanced |
 | 17 | [Visium — the Spatial Container](visium_vignette.md) | 2,695 spots · 10x V1_Mouse_Brain_Sagittal_Anterior | The Visium loader and container: `Load10X_Spatial`/`Read10X_Image` ↔ `load_visium` · `VisiumV2` · `ScaleFactors` · `Radius` · `GetTissueCoordinates` · `SpatialDimPlot` ↔ `spatial_dim_plot`. **The first tutorial where Seurat is the one that's wrong**: it stores `spot_diameter_fullres` in the FOV's `radius`, which the slide's fixed 100 µm pitch shows is a diameter. **Caught one truecell bug** (the tissue image came back 255× apart depending on whether matplotlib or Pillow was installed) and **aligned three defaults** to Seurat | **26 of 26 anchors match**, 17 exactly; coordinates to `max\|dx\| = 0`; 2,000/2,000 variable features; PCA stdev to 3.2e-15; `Radius()` on its own `VisiumV2` returns `NULL` | **26 of 26 anchors match**, 17 exactly; coordinates to `max\|dx\| = 0`; 2,000/2,000 variable features; PCA stdev to 7.8e-15; `Radius()` on its own `VisiumV2` returns a value | Spatial |
 | 18 | [Anchor Internals — CCA & RPCA](anchors_vignette.md) | 2,400 cells · CTRL/STIM · ifnb (Kang 2018) | Both anchor paths at the level of the anchors and embeddings themselves, not the clustering they produce: v4 `FindIntegrationAnchors` ↔ `find_integration_anchors` · `IntegrateData` ↔ `integrate_data` · `RunCCA` · `ReciprocalProject` · `ScoreAnchors` · `FilterAnchors` · `FindWeights`; v5 `IntegrateLayers` ↔ `integrate_layers` · `IntegrateEmbeddings` — **30/30 PCs** on the v5 embedding, up from 1/30 (86e0df8, 25 Jul 2026, Seurat 5.5.1; not re-measured on 21 Dec), and CCA v4 anchors up from 70.0 %. **Caught eighteen bugs, all fixed** — CCA standardizing vs L2-normalizing, sklearn's randomized SVD drifting reciprocal-PCA's trailing PCs, `integrate_layers` silently running v4's `IntegrateData` behind the v5 `IntegrateEmbeddings` name, and a symmetrized KNN graph plus a missing SNN diagonal | **RPCA 100 % of Seurat's v4 anchors** (654/654, score r 0.99997); CCA v4 anchors **99.9 %** (2,856 of 2,860) | **RPCA 100 % of Seurat's v4 anchors** (654/654, score r 1.00000); CCA v4 anchors **100 %** (2,859 of 2,859) | Advanced |
+| 19 | [Several Samples with SCTransform — Counts to Markers](sct_integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb (Kang 2018) | The whole multi-sample route on one page: `SCTransform` by sample ↔ `sctransform` on split counts · `IntegrateLayers(normalization.method = "SCT")` ↔ `integrate_layers(normalization_method="SCT")` · clusters · `PrepSCTFindMarkers` ↔ `prep_sct_find_markers` · markers, and the response inside one cluster. When to choose it, and why corrected counts are not reads | not run | the same 3,000 variable genes; residuals to 3.1e-13; clusters **ARI 1.0000** before and after integration; the same 30,081 marker rows, fold changes to 8.9e-16 | Intermediate |
+| 20 | [Mapping onto an SCT-Integrated Reference](sct_reference_vignette.md) | 6,321 cells · celseq + celseq2 + fluidigmc1→smartseq2 · panc8 | `PrepSCTIntegration` ↔ `prep_sct_integration` · `FindIntegrationAnchors`/`IntegrateData` with `"SCT"` · `FindTransferAnchors(normalization.method = "SCT")` ↔ `find_transfer_anchors(normalization_method="SCT")` · `TransferData`. **The gap that is left is five genes** whose fit R loses to an error | not run | **2,391 of 2,394** labels the same; accuracy 98.37 % / 98.33 %; integration anchors 7,925 / 7,932 | Advanced |
 
 Not in the table because it compares nothing with R: the
 [end-to-end example](#end-to-end-example-your-own-data) is a template for
@@ -150,7 +152,7 @@ Every tutorial pairs R and Python on the **same counts**. Two ways that happens:
 
 Every number on these pages was measured on an **Apple M5 Pro**: macOS 27, R 4.6.1
 linked against Apple's Accelerate BLAS, and Python from `uv.lock`. Before 2.0.0 all
-eighteen tutorials were also run, unchanged, on **Linux x86-64**: Ubuntu 24.04 on 8
+first eighteen tutorials were also run, unchanged, on **Linux x86-64**: Ubuntu 24.04 on 8
 cores, R 4.6.1 on OpenBLAS 0.3.26, and the same `uv.lock`. The R packages were the
 Mac's, version for version, except four Bioconductor infrastructure packages one
 patch release ahead (S4Vectors, rhdf5, rhdf5filters and h5mread). Each tutorial ran
@@ -1372,6 +1374,51 @@ corrupt reciprocal PCA, which standardizes per-dimension and is not rotation
 invariant. RPCA now agrees with Seurat on every v4 anchor, and on all 30 v5
 embedding dimensions, up from 1 of 30 (the 30/30 measured at 86e0df8, 25 Jul
 2026; not re-measured on 21 Dec).
+
+---
+
+## Tutorial 19 — Several Samples with SCTransform: Counts to Markers (R vs Python)
+
+> **Walkthrough:** [`sct_integration_vignette.md`](sct_integration_vignette.md)
+
+The multi-sample route on one page: raw counts of ifnb's two samples, `sctransform` by
+sample, PCA, CCA integration on the residuals, clusters, `prep_sct_find_markers`, marker
+genes, and the response to interferon inside one cluster. It says when to choose this rather
+than log-normalization, and why corrected counts are not reads.
+
+```bash
+Rscript tutorials/export_seuratdata.R ifnb                   # one-time counts export
+python  tutorials/ifnb_sct_integration_tutorial.py           # the route; writes the clusters
+Rscript tutorials/ifnb_sct_integration_verify.R              # Seurat's side
+python  tutorials/ifnb_sct_integration_tutorial.py --report  # the comparison
+python  tutorials/generate_sct_integration_plots.py          # Truecell figures
+```
+
+**Accuracy vs R** (Seurat 6.0.1, exact neighbours, 28 Dec 2026): the same 3,000 variable genes,
+identical clusters before and after integration, and the same 30,081 marker rows.
+
+---
+
+## Tutorial 20 — Mapping onto an SCT-Integrated Reference (R vs Python)
+
+> **Walkthrough:** [`sct_reference_vignette.md`](sct_reference_vignette.md)
+
+Three panc8 technologies become one reference (`prep_sct_integration`,
+`find_integration_anchors` and `integrate_data` with `normalization_method="SCT"`), and the
+SMART-seq2 cells, held out, are mapped onto it. [Tutorial 9](refmap_vignette.md) maps the same
+query onto one technology after log-normalization.
+
+```bash
+Rscript tutorials/export_seuratdata.R panc8                  # one-time counts export
+python  tutorials/panc8_sct_reference_tutorial.py            # the route
+Rscript tutorials/panc8_sct_reference_verify.R               # Seurat's side
+python  tutorials/panc8_sct_reference_tutorial.py --report   # the comparison
+python  tutorials/generate_sct_reference_plots.py            # Truecell figures
+```
+
+**Accuracy vs R** (Seurat 6.0.1, exact neighbours, 28 Dec 2026): 2,391 of 2,394 labels the same,
+98.37 % and 98.33 % of them right. The gap comes from five genes whose fit R loses to an error; the
+walkthrough shows it.
 
 ---
 

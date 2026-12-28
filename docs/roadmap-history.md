@@ -1522,6 +1522,23 @@ stay Seurat's; the new behaviour is optional.
   and a short list can hide a difference between the groups.
   It now warns, and `totals_from_all_features=True` divides by every gene's total.
 
+### M1a: SCTransform across several samples — done (2026-12-28)
+
+From the raw counts of several samples to marker genes, as Seurat 6.0.1 does it. No default
+result changed.
+
+- **One model for each sample** when the counts are split, with `variance_cutoff`,
+  `fetch_residuals`, `get_residual` and `select_sct_integration_features` (#482 to #485).
+- **Integration on the residuals:** `prep_sct_integration`, and `normalization_method="SCT"` in
+  `find_integration_anchors`, `integrate_data` and `integrate_layers` (#486, #487).
+- **Samples with different genes:** a gene without residuals is named, and `fill_missing=True`
+  keeps it (#488).
+- **Two tutorials** (#489, #490). On ifnb every number compared is Seurat's: variable genes,
+  clusters and 30,081 marker rows. Mapping onto an SCT-integrated panc8 reference gives 2,391 of
+  2,394 cells Seurat's label. The difference comes from five genes whose fit R loses to an error.
+- **The variance floor of an SCT query** is 0.04 in both tools, whatever the reference's own
+  floor (#490).
+
 ### Issues
 
 - **#466:** `subset(features=)` and `obj[:]` keep the neighbour objects, since every cell is

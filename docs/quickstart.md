@@ -190,5 +190,5 @@ fig.savefig("umap.png", dpi=150, bbox_inches="tight")
 - [The full PBMC 3k tutorial](tutorials/pbmc3k_tutorial.md) — the same workflow
   with QC plots, elbow plot, feature plots, heatmaps and cell-type annotation,
   and the R comparison at each step.
-- [All eighteen tutorials](tutorials/README.md).
+- [All twenty tutorials](tutorials/README.md).
 - [API reference](api/index.md).

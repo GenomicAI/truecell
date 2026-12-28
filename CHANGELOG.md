@@ -49,6 +49,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `fill_missing=True` in `sctransform`, `get_residual` and `fetch_residuals` keeps it, with a
   residual of 0 in the samples without it. `select_sct_integration_features(every_model=False)`
   can choose such genes.
+- **Two tutorials for several samples with SCTransform.** (#489, #490) One goes from the raw
+  counts of two samples to integrated clusters and marker genes, and says when to choose
+  SCTransform over log-normalization. The other builds an SCT-integrated reference from three
+  technologies and maps a fourth onto it. Both are compared with Seurat 6.0.1. `docs/fidelity.md`
+  now records the least variance an SCT query's genes get, 0.04 in both tools, and why
+  dispersions can differ from R's by a few percent on deep full-length data.
 - **`load_visium(separate_assays=True)` gives antibodies an assay of their own (#471).** A
   gene and protein bundle was loaded with every feature in one assay, without a word: in the
   issue's example `nCount_Spatial` was 1,050.6 a spot where the genes had 49.4, and

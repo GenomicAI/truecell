@@ -319,4 +319,6 @@ biology; cell-type ARI alone is maximised by not integrating at all.
 
 - [Batch integration](https://genomicai.github.io/truecell/tutorials/integration_vignette/) — Harmony/CCA/RPCA on ifnb, with the scoring code.
 - [Reference mapping](https://genomicai.github.io/truecell/tutorials/refmap_vignette/) — panc8 celseq2 → smartseq2.
+- [Several samples with SCTransform](https://genomicai.github.io/truecell/tutorials/sct_integration_vignette/) — ifnb, raw counts to marker genes.
+- [Mapping onto an SCT-integrated reference](https://genomicai.github.io/truecell/tutorials/sct_reference_vignette/) — panc8, three technologies → smartseq2.
 - [Anchor internals](https://genomicai.github.io/truecell/tutorials/anchors_vignette/) — the anchors and embeddings themselves, against Seurat.

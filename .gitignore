@@ -147,6 +147,11 @@ tutorials/figures_advanced/py_tnk_cells.csv
 tutorials/figures_advanced/r_tnk_cells.csv
 tutorials/figures_advanced/py_anchors.json
 tutorials/figures_advanced/r_anchors.json
+# Multi-sample SCTransform and SCT-integrated reference tutorials (figures are committed)
+tutorials/figures_sct_integration/*.csv
+tutorials/figures_sct_integration/*.txt
+tutorials/figures_sct_reference/*.csv
+tutorials/figures_sct_reference/*.txt
 # SCTransform tutorial — the per-gene model handoff (figures are committed)
 tutorials/figures_sctransform/py_sct_model.csv
 tutorials/figures_sctransform/r_sct_model.csv

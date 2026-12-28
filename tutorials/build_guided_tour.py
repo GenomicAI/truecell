@@ -1410,7 +1410,7 @@ are the backbone of nearly every scRNA-seq analysis you'll run.
 **Then:**
 
 - 📖 [Documentation](https://genomicai.github.io/truecell/) — API reference and all
-  eighteen tutorials
+  twenty tutorials
 - 🔬 [Fidelity report](https://genomicai.github.io/truecell/fidelity/) — how the port is
   checked against R Seurat
 - 💻 [GitHub](https://github.com/GenomicAI/truecell) — issues and contributions welcome
