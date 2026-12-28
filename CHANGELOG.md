@@ -75,6 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`mixscape_lda` gives Seurat's values with scikit-learn 1.10 too.** scikit-learn 1.10 divides
+  the within-class variance by the number of cells, where R's `lda` and scikit-learn up to 1.9
+  divide by cells minus classes. The scores came out a little larger and the `LDAP_` posteriors
+  a little too sure: by up to 0.008 on a test of 180 cells, and by less on more cells.
+  `mixscape_lda` now sets the scale itself. With older versions nothing changes.
+- **No more deprecation warnings from pandas 3.1** in `map_query`, `run_mixscape`,
+  `mixscape_lda`, `find_multi_modal_neighbors` and `find_variable_features`. They removed
+  columns with an argument that pandas will drop.
 - **`subset` keeps the neighbour objects when it keeps every cell.** (#466)
   `obj.subset(features=...)` and `obj[:]` removed what
   `find_neighbors(return_neighbor=True)` had stored, although its indices were still right,

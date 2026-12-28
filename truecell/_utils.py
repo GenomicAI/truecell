@@ -456,6 +456,17 @@ def named_values(values) -> np.ndarray:
     return out
 
 
+def drop_columns(table: pd.DataFrame, names) -> None:
+    """Remove the columns ``names`` that ``table`` has, from the table itself.
+
+    ``DataFrame.drop(inplace=True)`` is deprecated from pandas 3.1, and a new table would
+    not reach the variables that already hold this one.
+    """
+    for name in names:
+        if name in table.columns:
+            del table[name]
+
+
 def drop_meta_columns(obj, prefix: str) -> None:
     """Remove the cell metadata columns whose names start with ``prefix``.
 
@@ -463,7 +474,7 @@ def drop_meta_columns(obj, prefix: str) -> None:
     classes this one does not have would stay beside the new ones and be read with them.
     """
     stale = [c for c in obj.meta_data.columns if str(c).startswith(prefix)]
-    obj.meta_data.drop(columns=stale, inplace=True)
+    drop_columns(obj.meta_data, stale)
 
 
 def stop_if_reordered(kept: list[tuple[str, pd.Index]] | None, objects: list) -> None:

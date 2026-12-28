@@ -11,6 +11,7 @@ Regenerate with:
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -112,8 +113,6 @@ def test_de_options_choose_find_markers_genes(obj, call, options, capsys):
 
 def _lda_by_hand(obj, matrix, scale_max):
     """Each guide's DE genes scaled by its cells and the controls', PCA, then one LDA."""
-    from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
-
     guide, blocks = np.array(R["guide"]), []
     obj.idents = list(guide)
     for name in sorted(set(guide) - {"ctrl"}):
@@ -126,8 +125,38 @@ def _lda_by_hand(obj, matrix, scale_max):
         x = (x - x[:, near].mean(axis=1)[:, None]) / x[:, near].std(axis=1, ddof=1)[:, None]
         x = np.minimum(x, scale_max)
         blocks.append(x.T @ np.linalg.svd(x[:, near].T, full_matrices=False)[2][:4].T)
-    space = np.hstack(blocks)
-    return LinearDiscriminantAnalysis().fit(space, guide).predict_proba(space)
+    space, classes = np.hstack(blocks), sorted(set(guide))
+    means = np.array([space[guide == c].mean(axis=0) for c in classes])
+    apart = space - means[np.searchsorted(classes, guide)]
+    inverse = np.linalg.pinv(apart.T @ apart / (len(guide) - len(classes)))
+    from_mean = space[:, None, :] - means
+    density = np.exp(-np.einsum("nki,ij,nkj->nk", from_mean, inverse, from_mean) / 2)
+    density *= [np.mean(guide == c) for c in classes]
+    return density / density.sum(axis=1, keepdims=True)
+
+
+@pytest.mark.parametrize("stretch", [np.sqrt(180 / 176), 3.0])
+def test_mixscape_lda_has_rs_scale_whatever_scikit_learns(obj, monkeypatch, stretch):
+    """scikit-learn 1.10 stretched its scores by sqrt(cells / (cells - classes))."""
+    from sklearn import discriminant_analysis
+
+    class Stretched(discriminant_analysis.LinearDiscriminantAnalysis):
+        def fit(self, X, y):
+            super().fit(X, y)
+            self.scalings_ = self.scalings_ * stretch
+            return self
+
+    usual = _lda(obj).reductions["lda"]
+    monkeypatch.setattr(discriminant_analysis, "LinearDiscriminantAnalysis", Stretched)
+    test_mixscape_lda(obj, "default", {})
+    lda = obj.reductions["lda"]
+    assert lda is not usual
+    np.testing.assert_allclose(lda.cell_embeddings, usual.cell_embeddings, atol=1e-9)
+    np.testing.assert_allclose(lda.feature_loadings, usual.feature_loadings, atol=1e-9)
+    # MASS::lda scales the axes to a pooled within-class covariance of 1.
+    guide, scores = np.array(R["guide"]), lda.cell_embeddings
+    within = sum((guide == c).sum() * np.cov(scores[guide == c].T, bias=True) for c in set(guide))
+    np.testing.assert_allclose(within / 176, np.eye(3), atol=1e-9)
 
 
 def test_mixscape_lda_scale_max_and_layer(obj):
@@ -160,3 +189,14 @@ def test_seeds_reach_the_random_numbers(obj, monkeypatch):
     asked.clear()
     _lda(obj, seed=6)
     assert set(asked) == {6}
+
+
+def test_an_earlier_calls_columns_go_from_the_same_table(obj):
+    """`meta_data` stays the same table, for a caller who holds it, and pandas has no complaint."""
+    table = obj.meta_data
+    table["LDAP_gone"] = table["mixscape_class_p_kd"] = 1.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        _lda(_mixscape(obj))
+    assert obj.meta_data is table
+    assert not {"LDAP_gone", "mixscape_class_p_kd"} & set(table.columns)

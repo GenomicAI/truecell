@@ -14,7 +14,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._layers import layer_names
-from ._utils import name_list
+from ._utils import drop_columns, name_list
 from .command import log_truecell_command
 from .lazy import is_lazy
 
@@ -540,8 +540,7 @@ def find_variable_features(
     # previous method's columns in place next to a `variable_features` list
     # they no longer describe is how `variable_feature_plot` came to draw
     # standardized variances over an mvp selection.
-    for col in _HVF_COLUMNS - set(hvf_df.columns):
-        table.drop(columns=col, inplace=True, errors="ignore")
+    drop_columns(table, _HVF_COLUMNS - set(hvf_df.columns))
     for col in hvf_df.columns:
         table[col] = hvf_df[col]
     assay_obj.variable_features = hvg_names

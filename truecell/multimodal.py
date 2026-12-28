@@ -33,7 +33,7 @@ from typing import Optional, Sequence
 import numpy as np
 import scipy.sparse as sp
 
-from ._utils import name_list
+from ._utils import drop_columns, name_list
 from .graph import Graph
 from .neighbors import _build_knn, _build_snn, _dims_columns
 from .truecell import _warn_user
@@ -162,7 +162,7 @@ def find_multi_modal_neighbors(
     names = [a if assays.count(a) == 1 else r for a, r in zip(assays, reduction_list)]
     possible = {f"{name}.weight" for name in (*seurat.assays, *seurat.reductions)}
     earlier = [c for c in seurat.meta_data.columns if c in possible]
-    seurat.meta_data.drop(columns=earlier, inplace=True)
+    drop_columns(seurat.meta_data, earlier)
     for m, name in enumerate(names):
         seurat.meta_data[f"{name}.weight"] = weights[:, m]
     gone = [c for c in earlier if c not in seurat.meta_data.columns]
