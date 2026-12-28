@@ -119,7 +119,7 @@ sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000
             n_features=3000, min_cells=5, vars_to_regress=None, clip_range=None,
             gene_chunk=500, seed=1448145, set_default=True, vst_flavor="v2",
             bw_adjust=3.0, verbose=False, do_center=True, keep_zeros=False,
-            sample_col=None, variance_cutoff=1.3)
+            sample_col=None, variance_cutoff=1.3, fill_missing=False)
 ```
 
 - `normalization_method`: `"LogNormalize"`, `"CLR"`, `"RC"`. `margin=1` = per
@@ -258,15 +258,19 @@ run_harmony(seurat, group_by, reduction="pca", dims=None, reduction_name="harmon
             reduction_key="harmony_", theta=None, lambda_=None, sigma=0.1,
             nclust=None, max_iter_harmony=10, assay=None, seed=0) -> None
 integrate_layers(seurat, method="harmony", orig_reduction="pca", new_reduction=None,
-                 group_by=None, assay=None, **kwargs) -> None
+                 group_by=None, assay=None, normalization_method="LogNormalize",
+                 **kwargs) -> None
 find_integration_anchors(objects, anchor_features=2000, reduction="cca", dims=30,
                          k_anchor=5, k_filter=200, k_score=30, reference=None,
-                         layer="scale.data", seed=42, scale=True) -> IntegrationAnchors
+                         layer="scale.data", seed=42, scale=True,
+                         normalization_method="LogNormalize") -> IntegrationAnchors
+prep_sct_integration(objects, assay=None, anchor_features=2000,
+                     clip_range=None) -> list         # NEW objects; before the "SCT" anchors
 select_integration_features(objects, nfeatures=2000, assay=None,
                             fvf_nfeatures=2000) -> list[str]
 integrate_data(anchors, new_assay="integrated", k_weight=100, sd_weight=1.0,
                add_cell_ids=None, seed=42, sample_tree=None,
-               preserve_order=False)                  # returns a NEW object
+               preserve_order=False, normalization_method=None)   # returns a NEW object
 integrate_embeddings(anchors, reduction, new_reduction="integrated_dr",
                      dims_to_integrate=None, k_weight=100, sd_weight=1.0,
                      sample_tree=None, preserve_order=False) -> DimReduc

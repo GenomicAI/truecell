@@ -1103,6 +1103,13 @@
       "assay": "\"SCT\"",
       "verbose": "TRUE"
     },
+    "Seurat::PrepSCTIntegration": {
+      "object.list": null,
+      "assay": "NULL",
+      "anchor.features": "2000",
+      "sct.clip.range": "NULL",
+      "verbose": "TRUE"
+    },
     "Seurat::ProjectData": {
       "object": null,
       "assay": "\"RNA\"",

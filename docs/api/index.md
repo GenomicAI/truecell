@@ -27,6 +27,7 @@ the reason this reference exists rather than a signature dump.
 | `CreateSeuratObject`, `Seurat`, `Assay5` | `create_truecell_object`, `Truecell`, `Assay5` | [Objects](objects.md) |
 | `NormalizeData`, `FindVariableFeatures`, `ScaleData`, `SCTransform` | `normalize_data`, `find_variable_features`, `scale_data`, `sctransform` | [Preprocessing](preprocessing.md) |
 | `PrepSCTFindMarkers`, `SelectSCTIntegrationFeatures` | `prep_sct_find_markers`, `select_sct_integration_features` | [Preprocessing](preprocessing.md) |
+| `PrepSCTIntegration` | `prep_sct_integration` | [Integration and mapping](integration.md) |
 | `FetchResiduals`, `GetResidual` | `fetch_residuals`, `get_residual` | [Preprocessing](preprocessing.md) |
 | `DietSeurat` | `diet_truecell` | [Objects](objects.md) |
 | `SplitObject`, `CellsByIdentities`, `RegroupIdents`, `TopFeatures`, `TopCells`, `TopNeighbors`, `HVFInfo` | `split_object`, `cells_by_identities`, `regroup_idents`, `top_features`, `top_cells`, `top_neighbors`, `hvf_info` | [Objects](objects.md) |

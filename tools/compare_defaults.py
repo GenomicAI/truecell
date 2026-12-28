@@ -72,6 +72,7 @@ FUNCTIONS: dict[str, tuple[str, ...]] = {
     "truecell.prep_sct_find_markers": (f"{S}::PrepSCTFindMarkers",),
     "truecell.fetch_residuals": (f"{S}:::FetchResiduals.Seurat",),
     "truecell.get_residual": (f"{S}::GetResidual",),
+    "truecell.prep_sct_integration": (f"{S}::PrepSCTIntegration",),
     "truecell.select_sct_integration_features": (f"{S}::SelectSCTIntegrationFeatures",),
     "truecell.run_pca": (f"{S}:::RunPCA.Seurat", f"{S}:::RunPCA.default"),
     "truecell.run_ica": (f"{S}:::RunICA.Seurat", f"{S}:::RunICA.default"),
@@ -171,6 +172,7 @@ FUNCTION_RENAMES: dict[str, dict[str, str]] = {
     "truecell.run_tsne": {"dim.embed": "n_components"},
     "truecell.find_multi_modal_neighbors": {"cross.contant.list": "cross_constant"},
     "truecell.find_integration_anchors": {"object.list": "objects"},
+    "truecell.prep_sct_integration": {"object.list": "objects", "sct.clip.range": "clip_range"},
     "truecell.select_integration_features": {"object.list": "objects"},
     "truecell.integrate_data": {"anchorset": "anchors", "new.assay.name": "new_assay"},
     "truecell.integrate_embeddings": {"anchorset": "anchors", "reductions": "reduction",
@@ -331,6 +333,9 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     ("truecell.find_integration_anchors", "objects"):
         "Seurat's NULL fails (FindIntegrationAnchors() stops on its first index); "
         "required in both.",
+    ("truecell.integrate_data", "normalization_method"):
+        "Seurat's 'LogNormalize' corrects `data` whatever the anchors were found with; "
+        "truecell's None follows the anchors, which are 'LogNormalize' unless asked otherwise.",
     ("truecell.integrate_embeddings", "reduction"):
         "Seurat's reductions = NULL stops ('number of cells in the reduction "
         "provided (0)'); required in both.",

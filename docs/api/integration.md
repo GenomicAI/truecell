@@ -30,6 +30,8 @@ clustering they produce, in [Anchor internals](../tutorials/anchors_vignette.md)
 
 ::: truecell.anchors.integrate_data
 
+::: truecell.sct_residuals.prep_sct_integration
+
 ::: truecell.anchors.IntegrationAnchors
 
 ## Reference mapping

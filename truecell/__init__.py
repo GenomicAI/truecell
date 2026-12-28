@@ -46,7 +46,12 @@ from .mixscape import calc_perturb_sig, run_mixscape, mixscape_lda
 from .markers import find_markers, find_all_markers, find_conserved_markers
 from .aggregate import aggregate_expression, average_expression
 from .sctransform import sctransform, prep_sct_find_markers
-from .sct_residuals import fetch_residuals, get_residual, select_sct_integration_features
+from .sct_residuals import (
+    fetch_residuals,
+    get_residual,
+    prep_sct_integration,
+    select_sct_integration_features,
+)
 from .diet import diet_truecell
 from .module_score import add_module_score, cell_cycle_scoring, CC_GENES
 from .spatial import (
@@ -220,6 +225,7 @@ __all__ = [
     "fetch_residuals",
     "get_residual",
     "select_sct_integration_features",
+    "prep_sct_integration",
     "prep_sct_find_markers",
     "diet_truecell",
     "add_module_score",

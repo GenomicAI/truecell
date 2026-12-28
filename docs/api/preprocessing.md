@@ -61,6 +61,18 @@ merged.assays["SCT"].variable_features = genes
 truecell.run_pca(merged, n_pcs=5)
 ```
 
+To correct a batch effect, pass `normalization_method="SCT"` to
+[`integrate_layers`](integration.md) with `method="cca"` or `"rpca"`. Harmony needs no option.
+
+A gene that one sample's model lacks has no residuals in any sample, and a warning names it.
+`fill_missing=True`, in `sctransform` and `get_residual`, keeps such a gene with a residual of
+0 in the samples without it.
+
+Splitting first or merging afterwards gives the same models and corrected counts. The
+residuals can differ in cells far from their gene's mean, because the clip is wider for more
+cells: ±√(cells / 30), counted over the whole assay in the first way and per sample in the
+second. Give `clip_range` to make them the same.
+
 `scale.data` holds residuals for the variable genes only. `fetch_residuals` gives them for
 any other gene the models have, and `get_residual` adds them to the assay.
 
