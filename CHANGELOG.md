@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   push of documentation alone runs the tests that read the documentation. Everything else
   runs in full, and so does any case the script cannot decide. Pull requests, the weekly
   run and manual runs are as before.
+- **`constraints.txt` and `uv.lock` pin the versions that fix known security problems** in the
+  packages truecell uses. Pillow goes from 12.3 to 13.0, which reads the Visium tissue image, and numcodecs 0.16.5
+  to 0.18.0, which writes `.zarr` files. A plain `pip install` already gave the newer
+  versions. Results do not change.
 - **Two behaviours that no test checked have one.** (#467) Nothing failed when
   `integrate_data(add_cell_ids=)` gave the cells of one dataset the prefix of another, for a
   `reference` that is not the first object, or when `subset(features=)` kept a reduction whose

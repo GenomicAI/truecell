@@ -68,7 +68,7 @@ numba==0.66.0
     #   pynndescent
     #   truecell
     #   umap-learn
-numcodecs==0.16.5
+numcodecs==0.18.0
     # via zarr
 numpy==2.4.6
     # via
@@ -95,6 +95,7 @@ packaging==26.2
     # via
     #   anndata
     #   matplotlib
+    #   numcodecs
     #   statsmodels
     #   truecell
     #   zarr
@@ -109,7 +110,7 @@ pandas==3.0.5
     #   truecell
 patsy==1.0.2
     # via statsmodels
-pillow==12.3.0
+pillow==13.0.0
     # via matplotlib
 pydantic==2.13.4
     # via pydantic-settings
