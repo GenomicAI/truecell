@@ -819,8 +819,8 @@
    "truecell": "prep_sct_find_markers"
   },
   "PrepSCTIntegration": {
-   "status": "planned",
-   "milestone": "M1"
+   "status": "ported",
+   "truecell": "prep_sct_integration"
   },
   "PrepareBridgeReference": {
    "status": "planned",

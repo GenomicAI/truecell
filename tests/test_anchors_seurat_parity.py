@@ -702,7 +702,7 @@ def test_scale_true_refuses_an_sctransform_assay():
     objs = _pair()
     for o in objs:
         sctransform(o, verbose=False)
-    with pytest.raises(ValueError, match=r"SCTransform assay.*does not offer.*pass scale=False"):
+    with pytest.raises(ValueError, match=r"SCTransform assay.*normalization_method='SCT'.*prep_sct_integration"):
         find_integration_anchors(objs, anchor_features=[f"g{i}" for i in range(30)], dims=5)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

@@ -1,8 +1,8 @@
 """Residuals and variable genes from the models an SCTransform assay holds.
 
-Seurat's ``FetchResiduals``, ``GetResidual`` and ``SelectSCTIntegrationFeatures``. Each works
-model by model, on an assay with one (:func:`~truecell.sctransform`) or several (split
-counts, or a merge).
+Seurat's ``FetchResiduals``, ``GetResidual``, ``SelectSCTIntegrationFeatures`` and
+``PrepSCTIntegration``. Each works model by model, on an assay with one
+(:func:`~truecell.sctransform`) or several (split counts, or a merge).
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import scipy.sparse as sp
 
 from ._layers import in_order
 from ._sparse import as_dense
-from ._utils import name_list
+from ._utils import name_list, slim_copy
 from .assay5 import DROPPED_SCT_MODELS, Assay5, _is_sct_assay, read_joined
 from .preprocessing import _consensus_features
 from .sctransform import _model_residuals, _raw_for_residuals
@@ -51,30 +51,36 @@ def _sct_assay(obj, assay: str | None) -> tuple[str, Any, dict[str, dict]]:
 
 
 def _residuals(obj, features, assay, umi_assay, clip_range, reference_model,
-               replace_value: bool, na_rm: bool) -> tuple[Any, list[str], np.ndarray, list[str]]:
+               replace_value: bool, na_rm: bool, fill_missing: bool = False) -> tuple[Any, list[str], np.ndarray, list[str]]:
     """The assay, the genes, their residuals (genes × the assay's cells), and the genes
     asked for that some model has and that were left out."""
     name, sct, models = _sct_assay(obj, assay)
     asked = list(dict.fromkeys(name_list(features)))
     tables = {m: entry["feature_attributes"] for m, entry in models.items()}
     anywhere = {g for table in tables.values() for g in table.index}
-    unknown = [g for g in asked if g not in anywhere]
+    use_stored = "scale.data" in sct.layers and not replace_value and reference_model is None
+    # A gene that a model lacks can be stored: fill_missing=True put it there.
+    filled = _whole_rows(sct, name, [
+        g for g in asked if not all(g in table.index for table in tables.values())
+    ]) if use_stored else set()
+    unknown = [g for g in asked if g not in anywhere and g not in filled]
     if unknown:
         _warn(f"No model of assay {name!r} has {len(unknown)} of the features asked for: "
               f"{_named(unknown)}.")
-        asked = [g for g in asked if g in anywhere]
-    wanted = asked
-    if na_rm:
-        wanted = [g for g in asked if all(g in table.index for table in tables.values())]
-
+        asked = [g for g in asked if g not in set(unknown)]
     cells = sct.cells()
+    wanted = asked
+    if na_rm and not fill_missing:
+        wanted = [g for g in asked if g in filled
+                  or all(g in table.index for table in tables.values())]
+
     out = np.full((len(wanted), len(cells)), np.nan)
     row = {g: i for i, g in enumerate(wanted)}
     column = {c: j for j, c in enumerate(cells)}
     own_cells = [[c for c in entry["cell_attributes"].index if c in column]
                  for entry in models.values()]
 
-    if "scale.data" in sct.layers and not replace_value and reference_model is None:
+    if use_stored:
         kept = [g for g in sct.features("scale.data") if g in row]
         if kept:
             block, rows, columns = read_joined(sct, "scale.data", "fetch_residuals", name,
@@ -121,11 +127,28 @@ def _residuals(obj, features, assay, umi_assay, clip_range, reference_model,
                 else table["residual_mean"].to_numpy(dtype=float))
             out[np.ix_([row[g] for g in genes], [column[c] for c in own])] = values
 
+    if fill_missing:
+        for own, table in zip(own_cells, tables.values()):
+            lacks = [row[g] for g in wanted if g not in table.index]
+            at_cells = np.ix_(lacks, [column[c] for c in own])
+            out[at_cells] = np.nan_to_num(out[at_cells], nan=0.0)
     if na_rm:
         whole = ~np.isnan(out).any(axis=1)
         out, wanted = out[whole], [g for g, ok in zip(wanted, whole) if ok]
     kept_genes = set(wanted)
     return sct, wanted, out, [g for g in asked if g not in kept_genes]
+
+
+def _whole_rows(sct, name: str, genes: list[str]) -> set[str]:
+    """Those of ``genes`` that ``scale.data`` holds with a value in every cell."""
+    present = set(sct.features("scale.data"))
+    genes = [g for g in genes if g in present]
+    if not genes:
+        return set()
+    block, rows, columns = read_joined(sct, "scale.data", "fetch_residuals", name, features=genes)
+    if len(columns) < len(sct.cells()):
+        return set()
+    return {g for g, ok in zip(rows, ~np.isnan(as_dense(block)).any(axis=1)) if ok}
 
 
 def fetch_residuals(
@@ -137,6 +160,7 @@ def fetch_residuals(
     reference_model: dict | None = None,
     replace_value: bool = False,
     na_rm: bool = True,
+    fill_missing: bool = False,
 ) -> pd.DataFrame:
     """Pearson residuals of any gene an SCTransform assay has a model of.
 
@@ -160,6 +184,10 @@ def fetch_residuals(
     replace_value   : compute the genes ``scale.data`` already holds too.
     na_rm           : leave out a gene that some of the models lack (default). ``False``
                       keeps it, with ``NaN`` in the cells of those models.
+    fill_missing    : keep a gene that some of the models lack, with 0 in the cells of those
+                      models. Residuals are centred on each model's mean, so 0 says that the
+                      gene does not vary there (see :func:`~truecell.sctransform`). Not in
+                      Seurat.
 
     Returns
     -------
@@ -177,7 +205,7 @@ def fetch_residuals(
     Where no gene can be given, Seurat returns the whole ``scale.data``. This raises.
     """
     sct, genes, values, left_out = _residuals(obj, features, assay, umi_assay, clip_range,
-                                              reference_model, replace_value, na_rm)
+                                              reference_model, replace_value, na_rm, fill_missing)
     if not genes:
         raise ValueError("None of the features has residuals in every cell"
                          + (f": {_named(left_out)}. na_rm=False gives the cells that do."
@@ -195,6 +223,7 @@ def get_residual(
     clip_range: tuple[float, float] | None = None,
     replace_value: bool = False,
     na_rm: bool = True,
+    fill_missing: bool = False,
 ):
     """Add the residuals of more genes to an SCTransform assay's ``scale.data``.
 
@@ -211,7 +240,7 @@ def get_residual(
     ``obj``, its assay changed in place.
     """
     sct, genes, values, left_out = _residuals(obj, features, assay, umi_assay, clip_range,
-                                              None, replace_value, na_rm)
+                                              None, replace_value, na_rm, fill_missing)
     if left_out:
         _warn(f"Residuals not computed for {len(left_out)} of the features asked for: "
               f"{_named(left_out)}.")
@@ -244,8 +273,8 @@ def get_residual(
     return obj
 
 
-def select_sct_integration_features(obj, nfeatures: int = 3000,
-                                    assay: str | None = None) -> list[str]:
+def select_sct_integration_features(obj, nfeatures: int = 3000, assay: str | None = None,
+                                    every_model: bool = True) -> list[str]:
     """Variable genes shared by the models of one SCTransform assay.
 
     Mirrors ``SelectSCTIntegrationFeatures(object)``. Each model's ``nfeatures`` genes with
@@ -266,6 +295,9 @@ def select_sct_integration_features(obj, nfeatures: int = 3000,
     ----------
     nfeatures : how many genes to return.
     assay     : the SCTransform assay (default: the active one).
+    every_model : drop the genes that some model lacks, as Seurat does (default). With
+                ``False`` they can be chosen. They then need residuals, which
+                ``get_residual(obj, genes, fill_missing=True)`` gives them.
     """
     if isinstance(nfeatures, bool) or int(nfeatures) != nfeatures or nfeatures < 1:
         raise ValueError(f"nfeatures must be a whole number, 1 or more; got {nfeatures!r}")
@@ -284,4 +316,89 @@ def select_sct_integration_features(obj, nfeatures: int = 3000,
         order = np.argsort(-variance.to_numpy(dtype=float), kind="stable")[:int(nfeatures)]
         lists.append([table.index[i] for i in order])
         present.append(set(table.index))
-    return _consensus_features(lists, present, int(nfeatures))
+    return _consensus_features(lists, present if every_model else [], int(nfeatures))
+
+
+def prep_sct_integration(
+    objects: list,
+    assay: str | list[str] | None = None,
+    anchor_features: int | list[str] = 2000,
+    clip_range: tuple[float, float] | None = None,
+) -> list:
+    """Give every object the residuals of every anchor gene, before integrating them.
+
+    Mirrors ``PrepSCTIntegration(object.list, anchor.features)``. ``sctransform`` keeps the
+    residuals of an object's own variable genes. Integration compares the objects gene by
+    gene, so each needs the others' too, computed here from its raw counts and its model::
+
+        objects = [truecell.sctransform(o) for o in objects]
+        genes = truecell.select_integration_features(objects, nfeatures=3000)
+        ready = truecell.prep_sct_integration(objects, anchor_features=genes)
+        anchors = truecell.find_integration_anchors(ready, anchor_features=genes,
+                                                    normalization_method="SCT")
+        together = truecell.integrate_data(anchors)
+        truecell.run_pca(together)                # no scale_data in between
+
+    With ``reduction="rpca"``, run ``run_pca(o, features=genes)`` on each object of ``ready``
+    first.
+
+    Parameters
+    ----------
+    objects         : objects that each went through :func:`~truecell.sctransform`.
+    assay           : their SCTransform assay: one name for all, or one each. Default: the
+                      active assay.
+    anchor_features : the genes, or how many to choose with
+                      :func:`~truecell.select_integration_features`.
+    clip_range      : lowest and highest residual before centring; Seurat's
+                      ``sct.clip.range``. Given, the residuals of every gene are computed
+                      again. Default: each model's own, and the residuals there are kept.
+
+    Returns
+    -------
+    New objects, in the same order, whose SCTransform assay is active and has ``scale.data``
+    for the anchor genes only. The ones passed in are not changed.
+    """
+    objects = list(objects)
+    if assay is None or isinstance(assay, str):
+        names = [assay or obj.active_assay for obj in objects]
+    else:
+        names = list(assay)
+        if len(names) != len(objects):
+            raise ValueError(f"assay has {len(names)} names for {len(objects)} objects: give "
+                             "one for all of them, or one each.")
+    found = []
+    for i, (obj, name) in enumerate(zip(objects, names)):
+        try:
+            found.append(_sct_assay(obj, name))
+        except (KeyError, ValueError) as err:
+            raise type(err)(f"Object {i}: {err.args[0]}") from None
+    if isinstance(anchor_features, (int, np.integer)):
+        from .anchors import select_integration_features
+
+        genes = select_integration_features(objects, nfeatures=int(anchor_features), assay=names)
+    else:
+        genes = list(dict.fromkeys(name_list(anchor_features)))
+    if not genes:
+        raise ValueError("There are no anchor features.")
+
+    out = []
+    for i, (obj, (name, sct, _)) in enumerate(zip(objects, found)):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)     # the error below names them
+            _, held, values, _ = _residuals(obj, genes, name, None, clip_range, None,
+                                            clip_range is not None, True)
+        if held != genes:
+            have = set(held)
+            lacking = [g for g in genes if g not in have]
+            raise ValueError(
+                f"Object {i} cannot have residuals for {len(lacking)} of the {len(genes)} "
+                f"anchor features: {_named(lacking)}. A model of its assay {name!r} lacks "
+                "them. select_integration_features(objects) leaves such genes out.")
+        ready = slim_copy(obj)      # the matrices are shared, what holds them is not
+        slim = ready.assays[name]
+        slim.set_layer_data("scale.data", sp.csc_matrix(values), feature_names=genes,
+                            cell_names=sct.cells())
+        slim._scaled_features = genes
+        ready.active_assay = name
+        out.append(ready)
+    return out

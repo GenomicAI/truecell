@@ -36,6 +36,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SelectSCTIntegrationFeatures`. (#485) `run_pca` names it where it stopped without saying
   what to do. A model now also keeps its genes' residual variance, so samples fitted by 3.0 or
   older need `sctransform` again first.
+- **SCTransformed samples can be integrated on their residuals, as in Seurat.** (#486)
+  `prep_sct_integration` (Seurat's `PrepSCTIntegration`) gives every object the residuals of
+  every anchor gene, and `find_integration_anchors` and `integrate_data` take
+  `normalization_method="SCT"`, for CCA and RPCA. A skipped preparation, or one with other
+  genes, is an error that says what to run.
+- **`integrate_layers(normalization_method="SCT")` for CCA and RPCA.** (#487) It works on an
+  assay `sctransform` made from split counts and on a merge of such assays. Without the
+  option an SCT assay is integrated as before, and a warning now names the option.
+- **A variable gene that one sample's model lacks is named, and can be kept.** (#488) It has no
+  residuals in any sample, as in Seurat, which a merge or `sctransform` now warns about.
+  `fill_missing=True` in `sctransform`, `get_residual` and `fetch_residuals` keeps it, with a
+  residual of 0 in the samples without it. `select_sct_integration_features(every_model=False)`
+  can choose such genes.
 - **`load_visium(separate_assays=True)` gives antibodies an assay of their own (#471).** A
   gene and protein bundle was loaded with every feature in one assay, without a word: in the
   issue's example `nCount_Spatial` was 1,050.6 a spot where the genes had 49.4, and

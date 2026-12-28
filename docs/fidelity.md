@@ -416,6 +416,24 @@ the raw counts are missing, or no gene asked for has residuals, Seurat returns t
 `scale.data` whatever was asked, and `fetch_residuals` raises. A gene left out because a model
 lacks it is named in a warning; `FetchResiduals` says so only when no gene is left.
 
+A gene that is variable in one sample and that another sample's model lacks has no residuals
+in any sample, in truecell as in Seurat, whether the samples were split or merged. truecell
+names such genes in a warning. `fill_missing=True` (#488), which Seurat does not have, keeps
+them with a residual of 0 in the samples without them: residuals are centred within each
+sample, so 0 says that the gene does not vary there. The two routes give the same models and
+corrected counts. Their residuals are clipped at ±√(cells / 30), over the whole assay when the
+counts are split and over each sample when it was transformed alone, in Seurat too.
+
+SCT integration (#486, #487) differs from Seurat in what it checks, not in its numbers:
+
+- `integrate_data` integrates the residuals when the anchors were found on them. Seurat's
+  `IntegrateData` has to be told again, and otherwise corrects `data` without a word.
+- `find_integration_anchors` stops when any anchor gene lacks residuals. Seurat looks for the
+  record of a `PrepSCTIntegration` call, and accepts other genes if one of them matches in place.
+- `integrate_layers` takes the samples from `group_by`, as for its other methods, where
+  `IntegrateLayers` takes one sample per model. On an SCT assay without
+  `normalization_method="SCT"` it says that the option exists; Seurat does not.
+
 A gene whose variance equals its mean exactly is modelled as Poisson or not by the
 last bit of the two. truecell rounds them as R does on an ARM Mac, where 2,000
 planted genes of this kind all fall on R's side. An x86 processor can round R's sum

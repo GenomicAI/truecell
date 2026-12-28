@@ -76,10 +76,6 @@ groups' order.
 
 The largest item in M1. The object fixes it needed are in 3.0.0.
 
-- **Exports (1):** `PrepSCTIntegration`.
-- **Done when:** every variable gene has a residual in
-  every sample, also in one whose model lacks it; and samples with different genes give
-  the same result merged before or after the per-sample step, or the docs say why not.
 - **New tutorials:** several samples through SCTransform, integration and marker genes,
   from raw counts, on one page; SCT-integrated reference mapping on panc8.
 

@@ -143,6 +143,7 @@ def integrate_layers(
     new_reduction: Optional[str] = None,
     group_by: Optional[Union[str, list[str]]] = None,
     assay: Optional[str] = None,
+    normalization_method: str = "LogNormalize",
     **kwargs,
 ) -> None:
     """Integrate layers/batches (Seurat v5 ``IntegrateLayers`` dispatch API).
@@ -167,6 +168,14 @@ def integrate_layers(
                      ``IntegrateLayers(assay = ...)``, CCA and RPCA find their
                      anchors in this assay, whichever assay is active; the
                      object's active assay is left as it was.
+    normalization_method : CCA and RPCA only: ``"LogNormalize"`` (default) or
+                     ``"SCT"``, for an assay :func:`~truecell.sctransform` made from split
+                     counts or a merge of such assays. The anchors are then found on its
+                     Pearson residuals. ``anchor_features`` is a number of genes to
+                     choose with :func:`~truecell.select_sct_integration_features` (3000),
+                     or their names; only those in ``scale.data`` are used, as in Seurat.
+                     Without it such an assay is treated as log-normalised expression, with
+                     a warning. Harmony corrects the reduction alone and does not use it.
     **kwargs       : passed to ``run_harmony`` (Harmony) or to
                      ``find_integration_anchors`` (CCA, RPCA), which also take
                      ``k_weight``, ``sd_weight``, ``dims_to_integrate``,
@@ -177,6 +186,9 @@ def integrate_layers(
                      the result only with Harmony: the anchor methods are
                      exact, as in Seurat, whose ``IntegrateLayers`` takes no seed.
     """
+    if normalization_method not in ("LogNormalize", "SCT"):
+        raise ValueError("normalization_method must be one of LogNormalize, SCT, not "
+                         f"{normalization_method!r}.")
     method = method.lower()
     new_reduction = new_reduction or method
 
@@ -206,6 +218,7 @@ def integrate_layers(
             new_reduction=new_reduction,
             orig_reduction=orig_reduction,
             assay=assay,
+            normalization_method=normalization_method,
             **kwargs,
         )
     else:
@@ -244,6 +257,31 @@ def _check_labelled(batches: pd.DataFrame) -> None:
                 "cells to integrate. Fill it in, or subset to the cells that have one.")
 
 
+def _sct_anchor_features(obj, assay: str, wanted) -> list[str]:
+    """The genes ``IntegrateLayers`` uses on an SCT assay: the ones named, or the consensus of
+    its models, that ``scale.data`` holds."""
+    from .sct_residuals import _sct_assay, select_sct_integration_features
+
+    _, sct, _ = _sct_assay(obj, assay)
+    named = not (wanted is None or isinstance(wanted, (int, np.integer)))
+    genes = (list(dict.fromkeys(name_list(wanted))) if named
+             else select_sct_integration_features(obj, int(wanted or 3000), assay))
+    held = set(sct.features("scale.data")) if "scale.data" in sct.layers else set()
+    kept = [g for g in genes if g in held]
+    if not kept:
+        raise ValueError(
+            f"None of the {len(genes)} anchor features has residuals in assay {assay!r}. "
+            "get_residual(obj, features) adds them.")
+    if named and len(kept) < len(genes):
+        lacking = [g for g in genes if g not in held]
+        warnings.warn(
+            f"{len(lacking)} of the {len(genes)} anchor features have no residuals in assay "
+            f"{assay!r} and are left out ({', '.join(lacking[:10])}"
+            f"{', ...' if len(lacking) > 10 else ''}). get_residual(obj, features) adds them.",
+            UserWarning, stacklevel=4)
+    return kept
+
+
 def _integrate_anchor_reduction(
     seurat,
     group_by: Union[str, list[str]],
@@ -252,6 +290,7 @@ def _integrate_anchor_reduction(
     orig_reduction: str = "pca",
     assay: Optional[str] = None,
     seed: int = 42,
+    normalization_method: str = "LogNormalize",
     **kwargs,
 ) -> None:
     """CCA/RPCA layer integration → a corrected reduction (Seurat v5 path).
@@ -277,7 +316,8 @@ def _integrate_anchor_reduction(
       components) on each batch, on the anchor features, while
       ``CCAIntegration`` slices the object's *existing* ``scale.data``. Scaling
       per batch centres each on its own mean, which is what reciprocal PCA
-      needs and what CCA is deliberately not given.
+      needs and what CCA is deliberately not given. For SCT both use the residuals
+      ``PrepSCTIntegration`` leaves, which each model centred on its own cells.
     """
     from pathlib import Path
 
@@ -287,8 +327,10 @@ def _integrate_anchor_reduction(
         integrate_embeddings,
         select_integration_features,
     )
+    from .assay5 import _is_sct_assay
     from .preprocessing import scale_data
     from .reduction import run_pca
+    from .sct_residuals import prep_sct_integration
 
     # `integrate_layers` accepts Harmony's list of covariates; the anchor path
     # takes exactly one. A local, so `column` is a str from here down.
@@ -337,10 +379,21 @@ def _integrate_anchor_reduction(
     groups = list(pd.unique(labels.loc[all_cells]))
     view = copy.copy(seurat)
     view.active_assay = assay
+    sct = normalization_method == "SCT"
+    if sct:
+        kwargs["anchor_features"] = _sct_anchor_features(
+            view, assay, kwargs.get("anchor_features"))
+    elif _is_sct_assay(seurat.assays[assay]):
+        warnings.warn(
+            f"Assay {assay!r} was made by sctransform(), and is integrated as log-normalised "
+            "expression. normalization_method='SCT' finds the anchors on its residuals.",
+            UserWarning, stacklevel=3)
     objects = [
         view.subset(cells=[c for c in all_cells if labels.loc[c] == g])
         for g in groups
     ]
+    if sct:
+        objects = prep_sct_integration(objects, anchor_features=kwargs["anchor_features"])
 
     # RPCAIntegration re-scales each batch on the anchor features
     # (`VariableFeatures <- features`, then ScaleData per object → per-object
@@ -375,7 +428,8 @@ def _integrate_anchor_reduction(
                     f"{len(present)} anchor features are too few for dims={n_dims}: RPCA "
                     "needs more features than dimensions; pass a smaller `dims`."
                 )
-            scale_data(obj, assay=assay, features=present)
+            if not sct:
+                scale_data(obj, assay=assay, features=present)
             # Replaces the batch's part of the object's own "pca".
             run_pca(obj, n_pcs=n_dims, features=present, assay=assay)
 
@@ -389,7 +443,8 @@ def _integrate_anchor_reduction(
         warnings.simplefilter("always")
         try:
             anchors = find_integration_anchors(
-                objects, reduction=reduction, seed=seed, scale=False, **kwargs
+                objects, reduction=reduction, seed=seed, scale=False,
+                normalization_method=normalization_method, **kwargs
             )
         except ValueError as err:
             if _SCALE_HINT not in str(err):

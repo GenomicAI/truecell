@@ -152,7 +152,6 @@
     "max.features": null,
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
-    "normalization.method": null,
     "sct.clip.range": null,
     "svd.method": null
   },
@@ -263,7 +262,6 @@
     "eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "features": null,
     "features.to.integrate": null,
-    "normalization.method": null,
     "weight.reduction": null
   },
   "truecell.integrate_embeddings": {

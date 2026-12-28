@@ -49,6 +49,7 @@ from ._utils import name_list, stop_if_reordered
 from .dimreduc import DimReduc
 
 REDUCTIONS = ("cca", "rpca")
+NORMALIZATION_METHODS = ("LogNormalize", "SCT")
 
 
 # ----------------------------------------------------------------------
@@ -78,6 +79,8 @@ class IntegrationAnchors:
       inspection; :func:`integrate_data` does *not* weight with
       it, because Seurat weights in a fresh PCA of the merged
       pair instead.
+    - ``normalization_method`` — ``"LogNormalize"``, or ``"SCT"`` for anchors between
+      the residuals of SCTransformed objects.
     """
 
     __slots__ = (
@@ -88,6 +91,7 @@ class IntegrationAnchors:
         "anchor_features",
         "dims",
         "weight_embeddings",
+        "normalization_method",
         "_cells",
     )
 
@@ -100,6 +104,7 @@ class IntegrationAnchors:
         anchor_features: list[str],
         dims: int,
         weight_embeddings: dict,
+        normalization_method: str = "LogNormalize",
     ) -> None:
         self.anchors = anchors
         self.objects = objects
@@ -108,6 +113,7 @@ class IntegrationAnchors:
         self.anchor_features = name_list(anchor_features)
         self.dims = dims
         self.weight_embeddings = weight_embeddings
+        self.normalization_method = normalization_method
         self._cells = [(f"object {i}", obj.meta_data.index) for i, obj in enumerate(objects)]
 
     def _check_cells(self) -> None:
@@ -592,6 +598,28 @@ def _integration_features(
     return list(common)
 
 
+def _check_prepared(objects, features: list[str]) -> None:
+    """Stop unless every object's active assay is an SCTransform one with a residual of every
+    anchor feature, as ``prep_sct_integration`` leaves it."""
+    from .assay5 import _is_sct_assay
+
+    for i, obj in enumerate(objects):
+        assay = obj.get_assay()
+        if not _is_sct_assay(assay):
+            raise ValueError(
+                f"Object {i}'s active assay ({obj.active_assay!r}) was not made by "
+                "sctransform(), and normalization_method='SCT' needs residuals. Run "
+                "sctransform() on each object, or use normalization_method='LogNormalize'.")
+        held = set(assay.features("scale.data")) if "scale.data" in assay.layers else set()
+        lacking = [f for f in features if f not in held]
+        if lacking:
+            raise ValueError(
+                f"Object {i} has no residuals for {len(lacking)} of the {len(features)} anchor "
+                f"features ({_named(lacking)}). Run prep_sct_integration(objects, "
+                "anchor_features=...) first, with the same anchor features, and pass the "
+                "objects it returns.")
+
+
 def _pair_features(
     objects, features: list[str], pairs: list[tuple[int, int]], layer: str,
     stacklevel: int = 3,
@@ -700,6 +728,7 @@ def find_integration_anchors(
     layer: str = "scale.data",
     seed: int = 42,
     scale: bool = True,
+    normalization_method: str = "LogNormalize",
 ) -> IntegrationAnchors:
     """Find anchors between datasets (Seurat's ``FindIntegrationAnchors``).
 
@@ -716,14 +745,13 @@ def find_integration_anchors(
     With ``scale=True`` (the default, as in Seurat) each object's ``data`` is
     scaled on the anchor features first, as ``ScaleData`` would, whatever its
     ``scale.data`` holds: after the usual per-object workflow each object has
-    scaled only its own variable features. The objects are not changed. An
-    SCTransform assay is refused here. Seurat integrates one with
-    ``normalization.method = "SCT"``: ``PrepSCTIntegration``, then the anchors
-    and their filter on the Pearson residuals. truecell does not offer that
-    route. ``scale=False`` runs on such an assay, but ``"cca"`` is then not
-    Seurat's SCT route: the anchor filter reads ``data``, where Seurat's reads the
-    residuals. ``"rpca"`` has no filter, and gives Seurat's anchors if
-    ``scale.data`` holds what ``PrepSCTIntegration`` leaves there.
+    scaled only its own variable features. The objects are not changed.
+
+    With ``normalization_method="SCT"`` the anchors, and their filter, are found on the
+    Pearson residuals of objects that went through :func:`~truecell.sctransform` and
+    then :func:`~truecell.prep_sct_integration`, which shows the steps. ``scale`` is not
+    used then. Without it, such an assay is refused, and ``scale=False`` runs on it with an
+    anchor filter that reads ``data`` instead of the residuals.
 
     With ``scale=False`` the anchors are built from ``layer`` as it is: with
     ``"cca"``, each pair on the anchor features both of its objects hold there, as in Seurat,
@@ -764,6 +792,8 @@ def find_integration_anchors(
     scale           : scale each object on the anchor features first (Seurat's
                       ``scale``). ``False`` uses ``layer`` as it is: only for
                       objects already scaled on the anchor features.
+    normalization_method : ``"LogNormalize"`` or ``"SCT"`` (above). ``"SCT"`` needs the
+                      anchor features by name.
 
     Returns
     -------
@@ -786,6 +816,20 @@ def find_integration_anchors(
     else:
         pairs_of = [(reference, d) for d in range(len(objects)) if d != reference]
 
+    if normalization_method not in NORMALIZATION_METHODS:
+        raise ValueError(f"normalization_method must be one of "
+                         f"{', '.join(NORMALIZATION_METHODS)}, not {normalization_method!r}.")
+    sct_route = normalization_method == "SCT"
+    if sct_route:
+        if anchor_features is None or isinstance(anchor_features, (int, np.integer)):
+            raise ValueError(
+                "normalization_method='SCT' needs the anchor features by name: "
+                "select_integration_features(objects), then prep_sct_integration(objects, "
+                "anchor_features=...), then this function with the same features.")
+        anchor_features = list(dict.fromkeys(name_list(anchor_features)))
+        _check_prepared(objects, anchor_features)
+        scale, layer = False, "scale.data"
+
     if scale:
         from .assay5 import _is_sct_assay
 
@@ -795,12 +839,9 @@ def find_integration_anchors(
             raise ValueError(
                 f"Object {sct[0]}'s active assay ({objects[sct[0]].active_assay!r}) "
                 "is an SCTransform assay. scale=True scales its 'data' as "
-                "log-normalised expression; Seurat integrates SCT objects with "
-                "normalization.method = \"SCT\" (PrepSCTIntegration, then the "
-                "anchors and their filter on the Pearson residuals), which "
-                "truecell does not offer. Integrate an assay normalised with "
-                "normalize_data(), or pass scale=False to build the anchors from "
-                "scale.data as it is (not Seurat's SCT route)."
+                "log-normalised expression. Pass normalization_method='SCT', after "
+                "prep_sct_integration(), or integrate an assay normalised with "
+                "normalize_data()."
             )
     features = _integration_features(objects, anchor_features)
     pcas: list[tuple[np.ndarray, pd.DataFrame]] = []
@@ -933,8 +974,9 @@ def find_integration_anchors(
         # The filter has a direction: the first object's cells look for their
         # partners among the second's, in list order, whichever is the reference.
         if k_filter and filter_feats:
-            ref_data = _data_matrix(objects[ref], filter_feats)
-            query_data = _data_matrix(objects[d], filter_feats)
+            # FindIntegrationAnchors sets slot <- "scale.data" for SCT.
+            values = scaled if sct_route else (lambda i, f: _data_matrix(objects[i], f))
+            ref_data, query_data = values(ref, filter_feats), values(d, filter_feats)
             if ref < d:
                 pairs = _filter_anchors(pairs, ref_data, query_data, k_filter)
             else:
@@ -959,6 +1001,7 @@ def find_integration_anchors(
         anchor_features=features,
         dims=used_dims,
         weight_embeddings=weight_embeddings,
+        normalization_method=normalization_method,
     )
 
 
@@ -971,6 +1014,7 @@ def integrate_data(
     seed: int = 42,
     sample_tree: Sequence[Sequence[int]] | None = None,
     preserve_order: bool = False,
+    normalization_method: str | None = None,
 ) -> "object":
     """Batch-correct datasets onto each other (Seurat's ``IntegrateData``).
 
@@ -988,6 +1032,12 @@ def integrate_data(
 
     Downstream: ``scale_data`` + ``run_pca`` on the integrated assay yields an
     embedding that clusters by cell type rather than by batch.
+
+    Anchors found with ``normalization_method="SCT"`` correct the residuals instead, and
+    the weights come from a PCA of residuals that are centred and not scaled. The new
+    assay holds them as ``data`` and, centred, as ``scale.data``, so ``run_pca`` comes next
+    and ``scale_data`` must not. As in Seurat it carries the SCTransform model of the
+    dataset the others were corrected onto.
 
     Parameters
     ----------
@@ -1007,6 +1057,9 @@ def integrate_data(
                    then the first with those. ``None`` works it out from the anchors.
     preserve_order : correct the second of each pair onto the first, whichever is
                    larger (Seurat's ``preserve.order``).
+    normalization_method : ``None`` (default) uses the anchors'. Seurat's default is
+                   ``"LogNormalize"`` whatever the anchors were found with, which
+                   corrects the ``data`` layer.
 
     Returns
     -------
@@ -1016,10 +1069,19 @@ def integrate_data(
     """
     from .assay import Assay
 
+    if normalization_method is None:
+        normalization_method = getattr(anchors, "normalization_method", "LogNormalize")
+    elif normalization_method not in NORMALIZATION_METHODS:
+        raise ValueError(f"normalization_method must be one of "
+                         f"{', '.join(NORMALIZATION_METHODS)}, not {normalization_method!r}.")
+    sct = normalization_method == "SCT"
     anchors._check_cells()
     objects = anchors.objects
     ref = anchors.reference
     features = anchors.anchor_features
+
+    if sct:
+        _check_prepared(objects, features)
 
     # Cells in list order, after the reference's if there is one.
     order = [d for d in range(len(objects)) if d != ref]
@@ -1040,14 +1102,22 @@ def integrate_data(
         # features and runs a fresh PCA, and FindWeights searches there. Reusing
         # the CCA embedding instead measures distances in a space built to make
         # the batches overlap, which is not the same neighbourhood.
-        return _pair_weight_embedding(left, right, anchors.dims, seed)
+        return _pair_weight_embedding(left, right, anchors.dims, seed, scale=not sct)
 
-    blocks = _corrected_blocks(
-        anchors, [_data_matrix(obj, features) for obj in objects], weight_space,
+    blocks, onto = _corrected_blocks(
+        anchors, [_anchor_feature_matrix(obj, features, "scale.data") if sct
+                  else _data_matrix(obj, features) for obj in objects], weight_space,
         k_weight, sd_weight, sample_tree, preserve_order)
     integrated = np.hstack([blocks[d] for d in order])  # features × total_cells
     cell_names = merged.cell_names()
 
+    if sct:
+        start = sum(blocks[d].shape[1] for d in order[:order.index(onto)])
+        merged.assays[new_assay] = _integrated_residuals(
+            integrated, list(features), list(cell_names), objects[onto],
+            cell_names[start:start + blocks[onto].shape[1]])
+        merged.active_assay = new_assay
+        return merged
     integrated_assay = Assay(
         data=integrated,
         feature_names=list(features),
@@ -1057,6 +1127,25 @@ def integrate_data(
     merged.assays[new_assay] = integrated_assay
     merged.active_assay = new_assay
     return merged
+
+
+def _integrated_residuals(values, features: list[str], cells: list[str], onto, onto_cells):
+    """The assay ``IntegrateData`` makes of corrected residuals: them as ``data``, centred
+    as ``scale.data``, and the model of ``onto``, the dataset the others were moved to."""
+    from .assay5 import Assay5, _rename_model_cells
+    from .preprocessing import _scale_rows
+
+    source = onto.get_assay()
+    models = list((source.misc.get("SCTModel.list") or {}).values())
+    assay = Assay5(
+        layers={"data": values, "scale.data": _scale_rows(values, do_scale=False)},
+        feature_names=features, cell_names=cells, assay_orig=source.assay_orig,
+        # Mapping onto this assay needs one model; a dataset with several has no one to give.
+        misc={"SCTModel.list": {"refmodel": _rename_model_cells(
+            models[0], dict(zip(onto.cell_names(), onto_cells)))}} if len(models) == 1 else {})
+    assay.variable_features = features
+    assay._scaled_features = features
+    return assay
 
 
 def integrate_embeddings(
@@ -1131,7 +1220,7 @@ def integrate_embeddings(
     order = [d for d in range(len(objects)) if d != ref]
     if ref is not None:
         order.insert(0, ref)
-    blocks = _corrected_blocks(
+    blocks, _ = _corrected_blocks(
         anchors, [block(d) for d in range(len(objects))], lambda left, right: right.T,
         k_weight, sd_weight, sample_tree, preserve_order)
 
@@ -1217,8 +1306,9 @@ def _corrected_blocks(
     sd_weight: float,
     sample_tree,
     preserve_order: bool,
-) -> list[np.ndarray]:
-    """Each dataset's block (rows × cells), corrected (``PairwiseIntegrateReference``).
+) -> tuple[list[np.ndarray], int]:
+    """Each dataset's block (rows × cells), corrected (``PairwiseIntegrateReference``), and
+    the one dataset that was not moved.
 
     ``weight_space(left, right)`` gives the cells of ``right`` in the space their
     distances to its anchor cells are measured in (cells × dimensions).
@@ -1243,7 +1333,7 @@ def _corrected_blocks(
                 continue  # No anchors to this dataset — leave it uncorrected.
             out[d] = correct(blocks[anchors.reference], blocks[d], pair["cell1"].to_numpy(),
                              pair["cell2"].to_numpy(), pair["score"].to_numpy())
-        return out
+        return out, anchors.reference
 
     sizes = [block.shape[1] for block in blocks]
     steps = (_sample_tree(anchors, sizes) if sample_tree is None
@@ -1283,23 +1373,24 @@ def _corrected_blocks(
 
     (whole,), (datasets,) = values.values(), members.values()
     ends = np.cumsum([sizes[d] for d in datasets])
-    return [part for _, part in sorted(zip(datasets, np.split(whole, ends[:-1], axis=1)),
-                                       key=lambda pair: pair[0])]
+    parts = sorted(zip(datasets, np.split(whole, ends[:-1], axis=1)), key=lambda pair: pair[0])
+    return [part for _, part in parts], datasets[0]
 
 
 def _pair_weight_embedding(
-    ref_data: np.ndarray, query_data: np.ndarray, dims: int, seed: int
+    ref_data: np.ndarray, query_data: np.ndarray, dims: int, seed: int, scale: bool = True
 ) -> np.ndarray:
     """The query half of ``RunIntegration``'s weight PCA (cells × ``dims``).
 
     Seurat merges the reference and query, re-runs ``ScaleData`` over the pair
     on the anchor features, runs a PCA of ``max(dims)`` components and hands
-    *that* to ``FindWeights``. Both blocks are features × cells.
+    *that* to ``FindWeights``. Both blocks are features × cells. Residuals are only
+    centred (``scale=False``).
     """
     from .preprocessing import _scale_rows
     from .reduction import _truncated_svd
 
-    scaled = _scale_rows(np.hstack([ref_data, query_data])).T
+    scaled = _scale_rows(np.hstack([ref_data, query_data]), do_scale=scale).T
     u, d, _ = _truncated_svd(scaled, min(dims, min(scaled.shape) - 1), seed)
     return (u * d)[ref_data.shape[1]:]
 

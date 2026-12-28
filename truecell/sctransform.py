@@ -1166,6 +1166,7 @@ def sctransform(
     keep_zeros: bool = False,
     sample_col: str | None = None,
     variance_cutoff: float = 1.3,
+    fill_missing: bool = False,
 ) -> "object":
     """Run SCTransform and attach a normalized assay.
 
@@ -1232,6 +1233,10 @@ def sctransform(
     sample_col  : metadata column with each cell's sample or donor, for the warning
                   below only: without it a shallow sample is lost among the other cells.
                   With split counts, each layer is a sample unless this names another.
+    fill_missing : with split counts, keep a variable gene that some sample's model lacks,
+                  with a residual of 0 in that sample's cells. Default ``False``, as in
+                  Seurat: the gene has no residuals in any sample, and a warning names it.
+                  See Notes.
 
     Returns
     -------
@@ -1254,6 +1259,14 @@ def sctransform(
     * the models, ``model1`` for the first layer and so on, each with its genes' statistics.
       ``meta_data`` has none then, so :func:`hvf_info` has nothing to show.
 
+    **A gene that one sample lacks.** A model holds the genes counted in ``min_cells`` of its
+    sample's cells. A gene variable in one sample and in fewer cells of another has
+    residuals there only, and is left out of ``scale.data``, and so of the PCA. That can
+    lose the marker of a cell type only some samples have. ``fill_missing=True`` keeps it.
+    Each sample's residuals are centred on their mean, so 0 says that the gene does not
+    vary within the sample, which is all that is known of it there. The few reads such a
+    sample may have are not used.
+
     **Corrected counts are not reads.** They are the counts the model expects had every
     cell been sequenced to the median depth. In a sample much shallower than the rest, a
     gene that is clearly expressed elsewhere gets counts in cells that had no read of it,
@@ -1267,6 +1280,9 @@ def sctransform(
     least 10 of them, that had no read of it. The warning names the genes it did so for
     in the most cells. Cells of much the same depth do not set it off. A tissue section
     can, since the depth of its spots varies a lot.
+
+    When a gene that is variable in one sample has no residuals because another sample's
+    model lacks it.
 
     When genes are expressed at levels far from every gene the model could be
     estimated on, as a small panel can have. Their model is interpolated, which
@@ -1357,20 +1373,32 @@ def sctransform(
     if clip_range is None:
         c = np.sqrt(len(cell_names) / 30.0)
         clip_range = (-c, c)
-    wanted = {g for genes in lists for g in genes}.intersection(*(fit.genes for fit in fits))
-    scale_feats = [g for g in fits[0].genes if g in wanted]
+    variable = {g for ranked in lists for g in ranked}
+    wanted = variable.intersection(*(fit.genes for fit in fits))
+    if fill_missing:
+        wanted = variable
+    elif len(wanted) < len(variable):
+        left_out = [g for g in dict.fromkeys(g for ranked in lists for g in ranked)
+                    if g not in wanted]
+        warnings.warn(
+            f"{_genes_without_a_model(left_out)} fill_missing=True keeps such genes, with a "
+            "residual of 0 in the samples without them.",
+            skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+    genes = list(dict.fromkeys(g for fit in fits for g in fit.genes))
+    scale_feats = [g for g in genes if g in wanted]
     blocks = []
     for fit, (*_, design) in zip(fits, layers):
         row = {g: i for i, g in enumerate(fit.genes)}
         # run_pca does not centre, so uncentred residuals gave PCA an extra component
         # made of the gene means.
-        resid = _model_residuals(fit.counts[[row[g] for g in scale_feats]],
-                                 fit.table.loc[scale_feats], fit.log10_umi, fit.min_variance,
+        fitted = [g for g in scale_feats if g in row]
+        resid = _model_residuals(fit.counts[[row[g] for g in fitted]],
+                                 fit.table.loc[fitted], fit.log10_umi, fit.min_variance,
                                  clip_range, center=do_center, gene_chunk=gene_chunk)
-        blocks.append(sp.csc_matrix(resid if design is None else _regress_out(resid, design)))
+        block = sp.csc_matrix(resid if design is None else _regress_out(resid, design))
+        blocks.append(block if fitted == scale_feats else _rows_placed(block, fitted, scale_feats))
 
     # ---- the assay: every gene a layer's model has, 0 where another's lacks it ----
-    genes = list(dict.fromkeys(g for fit in fits for g in fit.genes))
     if len(fits) == 1:
         corrected, scaled = fits[0].corrected, blocks[0]
     else:
@@ -1412,6 +1440,13 @@ def sctransform(
         print(f"  SCT assay '{new_assay_name}' added: {len(genes)} genes, "
               f"{len(var_features)} variable features")
     return seurat
+
+
+def _genes_without_a_model(genes: list[str]) -> str:
+    named = ", ".join(genes[:10]) + (f" and {len(genes) - 10} more" if len(genes) > 10 else "")
+    return (f"{len(genes)} gene(s) variable in one sample have no residuals, because the "
+            f"model of another sample lacks them: {named}. They are left out of scale.data in "
+            "every sample, as in Seurat.")
 
 
 def _raw_for_residuals(obj, assay, name: str | None = None) -> tuple[Any, str, set[str]] | None:
@@ -1513,6 +1548,13 @@ def _sct_assays_to_merge(objects: list, name: str) -> list:
             f"and fitted model that residuals are computed from, so {len(lost)} gene(s) "
             "they did not scale are left out of scale.data. Merge before removing the "
             "raw counts, or run sctransform again, to keep them.",
+            skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+    unfitted = [f for f in union if f not in shared and f not in lost]
+    if unfitted and not without:
+        warnings.warn(
+            f"Assay {name!r}: {_genes_without_a_model(unfitted)} "
+            "get_residual(merged, features, fill_missing=True) adds such genes, with a "
+            "residual of 0 in the samples without them.",
             skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
     if not shared:
         return assays

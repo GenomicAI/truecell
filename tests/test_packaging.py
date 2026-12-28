@@ -331,10 +331,10 @@ def test_the_sdist_carries_the_package_and_not_the_tutorial_data(tmp_path):
     # A ceiling, well below the 201 MB this test was written after; files
     # outside the include list are caught by name above. The sdist grows on
     # purpose: each fix checked against R adds its reference data under
-    # tests/data (4.6 of the 7.3 MB on 20 Dec 2026), and 8 MB stopped fitting
-    # #232 and #234.
+    # tests/data (12.3 of the 16.3 MB on 28 Dec 2026). 8 MB stopped fitting
+    # #232 and #234, and 16 MB the SCTransform references of #482 to #488.
     total = sum(m.size for m in members)
-    assert total < 16 * 1024 * 1024, (
+    assert total < 20 * 1024 * 1024, (
         f"sdist unpacks to {total / 1048576:.1f} MB; it was 201 MB when the "
         "tutorial directory was being followed"
     )

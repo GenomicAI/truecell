@@ -103,10 +103,8 @@ every other object onto the first instead.
 scaled only their own variable features go in as they are. With
 `scale=False` it uses `scale.data` as it is: with `"cca"`, each pair on the
 anchor features both of its objects scaled, as Seurat does, with a warning that
-names the others. `scale=True` refuses SCTransform objects: Seurat integrates them
-with `normalization.method = "SCT"` (`PrepSCTIntegration`, anchors on the
-residuals), which truecell does not offer, and `scale=False` is not that
-route. `dims=30` here is a **count**, not a
+names the others. SCTransform objects need `normalization_method="SCT"` (next
+section). `dims=30` here is a **count**, not a
 0-based range; `find_transfer_anchors` takes either.
 
 `reduction="rpca"` reads each object's own `pca`, as Seurat does, so run it on
@@ -127,6 +125,41 @@ needs none of this: it runs a PCA per batch itself, as `RPCAIntegration` does.
 
 RPCA agrees with **100 % of Seurat's v4 anchors** (654/654) and 30/30 PCs on the
 v5 embedding (the 30/30 measured at 86e0df8, 25 Jul 2026, on Seurat 5.5.1, not re-measured on 21 Dec); CCA anchors agree 100 % on Seurat 6.0.1 (99.9 % on 5.5.1).
+
+## Integrating SCTransformed samples
+
+In one object, with one model per sample (split the counts before `sctransform`, or merge
+objects that each went through it):
+
+```python
+obj.assays["RNA"] = obj.assays["RNA"].split_layers(obj.meta_data["batch"], layer="counts")
+truecell.sctransform(obj, assay="RNA")
+truecell.run_pca(obj)          # after a merge, set variable_features first (see below)
+truecell.integrate_layers(obj, method="cca", group_by="batch",       # or "rpca"
+                          normalization_method="SCT")
+```
+
+After a merge there are no variable genes: `obj.assays["SCT"].variable_features =
+truecell.select_sct_integration_features(obj)`. Without `normalization_method="SCT"` the assay
+is treated as log-normalised data, with a warning. Harmony needs no option.
+
+For a corrected expression matrix (the v4 path):
+
+```python
+objects = [truecell.sctransform(o, assay="RNA") for o in (obj_a, obj_b)]
+genes = truecell.select_integration_features(objects, nfeatures=3000)
+objects = truecell.prep_sct_integration(objects, anchor_features=genes)   # new objects
+anchors = truecell.find_integration_anchors(objects, anchor_features=genes,
+                                            normalization_method="SCT")
+combined = truecell.integrate_data(anchors)
+truecell.run_pca(combined)     # NOT scale_data first: these are residuals
+```
+
+For `reduction="rpca"`, `run_pca(o, features=genes)` on each prepared object first.
+
+A gene one sample hardly has gets no residuals in any sample (a warning names it).
+`sctransform(fill_missing=True)`, or `get_residual(obj, genes, fill_missing=True)` after a
+merge, keeps it with 0 in that sample.
 
 ## Reference mapping
 

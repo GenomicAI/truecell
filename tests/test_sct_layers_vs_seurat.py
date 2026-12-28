@@ -215,6 +215,7 @@ def test_keep_zeros_in_every_layer():
     o = _shallow()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        warnings.filterwarnings("ignore", message=".*the model of another sample lacks them")
         tc.sctransform(o, keep_zeros=True)
     raw, sct = o.assays["RNA"].join_layers().layer_data("counts").toarray(), o.assays["SCT"]
     kept = [o.assays["RNA"].features().index(g) for g in sct.features()]
