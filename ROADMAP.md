@@ -65,9 +65,8 @@ groups' order.
 ### M0 leftovers
 
 - **Seurat 5.6 and 6.0 fixes with no recorded result:** `PercentageFeatureSet`'s
-  layer fix, `FindSpatiallyVariableFeatures`'s `nfeatures`, SCT `variable.features.rv.th`,
-  `GetResidual` with several models, the SCT query variance floor, and per-feature
-  `RunMarkVario`.
+  layer fix, `FindSpatiallyVariableFeatures`'s `nfeatures`, the SCT query variance floor,
+  and per-feature `RunMarkVario`.
 - **Handled in code or tests, not recorded in `docs/fidelity.md`:** `LeverageScore`
   under 50 features, SCT `clip.range`, `AddModuleScore` on on-disk assays.
 
@@ -77,10 +76,8 @@ groups' order.
 
 The largest item in M1. The object fixes it needed are in 3.0.0.
 
-- **Exports (4):** `FetchResiduals`, `GetResidual`, `PrepSCTIntegration`,
-  `SelectSCTIntegrationFeatures`.
-- **Done when:** variable genes can be chosen by a residual-variance cutoff
-  (`variable.features.rv.th`) in each sample; every variable gene has a residual in
+- **Exports (1):** `PrepSCTIntegration`.
+- **Done when:** every variable gene has a residual in
   every sample, also in one whose model lacks it; and samples with different genes give
   the same result merged before or after the per-sample step, or the docs say why not.
 - **New tutorials:** several samples through SCTransform, integration and marker genes,

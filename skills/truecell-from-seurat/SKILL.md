@@ -105,6 +105,9 @@ assay is indexed `[features, cells]`, as in R.
 | SCTransform | `SCTransform(obj, vars.to.regress="percent.mt")` | `sctransform(obj, vars_to_regress=["percent.mt"])` |
 | HVGs | `FindVariableFeatures(obj, selection.method, nfeatures)` | `find_variable_features(obj, selection_method=, nfeatures=)` |
 | Scale | `ScaleData(obj, features)` | `scale_data(obj, features=)` |
+| SCT per sample | `obj[["RNA"]] <- split(obj[["RNA"]], f = obj$sample); SCTransform(obj)` | `obj.assays["RNA"] = obj.assays["RNA"].split_layers(obj.meta_data["sample"]); sctransform(obj)` |
+| Shared SCT variable genes | `SelectSCTIntegrationFeatures(obj)` | `select_sct_integration_features(obj)` |
+| Residuals of other genes | `GetResidual(obj, features)`, `FetchResiduals` | `get_residual(obj, features)`, `fetch_residuals` |
 | SCT across a merge | `PrepSCTFindMarkers(obj)` | `prep_sct_find_markers(obj)` — run once after merging separately-SCTransformed objects |
 | PCA | `RunPCA(obj, npcs)` | `run_pca(obj, n_pcs=)` |
 | ICA / t-SNE | `RunICA` / `RunTSNE` | `run_ica` / `run_tsne` |

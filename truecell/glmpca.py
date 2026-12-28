@@ -254,7 +254,10 @@ def _init_factors(Y, intercept, offsets, L, seed, target_spread: float = 0.5):
     if not exact:
         from scipy.sparse.linalg import ArpackError, svds
         try:
-            P, S, Qt = svds(residual, k=k, random_state=seed)
+            # The start svds draws itself from random_state=seed. Drawn here because
+            # scipy 1.17 hands the seed on in a way numpy 2.0 refuses (#478).
+            v0 = np.random.RandomState(seed).standard_normal(min(residual.shape))
+            P, S, Qt = svds(residual, k=k, v0=v0)
             order = np.argsort(S)[::-1]                 # svds returns ascending
             P, S, Qt = P[:, order], S[order], Qt[order]
         except ArpackError:                             # singular values that are equal, from

@@ -107,6 +107,9 @@
     "span": null,
     "split.by": null
   },
+  "truecell.fetch_residuals": {
+    "layer": null
+  },
   "truecell.find_all_markers": {
     "base": null,
     "densify": null,
@@ -415,8 +418,7 @@
     "latent.data": null,
     "reference.SCT.model": null,
     "residual.features": null,
-    "return.only.var.genes": null,
-    "variable.features.rv.th": null
+    "return.only.var.genes": null
   },
   "truecell.sketch_data": {
     "cast": null,

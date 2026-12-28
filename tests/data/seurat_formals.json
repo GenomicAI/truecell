@@ -20,6 +20,19 @@
       "slot": "\"data\"",
       "...": null
     },
+    "Seurat:::FetchResiduals.Seurat": {
+      "object": null,
+      "features": null,
+      "assay": "NULL",
+      "umi.assay": "\"RNA\"",
+      "layer": "\"counts\"",
+      "clip.range": "NULL",
+      "reference.SCT.model": "NULL",
+      "replace.value": "FALSE",
+      "na.rm": "TRUE",
+      "verbose": "TRUE",
+      "...": null
+    },
     "Seurat:::FindClusters.Seurat": {
       "object": null,
       "graph.name": "NULL",
@@ -862,6 +875,16 @@
       "mapping.score.k": "NULL",
       "verbose": "TRUE"
     },
+    "Seurat::GetResidual": {
+      "object": null,
+      "features": null,
+      "assay": "NULL",
+      "umi.assay": "\"RNA\"",
+      "clip.range": "NULL",
+      "replace.value": "FALSE",
+      "na.rm": "TRUE",
+      "verbose": "TRUE"
+    },
     "Seurat::HTODemux": {
       "object": null,
       "assay": "\"HTO\"",
@@ -1179,6 +1202,13 @@
       "assay": "NULL",
       "verbose": "TRUE",
       "fvf.nfeatures": "2000",
+      "...": null
+    },
+    "Seurat::SelectSCTIntegrationFeatures": {
+      "object": null,
+      "nfeatures": "3000",
+      "assay": "NULL",
+      "verbose": "TRUE",
       "...": null
     },
     "Seurat::SketchData": {

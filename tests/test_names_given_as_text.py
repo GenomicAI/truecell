@@ -284,6 +284,7 @@ def test_none_of_these_calls_is_right_only_because_both_fail(made):
     assert set(said) == {
         "run_pca, unknown", "run_pca", "run_spca", "glm_pca",
         "find_integration_anchors", "find_transfer_anchors", "integrate_layers",
+        "leverage_score", "sketch_data",
         "find_multi_modal_neighbors", "create_truecell_object 2", "create_assay5_object 2",
         "create_assay_object 2"}, said
 

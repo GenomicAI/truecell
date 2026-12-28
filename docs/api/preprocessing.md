@@ -33,3 +33,39 @@ across the merge partly measures how deeply each batch was sequenced, and
 `find_markers` raises, as Seurat's does.
 
 ::: truecell.sctransform.prep_sct_find_markers
+
+## Several samples through SCTransform { #several-samples }
+
+Split the raw counts by sample first, and each sample gets a model of its own:
+
+```python
+import truecell
+
+pbmc.meta_data["sample"] = ["s1", "s2"] * (len(pbmc.cell_names()) // 2)
+a, b = truecell.split_object(pbmc, "sample").values()       # for the second way, below
+
+rna = pbmc.assays["RNA"]
+pbmc.assays["RNA"] = rna.split_layers(pbmc.meta_data["sample"], layer="counts")
+truecell.sctransform(pbmc)                      # one model per sample
+```
+
+Or run `sctransform` on each object and merge them. The merged assay has no variable
+genes, as in Seurat, so choose the ones the samples share before the PCA:
+
+```python
+truecell.sctransform(a)
+truecell.sctransform(b)
+merged = a.merge(b)
+genes = truecell.select_sct_integration_features(merged, nfeatures=3000)
+merged.assays["SCT"].variable_features = genes
+truecell.run_pca(merged, n_pcs=5)
+```
+
+`scale.data` holds residuals for the variable genes only. `fetch_residuals` gives them for
+any other gene the models have, and `get_residual` adds them to the assay.
+
+::: truecell.sct_residuals.select_sct_integration_features
+
+::: truecell.sct_residuals.fetch_residuals
+
+::: truecell.sct_residuals.get_residual

@@ -866,6 +866,11 @@ def find_integration_anchors(
             # either object before standardizing, so the CCA and its loadings
             # live on this subset.
             keep = _check_features([ref_raw, query_raw])
+            if not len(keep):
+                raise ValueError(
+                    f"None of the {len(pair_feats)} anchor features varies among the cells of "
+                    f"both object {ref} and object {d}, so there is nothing to find anchors "
+                    "with. Pass other anchor_features=.")
             emb_ref, emb_query, loadings = _cca(ref_raw[keep], query_raw[keep], used)
             nbrs = _neighbor_sets(emb_ref, emb_query, max(k_anchor, k_score))
             pairs = _anchors_in_list_order(nbrs, k_anchor, ref < d)

@@ -153,6 +153,12 @@ truecell.sctransform(obj, keep_zeros=True)             # a raw 0 stays 0
 
 To say whether a gene was detected at all, read the raw counts of the RNA assay.
 
+**Several samples:** split the counts by sample first
+(`obj.assays["RNA"] = obj.assays["RNA"].split_layers(obj.meta_data["sample"])`) and
+`sctransform` fits one model for each. After a *merge* of samples already transformed there
+are no variable genes: set `merged.assays["SCT"].variable_features =
+truecell.select_sct_integration_features(merged)` before `run_pca`.
+
 **Merging several SCTransformed samples? Run `prep_sct_find_markers` first.**
 SCTransform corrects each object's counts to *its own* median sequencing depth,
 so a merge leaves the halves on different scales and a fold change across it
@@ -298,7 +304,7 @@ Full DE detail — all nine tests, pseudobulk, conserved markers — in
 | `KeyError: 'RNA_snn'` in `find_clusters` | `find_neighbors` not run, or run on a different assay; pass `graph_name=`. |
 | `ValueError: … needs the 'scale.data' layer` from `run_pca` or `do_heatmap` | No `scale_data` call. Seurat's `RunPCA` and `DoHeatmap` stop the same way; nothing falls back to `data` any more. |
 | `ValueError: … needs the 'counts' layer` from `find_variable_features` | vst fits on raw counts; the layer was dropped. Pass `layer=` to use another on purpose. (Split counts, `counts.x`, are fine: features are picked per part.) |
-| `ValueError: … needs the 'counts' layer in one piece` | A function that cannot read split layers (`sctransform`, `hto_demux`, `do_heatmap`): `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`. |
+| `ValueError: … needs the 'counts' layer in one piece` | A function that cannot read split layers (`hto_demux`, `glm_pca`, `do_heatmap`): `obj.assays["RNA"] = obj.assays["RNA"].join_layers()`. |
 | `ValueError: … needs the 'data' layer` from `scale_data`, `add_module_score`, `cell_cycle_scoring` or a plot | No `normalize_data` call, or log-normalised values that `from_anndata` put in `counts`: store them as `data` with `set_layer_data`. |
 | `run_pca` gives noise | Scaled on too few features. |
 | Off-by-one vs R | `dims=range(1, 11)` instead of `range(10)`. |
