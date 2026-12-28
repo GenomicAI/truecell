@@ -97,7 +97,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from ._utils import drop_meta_columns, ident_name, name_list, named_values
+from ._utils import drop_columns, drop_meta_columns, ident_name, name_list, named_values
 
 
 # ----------------------------------------------------------------------
@@ -495,8 +495,7 @@ def run_mixscape(
     put(f"{new_class}.global", global_class)
     # The posterior of an earlier call, of another type, does not go with these classes.
     types = {"KO", "KD", *(e.get("prtb_type", "KO") for e in seurat.misc.get("mixscape", {}).values())}
-    seurat.meta_data.drop(columns=[f"{new_class}_p_{t.lower()}" for t in types],
-                          errors="ignore", inplace=True)
+    drop_columns(seurat.meta_data, [f"{new_class}_p_{t.lower()}" for t in types])
     put(f"{new_class}_p_{prtb_type.lower()}", p_prtb)
     seurat.idents = list(
         pd.Series(list(mixscape_class), index=cells).reindex(target).values
@@ -713,10 +712,9 @@ def mixscape_lda(
 
     lda = LinearDiscriminantAnalysis(n_components=n_comp)
     lda.fit(features, y)
-    embeddings = lda.transform(features)             # cells × n_comp
-    loadings = np.asarray(lda.scalings_)[:, :n_comp]
-    assignments = lda.predict(features)
-    posterior = lda.predict_proba(features)          # cells × n_classes
+    embeddings, scale, posterior = _as_mass_scales(lda.transform(features), y, lda.classes_)
+    loadings = np.asarray(lda.scalings_)[:, :n_comp] / scale
+    assignments = lda.classes_[posterior.argmax(axis=1)]
     classes = [str(c) for c in lda.classes_]
 
     from .dimreduc import DimReduc, store_reduction
@@ -1297,6 +1295,28 @@ def _mixscape_em(sig, de_rows, nt_idx, gene_local, iter_num, min_cells, seed, sc
         if converged:
             break
     return state, post, n_iter, score
+
+
+def _as_mass_scales(scores: np.ndarray, y: np.ndarray, classes: np.ndarray):
+    """Discriminant scores with R's within-class variance, and the posterior they give.
+
+    MASS ``lda`` divides the within-class sum of squares by ``cells - classes``, so its
+    scores have a pooled variance of 1. scikit-learn did the same up to 1.9 and divides by
+    ``cells`` from 1.10, which stretches the scores and makes every posterior a little too
+    sure. Returns the scores (cells × axes), what they were divided by, and the posterior
+    (cells × classes) from the distance to each class mean and the class's share of cells.
+    """
+    member = (y[:, None] == classes[None, :]).astype(float)      # cells × classes
+    sizes = member.sum(axis=0)
+    means = (member.T @ scores) / sizes[:, None]
+    within = ((scores - member @ means) ** 2).sum(axis=0) / (len(y) - len(classes))
+    scale = np.sqrt(within.mean()) if scores.shape[1] else 1.0
+    scores, means = scores / scale, means / scale
+    # Minus half the squared distance, without the cell's own term, which every class shares.
+    log_posterior = np.log(sizes / len(y)) + scores @ means.T - (means ** 2).sum(axis=1) / 2
+    log_posterior -= log_posterior.max(axis=1, keepdims=True)
+    posterior = np.exp(log_posterior)
+    return scores, scale, posterior / posterior.sum(axis=1, keepdims=True)
 
 
 def _lda_guide_block(sig, de_rows, nt_idx, gene_local, npcs, scale_max, seed):
