@@ -151,7 +151,8 @@
   "CCAIntegration": {
    "status": "ported",
    "truecell": "integrate_layers",
-   "note": "method=\"cca\""
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "method=\"cca\"; differs where a small batch lacks a gene"
   },
   "CalcPerturbSig": {
    "status": "ported",
@@ -371,7 +372,9 @@
   },
   "FindIntegrationAnchors": {
    "status": "ported",
-   "truecell": "find_integration_anchors"
+   "truecell": "find_integration_anchors",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "genes a dataset lacks are left out, and a very small dataset gets a warning where Seurat stops"
   },
   "FindMarkers": {
    "status": "ported",
@@ -381,7 +384,8 @@
   },
   "FindMultiModalNeighbors": {
    "status": "ported",
-   "truecell": "find_multi_modal_neighbors"
+   "truecell": "find_multi_modal_neighbors",
+   "checked": {"test": "tests/test_wnn_options_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "FindNeighbors": {
    "status": "partial",
@@ -400,7 +404,8 @@
   },
   "FindTransferAnchors": {
    "status": "ported",
-   "truecell": "find_transfer_anchors"
+   "truecell": "find_transfer_anchors",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "FindVariableFeatures": {
    "status": "ported",
@@ -492,7 +497,8 @@
   "HarmonyIntegration": {
    "status": "ported",
    "truecell": "integrate_layers",
-   "note": "method=\"harmony\""
+   "checked": {"test": "tests/test_embeddings_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "method=\"harmony\"; random by design: cells keep the neighbours they keep in Seurat's own runs"
   },
   "HoverLocator": {
    "status": "planned",
@@ -544,15 +550,19 @@
   },
   "IntegrateData": {
    "status": "ported",
-   "truecell": "integrate_data"
+   "truecell": "integrate_data",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "IntegrateEmbeddings": {
    "status": "ported",
-   "truecell": "integrate_embeddings"
+   "truecell": "integrate_embeddings",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "IntegrateLayers": {
    "status": "ported",
-   "truecell": "integrate_layers"
+   "truecell": "integrate_layers",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
+   "note": "for CCA and RPCA; `HarmonyIntegration` has a line of its own"
   },
   "Intensity": {
    "status": "not_applicable",
@@ -718,7 +728,9 @@
   },
   "MapQuery": {
    "status": "ported",
-   "truecell": "map_query"
+   "truecell": "map_query",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "the UMAP is placed from the same neighbours, by umap-learn instead of uwot"
   },
   "MappingScore": {
    "status": "planned",
@@ -841,7 +853,8 @@
   },
   "PrepSCTIntegration": {
    "status": "ported",
-   "truecell": "prep_sct_integration"
+   "truecell": "prep_sct_integration",
+   "checked": {"test": "tests/test_sct_integration_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "PrepareBridgeReference": {
    "status": "planned",
@@ -882,7 +895,9 @@
   },
   "ProjectUMAP": {
    "status": "ported",
-   "truecell": "project_umap"
+   "truecell": "project_umap",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "the same neighbours, placed by umap-learn instead of uwot"
   },
   "PseudobulkExpression": {
    "status": "ported",
@@ -899,6 +914,7 @@
   "RPCAIntegration": {
    "status": "ported",
    "truecell": "integrate_layers",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
    "note": "method=\"rpca\""
   },
   "Radius": {
@@ -1080,11 +1096,15 @@
   },
   "RunTSNE": {
    "status": "ported",
-   "truecell": "run_tsne"
+   "truecell": "run_tsne",
+   "checked": {"test": "tests/test_embeddings_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "random by design: cells keep the neighbours they keep in Seurat's own runs"
   },
   "RunUMAP": {
    "status": "ported",
-   "truecell": "run_umap"
+   "truecell": "run_umap",
+   "checked": {"test": "tests/test_embeddings_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "random by design: cells keep the neighbours they keep in Seurat's own runs"
   },
   "SCTResults": {
    "status": "partial",
@@ -1130,7 +1150,8 @@
   },
   "SelectIntegrationFeatures": {
    "status": "ported",
-   "truecell": "select_integration_features"
+   "truecell": "select_integration_features",
+   "checked": {"test": "tests/test_select_integration_features.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "SelectIntegrationFeatures5": {
    "status": "planned",
@@ -1138,7 +1159,8 @@
   },
   "SelectSCTIntegrationFeatures": {
    "status": "ported",
-   "truecell": "select_sct_integration_features"
+   "truecell": "select_sct_integration_features",
+   "checked": {"test": "tests/test_sct_layers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "SetAssayData": {
    "status": "ported",
@@ -1276,7 +1298,8 @@
   },
   "TransferData": {
    "status": "ported",
-   "truecell": "transfer_data"
+   "truecell": "transfer_data",
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "TransferSketchLabels": {
    "status": "partial",

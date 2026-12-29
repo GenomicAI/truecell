@@ -218,6 +218,44 @@ of ifnb is not affected. With 1,500 cells of each of its two conditions, and wit
 each of panc8's five technologies, some cells moved by up to 0.46 and 1.5 (median 4e-8 and
 5e-3). The batches mixed, and the cell types stayed together, as in Seurat to 0.001 ([#361](https://github.com/GenomicAI/truecell/issues/361)).
 
+**A very small batch gets a warning here and an error in Seurat.** The anchor score looks at
+`k_score` neighbours of a cell in its own batch, 30 by default. Seurat stops with "Cannot find
+more nearest neighbours than there are points" when a batch has 30 cells or fewer. truecell
+scores such a batch on the neighbours it has, and a warning names the batch, its size and the
+setting. With a `k_score` below the size of the smallest batch, the warning goes and Seurat
+runs too. `find_transfer_anchors` stops in both tools.
+
+**Genes that a dataset lacks are left out of the integration.** If you name anchor genes that
+one dataset does not have, `find_integration_anchors` leaves them out and a warning names them.
+Seurat keeps them, and `IntegrateData` then gives the cells of that dataset values for genes
+nobody measured there. With 10 of 60 genes missing from one of two batches, those values also
+moved the other 50 genes, by up to 1.6 on the log scale. truecell's result is Seurat's on the
+50 genes both batches have.
+
+**A cell without counts has no place in the anchor filter.** `k_filter` keeps an anchor when its
+cells are near each other in normalised expression, and an empty cell is as far from one cell as
+from any other. Rounding decides which of its anchors stay: in a planted case of 720 cells one of
+2,684 differed, which moved the other scores by up to 4e-4. Without the filter, as in
+`integrate_layers`, both tools agree. Quality control removes such cells.
+
+**Labels in `transfer_data` can be numbers, and score columns keep the label as it is.** Seurat
+refuses a vector of numbers, such as cluster numbers, with "None of the provided refdata elements
+are valid"; truecell uses them as labels. The score of a label `T cell_1` is in
+`prediction.score.T cell_1`, where R writes `prediction.score.T.cell_1`.
+
+**`HarmonyIntegration` clusters for longer than Harmony's own default.** Seurat sets
+`max.iter.cluster = 20` and `epsilon.cluster = 1e-5`. harmonypy 2, which truecell calls, and R's own
+`RunHarmony` use 4 and 1e-3. On 720 cells in three batches the seed matters far more: with the
+same seed the two settings share 99 % of each cell's 15 nearest neighbours, and two seeds with
+the same settings share 84 %, in R as in truecell.
+
+**Harmony follows Seurat only with harmonypy 2.0 or newer.** Harmony 2, in R and in Python, fits
+the strength of the correction (`lambda`) to each cluster. harmonypy 0.x is Harmony 1, which uses 1
+for all, and `truecell[integration]` accepts it on Python 3.12 and 3.13. On the same 720 cells it
+moves the cells about 40 % further, and its result shares 71 % of the neighbours with R's in place
+of 84 %, about as many as the uncorrected PCA does (70 %). A new installation gets 2.x.
+`importlib.metadata.version("harmonypy")` shows which one you have.
+
 **`run_umap(graph=)` optimises the layout; Seurat's `RunUMAP.Graph` does
 not.** It passes `n.epochs %||% 0` to umap-learn. In the installed umap-learn
 0.5.12, 0 epochs means no optimisation, so Seurat's layout is the spectral
@@ -583,7 +621,7 @@ on 21 Dec) matched every label.
 **UMAP coordinates.** `run_umap` is validated as an *implementation
 correspondence* — same algorithm, same parameters, same input embedding — and its
 output coordinates are deliberately excluded from every agreement metric in this
-project. That is a statement about UMAP, not about the port.
+project. Which cells end up near each other is compared, [below](#layout-neighbours). That is a statement about UMAP, not about the port.
 
 A UMAP embedding is not identified up to anything stronger than its topology. The
 optimisation is stochastic and non-convex, so the layout is fixed only up to
@@ -604,6 +642,25 @@ cells are in them, not where on the page they landed.
 
 The same reasoning applies to any figure-level comparison: plots are checked for
 *what they encode*, never for pixel agreement.
+
+### Layouts are compared by their neighbours { #layout-neighbours }
+
+What two runs of UMAP, t-SNE or Harmony should have in common is which cells lie next to each
+other. So the test takes each cell's 15 nearest neighbours in one layout and counts how many are
+also among its 15 in the other. R's own runs with different seeds set the standard. On 720 cells
+in three batches, with 20 seeds in each tool:
+
+| | Two runs of R | One of truecell, one of R | A wrong setting |
+|---|---|---|---|
+| `run_umap` | 61 % | 61 % | 55 % (Euclidean distances) |
+| `run_tsne` | 80 % | 81 % | 72 % (half the perplexity) |
+| Harmony | 84 % | 84 % | 77 % (one round only) |
+
+`tests/test_embeddings_vs_seurat.py` holds truecell to a floor between the last two columns:
+57 %, 77 % and 79 %. For UMAP this does not see everything: 15 neighbours in place of 30, or a
+`min_dist` of 0.01 in place of 0.3, change the share by 2 points at most, so other tests hold those
+settings. The curve UMAP fits to `min_dist` and
+`spread` is not random, and agrees with Seurat's to 3e-6 for five values of `min_dist`.
 
 ## Numbers that move are declared as bands { #bands }
 

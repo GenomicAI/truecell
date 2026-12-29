@@ -323,6 +323,7 @@ def _integrate_anchor_reduction(
 
     from .anchors import (
         _SCALE_HINT,
+        _too_few_cells,
         find_integration_anchors,
         integrate_embeddings,
         select_integration_features,
@@ -450,9 +451,14 @@ def _integrate_anchor_reduction(
             if _SCALE_HINT not in str(err):
                 raise
             raise ValueError(str(err).replace(_SCALE_HINT, advice)) from None
+    # The batches by name, where find_integration_anchors knows only their number.
+    sizes = [len(obj.cell_names()) for obj in objects]
+    k_anchor, k_score = kwargs.get("k_anchor", 5), kwargs.get("k_score", 30)
+    numbered, named = (_too_few_cells(names, sizes, k_anchor, k_score) for names in (
+        [f"object {i}" for i in range(len(objects))], [f"batch {g!r}" for g in groups]))
     package = str(Path(__file__).resolve().parent)
     for w in caught:
-        message = str(w.message).replace(_SCALE_HINT, advice)
+        message = named if str(w.message) == numbered else str(w.message).replace(_SCALE_HINT, advice)
         if str(Path(w.filename).resolve()).startswith(package):
             warnings.warn(message, w.category, stacklevel=3)   # integrate_layers' caller
         else:
