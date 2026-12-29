@@ -44,9 +44,10 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
+import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
-from ._utils import name_list, stop_if_reordered
+from ._utils import name_list, row_blocks, stop_if_reordered
 from .dimreduc import DimReduc
 
 REDUCTIONS = ("cca", "rpca")
@@ -224,6 +225,11 @@ def _cca(
     the stacked embedding is sign-fixed the way ``RunCCA.default`` does it, then
     each cell's coordinates are L2-normalized (Seurat's ``L2Dim``).
 
+    ``AᵀB`` itself is never formed: it has an entry for every pair of cells. With
+    ``Aᵀ = Q₁R₁`` and ``Bᵀ = Q₂R₂`` it is ``Q₁(R₁R₂ᵀ)Q₂ᵀ``, so its singular vectors are
+    those of ``R₁R₂ᵀ``, at most features × features, turned by ``Q₁`` and ``Q₂``.
+    That is exact, not an approximation.
+
     Returns the two L2-normalized halves plus the feature loadings
     (``ProjectDim(do.center = FALSE)``: scale.data ᐧ the *pre*-L2 embedding),
     which is what picks the genes the anchor filter runs on. With ``l2=False``
@@ -231,18 +237,24 @@ def _cca(
     than ``cca.l2``), for a caller that keeps a subset of the dimensions before
     normalizing, as ``FindTransferAnchors`` does.
     """
-    d1, d2 = _standardize_cols(A), _standardize_cols(B)
-    U, _s, Vt = np.linalg.svd(d1.T @ d2, full_matrices=False)
+    from scipy.linalg import qr
+
+    # Fortran-ordered, a QR runs in the memory of the matrix it is given.
+    (q1, r1), (q2, r2) = (
+        qr(np.asfortranarray(_standardize_cols(mat).T), mode="economic", overwrite_a=True)
+        for mat in (A, B))
+    U, _s, Vt = np.linalg.svd(r1 @ r2.T, full_matrices=False)
     d = min(dims, U.shape[1])
-    ccv = np.vstack([U[:, :d], Vt[:d, :].T])
+    ccv = np.vstack([q1 @ U[:, :d], q2 @ Vt[:d, :].T])
+    del q1, q2
     # RunCCA forces each canonical vector's first entry positive. A whole-column
     # flip is distance-preserving, so this only matters for reproducing R's
     # signs, not for the anchors.
     flip = np.sign(ccv[0, :])
     flip[flip == 0] = 1.0
     ccv = ccv * flip
-    loadings = np.hstack([A, B]) @ ccv
     n_a = A.shape[1]
+    loadings = A @ ccv[:n_a] + B @ ccv[n_a:]
     emb = _l2_normalize_rows(ccv) if l2 else ccv
     return emb[:n_a], emb[n_a:], loadings
 
@@ -514,12 +526,10 @@ def _data_matrix(obj, features: list[str]) -> np.ndarray:
     of how the assay stores its layer (a v5 layer may hold its own subset), and
     the columns in the object's cell order.
     """
-    import scipy.sparse as sp
-
     mat = _in_object_order(
         obj, "data", obj.get_assay().layer_data("data", features=list(features)))
     if sp.issparse(mat):
-        return mat.toarray().astype(float)
+        return mat.toarray().astype(float, copy=False)
     return np.asarray(mat).astype(float)
 
 
@@ -1235,37 +1245,44 @@ def integrate_data(
             raise ValueError(f"add_cell_ids has {len(add_cell_ids)} entries for {len(objects)} "
                              "objects: give one for each.")
         ids = [add_cell_ids[d] for d in order]
-    merged = anchors.objects[order[0]].merge([anchors.objects[d] for d in order[1:]],
-                                             add_cell_ids=ids)
+    # One matrix with the cells of every object, in the merged order, corrected in place.
+    # Column by column in memory, as a sparse layer comes: the sums over a gene's cells
+    # then run in the same order whichever way the parts were put together.
+    columns = _columns_of(order, [len(obj.cell_names()) for obj in objects])
+    integrated = np.empty((len(corrected), sum(len(obj.cell_names()) for obj in objects)),
+                          order="F")
+    for d, obj in enumerate(objects):
+        integrated[:, columns[d]] = (_anchor_feature_matrix(obj, corrected, "scale.data") if sct
+                                     else _data_matrix(obj, corrected))
 
-    def weight_space(left: np.ndarray, right: np.ndarray, datasets: list[int]) -> np.ndarray:
+    def weight_space(first: list[int], second: list[int]) -> np.ndarray:
         if placed is not None:
-            return placed(datasets)
+            return placed(second)
         # The weights live in a PCA of *this pair*, not in the anchor space.
         # RunIntegration merges the reference and query, re-scales on the anchor
         # features and runs a fresh PCA, and FindWeights searches there. Reusing
         # the CCA embedding instead measures distances in a space built to make
         # the batches overlap, which is not the same neighbourhood.
-        n = len(features)
-        return _pair_weight_embedding(left[:n], right[:n], weight_dims, seed, scale=not sct,
-                                      capped=dims is None)
+        pair = np.hstack([integrated[:len(features), columns[d]] for d in first + second])
+        return _pair_weight_embedding(
+            pair, sum(len(objects[d].cell_names()) for d in first), weight_dims, seed,
+            scale=not sct, capped=dims is None)
 
-    blocks, onto = _corrected_blocks(
-        anchors, [_anchor_feature_matrix(obj, corrected, "scale.data") if sct
-                  else _data_matrix(obj, corrected) for obj in objects], weight_space,
-        k_weight, sd_weight, sample_tree, preserve_order)
-    integrated = np.hstack([blocks[d] for d in order])  # features × total_cells
+    onto = _correct_in_place(anchors, integrated, columns, weight_space, k_weight, sd_weight,
+                             sample_tree, preserve_order)
     if wanted != corrected:
         row = {f: i for i, f in enumerate(corrected)}
         integrated = integrated[[row[f] for f in wanted]]
     variable = [f for f in features if f in set(wanted)]
+    merged = anchors.objects[order[0]].merge([anchors.objects[d] for d in order[1:]],
+                                             add_cell_ids=ids)
+
     cell_names = merged.cell_names()
 
     if sct:
-        start = sum(blocks[d].shape[1] for d in order[:order.index(onto)])
         merged.assays[new_assay] = _integrated_residuals(
             integrated, wanted, list(cell_names), objects[onto],
-            cell_names[start:start + blocks[onto].shape[1]], variable)
+            cell_names[columns[onto]], variable)
         merged.active_assay = new_assay
         return merged
     integrated_assay = Assay(
@@ -1277,6 +1294,12 @@ def integrate_data(
     merged.assays[new_assay] = integrated_assay
     merged.active_assay = new_assay
     return merged
+
+
+def _columns_of(order: list[int], sizes: list[int]) -> list[slice]:
+    """Where each dataset's cells stand in a matrix with the datasets in ``order``."""
+    ends = dict(zip(order, np.cumsum([sizes[d] for d in order]).tolist()))
+    return [slice(ends[d] - size, ends[d]) for d, size in enumerate(sizes)]
 
 
 def _cell_order(anchors: IntegrationAnchors) -> list[int]:
@@ -1469,19 +1492,20 @@ def integrate_embeddings(
             "IntegrateEmbeddings needs a reduction spanning every dataset."
         )
 
-    def block(d):
-        """The dataset's embedding as dims × cells — Seurat's drtointegrate."""
-        cells = objects[d].cell_names()
-        return emb[[pos[c] for c in cells]][:, dims].T
-
     order = _cell_order(anchors)
-    blocks, _ = _corrected_blocks(
-        anchors, [block(d) for d in range(len(objects))],
-        lambda left, right, datasets: right.T if placed is None else placed(datasets),
-        k_weight, sd_weight, sample_tree, preserve_order)
-
-    corrected = np.hstack([blocks[d] for d in order]).T  # cells × dims
     cells = [c for d in order for c in objects[d].cell_names()]
+    columns = _columns_of(order, [len(obj.cell_names()) for obj in objects])
+    # dims × cells, Seurat's drtointegrate, in a matrix of its own to correct in place.
+    values = np.array(emb[[pos[c] for c in cells]][:, dims].T, dtype=float, order="C")
+
+    def weight_space(first: list[int], second: list[int]) -> np.ndarray:
+        if placed is not None:
+            return placed(second)
+        return np.hstack([values[:, columns[d]] for d in second]).T
+
+    _correct_in_place(anchors, values, columns, weight_space, k_weight, sd_weight, sample_tree,
+                      preserve_order)
+    corrected = values.T  # cells × dims
     loadings = None
     if reduction.feature_loadings is not None and len(reduction.feature_loadings):
         loadings = np.asarray(reduction.feature_loadings)[:, dims]
@@ -1559,55 +1583,58 @@ def _checked_tree(sample_tree, datasets: list[int]) -> list[tuple[int, int]]:
     return steps
 
 
-def _corrected_blocks(
+def _correct_in_place(
     anchors: IntegrationAnchors,
-    blocks: list[np.ndarray],
-    weight_space: Callable[[np.ndarray, np.ndarray, list[int]], np.ndarray],
+    values: np.ndarray,
+    columns: list[slice],
+    weight_space: Callable[[list[int], list[int]], np.ndarray],
     k_weight: int,
     sd_weight: float,
     sample_tree,
     preserve_order: bool,
-) -> tuple[list[np.ndarray], int]:
-    """Each dataset's block (rows × cells), corrected (``PairwiseIntegrateReference``), and
-    the one dataset that was not moved.
+) -> int:
+    """Correct ``values`` (rows × all cells) where they are (``PairwiseIntegrateReference``).
+    Returns the one dataset that was not moved.
 
-    The references are combined pair by pair, all datasets without a ``reference``. Then each
-    of the others is corrected onto them (``MapQueryData``).
+    ``columns`` says where each dataset's cells stand. The references are combined pair by
+    pair, all datasets without a ``reference``. Then each of the others is corrected onto
+    them (``MapQueryData``).
 
-    ``weight_space(left, right, datasets)`` gives the cells of ``right``, those of
-    ``datasets``, in the space their distances to its anchor cells are measured in
-    (cells × dimensions).
+    ``weight_space(first, second)`` gives the cells of the datasets ``second``, one dataset
+    after the other, in the space their distances to the anchor cells are measured in
+    (cells × dimensions), for a step that moves them onto the datasets ``first``.
     """
     table = anchors.anchors
     references = anchors._references()
+    start = np.array([its.start for its in columns])
+    sizes = [its.stop - its.start for its in columns]
 
-    def correct(left, right, datasets, i_idx, j_idx, scores):
-        vectors = left[:, i_idx] - right[:, j_idx]  # rows × n_anchor
-        weights = _anchor_weights(weight_space(left, right, datasets), j_idx, scores,
-                                  k_weight, sd_weight)
-        return right + vectors @ weights
+    def column(dataset: pd.Series, cell: pd.Series) -> np.ndarray:
+        return start[dataset.to_numpy()] + cell.to_numpy()
 
-    def onto_references(out):
-        """The datasets that are no reference, each corrected onto the references in ``out``."""
-        whole = np.hstack([out[r] for r in references]) if len(references) > 1 else (
-            out[references[0]])
-        for d in range(len(blocks)):
+    def correct(first, second, left, right, scores):
+        """Move the datasets ``second`` onto ``first``. ``left`` and ``right`` are the
+        columns of each anchor's two cells."""
+        ends = np.cumsum([0] + [sizes[d] for d in second])
+        among = np.empty(values.shape[1], dtype=int)     # a column's place among second's cells
+        for d, at in zip(second, ends):
+            among[columns[d]] = np.arange(at, at + sizes[d])
+        weights = _anchor_weights(weight_space(first, second), among[right], scores,
+                                  k_weight, sd_weight).T  # cells × anchors
+        for rows in row_blocks(len(values)):
+            part = values[rows]
+            shift = weights @ (part[:, left] - part[:, right]).T
+            for d, at in zip(second, ends):
+                part[:, columns[d]] += shift[at:at + sizes[d]].T
+
+    def onto_references():
+        """Each dataset that is no reference, corrected onto the references."""
+        for d in range(len(columns)):
             pair = table[table["dataset2"] == d]
             if d in references or len(pair) == 0:
                 continue  # No anchors to this dataset — leave it uncorrected.
-            out[d] = correct(whole, blocks[d], [d],
-                             columns(references, pair["dataset1"], pair["cell1"]),
-                             pair["cell2"].to_numpy(), pair["score"].to_numpy())
-        return out
-
-    sizes = [block.shape[1] for block in blocks]
-
-    def columns(datasets, dataset, cell):
-        """Where each ``cell`` of ``dataset`` stands in a block of ``datasets``."""
-        start, at = np.zeros(len(blocks), dtype=int), 0
-        for d in datasets:
-            start[d], at = at, at + sizes[d]
-        return start[dataset.to_numpy()] + cell.to_numpy()
+            correct(references, [d], column(pair["dataset1"], pair["cell1"]),
+                    column(pair["dataset2"], pair["cell2"]), pair["score"].to_numpy())
 
     if len(references) == 1:
         if sample_tree is not None or preserve_order:
@@ -1615,19 +1642,18 @@ def _corrected_blocks(
                 "sample_tree and preserve_order say how to combine the objects when every "
                 "pair has anchors; these anchors were found with one reference."
             )
-        return onto_references(list(blocks)), references[0]
+        onto_references()
+        return references[0]
 
     steps = (_sample_tree(anchors, sizes) if sample_tree is None
              else _checked_tree(sample_tree, references))
-    # What is left to combine: the datasets in it, in the order of its columns.
+    # What is left to combine: the datasets in it.
     members = {-(d + 1): [d] for d in references}
-    values = {-(d + 1): blocks[d] for d in references}
 
     for step, (a, b) in enumerate(steps, 1):
-        if not preserve_order and values[b].shape[1] > values[a].shape[1]:
-            a, b = b, a
         first, second = members.pop(a), members.pop(b)
-        left, right = values.pop(a), values.pop(b)
+        if not preserve_order and sum(sizes[d] for d in second) > sum(sizes[d] for d in first):
+            first, second = second, first
         # Seurat's table lists every anchor from both sides, all rows from the
         # earlier dataset's side first.
         there = table[table["dataset1"].isin(first) & table["dataset2"].isin(second)]
@@ -1637,45 +1663,43 @@ def _corrected_blocks(
                 f"There are no anchors between objects {first} and {second}, which step "
                 f"{step} combines."
             )
-        i_idx = np.r_[columns(first, there["dataset1"], there["cell1"]),
-                      columns(first, back["dataset2"], back["cell2"])]
-        j_idx = np.r_[columns(second, there["dataset2"], there["cell2"]),
-                      columns(second, back["dataset1"], back["cell1"])]
-        scores = np.r_[there["score"].to_numpy(), back["score"].to_numpy()]
-        values[step] = np.hstack([left, correct(left, right, second, i_idx, j_idx, scores)])
+        correct(first, second,
+                np.r_[column(there["dataset1"], there["cell1"]),
+                      column(back["dataset2"], back["cell2"])],
+                np.r_[column(there["dataset2"], there["cell2"]),
+                      column(back["dataset1"], back["cell1"])],
+                np.r_[there["score"].to_numpy(), back["score"].to_numpy()])
         members[step] = first + second
 
-    (whole,), (datasets,) = values.values(), members.values()
-    ends = np.cumsum([sizes[d] for d in datasets])
-    out = list(blocks)
-    for d, part in zip(datasets, np.split(whole, ends[:-1], axis=1)):
-        out[d] = part
-    return onto_references(out), datasets[0]
+    (datasets,) = members.values()
+    onto_references()
+    return datasets[0]
 
 
 def _pair_weight_embedding(
-    ref_data: np.ndarray, query_data: np.ndarray, dims: list[int], seed: int,
+    pair: np.ndarray, n_ref: int, dims: list[int], seed: int,
     scale: bool = True, capped: bool = True,
 ) -> np.ndarray:
     """The query half of ``RunIntegration``'s weight PCA (cells × ``dims``).
 
     Seurat merges the reference and query, re-runs ``ScaleData`` over the pair
     on the anchor features, runs a PCA of ``max(dims)`` components and hands
-    *that* to ``FindWeights``. Both blocks are features × cells. Residuals are only
+    *that* to ``FindWeights``. ``pair`` is features × cells, the ``n_ref`` cells of the
+    reference first, and is overwritten. Residuals are only
     centred (``scale=False``). Dimensions the pair does not have are left out if
     ``capped``, and an error if not.
     """
     from .preprocessing import _scale_rows
     from .reduction import _truncated_svd
 
-    scaled = _scale_rows(np.hstack([ref_data, query_data]), do_scale=scale).T
+    scaled = _scale_rows(pair, do_scale=scale, out=pair).T
     available = min(scaled.shape) - 1
     if not capped and max(dims) >= available:
         raise ValueError(f"dims asks for dimension {max(dims)} (0-based), but the weight PCA of "
                          f"this step has {available}: {scaled.shape[1]} genes and "
                          f"{scaled.shape[0]} cells.")
     u, d, _ = _truncated_svd(scaled, min(max(dims) + 1, available), seed)
-    return (u * d)[ref_data.shape[1]:, [k for k in dims if k < available]]
+    return (u * d)[n_ref:, [k for k in dims if k < available]]
 
 
 def _anchor_weights(
@@ -1684,8 +1708,10 @@ def _anchor_weights(
     scores: np.ndarray,
     k_weight: int,
     sd_weight: float,
-) -> np.ndarray:
+) -> sp.csc_matrix:
     """``FindWeights`` / ``FindWeightsC``: an (n_anchor × n_query) column-stochastic matrix.
+
+    Sparse: a cell has at most ``k_weight`` anchors with a weight, of the thousands there are.
 
     Three things here are easy to get wrong and all three move the answer:
 
@@ -1737,22 +1763,20 @@ def _anchor_weights(
     far[far == 0] = 1.0
     dscaled = 1.0 - dist / far
 
-    rows_for: dict[int, list[int]] = {}
-    for a, p in enumerate(src):
-        rows_for.setdefault(int(p), []).append(a)
-
-    weights = np.zeros((len(anchor_cells), query_emb.shape[0]))
-    scale = (2.0 / sd_weight) ** 2
-    for c in range(query_emb.shape[0]):
-        filled = 0
-        for slot in range(idx.shape[1]):
-            if filled >= k_weight:
-                break
-            for a in rows_for.get(int(idx[c, slot]), ()):
-                if filled >= k_weight:
-                    break
-                weights[a, c] = 1.0 - np.exp(-dscaled[c, slot] * scores[a] / scale)
-                filled += 1
-    total = weights.sum(axis=0, keepdims=True)
+    # Each unique anchor cell's anchors, in the order of the list.
+    by_cell = np.argsort(src, kind="stable")
+    held = np.bincount(src)
+    first = np.cumsum(held) - held
+    # Walking a cell's neighbours outwards: how many of each one's anchors still fit.
+    offered = held[idx]
+    before = np.cumsum(offered, axis=1) - offered
+    taken = np.clip(k_weight - before, 0, offered).ravel()
+    slot = np.repeat(np.arange(taken.size), taken)
+    nth = np.arange(slot.size) - np.repeat(np.cumsum(taken) - taken, taken)
+    anchor = by_cell[first[idx.ravel()[slot]] + nth]
+    cell = slot // k_weight
+    weight = 1.0 - np.exp(-dscaled.ravel()[slot] * scores[anchor] / (2.0 / sd_weight) ** 2)
+    total = np.bincount(cell, weights=weight, minlength=len(query_emb))
     total[total == 0] = 1.0
-    return weights / total
+    return sp.csc_matrix((weight / total[cell], (anchor, cell)),
+                         shape=(len(anchor_cells), len(query_emb)))

@@ -14,7 +14,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._layers import layer_names
-from ._utils import drop_columns, name_list
+from ._utils import drop_columns, name_list, row_blocks
 from .command import log_truecell_command
 from .lazy import is_lazy
 
@@ -1315,14 +1315,29 @@ def _scale_rows(
     do_center: bool = True,
     do_scale: bool = True,
     scale_max: float = 10.0,
+    out: np.ndarray | None = None,
 ) -> np.ndarray:
     """ScaleData's arithmetic on a dense features × cells matrix, row by row.
 
     Shared by :func:`scale_data` and :func:`find_integration_anchors`, which
     scales each object's copy as ``FindIntegrationAnchors(scale = TRUE)`` does,
     without writing a layer.
+
+    The genes go through in blocks, so that the arithmetic's own copies are of a block
+    and not of the matrix. ``out`` is where the result goes: a new matrix, or ``sub``
+    itself where the caller has no more use for it.
     """
     sub = np.asarray(sub, dtype=float)
+    if out is None:
+        out = np.empty_like(sub)
+    for rows in row_blocks(sub.shape[0]):
+        out[rows] = _scaled_block(sub[rows], do_center, do_scale, scale_max)
+    return out
+
+
+def _scaled_block(
+    sub: np.ndarray, do_center: bool, do_scale: bool, scale_max: float
+) -> np.ndarray:
     # Center
     if do_center:
         sub = sub - sub.mean(axis=1, keepdims=True)

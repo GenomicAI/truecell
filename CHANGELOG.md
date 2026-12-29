@@ -156,6 +156,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CCA integration, `integrate_data` and label transfer need far less memory.** (#514, #515, #516)
+  Three tables grew with the number of cells squared, or with anchors × cells. The anchor search
+  with `reduction="cca"` no longer builds one of every cell against every other, and a cell's
+  weights are kept for its own anchors (at most `k_weight`) and not for all of them. Integrated and
+  predicted expression is computed 200 genes at a time. On ifnb resampled to more cells:
+
+  | | Before | Now |
+  |---|---|---|
+  | `find_integration_anchors`, CCA, 28,000 cells | 10 GB, 159 s | 1.5 GB, 5 s |
+  | the same, 56,000 cells | needs several times 6 GB | 3.0 GB, 8 s |
+  | `integrate_data`, 56,000 cells | 6.1 GB | 2.7 GB |
+  | `transfer_data`, labels for 26,000 cells | 7.7 GB | 0.15 GB |
+  | `transfer_data`, all genes for 13,000 cells | 5.3 GB, 12 s | 1.7 GB, 1 s |
+
+  The anchors and their scores are the same. Corrected values and prediction scores move by less than 1e-7,
+  no more than they already did when the input changed in its last digit. One thing differs: a
+  missing value in the expression to transfer now reaches only the query cells that use that
+  reference cell, where it made the gene missing in every cell.
 - **`truecell[integration]` needs harmonypy 2.0 or newer.** (#511) harmonypy 0.x is Harmony 1, which
   corrects every cluster with the same strength, and its result differs clearly from Seurat's. A new
   installation already got 2.x. An older one keeps working, and `run_harmony` now warns there.

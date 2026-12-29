@@ -382,7 +382,7 @@ def test_the_furthest_neighbour_contributes_exactly_zero():
 
     emb, cells, scores = _weight_setup()
     k = 20
-    W = _anchor_weights(emb, cells, scores, k_weight=k, sd_weight=1.0)
+    W = _anchor_weights(emb, cells, scores, k_weight=k, sd_weight=1.0).toarray()
 
     uniq = np.unique(cells)
     _, idx = NearestNeighbors(n_neighbors=k).fit(emb[uniq]).kneighbors(emb)
@@ -397,7 +397,7 @@ def test_k_weight_caps_anchors_not_anchor_cells():
     stops at k entries — so a duplicated anchor set uses far fewer cells."""
     emb, cells, scores = _weight_setup(dups=3)
     k = 30
-    W = _anchor_weights(emb, cells, scores, k_weight=k, sd_weight=1.0)
+    W = _anchor_weights(emb, cells, scores, k_weight=k, sd_weight=1.0).toarray()
     for c in range(emb.shape[0]):
         nz = np.nonzero(W[:, c])[0]
         assert len(nz) <= k
@@ -407,7 +407,7 @@ def test_k_weight_caps_anchors_not_anchor_cells():
 
 def test_weights_are_column_stochastic():
     emb, cells, scores = _weight_setup()
-    W = _anchor_weights(emb, cells, scores, k_weight=20, sd_weight=1.0)
+    W = _anchor_weights(emb, cells, scores, k_weight=20, sd_weight=1.0).toarray()
     assert np.allclose(W.sum(axis=0), 1.0)
     assert (W >= 0).all()
 
@@ -416,7 +416,7 @@ def test_a_zero_score_anchor_gets_no_weight_anywhere():
     emb, cells, scores = _weight_setup()
     scores = scores.copy()
     scores[5] = 0.0
-    W = _anchor_weights(emb, cells, scores, k_weight=20, sd_weight=1.0)
+    W = _anchor_weights(emb, cells, scores, k_weight=20, sd_weight=1.0).toarray()
     assert np.allclose(W[5, :], 0.0)
 
 
@@ -430,7 +430,7 @@ def test_sd_weight_enters_inside_the_exponent_and_flattens_the_kernel():
     """
     emb, cells, scores = _weight_setup()
     tops = [
-        _anchor_weights(emb, cells, scores, k_weight=20, sd_weight=sd)[:, 0].max()
+        _anchor_weights(emb, cells, scores, k_weight=20, sd_weight=sd).toarray()[:, 0].max()
         for sd in (0.5, 1.0, 2.0, 4.0)
     ]
     assert tops == sorted(tops, reverse=True), (

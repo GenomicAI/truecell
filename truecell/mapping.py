@@ -866,7 +866,7 @@ def _integrate_embeddings(
     ref_emb: np.ndarray,
     dims: list[int],
     reference_reduction: str,
-    weights: np.ndarray,
+    weights: sp.csr_matrix,
 ) -> np.ndarray:
     """Seurat's ``IntegrateEmbeddings`` for transfer anchors: ``n_query × dims``.
 

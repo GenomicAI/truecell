@@ -48,7 +48,7 @@ import scipy.sparse as sp
 
 from ._layers import in_order, layer_names
 from ._sparse import as_dense
-from ._utils import ident_names, name_list, stop_if_reordered
+from ._utils import ident_names, name_list, row_blocks, stop_if_reordered
 from .anchors import (
     _anchor_weights,
     _cca,
@@ -63,6 +63,7 @@ from .anchors import (
 )
 from .assay5 import read_layer
 from .dimreduc import DimReduc
+from .lazy import is_lazy
 from .sctransform import _new_residuals, _pearson_residuals, _raw_for_residuals
 
 REDUCTIONS = ("pcaproject", "cca")
@@ -713,7 +714,7 @@ def _weight_embedding(anchors: TransferAnchors, l2_norm: bool, weight_reduction,
 def _transfer_weights(
     anchors: TransferAnchors, k_weight: int, sd_weight: float, l2_norm: bool = False,
     weight_reduction: str | DimReduc | None = None, dims: int | Sequence[int] | None = None,
-) -> np.ndarray:
+) -> sp.csr_matrix:
     """Each query cell's weights over the anchors (``n_query × n_anchor``).
 
     ``TransferData``'s, and the ones ``MapQuery`` hands ``IntegrateEmbeddings``.
@@ -726,15 +727,15 @@ def _transfer_weights(
             "larger k_anchor, or k_filter=None in find_transfer_anchors."
         )
     return _anchor_weight_matrix(
-        _weight_embedding(anchors, l2_norm, weight_reduction, dims), anchor_df["cell2"].to_numpy(), anchor_df["score"].to_numpy(),
-        k_weight, sd_weight,
+        _weight_embedding(anchors, l2_norm, weight_reduction, dims),
+        anchor_df["cell2"].to_numpy(), anchor_df["score"].to_numpy(), k_weight, sd_weight,
     )
 
 
 def _transfer(
     anchors: TransferAnchors,
     refdata,
-    weights: np.ndarray,
+    weights: sp.csr_matrix,
     refdata_features=None,
 ) -> pd.DataFrame:
     """``TransferData`` over weights already computed."""
@@ -969,7 +970,7 @@ def _data_rows(obj, features: list[str]):
 def _dense_rows(obj, features: list[str]) -> np.ndarray:
     mat = _data_rows(obj, features)
     if sp.issparse(mat):
-        return mat.toarray().astype(float)
+        return mat.toarray().astype(float, copy=False)
     return np.asarray(mat, dtype=float)
 
 
@@ -1387,8 +1388,8 @@ def _anchor_weight_matrix(
     anchor_scores: np.ndarray,
     k_weight: int,
     sd_weight: float,
-) -> np.ndarray:
-    """Per-query-cell weight over the anchors (``n_query × n_anchor``).
+) -> sp.csr_matrix:
+    """Per-query-cell weight over the anchors (``n_query × n_anchor``, sparse).
 
     ``TransferData`` weights through the same ``FindWeights`` as
     ``IntegrateData``; only the space differs (the query projected into the
@@ -1404,7 +1405,7 @@ def _transfer_labels(
     reference,
     refdata: str | np.ndarray | list | pd.Series,
     ref_cell1: np.ndarray,
-    weights: np.ndarray,
+    weights: sp.csr_matrix,
     query_cells: list[str],
 ) -> pd.DataFrame:
     """Categorical label transfer → per-class prediction scores + argmax id."""
@@ -1517,10 +1518,15 @@ def _transfer_expression(
     refdata,
     refdata_features: str | list[str] | None,
     ref_cell1: np.ndarray,
-    weights: np.ndarray,
+    weights: sp.csr_matrix,
     query_cells: list[str],
 ) -> pd.DataFrame:
-    """Continuous imputation → predicted query expression (features × cells)."""
+    """Continuous imputation → predicted query expression (features × cells).
+
+    A block of features at a time, so that no copy but the result has them all.
+    """
+    if is_lazy(refdata):
+        refdata = refdata.to_scipy()
     if not sp.issparse(refdata) and not isinstance(refdata, pd.DataFrame):
         refdata = np.asarray(refdata, dtype=float)
     if refdata.ndim != 2:
@@ -1530,14 +1536,11 @@ def _transfer_expression(
             and not isinstance(refdata.index, pd.RangeIndex):
         refdata_features = list(refdata.index)
 
-    # features × n_anchor
     if sp.issparse(refdata):
-        anchor_ref = refdata.tocsc()[:, ref_cell1].toarray().astype(float)
+        refdata = refdata.tocsr()
     else:
-        anchor_ref = np.asarray(refdata, dtype=float)[:, ref_cell1]
-    n_features = anchor_ref.shape[0]
-    imputed = anchor_ref @ weights.T           # features × n_query
-
+        refdata = np.asarray(refdata, dtype=float)
+    n_features = refdata.shape[0]
     if refdata_features is not None:
         refdata_features = name_list(refdata_features)
     else:
@@ -1548,6 +1551,16 @@ def _transfer_expression(
             f"{n_features} rows."
         )
 
+    # Cells of the reference in place of anchors: a cell may be in many anchors.
+    by_cell = weights @ sp.csr_matrix(
+        (np.ones(len(ref_cell1)), (np.arange(len(ref_cell1)), ref_cell1)),
+        shape=(len(ref_cell1), len(reference_cells)))
+    imputed = np.empty((n_features, len(query_cells)))
+    for rows in row_blocks(n_features):
+        block = refdata[rows]
+        if sp.issparse(block):
+            block = block.toarray()
+        imputed[rows] = (by_cell @ block.T).T
     return pd.DataFrame(
-        imputed, index=list(refdata_features), columns=list(query_cells)
+        imputed, index=list(refdata_features), columns=list(query_cells), copy=False
     )
