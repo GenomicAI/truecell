@@ -11,6 +11,7 @@ Regenerate with:
     Rscript tests/data/make_embeddings_r_reference.R
 """
 import json
+from importlib.metadata import version
 from itertools import combinations
 from pathlib import Path
 
@@ -92,6 +93,19 @@ def test_tsne_keeps_the_neighbours_seurats_keeps(cells):
     assert _with_r("tsne", [cells.reductions["tsne"].cell_embeddings]) > FLOOR["tsne"]
 
 
+def _harmony_2():
+    """harmonypy, if it is Harmony 2, as R's harmony package is.
+
+    Releases before 2.0 are Harmony 1: they correct every cluster with lambda = 1, where Harmony 2
+    fits lambda to the cluster. They share 0.71 of the neighbours with R, and 2.x 0.73 when given
+    lambda = 1 (docs/fidelity.md).
+    """
+    harmonypy = pytest.importorskip("harmonypy")
+    if int(version("harmonypy").split(".")[0]) < 2:
+        pytest.skip("harmonypy before 2.0 is Harmony 1, and Seurat 6.0.1's reference is Harmony 2")
+    return harmonypy
+
+
 def _harmony(cells):
     layouts = []
     for seed in SEEDS:
@@ -101,14 +115,14 @@ def _harmony(cells):
 
 
 def test_harmony_keeps_the_neighbours_seurats_keeps(cells):
-    pytest.importorskip("harmonypy")
+    _harmony_2()
     assert _with_r("harmony", _harmony(cells)) > FLOOR["harmony"]
     assert _with_r("harmony", [cells.reductions["pca"].cell_embeddings]) < FLOOR["harmony"] - 0.05
 
 
 def test_seurats_harmony_settings_change_little(cells, monkeypatch):
     """``HarmonyIntegration`` lets each clustering step run longer than harmony itself does."""
-    harmonypy = pytest.importorskip("harmonypy")
+    harmonypy = _harmony_2()
     seurats, harmonys = R["harmony_settings"], R["harmony_library_settings"]
     differ = ("max.iter.cluster", "epsilon.cluster")
     assert [seurats[s] for s in differ] == [20, 1e-5]

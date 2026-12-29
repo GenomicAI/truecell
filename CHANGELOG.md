@@ -79,7 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#505, #506, #507) Label transfer and integration get awkward input: an empty cell, genes one
   dataset lacks, a label of 3 cells, missing labels, and batches that differ much in size or share
   no cell type. For UMAP, t-SNE and Harmony the test compares which cells stay neighbours: truecell's
-  runs share as many with R's as R's runs share with each other. No result changes.
+  runs share as many with R's as R's runs share with each other. For Harmony that needs harmonypy 2.0
+  or newer: 0.x is the older Harmony 1. No result changes.
   `docs/fidelity.md` lists the differences that are deliberate.
 - **A batch too small for `k_score` or `k_anchor` is named in a warning.** (#506)
   `find_integration_anchors` and `integrate_layers` scored such a batch on fewer neighbours

@@ -244,10 +244,17 @@ are valid"; truecell uses them as labels. The score of a label `T cell_1` is in
 `prediction.score.T cell_1`, where R writes `prediction.score.T.cell_1`.
 
 **`HarmonyIntegration` clusters for longer than Harmony's own default.** Seurat sets
-`max.iter.cluster = 20` and `epsilon.cluster = 1e-5`. harmonypy, which truecell calls, and R's own
+`max.iter.cluster = 20` and `epsilon.cluster = 1e-5`. harmonypy 2, which truecell calls, and R's own
 `RunHarmony` use 4 and 1e-3. On 720 cells in three batches the seed matters far more: with the
 same seed the two settings share 99 % of each cell's 15 nearest neighbours, and two seeds with
 the same settings share 84 %, in R as in truecell.
+
+**Harmony follows Seurat only with harmonypy 2.0 or newer.** Harmony 2, in R and in Python, fits
+the strength of the correction (`lambda`) to each cluster. harmonypy 0.x is Harmony 1, which uses 1
+for all, and `truecell[integration]` accepts it on Python 3.12 and 3.13. On the same 720 cells it
+moves the cells about 40 % further, and its result shares 71 % of the neighbours with R's in place
+of 84 %, about as many as the uncorrected PCA does (70 %). A new installation gets 2.x.
+`importlib.metadata.version("harmonypy")` shows which one you have.
 
 **`run_umap(graph=)` optimises the layout; Seurat's `RunUMAP.Graph` does
 not.** It passes `n.epochs %||% 0` to umap-learn. In the installed umap-learn
