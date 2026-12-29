@@ -9,15 +9,14 @@ what shipped in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 > [`docs/parity.md`](https://genomicai.github.io/truecell/parity/) lists them all. M0
 > (the move to Seurat 6.0.1) is done except for its leftovers, and M1 has begun: readers
 > (#163), object helpers (#164), the fixes in #165 to #171, and SCTransform across several
-> samples. Four results that could mislead got a warning or an option after 3.0.0, for the
-> next release ([history](https://genomicai.github.io/truecell/roadmap-history/)). The rest has not started.
+> samples. After 3.0.0, for the next release, four results that could mislead got a warning
+> or an option, and M3's memory items were finished ([history](https://genomicai.github.io/truecell/roadmap-history/)). The rest has not started.
 
 ## Order
 
 1. **A**, the audit against R.
-2. **M3's memory items.** They do not wait for the benchmark.
-3. **M4**, spatial platforms.
-4. **Everything else**, as the diagram allows.
+2. **M4**, spatial platforms.
+3. **Everything else**, as the diagram allows.
 
 Every line below can start now. What stands to the right waits for what is on its left.
 
@@ -25,7 +24,7 @@ Every line below can start now. What stands to the right waits for what is on it
 A   (per function, in parallel) ─────────── parity gate
 M1  (one export at a time) ─ M6
 M2 ── B2
-M3 memory;  benchmark rerun ── M3 speed
+Benchmark rerun ── M3 speed
 M4 ── B4 (its Visium HD part)
 M5
 B0 ── B1, B3, B5 (and gates every B feature)
