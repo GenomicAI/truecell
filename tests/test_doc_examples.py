@@ -391,6 +391,8 @@ PAGES = {
     "skills/truecell-differential-expression/SKILL.md": Page(_skill(_obj), before={
         "merged = a.merge(b": lambda names: (
             _two_sct_samples(names), names.update(a=names["ctrl"], b=names["stim"])),
+        'truecell.find_markers(obj, "stim", "ctrl", group_by="condition", subset_ident="1")':
+            lambda names: setattr(names["obj"], "idents", names["obj"].meta_data["seurat_clusters"]),
         'truecell.find_markers(obj, ident_1="1", min_pct':
             lambda names: setattr(names["obj"], "idents", names["obj"].meta_data["seurat_clusters"]),
         'truecell.find_markers(obj, ident_1="stim"':

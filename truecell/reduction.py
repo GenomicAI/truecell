@@ -77,6 +77,7 @@ def run_pca(
     reduction_key: str = "PC_",
     seed: int = 42,
     layer: str = "scale.data",
+    weight_by_var: bool = True,
 ) -> None:
     """Compute PCA on scaled data.
 
@@ -103,6 +104,10 @@ def run_pca(
     reduction_key  : prefix for dimension names (e.g. 'PC_')
     seed           : random seed for reproducibility
     layer          : which layer to take data from
+    weight_by_var  : scale each component's cell values by its share of the variance, so
+                     that the first components count most in distances (Seurat's
+                     ``weight.by.var``). ``False`` gives every component the same
+                     length; ``stdev`` and the loadings do not change
     """
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
@@ -127,7 +132,7 @@ def run_pca(
             "2 features and 2 cells.")
 
     u, d, vt = _truncated_svd(data_t, n_pcs, seed)
-    embeddings = u * d                    # RunPCA.default: u %*% diag(d)
+    embeddings = u * d if weight_by_var else u      # RunPCA.default: u %*% diag(d)
     loadings = vt.T                       # (features × n_pcs), pca.results$v
     # sdev <- pca.results$d / sqrt(max(1, ncol(object) - 1)), where `object` is
     # features × cells — so the denominator counts cells.
@@ -152,7 +157,8 @@ def run_pca(
     store_reduction(seurat, reduction_name, dr)
     log_truecell_command(
         seurat, "RunPCA", assay=assay_name,
-        params={"n_pcs": n_pcs, "reduction_name": reduction_name, "seed": seed},
+        params={"n_pcs": n_pcs, "reduction_name": reduction_name, "seed": seed,
+                "weight_by_var": weight_by_var},
     )
 
 

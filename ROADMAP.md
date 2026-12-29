@@ -52,12 +52,9 @@ The core pipeline and the marker tests have that on awkward input. What the tabl
 *none recorded* is left: some of it has such a test already and needs only the entry.
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 375 Seurat arguments, many of which exist under another
-name; each is recorded in `tests/data/seurat_arguments_not_ported.json`. Examples that
-matter: `min.diff.pct` in `FindMarkers`, `weight.reduction` in `TransferData`,
-`split.by` and `model.use` in `ScaleData`. `split.by` scales group by group, so its
-result must go back to the cells by name: their order in the object is rarely the
-groups' order.
+same-named parameter for 352 Seurat arguments, many of which exist under another
+name; each is recorded in `tests/data/seurat_arguments_not_ported.json`. An example that
+matters: `weight.reduction` in `TransferData`.
 
 ### M0 leftovers
 
@@ -78,8 +75,7 @@ groups' order.
   `MetaFeature`, `MixingMetric`, `NNPlot`, `PCASigGenes`, `PlotClusterTree`,
   `PolyDimPlot`, `PolyFeaturePlot`, `ProjectDim`, `SampleUMI`,
   `SelectIntegrationFeatures5`, `SubsetByBarcodeInflections`, `UnSketchEmbeddings`.
-- **Arguments added in Seurat 5.2 to 5.5:** `FindAllMarkers(group.by)`,
-  `ElbowPlot(plot_type)`, `RunUMAP(uwot.init)`, `DimPlot(label.size.cutoff,
+- **Arguments added in Seurat 5.2 to 5.5:** `ElbowPlot(plot_type)`, `RunUMAP(uwot.init)`, `DimPlot(label.size.cutoff,
   stroke.size)`, `VlnPlot(raster.dpi)`, `DimHeatmap(legend.position)`, the igraph
   Leiden option, `FindTransferAnchors(reduction = "rpca")`.
 - **`exclude=` when choosing variable genes** (`find_variable_features`, `sctransform`,

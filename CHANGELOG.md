@@ -49,6 +49,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `fill_missing=True` in `sctransform`, `get_residual` and `fetch_residuals` keeps it, with a
   residual of 0 in the samples without it. `select_sct_integration_features(every_model=False)`
   can choose such genes.
+- **`find_markers` compares conditions within a cell type in one call.** (#499)
+  `find_markers(obj, "STIM", "CTRL", group_by="stim", subset_ident="B")` takes the groups from a
+  metadata column and leaves the object's identities as they are. `min_diff_pct` tests only genes
+  whose detection differs enough, and `min_cells_feature` sets how many cells must have a gene for
+  `negbinom` and `poisson`. `subset_ident` without `group_by`, which Seurat ignores, is an error.
+- **`find_all_markers` and `find_conserved_markers` take the options `find_markers` has.** (#500)
+  `find_all_markers` gains `group_by`, `features`, `latent_vars`, `min_diff_pct` and
+  `min_cells_feature`; `find_conserved_markers` gains `latent_vars`, `max_cells_per_ident`,
+  `random_seed`, `min_diff_pct` and `min_cells_feature`.
+- **`scale_data(split_by=)` scales each group of cells by itself, and `model_use=` regresses with
+  a Poisson or negative binomial model.** (#501) With `split_by` and `vars_to_regress` together,
+  Seurat 6.0.1 gives cells each other's values unless they already stand in the groups' order;
+  here every cell gets its own (`docs/fidelity.md`).
+- **Smaller options of Seurat's:** `percentage_feature_set(features=)`,
+  `run_pca(weight_by_var=)`, `find_variable_features(loess_span=, clip_max=)` and
+  `find_neighbors(l2_norm=)`. (#502)
+- All of these are checked against Seurat 6.0.1. **The defaults are Seurat's, and no
+  default result changes.**
 - **The parity table says how each function was checked.** (#498) A new column names the test, the
   Seurat version and how close the results are, or says that none is recorded yet. The table now also lists
   SeuratObject's own functions and the methods of a Seurat object, such as `merge`, `subset` and `[[`.

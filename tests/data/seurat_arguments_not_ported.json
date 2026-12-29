@@ -114,12 +114,7 @@
     "base": null,
     "densify": null,
     "fc.name": null,
-    "features": null,
-    "group.by": null,
-    "latent.vars": null,
     "mean.fxn": null,
-    "min.cells.feature": null,
-    "min.diff.pct": null,
     "node": null
   },
   "truecell.find_clusters": {
@@ -137,11 +132,6 @@
     "densify": null,
     "fc.results": null,
     "group.by": null,
-    "latent.vars": null,
-    "max.cells.per.ident": null,
-    "min.cells.feature": null,
-    "min.diff.pct": null,
-    "random.seed": null,
     "reduction": null,
     "subset.ident": null
   },
@@ -160,11 +150,7 @@
     "cells.2": null,
     "densify": null,
     "fc.results": null,
-    "group.by": null,
-    "min.cells.feature": null,
-    "min.diff.pct": null,
-    "reduction": null,
-    "subset.ident": null
+    "reduction": null
   },
   "truecell.find_multi_modal_neighbors": {
     "modality.weight": null,
@@ -179,7 +165,6 @@
     "do.plot": "Only prints or plots; changes nothing computed.",
     "features": null,
     "index": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
-    "l2.norm": null,
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "nn.eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
@@ -204,9 +189,7 @@
     "reference.neighbors": null
   },
   "truecell.find_variable_features": {
-    "clip.max": null,
     "dispersion.function": null,
-    "loess.span": null,
     "mean.function": null,
     "method": null
   },
@@ -318,9 +301,6 @@
   "truecell.normalize_data": {
     "cmargin": null
   },
-  "truecell.percentage_feature_set": {
-    "features": null
-  },
   "truecell.project_data": {
     "assay": null,
     "normalization.method": null,
@@ -362,8 +342,7 @@
     "approx": null,
     "ndims.print": "Only prints or plots; changes nothing computed.",
     "nfeatures.print": "Only prints or plots; changes nothing computed.",
-    "rev.pca": null,
-    "weight.by.var": null
+    "rev.pca": null
   },
   "truecell.run_tsne": {
     "cells": null,
@@ -400,8 +379,6 @@
     "block.size": null,
     "latent.data": null,
     "min.cells.to.block": null,
-    "model.use": null,
-    "split.by": null,
     "use.umi": null
   },
   "truecell.score_jackstraw": {

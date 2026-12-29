@@ -45,3 +45,22 @@ def without_labels(obj):
 def table(stored) -> pd.DataFrame:
     """A table R wrote. jsonlite writes R's NA as null, and Inf as text."""
     return pd.DataFrame(stored["values"], index=stored["rows"], columns=stored["columns"]).astype(float)
+
+
+def log10_p(p):
+    return np.log10(np.clip(np.asarray(p, float), 1e-308, None))
+
+
+def same_markers(ours, stored, gap=1e-9, order=True):
+    """A marker table against Seurat's, the p-values on a log10 scale."""
+    want = table(stored)
+    if order:
+        assert list(ours.index) == list(want.index)
+    assert set(ours.index) == set(want.index) and list(ours.columns) == list(want.columns)
+    ours = ours.loc[want.index]
+    for column in want.columns:
+        if "p_val" in column or column == "max_pval":
+            np.testing.assert_allclose(log10_p(ours[column]), log10_p(want[column]), atol=gap, err_msg=column)
+        else:
+            np.testing.assert_allclose(ours[column].astype(float), want[column], rtol=1e-9, atol=1e-10,
+                                       err_msg=column)

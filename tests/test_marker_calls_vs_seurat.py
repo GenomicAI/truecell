@@ -13,7 +13,7 @@ Regenerate with:
 import numpy as np
 import pandas as pd
 import pytest
-from _core_calls import R, awkward, table, without_labels
+from _core_calls import R, awkward, log10_p, same_markers, table, without_labels
 
 import truecell as tc
 
@@ -31,29 +31,11 @@ def obj():
     return awkward()
 
 
-def _log10(p):
-    return np.log10(np.clip(np.asarray(p, float), 1e-308, None))
-
-
-def _same(ours, stored, gap=1e-9, order=True):
-    want = table(stored)
-    if order:
-        assert list(ours.index) == list(want.index)
-    assert set(ours.index) == set(want.index) and list(ours.columns) == list(want.columns)
-    ours = ours.loc[want.index]
-    for column in want.columns:
-        if "p_val" in column or column == "max_pval":
-            np.testing.assert_allclose(_log10(ours[column]), _log10(want[column]), atol=gap, err_msg=column)
-        else:
-            np.testing.assert_allclose(ours[column].astype(float), want[column], rtol=1e-9, atol=1e-10,
-                                       err_msg=column)
-
-
 @pytest.mark.parametrize("groups,name", [(PAIR, "pair"), (RARE, "rare")])
 @pytest.mark.parametrize("test", ["wilcox", "t", "bimod", "negbinom", "poisson", "MAST"])
 def test_each_test_gives_seurats_table(obj, test, groups, name):
     found = tc.find_markers(obj, test_use=test.lower(), **groups)
-    _same(found, MARKERS[f"{test}_{name}"], gap=LOG10_P.get(test, 1e-9))
+    same_markers(found, MARKERS[f"{test}_{name}"], gap=LOG10_P.get(test, 1e-9))
 
 
 @pytest.mark.parametrize("groups,name", [(PAIR, "pair"), (RARE, "rare")])
@@ -63,7 +45,7 @@ def test_roc_gives_the_exact_auc_that_seurat_rounds(obj, groups, name):
     assert (found["myAUC"] != found["myAUC"].round(3)).any()
     rounded = found.assign(myAUC=found["myAUC"].round(3))
     rounded["power"] = 2 * (rounded["myAUC"] - 0.5).abs()
-    _same(rounded, MARKERS[f"roc_{name}"], order=False)
+    same_markers(rounded, MARKERS[f"roc_{name}"], order=False)
 
 
 @pytest.mark.parametrize("groups,name", [(PAIR, "pair"), (RARE, "rare")])
@@ -75,7 +57,7 @@ def test_lr_gives_seurats_p_value_or_the_exact_one(obj, groups, name):
     assert set(found.index) == set(seurat.index)
     found = found.loc[seurat.index]
     within = (exact["furthest"] <= R_LIMIT).to_numpy()
-    ours, theirs, true = (_log10(t["p_val"]) for t in (found, seurat, exact))
+    ours, theirs, true = (log10_p(t["p_val"]) for t in (found, seurat, exact))
     np.testing.assert_allclose(ours[within], theirs[within], atol=LOG10_P["LR"])
     np.testing.assert_allclose(ours, true, atol=LOG10_P["LR"])
     wrong = np.abs(theirs - true) > 0.01
@@ -91,18 +73,18 @@ def test_lr_gives_seurats_p_value_or_the_exact_one(obj, groups, name):
     ("counts", {"ident_1": "Mono", "layer": "counts"}),
 ])
 def test_options(obj, name, options):
-    _same(tc.find_markers(obj, **options), MARKERS[name])
+    same_markers(tc.find_markers(obj, **options), MARKERS[name])
 
 
 def test_cells_without_a_label_are_in_neither_group(obj):
-    _same(tc.find_markers(without_labels(obj), "Mono"), MARKERS["missing_labels"])
+    same_markers(tc.find_markers(without_labels(obj), "Mono"), MARKERS["missing_labels"])
 
 
 def test_find_all_markers(obj):
     found = tc.find_all_markers(obj)
     found.index = pd.Index(found["cluster"].astype(str) + " " + found["gene"])
     want = MARKERS["all"]
-    _same(found[want["columns"]], want, order=False)
+    same_markers(found[want["columns"]], want, order=False)
     # Text identities come sorted here, and in order of first appearance in Seurat. Within a
     # cluster the genes have Seurat's order.
     assert list(pd.unique(found["cluster"].astype(str))) == ["Bc", "Mono", "Tc", "rare"]
@@ -117,4 +99,4 @@ def test_find_conserved_markers_with_metap_itself(obj):
     found = tc.find_conserved_markers(obj, "Mono", "batch", "Tc")
     want = MARKERS["conserved"]
     assert set(found.columns) == set(want["columns"])
-    _same(found[want["columns"]], want)
+    same_markers(found[want["columns"]], want)

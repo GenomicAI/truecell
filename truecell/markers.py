@@ -409,13 +409,13 @@ def _separates(latent: np.ndarray, group: np.ndarray) -> bool:
 _GLM_MIN_CELLS = 3
 
 
-def _glm_skips(counts: np.ndarray, group: np.ndarray) -> bool:
+def _glm_skips(counts: np.ndarray, group: np.ndarray, min_cells: int = _GLM_MIN_CELLS) -> bool:
     """The genes Seurat's ``GLMDETest`` skips before fitting: detected in fewer
-    than 3 cells in both groups, or with no variance. Seurat drops them from its
+    than ``min_cells`` cells in both groups, or with no variance. Seurat drops them from its
     output; here they get p = 1 (see the divergence note in `find_markers`)."""
     in_1 = group == 1
-    if (np.count_nonzero(counts[in_1] > 0) < _GLM_MIN_CELLS
-            and np.count_nonzero(counts[~in_1] > 0) < _GLM_MIN_CELLS):
+    if (np.count_nonzero(counts[in_1] > 0) < min_cells
+            and np.count_nonzero(counts[~in_1] > 0) < min_cells):
         return True
     return bool(np.all(counts == counts[0]))
 
@@ -430,7 +430,8 @@ def _glm_design(group: np.ndarray, latent: Optional[np.ndarray]) -> np.ndarray:
     return np.column_stack(cols)
 
 
-def _negbinom_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
+def _negbinom_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray],
+                     min_cells: int = _GLM_MIN_CELLS) -> float:
     """Negative-binomial GLM Wald test on counts (Seurat's 'negbinom').
 
     Seurat's ``GLMDETest`` fits ``MASS::glm.nb`` and reads the **Wald** p-value
@@ -444,7 +445,7 @@ def _negbinom_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.
     from ._glm_nb import FitFailed, wald_pvalue
 
     y = counts.astype(float)
-    if _glm_skips(y, group):
+    if _glm_skips(y, group, min_cells):
         return 1.0
     try:
         p = wald_pvalue(y, _glm_design(group, latent))
@@ -453,7 +454,8 @@ def _negbinom_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.
     return 1.0 if not np.isfinite(p) else p
 
 
-def _poisson_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray]) -> float:
+def _poisson_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.ndarray],
+                    min_cells: int = _GLM_MIN_CELLS) -> float:
     """Poisson GLM Wald test on counts (Seurat's 'poisson').
 
     The other half of Seurat's ``GLMDETest``: where ``negbinom`` fits
@@ -478,7 +480,7 @@ def _poisson_pvalue(counts: np.ndarray, group: np.ndarray, latent: Optional[np.n
     from ._glm_nb import FitFailed, poisson_wald_pvalue
 
     y = counts.astype(float)
-    if _glm_skips(y, group):
+    if _glm_skips(y, group, min_cells):
         return 1.0
     try:
         p = poisson_wald_pvalue(y, _glm_design(group, latent))
@@ -606,6 +608,43 @@ def _check_test_use(test_use: str) -> None:
         )
 
 
+def _regrouped(seurat, group_by: str | None, subset_ident, function: str):
+    """The object ``function`` compares cells of, for its ``group_by`` and ``subset_ident``.
+
+    As Seurat's ``FindMarkers``: the cells of ``subset_ident`` first, then the identities
+    from the column. The caller's object keeps its own; this one shares its assays.
+    """
+    if group_by is None or group_by == "ident":
+        if subset_ident is not None:
+            raise ValueError(
+                f"{function}: subset_ident is only used together with group_by. Seurat ignores "
+                "it without, and compares all cells. To compare identities within some of "
+                "the cells, use obj.subset(...) first.")
+        return seurat
+    if group_by not in seurat.meta_data.columns:
+        raise KeyError(f"group_by {group_by!r} not found in meta_data "
+                       f"(columns: {list(seurat.meta_data.columns)}).")
+    view = copy.copy(seurat) if subset_ident is None else seurat.subset(idents=subset_ident)
+    view.idents = view.meta_data[group_by]
+    return view
+
+
+def _warn_unused(test_use: str, latent_vars, min_cells_feature: int) -> None:
+    """Say so when a test does not use an option it was given."""
+    if latent_vars and test_use not in _LATENT_TESTS:       # Seurat's PerformDE warns too
+        warnings.warn(
+            f"latent_vars is only used by the tests {', '.join(map(repr, _LATENT_TESTS))}. "
+            f"{test_use!r} ignores it: these results are not adjusted for it.",
+            UserWarning, stacklevel=3,
+        )
+    if min_cells_feature != _GLM_MIN_CELLS and test_use not in ("negbinom", "poisson"):
+        warnings.warn(
+            f"min_cells_feature is only used by the tests 'negbinom' and 'poisson', as in "
+            f"Seurat. {test_use!r} ignores it; min_pct leaves out rare genes for every test.",
+            UserWarning, stacklevel=3,
+        )
+
+
 def find_markers(
     seurat,
     ident_1: str | float | list[Any],
@@ -624,6 +663,10 @@ def find_markers(
     fc_layer: str = "data",
     recorrect_umi: bool = True,
     min_cells_group: int = 3,
+    group_by: str | None = None,
+    subset_ident: str | float | list[Any] | None = None,
+    min_diff_pct: float = -float("inf"),
+    min_cells_feature: int = 3,
 ) -> pd.DataFrame:
     """Find differentially expressed marker genes.
 
@@ -741,6 +784,21 @@ def find_markers(
                       ``min.cells.group``), counted before
                       ``max_cells_per_ident`` draws from them. A smaller group
                       raises ``ValueError``.
+    group_by        : take the groups from this metadata column instead of the
+                      identities, which stay as they are (Seurat's ``group.by``):
+                      ``find_markers(obj, "STIM", "CTRL", group_by="stim")``.
+                      As with identities, cells without a value are among "all others".
+    subset_ident    : with ``group_by``, compare only the cells of these identities
+                      (Seurat's ``subset.ident``), such as the two conditions
+                      within one cell type. Seurat ignores it without ``group_by``;
+                      here that raises ``ValueError``.
+    min_diff_pct    : test only genes whose ``pct.1`` and ``pct.2`` differ by at least
+                      this much, whichever is larger (Seurat's ``min.diff.pct``). Not
+                      used by 'deseq2', as in Seurat.
+    min_cells_feature : for 'negbinom' and 'poisson', fit only genes detected in at
+                      least this many cells of one group or the other (Seurat's
+                      ``min.cells.feature``). The others get ``p_val = 1`` (see
+                      Notes); the other tests ignore it, with a warning if it is not 3.
 
     Returns
     -------
@@ -781,8 +839,8 @@ def find_markers(
     Notes
     -----
     **Divergence, 'negbinom' and 'poisson'.** Seurat's ``GLMDETest`` *drops* a
-    gene from its output when the gene is detected in fewer than ``min.cells``
-    (3) cells in **both** groups, or has zero variance across them, or when
+    gene from its output when the gene is detected in fewer than
+    ``min_cells_feature`` cells in **both** groups, or has zero variance across them, or when
     ``glm.nb`` stops with an error; it flags those with a sentinel p-value of 2
     and deletes the rows. Here they are
     returned with ``p_val = 1.0`` instead — no evidence rather than no row —
@@ -812,12 +870,7 @@ def find_markers(
     names only genes the layer holds.
     """
     _check_test_use(test_use)
-    if latent_vars and test_use not in _LATENT_TESTS:       # Seurat's PerformDE warns too
-        warnings.warn(
-            f"latent_vars is only used by the tests {', '.join(map(repr, _LATENT_TESTS))}. "
-            f"{test_use!r} ignores it: these results are not adjusted for it.",
-            UserWarning, stacklevel=2,
-        )
+    _warn_unused(test_use, latent_vars, min_cells_feature)
     _warn_sample_col_ignored(test_use, sample_col)
     if test_use == "mast" and _is_scale_layer(layer):
         warnings.warn(
@@ -826,6 +879,7 @@ def find_markers(
             "Seurat's (up to 28 decades apart in a check). Use layer='data'.",
             UserWarning, stacklevel=2,
         )
+    seurat = _regrouped(seurat, group_by, subset_ident, "find_markers")
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
     cells = seurat.cell_names()
@@ -944,6 +998,8 @@ def find_markers(
 
     # Pre-filter: gene must be expressed in at least min_pct of either group
     pct_mask = (pct1 >= min_pct) | (pct2 >= min_pct)
+    if test_use != "deseq2":                        # Seurat's DEmethods_noprefilter()
+        pct_mask &= np.maximum(pct1, pct2) - np.minimum(pct1, pct2) >= min_diff_pct
     # DESeq2 scales the samples, and fits its dispersion trend, on the genes it is
     # given, so the donor-level test gets every gene and `features` picks from the
     # result. (Per cell, as in Seurat, it gets `features` alone.)
@@ -1116,7 +1172,7 @@ def find_markers(
         glm_test = _negbinom_pvalue if test_use == "negbinom" else _poisson_pvalue
         for i in range(len(test_indices)):
             cnts = np.concatenate([mat1[i, :], mat2[i, :]])
-            p_vals[i] = glm_test(cnts, group, latent)
+            p_vals[i] = glm_test(cnts, group, latent, min_cells_feature)
     elif test_use == "deseq2":
         # `data` is the counts layer (`_COUNT_TESTS`), its columns already
         # found by name.
@@ -1170,6 +1226,11 @@ def find_all_markers(
     fc_layer: str = "data",
     recorrect_umi: bool = True,
     min_cells_group: int = 3,
+    group_by: str | None = None,
+    features: str | list[str] | None = None,
+    latent_vars: str | list[str] | None = None,
+    min_diff_pct: float = -float("inf"),
+    min_cells_feature: int = 3,
 ) -> pd.DataFrame:
     """Find marker genes for each cluster vs all others.
 
@@ -1201,6 +1262,16 @@ def find_all_markers(
     ``recorrect_umi`` is as in :func:`find_markers`. So is ``sample_col``: with
     'deseq2' the table also has ``p_val_adj_bh``, corrected within each cluster.
 
+    ``group_by`` finds the markers of each group of a metadata column instead of each
+    identity; the identities stay as they are. ``features``, ``latent_vars``,
+    ``min_diff_pct`` and ``min_cells_feature`` are as in :func:`find_markers`, for every
+    cluster. With ``latent_vars`` a cluster whose cells the covariates pick out by
+    themselves, such as one found in a single batch that has no other, is not tested.
+
+    Cells without an identity are among the others of every cluster, as they are for
+    Seurat's ``FindMarkers``. Seurat's ``FindAllMarkers`` leaves them out of the
+    ``wilcox`` test but not of the fold changes, and stops with the other tests.
+
     A ``test_use`` truecell does not have stops before any cluster is tested.
     A cluster with fewer than ``min_cells_group`` cells, or with fewer than that
     outside it, is not tested either. A cluster whose test fails (a ``ValueError`` from :func:`find_markers`) is
@@ -1222,6 +1293,7 @@ def find_all_markers(
     """
     _check_test_use(test_use)
     _check_fc_layer(seurat, assay, fc_layer, test_use)
+    seurat = _regrouped(seurat, group_by, None, "find_all_markers")
     # Seurat's sort(unique(Idents(object))): the order of the levels.
     clusters = group_order(set(ident_labels(seurat.idents)) - {None},
                            ident_names(seurat.idents.categories))
@@ -1229,8 +1301,13 @@ def find_all_markers(
     not_tested: list[tuple[str, str]] = []
     all_results = []
     _warn_sample_col_ignored(test_use, sample_col)
+    _warn_unused(test_use, latent_vars, min_cells_feature)
     if test_use != "deseq2":
         sample_col = None                   # warned once here, not once per cluster
+    if test_use not in _LATENT_TESTS:
+        latent_vars = None
+    if test_use not in ("negbinom", "poisson"):
+        min_cells_feature = _GLM_MIN_CELLS
 
     # FindAllMarkers on a layer that holds only some genes (scale.data, as a
     # rule): Seurat 6.0.1's presto path, which the default `wilcox` takes, tests
@@ -1244,6 +1321,16 @@ def find_all_markers(
     if _has_layer(assay_obj, test_layer):          # else find_markers says it is missing
         tested = _get_expression_matrix(assay_obj, test_layer, "find_all_markers")[1]
         held = None if len(tested) == len(assay_obj.features()) else list(tested)
+    if features is not None:
+        asked = name_list(features)
+        in_layer = set(asked if held is None else held)
+        held = [f for f in asked if f in in_layer] or asked     # none: find_markers says so
+        if len(held) < len(asked):                  # once here, not once per cluster
+            absent = [f for f in asked if f not in in_layer]
+            warnings.warn(
+                f"{len(absent)} of the {len(asked)} features are not in the {test_layer!r} layer "
+                f"tested and are left out: {', '.join(absent[:5])}"
+                f"{', ...' if len(absent) > 5 else ''}.", UserWarning, stacklevel=2)
     threshold = (0.0 if test_use == "wilcox" and _is_scale_layer(layer)
                  else logfc_threshold)
 
@@ -1266,6 +1353,9 @@ def find_all_markers(
                 fc_layer=fc_layer,
                 recorrect_umi=recorrect_umi,
                 min_cells_group=min_cells_group,
+                latent_vars=latent_vars,
+                min_diff_pct=min_diff_pct,
+                min_cells_feature=min_cells_feature,
             )
             if len(df) > 0:
                 df = df.copy()
@@ -1380,6 +1470,11 @@ def find_conserved_markers(
     meta_method: str = "minimump",
     recorrect_umi: bool = True,
     min_cells_group: int = 3,
+    latent_vars: str | list[str] | None = None,
+    max_cells_per_ident: int | None = None,
+    random_seed: int = 1,
+    min_diff_pct: float = -float("inf"),
+    min_cells_feature: int = 3,
 ) -> pd.DataFrame:
     """Find markers conserved across the levels of a grouping variable.
 
@@ -1433,9 +1528,9 @@ def find_conserved_markers(
     columns come in that order. Genes with equal combined p-values keep their
     order in the first level's markers.
 
-    metap itself has not been run against this function. Its two methods are
-    written from their definitions, and checked through Seurat 6.0.1's
-    ``FindConservedMarkers`` with the same formulas passed as ``meta.method``.
+    The two methods are written from their definitions; ``minimump`` is checked against
+    metap's own, through Seurat 6.0.1's ``FindConservedMarkers``, and ``sumlog`` against
+    the same formula passed as ``meta.method``.
     A p-value of exactly 0 gives a ``sumlog_p_val`` of 0; metap's own ``sumlog``
     leaves zeros out.
     """
@@ -1446,6 +1541,11 @@ def find_conserved_markers(
             "minimum p, Seurat's default) or 'sumlog' (Fisher's method)."
         )
     _check_fc_layer(seurat, assay, fc_layer, test_use)
+    _warn_unused(test_use, latent_vars, min_cells_feature)      # once, not once per level
+    if test_use not in _LATENT_TESTS:
+        latent_vars = None
+    if test_use not in ("negbinom", "poisson"):
+        min_cells_feature = _GLM_MIN_CELLS
     if grouping_var not in seurat.meta_data.columns:
         raise KeyError(
             f"grouping_var {grouping_var!r} not found in meta_data "
@@ -1535,6 +1635,11 @@ def find_conserved_markers(
                 fc_layer=fc_layer,
                 recorrect_umi=False,
                 min_cells_group=min_cells_group,
+                latent_vars=latent_vars,
+                max_cells_per_ident=max_cells_per_ident,
+                random_seed=random_seed,
+                min_diff_pct=min_diff_pct,
+                min_cells_feature=min_cells_feature,
             )
         except ValueError as e:
             warnings.warn(

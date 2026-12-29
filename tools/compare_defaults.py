@@ -226,6 +226,10 @@ EQUIVALENT: dict[tuple[str, str], str] = {
         "Passed through to find_markers, where None reads the data layer.",
     ("truecell.find_markers", "max_cells_per_ident"):
         "None downsamples nothing, which is what Seurat's Inf means.",
+    ("truecell.find_conserved_markers", "max_cells_per_ident"):
+        "None means no limit, as Seurat's Inf does.",
+    ("truecell.find_variable_features", "clip_max"):
+        "None is Seurat's \"auto\", the square root of the number of cells.",
     ("truecell.find_all_markers", "max_cells_per_ident"):
         "None downsamples nothing, which is what Seurat's Inf means.",
     ("truecell.feature_plot", "layer"):
@@ -324,9 +328,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     ("truecell.plot_perturb_score", "target_gene_ident"):
         "Seurat's NULL only prints 'Please provide name of target gene class to "
         "plot'; truecell makes it required.",
-    ("truecell.percentage_feature_set", "pattern"):
-        "Seurat takes a feature list or a pattern; truecell ports only the pattern "
-        "form, so the pattern is required.",
     ("truecell.do_heatmap", "features"):
         "Seurat's NULL falls back to VariableFeatures(object); truecell requires "
         "the features.",
