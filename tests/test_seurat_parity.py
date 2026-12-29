@@ -58,6 +58,52 @@ def test_a_claim_about_a_function_truecell_lacks_is_reported(monkeypatch):
     assert any("NormalizeData" in line for line in sp.problems())
 
 
+def _with(monkeypatch, name, **changes):
+    exports, parity = sp.load()
+    parity = json.loads(json.dumps(parity))
+    entry = next(e[name] for e in (parity["entries"], parity["object_entries"]) if name in e)
+    entry.update(changes)
+    monkeypatch.setattr(sp, "load", lambda: (exports, parity))
+    return "\n".join(line for line in sp.problems() if line.startswith(f"{name}: "))
+
+
+def test_an_unclassified_method_or_object_function_is_reported(monkeypatch):
+    exports, parity = sp.load()
+    exports["object_exports"] = exports["object_exports"] + ["rotate.Seurat"]
+    monkeypatch.setattr(sp, "load", lambda: (exports, parity))
+    assert any("rotate.Seurat: SeuratObject exports it" in line for line in sp.problems())
+
+
+GOOD = {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
+
+
+@pytest.mark.parametrize("wrong,says", [
+    ({"test": "tests/test_nothing_of_the_kind.py"}, "there is no test"),
+    ({"test": "tools/seurat_parity.py"}, "there is no test"),
+    ({"test": "tests/test_marker_calls_vs_seurat.py"}, "does not name scale_data"),
+    ({"seurat": "5.5.1"}, "checked against Seurat 5.5.1"),
+    ({"agreement": "perfect"}, "unknown agreement"),
+])
+def test_evidence_that_does_not_hold_is_reported(monkeypatch, wrong, says):
+    assert says in _with(monkeypatch, "ScaleData", checked={**GOOD, **wrong})
+
+
+def test_a_test_that_does_not_say_which_seurat_is_reported(monkeypatch):
+    evidence = {**GOOD, "test": "tests/test_anndata_compat.py"}
+    assert "does not say it is about Seurat 6.0.1" in _with(monkeypatch, "ScaleData", checked=evidence)
+
+
+def test_only_what_is_ported_can_be_checked(monkeypatch):
+    assert "checked, but not ported" in _with(monkeypatch, "RenameAssays", checked=GOOD)
+
+
+def test_the_page_shows_what_was_checked_and_what_was_not():
+    rows = {line.split("|")[1].strip(" `"): line for line in sp.render().splitlines() if line.startswith("| `")}
+    assert "| rounding, 6.0.1 ([test](" in rows["ScaleData"]
+    assert "| none recorded |" in rows["AddMetaData"]
+    assert "| exact, 6.0.1 ([test](" in rows["merge.Seurat"]
+
+
 @pytest.mark.parametrize("name", ["normalize_data", "FOV.radius", "io.read_10x",
                                   "spatial.visium.read_scale_factors", "Truecell.set_ident"])
 def test_resolve_finds_what_it_is_given(name):
