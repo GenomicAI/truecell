@@ -64,7 +64,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `FindMultiModalNeighbors` | `find_multi_modal_neighbors` | none recorded |  |
 | `FindSpatiallyVariableFeatures` | `find_spatially_variable_features` | none recorded | genes with one value in every cell of the image get NaN and rank last; Seurat's markvariogram drops them or stops, and its moransi can rank them first (#381) |
 | `FindTransferAnchors` | `find_transfer_anchors` | none recorded |  |
-| `FindVariableFeatures` | `find_variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `FindVariableFeatures` | `find_variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `loess_span` and `clip_max` do what Seurat does on a v3 assay; it ignores both on a v5 one |
 | `GetAssay` | `Truecell.get_assay` | none recorded |  |
 | `GetAssayData` | `Assay5.layer_data` | none recorded | layer access on the assay |
 | `GetImage` | `VisiumV2.get_image` | none recorded |  |
@@ -139,7 +139,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `RunTSNE` | `run_tsne` | none recorded |  |
 | `RunUMAP` | `run_umap` | none recorded |  |
 | `SCTransform` | `sctransform` | none recorded | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat |
-| `ScaleData` | `scale_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `ScaleData` | `scale_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `split_by` with `vars_to_regress` gives each cell its own values; Seurat gives them to other cells unless the groups already stand in order |
 | `ScaleFactors` | `ScaleFactors` | none recorded |  |
 | `ScoreJackStraw` | `score_jackstraw` | none recorded |  |
 | `SelectIntegrationFeatures` | `select_integration_features` | none recorded |  |

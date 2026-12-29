@@ -107,14 +107,17 @@ factors). `Segmentation.as_centroids()` is SeuratObject's `as(seg, "Centroids")`
 | `GetResidual` | `get_residual` | the object, more genes in `scale.data` |
 
 ```python
-percentage_feature_set(seurat, pattern, col_name=None, assay=None, layer="counts") -> None
+percentage_feature_set(seurat, pattern=None, col_name=None, assay=None, layer="counts",
+                       features=None) -> None      # a pattern or a list of genes
 normalize_data(seurat, normalization_method="LogNormalize", scale_factor=10000.0,
                assay=None, margin=1) -> None
 find_variable_features(seurat, selection_method="vst", nfeatures=2000, assay=None,
                        layer=None, mean_cutoff=(0.1, 8), dispersion_cutoff=(1, inf),
-                       num_bin=20, binning_method="equal_width") -> None
+                       num_bin=20, binning_method="equal_width", loess_span=0.3,
+                       clip_max=None) -> None
 scale_data(seurat, features=None, vars_to_regress=None, assay=None, do_scale=True,
-           do_center=True, scale_max=10.0, layer="data") -> None
+           do_center=True, scale_max=10.0, layer="data", split_by=None,
+           model_use="linear") -> None
 sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000,
             n_features=3000, min_cells=5, vars_to_regress=None, clip_range=None,
             gene_chunk=500, seed=1448145, set_default=True, vst_flavor="v2",
@@ -148,7 +151,8 @@ sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000
 
 ```python
 run_pca(seurat, n_pcs=50, features=None, assay=None, reduction_name="pca",
-        reduction_key="PC_", seed=42, layer="scale.data") -> None
+        reduction_key="PC_", seed=42, layer="scale.data",
+        weight_by_var=True) -> None
 run_ica(seurat, nics=50, features=None, assay=None, reduction_name="ica",
         reduction_key="IC_", seed=42, layer="scale.data", max_iter=100,
         tol=1e-6, rev_ica=False) -> None   # FastICA run as RunICA's; nics > features raises
@@ -181,7 +185,7 @@ has no default `dims`. `find_neighbors` uses the first 10 dimensions and
 ```python
 find_neighbors(seurat, dims=range(10), k_param=20, assay=None, reduction="pca",
                graph_name=None, return_neighbor=False, compute_snn=None,
-               prune_snn=1/15, seed=42) -> None
+               prune_snn=1/15, seed=42, l2_norm=False) -> None
 ```
 
 `return_neighbor=True` stores the raw KNN (indices + distances) as a `Neighbor`
@@ -225,16 +229,20 @@ find_markers(seurat, ident_1, ident_2=None, assay=None, layer=None, test_use="wi
              only_pos=False, min_pct=0.01, logfc_threshold=0.1, features=None,
              latent_vars=None, sample_col=None, max_cells_per_ident=None,
              random_seed=1, fc_layer="data", recorrect_umi=True,
-             min_cells_group=3) -> pd.DataFrame
+             min_cells_group=3, group_by=None, subset_ident=None,
+             min_diff_pct=-inf, min_cells_feature=3) -> pd.DataFrame
 find_all_markers(seurat, assay=None, layer=None, test_use="wilcox", only_pos=False,
                  min_pct=0.01, logfc_threshold=0.1, sample_col=None,
                  max_cells_per_ident=None, random_seed=1, return_thresh=0.01,
-                 fc_layer="data", recorrect_umi=True, min_cells_group=3) -> pd.DataFrame
+                 fc_layer="data", recorrect_umi=True, min_cells_group=3, group_by=None,
+                 features=None, latent_vars=None, min_diff_pct=-inf,
+                 min_cells_feature=3) -> pd.DataFrame
 find_conserved_markers(seurat, ident_1, grouping_var, ident_2=None, assay=None,
                        layer=None, test_use="wilcox", only_pos=False, min_pct=0.01,
                        logfc_threshold=0.1, features=None, fc_layer="data",
                        meta_method="minimump", recorrect_umi=True,
-                       min_cells_group=3) -> pd.DataFrame
+                       min_cells_group=3, latent_vars=None, max_cells_per_ident=None,
+                       random_seed=1, min_diff_pct=-inf, min_cells_feature=3) -> pd.DataFrame
 aggregate_expression(seurat, group_by="ident", assays=None, features=None,
                      layer="counts", return_object=False,
                      normalization_method="LogNormalize", scale_factor=10000.0,

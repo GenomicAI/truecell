@@ -133,6 +133,7 @@ assay is indexed `[features, cells]`, as in R.
 | Hashing | `HTODemux` / `MULTIseqDemux` | `hto_demux` / `multiseq_demux` |
 | Mixscape | `CalcPerturbSig` / `RunMixscape` / `MixscapeLDA` | `calc_perturb_sig` / `run_mixscape` / `mixscape_lda` |
 | Markers | `FindMarkers(obj, ident.1)` | `find_markers(obj, ident_1=)` |
+| Two conditions in a cell type | `FindMarkers(obj, "STIM", "CTRL", group.by="stim", subset.ident="B")` | `find_markers(obj, "STIM", "CTRL", group_by="stim", subset_ident="B")` |
 | All markers | `FindAllMarkers(obj, only.pos, logfc.threshold)` | `find_all_markers(obj, only_pos=, logfc_threshold=)` |
 | Conserved markers | `FindConservedMarkers(obj, ident.1, grouping.var)` | `find_conserved_markers(obj, ident_1=, grouping_var=)` |
 | Pseudobulk | `AggregateExpression(obj, group.by)` | `aggregate_expression(obj, group_by=)` |

@@ -348,6 +348,29 @@ in another order.
 they first appear among the cells. The genes and values of each cluster, and their order in it, are the same. An
 order you declare, as with a categorical, is followed by both.
 
+**`find_all_markers` treats a cell without an identity as `find_markers` does.** It is one of
+the other cells of every cluster. Seurat's `FindMarkers` does that too, but its `FindAllMarkers`
+leaves such cells out of the `wilcox` test while it counts them in the fold changes and
+percentages, and stops with "subscript out of bounds" for the other tests.
+
+**`subset_ident` needs `group_by`.** Seurat ignores `subset.ident` without it and compares
+every cell. truecell raises an error.
+
+**`scale_data(split_by=)` gives each cell its own values when it also regresses.** With
+`vars.to.regress`, Seurat 6.0.1 puts the regressed groups one after another and then names the
+columns as if no cell had moved. Unless the cells already stand in the order of the groups, they get
+each other's values, up to 10.6 apart in the check. truecell's are those Seurat gives
+to each group scaled as an object of its own. Cells without a group are 0 in both; with
+`vars.to.regress` Seurat stops on them.
+
+**`scale_data(model_use=)` gives 0 to a gene with the same count in every cell**, such as one no
+cell has. Its residuals are rounding errors, which Seurat scales up to values of ordinary size. The other genes agree to 1e-13, and with
+`"negbinom"` to about 1e-8.
+
+**`loess_span` and `clip_max` of `find_variable_features` do something.** On its v5 assay, the
+default, Seurat 6.0.1 accepts `loess.span` and `clip.max` and ignores both. truecell gives what
+Seurat gives on a v3 assay.
+
 **`latent_vars` stops where Seurat's p-values mean nothing.** Text and categorical
 covariates are fitted as in R, one effect per level, and the p-values are Seurat's (#382).
 When every batch is in one group only, the groups cannot be told from the batches: Seurat

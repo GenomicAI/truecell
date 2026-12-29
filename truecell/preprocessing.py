@@ -98,25 +98,46 @@ def _set_layer(assay_obj, layer: str, value, features: Optional[list[str]] = Non
 
 def percentage_feature_set(
     seurat,
-    pattern: str,
+    pattern: str | None = None,
     col_name: Optional[str] = None,
     assay: Optional[str] = None,
     layer: str = "counts",
+    features: str | list[str] | None = None,
 ) -> None:
-    """Add a metadata column with % of counts matching a gene name pattern.
+    """Add a metadata column with the % of counts in some genes.
 
-    Mirrors R's PercentageFeatureSet(pbmc, pattern = "^MT-").
+    Mirrors R's PercentageFeatureSet(pbmc, pattern = "^MT-"). The genes are those whose
+    name matches ``pattern``, or the ones in ``features``, a list. As in Seurat, a gene of
+    the list that the assay does not have is left out with a warning, and with both
+    arguments ``pattern`` is ignored, with a warning.
     Modifies seurat.meta_data in-place. A cell with no counts gets NaN, as in Seurat.
     """
     from .assay5 import read_joined
+
+    if pattern is None and features is None:
+        raise ValueError("percentage_feature_set needs a pattern or a list of features.")
 
     assay_obj = _get_assay(seurat, assay)
     mat, feature_names, cell_list = read_joined(
         assay_obj, layer, "percentage_feature_set", assay or seurat.active_assay)
 
     # Find matching features
-    rx = re.compile(pattern)
-    match_mask = np.array([bool(rx.search(f)) for f in feature_names])
+    if features is not None:
+        if pattern is not None:
+            warnings.warn("Both features and pattern were given; pattern is ignored.",
+                          UserWarning, stacklevel=2)
+        wanted = dict.fromkeys(name_list(features))
+        missing = [f for f in wanted if f not in set(feature_names)]
+        if missing:
+            warnings.warn(
+                f"{len(missing)} of the {len(wanted)} features are not in assay "
+                f"{assay or seurat.active_assay!r} and are left out: "
+                f"{', '.join(missing[:5])}{', ...' if len(missing) > 5 else ''}.",
+                UserWarning, stacklevel=2)
+        match_mask = np.array([f in wanted for f in feature_names], dtype=bool)
+    else:
+        rx = re.compile(pattern or "")
+        match_mask = np.array([bool(rx.search(f)) for f in feature_names])
 
     # `mat[match_mask, :]` of a lazy layer is a sparse block, and its `sum` streams, so
     # the store is never whole in memory. Single-precision counts are divided in double.
@@ -128,7 +149,8 @@ def percentage_feature_set(
         pct = (matching / total) * 100.0
 
     if col_name is None:
-        col_name = "percent.mt" if re.search(r"mt|mito", pattern, re.I) else "percent_feature"
+        col_name = ("percent.mt" if features is None and re.search(r"mt|mito", pattern or "", re.I)
+                    else "percent_feature")
 
     # A cell the layer lacks gets NaN, as Seurat's AddMetaData gives it NA.
     seurat.meta_data[col_name] = (
@@ -394,6 +416,8 @@ def find_variable_features(
     dispersion_cutoff: tuple = (1, float("inf")),
     num_bin: int = 20,
     binning_method: str = "equal_width",
+    loess_span: float = 0.3,
+    clip_max: float | None = None,
 ) -> None:
     """Select highly variable features.
 
@@ -421,6 +445,11 @@ def find_variable_features(
     apply to the first, and to nothing else; they were accepted and discarded
     before, so ``mean.var.plot`` returned a top-``nfeatures`` list under a name
     that promises a cutoff.
+
+    ``loess_span`` and ``clip_max`` are for ``"vst"``: the share of the genes each local
+    fit of the mean-variance curve uses, and the largest standardized count, the square
+    root of the number of cells if ``None`` (Seurat's ``"auto"``). They do what Seurat does
+    on a v3 assay. On a v5 assay, the default one, Seurat 6.0.1 ignores both without saying so.
 
     A split layer (``counts.x``, ``counts.y``) has its features picked part by part
     and put together as Seurat's ``VariableFeatures`` does: the genes in every part,
@@ -477,7 +506,8 @@ def find_variable_features(
     # is the name a Seurat user actually types, so it is the one to match.
     def select(data):
         if selection_method == "vst":
-            indices, means, variances, expected_var, var_std = _vst_hvg(data, nfeatures)
+            indices, means, variances, expected_var, var_std = _vst_hvg(
+                data, nfeatures, loess_span, clip_max)
             stats = {
                 "mean": means,
                 "variance": variances,
@@ -546,7 +576,8 @@ def find_variable_features(
     assay_obj.variable_features = hvg_names
     log_truecell_command(
         seurat, "FindVariableFeatures", assay=assay or seurat.active_assay,
-        params={"selection_method": selection_method, "nfeatures": nfeatures},
+        params={"selection_method": selection_method, "nfeatures": nfeatures,
+                "loess_span": loess_span, "clip_max": clip_max},
     )
 
 
@@ -1086,6 +1117,8 @@ def scale_data(
     do_center: bool = True,
     scale_max: float = 10.0,
     layer: str = "data",
+    split_by: str | None = None,
+    model_use: str = "linear",
 ) -> None:
     """Scale and optionally center expression data.
 
@@ -1116,7 +1149,34 @@ def scale_data(
                     clips the upper tail only — a gene detected in nearly
                     every cell keeps z-scores below ``-scale_max`` for the
                     cells that miss it (R 6.0.1: min -31.6, max 10.0)
+    split_by      : a metadata column; the cells of each of its values are regressed
+                    and scaled by themselves (Seurat's ``split.by``). Every cell keeps
+                    its own values, whatever order the groups come in; with
+                    ``vars_to_regress`` Seurat 6.0.1 gives them to other cells unless
+                    each group's cells stand together in the object, in the groups'
+                    sorted order. As in Seurat, a cell with no value in the column is
+                    0 for every gene (with a warning), and so is a cell alone in its
+                    group when ``do_scale`` is on
+    model_use     : the model of ``vars_to_regress``: ``"linear"``, or ``"poisson"`` or
+                    ``"negbinom"``, which fit the raw counts, whatever ``layer`` says.
+                    What is scaled is then ``log1p(r - min(r))`` of each gene's Pearson
+                    residuals ``r``, as in Seurat. A gene is fitted at a time, so expect
+                    minutes for thousands of genes in many cells. A gene with one count
+                    in all cells, such as 0, is 0; Seurat scales up its rounding errors
     """
+    if model_use not in ("linear", "poisson", "negbinom"):
+        raise ValueError(f"model_use {model_use!r} is not a model; use 'linear', 'poisson' "
+                         "or 'negbinom'.")
+    if split_by is not None and split_by not in seurat.meta_data.columns:
+        raise KeyError(f"split_by {split_by!r} not found in meta_data "
+                       f"(columns: {list(seurat.meta_data.columns)}).")
+    if model_use != "linear":
+        layer = "counts"
+        if not vars_to_regress:
+            warnings.warn(
+                f"model_use={model_use!r} without vars_to_regress fits nothing, but scales the "
+                "raw counts instead of the normalized data, as Seurat does.",
+                UserWarning, stacklevel=2)
     assay_name = assay or seurat.active_assay
     assay_obj = seurat.assays[assay_name]
 
@@ -1158,14 +1218,33 @@ def scale_data(
         assay_obj, layer, "scale_data", assay or seurat.active_assay, features=rows)
     sub = (sub.toarray() if sp.issparse(sub) else np.asarray(sub)).astype(float)
 
-    # Regress out covariates
-    if vars_to_regress:
-        as_genes = set(name_list(vars_to_regress)) - set(seurat.meta_data.columns)
-        gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in as_genes}
-        design = _latent_design(seurat.meta_data, vars_to_regress, cells, gene_rows)
-        sub = _regress_out(sub, design)
+    def scaled(sub, cells, regress):
+        # Regress out covariates
+        if regress:
+            as_genes = set(name_list(regress)) - set(seurat.meta_data.columns)
+            gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in as_genes}
+            design = _latent_design(seurat.meta_data, regress, cells, gene_rows, stacklevel=4)
+            sub = (_regress_out(sub, design) if model_use == "linear"
+                   else _count_residuals(sub, design, model_use, features_present))
+        return _scale_rows(sub, do_center=do_center, do_scale=do_scale, scale_max=scale_max)
 
-    sub = _scale_rows(sub, do_center=do_center, do_scale=do_scale, scale_max=scale_max)
+    if split_by is None:
+        sub = scaled(sub, cells, vars_to_regress)
+    else:
+        groups = _cells_by_value(seurat.meta_data[split_by].reindex(cells), split_by)
+        out = np.zeros_like(sub)
+        regress = vars_to_regress
+        for name, at in groups.items():
+            if len(at) == 1 and do_scale:           # no spread to divide by: NaN in R, then 0
+                continue
+            try:
+                out[:, at] = scaled(sub[:, at], [cells[i] for i in at], regress)
+            except ValueError as e:
+                raise ValueError(f"{split_by} {name!r}: {e}") from e
+            if regress:                             # an absent name is reported once
+                known = set(seurat.meta_data.columns).union(features_present)
+                regress = [v for v in name_list(regress) if v in known]
+        sub = out
 
     # Store scaled data
     if isinstance(assay_obj, Assay5):
@@ -1181,9 +1260,54 @@ def scale_data(
         assay_obj._set_layer("scale_data", sub, features_present)
     log_truecell_command(
         seurat, "ScaleData", assay=assay or seurat.active_assay,
-        params={"do_center": do_center, "do_scale": do_scale,
-                "n_features": len(features_present)},
+        params={"do_center": do_center, "do_scale": do_scale, "split_by": split_by,
+                "model_use": model_use, "n_features": len(features_present)},
     )
+
+
+def _cells_by_value(labels: pd.Series, column: str) -> dict[Any, np.ndarray]:
+    """The positions of the cells with each value of a metadata column, for ``split_by``."""
+    codes, values = pd.factorize(labels)
+    lost = int((codes < 0).sum())
+    if lost == len(codes):
+        raise ValueError(f"split_by {column!r} has no value in any cell.")
+    if lost:
+        warnings.warn(
+            f"{lost} of the {len(codes)} cells have no {column!r} and are in no group: their "
+            "scaled values are 0, as in Seurat.", UserWarning, stacklevel=3)
+    return {value: np.flatnonzero(codes == i) for i, value in enumerate(values)}
+
+
+def _count_residuals(counts: np.ndarray, X: np.ndarray, model: str, genes: list[str]) -> np.ndarray:
+    """ScaleData's ``model.use`` for counts: each gene's Pearson residuals from a Poisson
+    or negative binomial GLM on the design ``X``, as ``log1p(r - min(r))``.
+
+    A gene the negative binomial cannot be fitted to gets the z-scores of ``log1p(y)`` for
+    residuals, as in Seurat's ``NBResiduals``.
+    """
+    from ._glm_nb import FitFailed, fit, glm_fit
+
+    out = np.zeros(counts.shape, dtype=float)
+    for i, y in enumerate(counts):
+        if (y == y[0]).all():       # nothing to explain: the residuals are rounding errors
+            continue
+        try:
+            if model == "poisson":
+                mu = glm_fit(y, X).mu
+                variance = mu
+            else:
+                model_fit = fit(y, X)
+                mu = model_fit.mu
+                variance = mu + mu ** 2 / model_fit.theta
+            residuals = (y - mu) / np.sqrt(variance)
+        except (FitFailed, np.linalg.LinAlgError):
+            if model == "poisson":
+                raise ValueError(f"the Poisson model of gene {genes[i]!r} could not be "
+                                 "fitted.") from None
+            logged = np.log1p(y)
+            residuals = (logged - logged.mean()) / logged.std(ddof=1)
+        out[i] = np.log1p(residuals - residuals.min())
+    return out
 
 
 def _scale_rows(
@@ -1322,6 +1446,7 @@ def _latent_design(
     cells: list[str],
     gene_rows: Optional[dict[str, np.ndarray]] = None,
     function: str = "scale_data",
+    stacklevel: int = 3,
 ) -> np.ndarray:
     """The design matrix of ``lm(GENE ~ vars)``, as ScaleData's RegressOutMatrix fits it.
 
@@ -1363,7 +1488,7 @@ def _latent_design(
     if absent:
         warnings.warn(
             f"Requested variables to regress not in the meta data: {', '.join(map(str, absent))}.",
-            UserWarning, stacklevel=3,
+            UserWarning, stacklevel=stacklevel,
         )
     if any(v in meta_data.columns for v in present):
         unknown = pd.Index(cells).difference(meta_data.index)

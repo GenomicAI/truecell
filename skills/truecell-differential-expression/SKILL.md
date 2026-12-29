@@ -149,6 +149,17 @@ Seurat. `scale.data` usually holds only the variable features: testing it
 leaves out, with a warning, genes that pass the filters but are not in it, where
 Seurat stops; pass `features=` to test only those it holds.
 
+## Two conditions within one cell type or cluster
+
+```python
+truecell.find_markers(obj, "stim", "ctrl", group_by="condition", subset_ident="1")
+```
+
+`group_by` takes the groups from a metadata column and leaves the identities alone;
+`subset_ident` keeps the cells of some identities. `subset_ident` without `group_by` raises,
+where Seurat ignores it. `find_all_markers(obj, group_by="condition")` works too. Cells are not
+independent samples: with several donors, prefer the pseudobulk test below.
+
 ## Filters
 
 ```python

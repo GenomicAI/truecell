@@ -405,7 +405,8 @@
   "FindVariableFeatures": {
    "status": "ported",
    "truecell": "find_variable_features",
-   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"},
+   "note": "`loess_span` and `clip_max` do what Seurat does on a v3 assay; it ignores both on a v5 one"
   },
   "FindmmNN": {
    "status": "planned",
@@ -1116,7 +1117,8 @@
   "ScaleData": {
    "status": "ported",
    "truecell": "scale_data",
-   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
+   "note": "`split_by` with `vars_to_regress` gives each cell its own values; Seurat gives them to other cells unless the groups already stand in order"
   },
   "ScaleFactors": {
    "status": "ported",

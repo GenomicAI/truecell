@@ -47,9 +47,11 @@ def _calls(text: str):
 
 
 def _value(node: ast.expr):
-    """A default as the map writes it: a literal, ``inf``, a tuple, ``1/15``, or ``range(10)``."""
+    """A default as the map writes it: a literal, ``inf``, ``-inf``, a tuple, ``1/15``, or ``range(10)``."""
     if isinstance(node, ast.Name) and node.id == "inf":
         return math.inf
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return -_value(node.operand)
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range":
         return range(*(_value(arg) for arg in node.args))
     if isinstance(node, ast.Tuple):

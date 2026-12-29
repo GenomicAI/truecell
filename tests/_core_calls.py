@@ -45,3 +45,40 @@ def without_labels(obj):
 def table(stored) -> pd.DataFrame:
     """A table R wrote. jsonlite writes R's NA as null, and Inf as text."""
     return pd.DataFrame(stored["values"], index=stored["rows"], columns=stored["columns"]).astype(float)
+
+
+def log10_p(p):
+    return np.log10(np.clip(np.asarray(p, float), 1e-308, None))
+
+
+def same_order(rows, want, gap):
+    """The rows stand in Seurat's order.
+
+    Two p-values closer than the comparison allows can come out either way round: which one is
+    smaller then depends on the processor's rounding. Only such rows may change places. Rows with
+    the same p-value in Seurat may not, their order is a rule."""
+    rows = list(rows)
+    assert len(rows) == len(want) and set(rows) == set(want.index)
+    place = np.array([rows.index(row) for row in want.index])
+    first, second = np.triu_indices(len(rows), 1)
+    swapped = place[first] > place[second]
+    first, second = first[swapped], second[swapped]
+    p = log10_p(want["p_val"]) if "p_val" in want else np.zeros(len(want))
+    apart = np.abs(p[second] - p[first])
+    wrong = (apart == 0) | (apart > gap)
+    assert not wrong.any(), [(want.index[i], want.index[j]) for i, j in zip(first[wrong], second[wrong])]
+
+
+def same_markers(ours, stored, gap=1e-9, order=True):
+    """A marker table against Seurat's, the p-values on a log10 scale."""
+    want = table(stored)
+    assert set(ours.index) == set(want.index) and list(ours.columns) == list(want.columns)
+    if order:
+        same_order(ours.index, want, gap)
+    ours = ours.loc[want.index]
+    for column in want.columns:
+        if "p_val" in column or column == "max_pval":
+            np.testing.assert_allclose(log10_p(ours[column]), log10_p(want[column]), atol=gap, err_msg=column)
+        else:
+            np.testing.assert_allclose(ours[column].astype(float), want[column], rtol=1e-9, atol=1e-10,
+                                       err_msg=column)

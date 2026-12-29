@@ -100,6 +100,7 @@ def find_neighbors(
     compute_snn: Optional[bool] = None,
     prune_snn: float = 1 / 15,
     seed: int = 42,
+    l2_norm: bool = False,
 ) -> None:
     """Build KNN and SNN graphs from a low-dimensional embedding.
 
@@ -137,6 +138,9 @@ def find_neighbors(
     seed        : has no effect. The neighbour search is exact, so every seed
                   gives the same graphs; Seurat's ``FindNeighbors`` takes no
                   seed. Kept so that calls passing it still run.
+    l2_norm     : divide each cell's values by their length first (Seurat's
+                  ``l2.norm``), so that distances compare directions, as a cosine
+                  similarity does. The reduction itself does not change
 
     Notes
     -----
@@ -188,6 +192,9 @@ def find_neighbors(
 
     dims_list = _dims_columns(dims, embeddings.shape[1], "find_neighbors")
     emb = embeddings[rows][:, dims_list]
+    if l2_norm:
+        length = np.sqrt((emb ** 2).sum(axis=1, keepdims=True))
+        emb = np.divide(emb, length, out=np.zeros_like(emb, dtype=float), where=length > 0)
 
     n_cells = len(cells)
     if n_cells < 2:
@@ -230,7 +237,7 @@ def find_neighbors(
         seurat, "FindNeighbors", assay=assay_name, reduction=reduction,
         params={"k_param": k_param, "prune_snn": prune_snn,
                 "return_neighbor": return_neighbor, "compute_snn": compute_snn,
-                "dims": dims_list},
+                "dims": dims_list, "l2_norm": l2_norm},
     )
 
 
