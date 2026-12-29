@@ -85,12 +85,14 @@
   },
   "AddModuleScore": {
    "status": "ported",
-   "truecell": "add_module_score"
+   "truecell": "add_module_score",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "AggregateExpression": {
    "status": "ported",
    "truecell": "aggregate_expression",
-   "note": "`totals_from_all_features=True`, which divides by the total of every feature when `features` names a few, is not in Seurat"
+   "note": "`totals_from_all_features=True`, which divides by the total of every feature when `features` names a few, is not in Seurat",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "AnnotateAnchors": {
    "status": "planned",
@@ -111,7 +113,8 @@
   },
   "AverageExpression": {
    "status": "ported",
-   "truecell": "average_expression"
+   "truecell": "average_expression",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "BGTextColor": {
    "status": "not_applicable",
@@ -164,7 +167,8 @@
   },
   "CellCycleScoring": {
    "status": "ported",
-   "truecell": "cell_cycle_scoring"
+   "truecell": "cell_cycle_scoring",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "CellScatter": {
    "status": "planned",
@@ -180,7 +184,8 @@
   },
   "CellsByIdentities": {
    "status": "ported",
-   "truecell": "cells_by_identities"
+   "truecell": "cells_by_identities",
+   "checked": {"test": "tests/test_object_helpers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CenterTitle": {
    "status": "not_applicable",
@@ -231,7 +236,8 @@
   },
   "CreateSeuratObject": {
    "status": "ported",
-   "truecell": "create_truecell_object"
+   "truecell": "create_truecell_object",
+   "checked": {"test": "tests/test_create_object_rules.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CustomDistance": {
    "status": "planned",
@@ -327,7 +333,8 @@
   },
   "FetchData": {
    "status": "ported",
-   "truecell": "Truecell.fetch_data"
+   "truecell": "Truecell.fetch_data",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "FetchResiduals": {
    "status": "ported",
@@ -340,7 +347,9 @@
   },
   "FindAllMarkers": {
    "status": "ported",
-   "truecell": "find_all_markers"
+   "truecell": "find_all_markers",
+   "checked": {"test": "tests/test_marker_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "values as `find_markers`; clusters come sorted, where Seurat takes text identities in order of first appearance"
   },
   "FindBridgeIntegrationAnchors": {
    "status": "planned",
@@ -352,11 +361,13 @@
   },
   "FindClusters": {
    "status": "ported",
-   "truecell": "find_clusters"
+   "truecell": "find_clusters",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "FindConservedMarkers": {
    "status": "ported",
-   "truecell": "find_conserved_markers"
+   "truecell": "find_conserved_markers",
+   "checked": {"test": "tests/test_marker_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "FindIntegrationAnchors": {
    "status": "ported",
@@ -364,7 +375,9 @@
   },
   "FindMarkers": {
    "status": "ported",
-   "truecell": "find_markers"
+   "truecell": "find_markers",
+   "checked": {"test": "tests/test_marker_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "`mast`'s p-values differ by up to 0.13 %; `roc` keeps the exact AUC, which Seurat rounds to 3 decimals; `LR` differs where a cell lies far from its group"
   },
   "FindMultiModalNeighbors": {
    "status": "ported",
@@ -373,7 +386,8 @@
   "FindNeighbors": {
    "status": "partial",
    "truecell": "find_neighbors",
-   "note": "exact Euclidean search only; annoy.metric \"cosine\", \"manhattan\" and \"hamming\" are not offered (M1)"
+   "note": "exact Euclidean search only; annoy.metric \"cosine\", \"manhattan\" and \"hamming\" are not offered (M1)",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "FindSpatiallyVariableFeatures": {
    "status": "ported",
@@ -390,7 +404,8 @@
   },
   "FindVariableFeatures": {
    "status": "ported",
-   "truecell": "find_variable_features"
+   "truecell": "find_variable_features",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "FindmmNN": {
    "status": "planned",
@@ -470,7 +485,8 @@
   "HVFInfo": {
    "status": "ported",
    "truecell": "hvf_info",
-   "note": "truecell keeps only the latest selection method's statistics"
+   "note": "truecell keeps only the latest selection method's statistics",
+   "checked": {"test": "tests/test_object_helpers_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "HarmonyIntegration": {
    "status": "ported",
@@ -666,7 +682,8 @@
   },
   "Loadings": {
    "status": "ported",
-   "truecell": "DimReduc.loadings"
+   "truecell": "DimReduc.loadings",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "Loadings<-": {
    "status": "ported",
@@ -679,7 +696,8 @@
   "LogNormalize": {
    "status": "ported",
    "truecell": "normalize_data",
-   "note": "normalization_method=\"LogNormalize\""
+   "note": "normalization_method=\"LogNormalize\"",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "LogSeuratCommand": {
    "status": "ported",
@@ -763,7 +781,8 @@
   },
   "NormalizeData": {
    "status": "ported",
-   "truecell": "normalize_data"
+   "truecell": "normalize_data",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "PCAPlot": {
    "status": "ported",
@@ -784,7 +803,8 @@
   },
   "PercentageFeatureSet": {
    "status": "ported",
-   "truecell": "percentage_feature_set"
+   "truecell": "percentage_feature_set",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "PlotAnnotatedHeatmap": {
    "status": "planned",
@@ -964,7 +984,8 @@
   },
   "RegroupIdents": {
    "status": "ported",
-   "truecell": "regroup_idents"
+   "truecell": "regroup_idents",
+   "checked": {"test": "tests/test_object_helpers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "RelativeCounts": {
    "status": "ported",
@@ -1041,7 +1062,8 @@
   },
   "RunPCA": {
    "status": "ported",
-   "truecell": "run_pca"
+   "truecell": "run_pca",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "RunPLS": {
    "status": "planned",
@@ -1093,7 +1115,8 @@
   },
   "ScaleData": {
    "status": "ported",
-   "truecell": "scale_data"
+   "truecell": "scale_data",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "ScaleFactors": {
    "status": "ported",
@@ -1200,7 +1223,8 @@
   },
   "SplitObject": {
    "status": "ported",
-   "truecell": "split_object"
+   "truecell": "split_object",
+   "checked": {"test": "tests/test_object_helpers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "StashIdent": {
    "status": "ported",
@@ -1208,7 +1232,8 @@
   },
   "Stdev": {
    "status": "ported",
-   "truecell": "DimReduc.stdev"
+   "truecell": "DimReduc.stdev",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "SubsetByBarcodeInflections": {
    "status": "planned",
@@ -1229,16 +1254,19 @@
   },
   "TopCells": {
    "status": "ported",
-   "truecell": "top_cells"
+   "truecell": "top_cells",
+   "checked": {"test": "tests/test_object_helpers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "TopFeatures": {
    "status": "ported",
-   "truecell": "top_features"
+   "truecell": "top_features",
+   "checked": {"test": "tests/test_object_helpers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "TopNeighbors": {
    "status": "ported",
    "truecell": "top_neighbors",
-   "note": "takes a cell name, not a row number"
+   "note": "takes a cell name, not a row number",
+   "checked": {"test": "tests/test_object_helpers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "TrajDETest": {
    "status": "planned",
@@ -1285,7 +1313,8 @@
   },
   "VariableFeatures": {
    "status": "ported",
-   "truecell": "variable_features"
+   "truecell": "variable_features",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "VariableFeatures<-": {
    "status": "ported",
@@ -1356,6 +1385,347 @@
   "setThreads": {
    "status": "planned",
    "milestone": "M3"
+  }
+ },
+ "object_entries": {
+  "$.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.meta_data",
+   "note": "`obj.meta_data[\"column\"]`"
+  },
+  "$<-.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.meta_data",
+   "note": "`obj.meta_data[\"column\"] = values`, or `add_meta_data`, which matches cells by name"
+  },
+  "AttachDeps": {
+   "status": "not_applicable",
+   "note": "R package loading"
+  },
+  "Boundaries": {
+   "status": "ported",
+   "truecell": "FOV.boundaries"
+  },
+  "CastAssay": {
+   "status": "ported",
+   "truecell": "Assay5.cast_assay"
+  },
+  "CheckDots": {
+   "status": "not_applicable",
+   "note": "argument and object checks inside R functions"
+  },
+  "CheckFeaturesNames": {
+   "status": "not_applicable",
+   "note": "argument and object checks inside R functions"
+  },
+  "CheckGC": {
+   "status": "not_applicable",
+   "note": "runs R's garbage collector"
+  },
+  "CheckLayersName": {
+   "status": "not_applicable",
+   "note": "argument and object checks inside R functions"
+  },
+  "CheckMatrix": {
+   "status": "not_applicable",
+   "note": "argument and object checks inside R functions"
+  },
+  "ClassKey": {
+   "status": "not_applicable",
+   "note": "builds the name of an S4 class"
+  },
+  "CreateAssay5Object": {
+   "status": "ported",
+   "truecell": "create_assay5_object"
+  },
+  "CreateCentroids": {
+   "status": "ported",
+   "truecell": "create_centroids"
+  },
+  "CreateFOV": {
+   "status": "ported",
+   "truecell": "create_fov"
+  },
+  "CreateMolecules": {
+   "status": "ported",
+   "truecell": "create_molecules"
+  },
+  "CreateSegmentation": {
+   "status": "ported",
+   "truecell": "create_segmentation"
+  },
+  "Crop": {
+   "status": "ported",
+   "truecell": "FOV.crop"
+  },
+  "DefaultBoundary": {
+   "status": "ported",
+   "truecell": "FOV.default_boundary"
+  },
+  "DefaultBoundary<-": {
+   "status": "ported",
+   "truecell": "FOV.set_default_boundary"
+  },
+  "DefaultDimReduc": {
+   "status": "partial",
+   "truecell": "dim_plot",
+   "note": "plots choose UMAP, then t-SNE, then PCA by themselves; there is no function that names the choice"
+  },
+  "DefaultDimReduc<-": {
+   "status": "not_applicable",
+   "note": "in SeuratObject it only stores a name; pass `reduction=` to the function"
+  },
+  "DefaultFOV": {
+   "status": "partial",
+   "truecell": "Truecell.image_names",
+   "note": "functions that draw or measure an image take its name; the object stores no default"
+  },
+  "DefaultFOV<-": {
+   "status": "not_applicable",
+   "note": "the object stores no default image; pass its name to the function"
+  },
+  "DefaultLayer": {
+   "status": "ported",
+   "truecell": "Assay5.default_layer"
+  },
+  "DefaultLayer<-": {
+   "status": "ported",
+   "truecell": "generics.set_default_layer"
+  },
+  "Degrees": {
+   "status": "not_applicable",
+   "note": "unit conversion; numpy.degrees"
+  },
+  "EmptyDF": {
+   "status": "not_applicable",
+   "note": "makes an empty R data frame"
+  },
+  "EmptyMatrix": {
+   "status": "not_applicable",
+   "note": "makes an empty R matrix"
+  },
+  "ExtractField": {
+   "status": "not_applicable",
+   "note": "splits text; Python's str.split"
+  },
+  "Features": {
+   "status": "ported",
+   "truecell": "generics.features"
+  },
+  "FilterObjects": {
+   "status": "not_applicable",
+   "note": "finds an object's parts by S4 class; `assay_names()`, `reduction_names()` and `image_names()` list them"
+  },
+  "Graphs": {
+   "status": "ported",
+   "truecell": "Truecell.graphs"
+  },
+  "IsMatrixEmpty": {
+   "status": "ported",
+   "truecell": "generics.is_matrix_empty"
+  },
+  "IsNamedList": {
+   "status": "not_applicable",
+   "note": "argument and object checks inside R functions"
+  },
+  "IsS4List": {
+   "status": "not_applicable",
+   "note": "argument and object checks inside R functions"
+  },
+  "IsSparse": {
+   "status": "not_applicable",
+   "note": "scipy.sparse.issparse"
+  },
+  "JoinLayers": {
+   "status": "ported",
+   "truecell": "Assay5.join_layers"
+  },
+  "Keys": {
+   "status": "partial",
+   "truecell": "generics.key",
+   "note": "gives the key of one assay or reduction, not of all at once"
+  },
+  "LayerData": {
+   "status": "ported",
+   "truecell": "Assay5.layer_data"
+  },
+  "LayerData<-": {
+   "status": "ported",
+   "truecell": "Assay5.set_layer_data"
+  },
+  "Layers": {
+   "status": "ported",
+   "truecell": "Assay5.layers_list"
+  },
+  "ListToS4": {
+   "status": "not_applicable",
+   "note": "R's S4 object system"
+  },
+  "LoadSeuratRds": {
+   "status": "planned",
+   "milestone": "M3",
+   "note": "comes with saving an object whose counts stay on disk"
+  },
+  "LogMap": {
+   "status": "ported",
+   "truecell": "LogMap"
+  },
+  "MatchCells": {
+   "status": "not_applicable",
+   "note": "argument and object checks inside R functions"
+  },
+  "Molecules": {
+   "status": "ported",
+   "truecell": "FOV.molecules"
+  },
+  "Overlay": {
+   "status": "ported",
+   "truecell": "FOV.overlay"
+  },
+  "PackageCheck": {
+   "status": "not_applicable",
+   "note": "argument and object checks inside R functions"
+  },
+  "PolyVtx": {
+   "status": "not_applicable",
+   "note": "corner points of a regular polygon, used inside SeuratObject"
+  },
+  "Radians": {
+   "status": "not_applicable",
+   "note": "unit conversion; numpy.radians"
+  },
+  "RandomName": {
+   "status": "not_applicable",
+   "note": "makes a random name"
+  },
+  "RegisterSparseMatrix": {
+   "status": "not_applicable",
+   "note": "R's S4 object system"
+  },
+  "RenameAssays": {
+   "status": "planned",
+   "milestone": "M1",
+   "note": "renaming an assay has to rename it in its reductions, graphs and images too"
+  },
+  "S4ToList": {
+   "status": "not_applicable",
+   "note": "R's S4 object system"
+  },
+  "SaveSeuratRds": {
+   "status": "planned",
+   "milestone": "M3",
+   "note": "an object is saved with pickle or as .h5ad; on-disk counts are copied into the file"
+  },
+  "Simplify": {
+   "status": "ported",
+   "truecell": "generics.simplify"
+  },
+  "SparseEmptyMatrix": {
+   "status": "not_applicable",
+   "note": "makes an empty R matrix"
+  },
+  "StitchMatrix": {
+   "status": "not_applicable",
+   "note": "joins matrices inside SeuratObject; `join_layers` is the user's call"
+  },
+  "Theta": {
+   "status": "ported",
+   "truecell": "FOV.theta"
+  },
+  "UpdateSlots": {
+   "status": "not_applicable",
+   "note": "R's S4 object system"
+  },
+  "Version": {
+   "status": "ported",
+   "truecell": "Truecell.version"
+  },
+  "[.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.__getitem__",
+   "note": "cells come first: `obj[cells, features]`"
+  },
+  "[[.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.assays",
+   "note": "one attribute for each kind of part: `obj.assays[\"RNA\"]`, `obj.reductions[\"pca\"]`, `obj.graphs`, `obj.images`, `obj.meta_data[[\"column\"]]`"
+  },
+  "as.Centroids": {
+   "status": "ported",
+   "truecell": "generics.as_centroids"
+  },
+  "as.Segmentation": {
+   "status": "planned",
+   "milestone": "M4",
+   "note": "centroids to polygons; the other way is `as_centroids`"
+  },
+  "dim.Seurat": {
+   "status": "partial",
+   "truecell": "Truecell.feature_names",
+   "note": "`len(obj)` is the number of cells, `len(obj.feature_names())` that of features"
+  },
+  "dimnames.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.cell_names",
+   "note": "and `feature_names()`"
+  },
+  "dimnames<-.Seurat": {
+   "status": "partial",
+   "truecell": "Truecell.rename_cells",
+   "note": "cells only; features cannot be renamed"
+  },
+  "droplevels.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.idents",
+   "note": "`obj.idents = obj.idents.remove_unused_categories()`"
+  },
+  "head.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.meta_data",
+   "note": "`obj.meta_data.head()`"
+  },
+  "levels.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.idents",
+   "note": "`obj.idents.categories`"
+  },
+  "levels<-.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.idents",
+   "note": "`obj.idents = obj.idents.reorder_categories([...])`"
+  },
+  "merge.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.merge",
+   "checked": {"test": "tests/test_merge_union_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"},
+   "note": "layers are joined, where Seurat keeps one for each object"
+  },
+  "names.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.assay_names",
+   "note": "and `reduction_names()`, `image_names()`"
+  },
+  "split.Assay5": {
+   "status": "ported",
+   "truecell": "Assay5.split_layers",
+   "checked": {"test": "tests/test_split_layers_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
+  },
+  "split.Seurat": {
+   "status": "ported",
+   "truecell": "Assay5.split_layers",
+   "checked": {"test": "tests/test_split_layers_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
+   "note": "through the assay"
+  },
+  "subset.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.subset",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"},
+   "note": "by cells, features and identities; an expression is written with pandas, as in `obj[obj.meta_data[\"nCount_RNA\"] > 500]`"
+  },
+  "tail.Seurat": {
+   "status": "ported",
+   "truecell": "Truecell.meta_data",
+   "note": "`obj.meta_data.tail()`"
   }
  }
 }

@@ -45,12 +45,11 @@ tutorials do not make. For each of the 152 ported exports that returns a result:
   unbalanced or single-type input, split layers) through both tools on a small fixed
   input;
 - store the R numbers under `tests/data/` with the Seurat version, so CI checks them;
-- record the result in the parity table as its own field (which test, which Seurat
-  version, what agreement), separate from `ported`.
+- record the test, the Seurat version and the agreement in the parity table's *Checked*
+  column.
 
-The parity table should also cover the methods `merge`, `subset`, `split` and `[[`,
-and the user-facing `SeuratObject` exports that `Seurat` does not re-export
-(`SaveSeuratRds`, `LoadSeuratRds`, `RenameAssays`, and others).
+The core pipeline and the marker tests have that on awkward input. What the table shows as
+*none recorded* is left: some of it has such a test already and needs only the entry.
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
 same-named parameter for 375 Seurat arguments, many of which exist under another
@@ -70,6 +69,7 @@ groups' order.
 
 ### M1: core scRNA parity
 
+- **`RenameAssays`**, which has to rename the assay in its reductions, graphs and images too.
 - **Exports (31):** `AnnotateAnchors`, `BarcodeInflectionsPlot`, `BuildClusterTree`,
   `CalculateBarcodeInflections`, `CellScatter`, `CollapseEmbeddingOutliers`,
   `ColorDimSplit`, `CustomDistance`, `DiscretePalette`, `FastRPCAIntegration`,
@@ -155,7 +155,7 @@ stay the same at any thread count, as they are now on PBMC 3k with 1 and 8 threa
 `LoadAteraMolecules`, `LoadAteraSegmentations`, `LoadAteraCodewords`; Xenium gene
 and region selection and protein; `LoadAkoya`, `ReadAkoya`, `LoadHuBMAPCODEX`,
 `ReadSlideSeq`, `FilterSlideSeq`, `LoadSTARmap`, `LoadCurioSeeker`, `ReadVitessce`;
-`SpatialPlot(stroke.alpha)`. Each loader gets an R comparison on a public sample,
+`SpatialPlot(stroke.alpha)`; `as.Segmentation`, centroids to polygons. Each loader gets an R comparison on a public sample,
 cropped where it is several GB. New tutorial: Visium HD.
 
 - **Cell outlines and transcripts.** The Xenium, CosMx and MERSCOPE loaders read cell

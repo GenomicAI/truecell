@@ -49,6 +49,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `fill_missing=True` in `sctransform`, `get_residual` and `fetch_residuals` keeps it, with a
   residual of 0 in the samples without it. `select_sct_integration_features(every_model=False)`
   can choose such genes.
+- **The parity table says how each function was checked.** (#498) A new column names the test, the
+  Seurat version and how close the results are, or says that none is recorded yet. The table now also lists
+  SeuratObject's own functions and the methods of a Seurat object, such as `merge`, `subset` and `[[`.
+- **The core functions and all marker tests are checked against Seurat 6.0.1 on awkward input:** an
+  empty cell, a gene no cell has, a cell type of 3 cells, unequal batches and missing labels. (#496, #497)
+  Nothing in truecell had to change. `docs/fidelity.md` explains three differences: `LR` p-values
+  below 1e-77 where R's `glm` limits a cell's influence, the exact AUC of `roc`, and the order of
+  the clusters in `find_all_markers`.
 - **Two tutorials for several samples with SCTransform.** (#489, #490) One goes from the raw
   counts of two samples to integrated clusters and marker genes, and says when to choose
   SCTransform over log-normalization. The other builds an SCT-integrated reference from three

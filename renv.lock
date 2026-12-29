@@ -50,6 +50,12 @@
       "Version": "1.52.0",
       "Source": "Bioconductor"
     },
+    "DEoptimR": {
+      "Package": "DEoptimR",
+      "Version": "1.2-2",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
     "DelayedArray": {
       "Package": "DelayedArray",
       "Version": "0.38.2",
@@ -98,6 +104,12 @@
       "Package": "MatrixGenerics",
       "Version": "1.24.0",
       "Source": "Bioconductor"
+    },
+    "MatrixModels": {
+      "Package": "MatrixModels",
+      "Version": "0.5-4",
+      "Source": "Repository",
+      "Repository": "CRAN"
     },
     "R6": {
       "Package": "R6",
@@ -168,6 +180,12 @@
     "RcppThread": {
       "Package": "RcppThread",
       "Version": "2.4.0",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "Rdpack": {
+      "Package": "Rdpack",
+      "Version": "2.6.6",
       "Source": "Repository",
       "Repository": "CRAN"
     },
@@ -255,10 +273,28 @@
       "Version": "1.12.2",
       "Source": "Bioconductor"
     },
+    "SparseM": {
+      "Package": "SparseM",
+      "Version": "1.84-2",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
     "SummarizedExperiment": {
       "Package": "SummarizedExperiment",
       "Version": "1.42.0",
       "Source": "Bioconductor"
+    },
+    "TFisher": {
+      "Package": "TFisher",
+      "Version": "0.2.1",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "TH.data": {
+      "Package": "TH.data",
+      "Version": "1.1-5",
+      "Source": "Repository",
+      "Repository": "CRAN"
     },
     "XVector": {
       "Package": "XVector",
@@ -679,6 +715,12 @@
       "Source": "Repository",
       "Repository": "CRAN"
     },
+    "mathjaxr": {
+      "Package": "mathjaxr",
+      "Version": "2.0-0",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
     "matrixStats": {
       "Package": "matrixStats",
       "Version": "1.5.0",
@@ -688,6 +730,12 @@
     "memoise": {
       "Package": "memoise",
       "Version": "2.0.1",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "metap": {
+      "Package": "metap",
+      "Version": "1.14",
       "Source": "Repository",
       "Repository": "CRAN"
     },
@@ -703,9 +751,44 @@
       "Source": "Repository",
       "Repository": "CRAN"
     },
+    "mnormt": {
+      "Package": "mnormt",
+      "Version": "2.1.2",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "multcomp": {
+      "Package": "multcomp",
+      "Version": "1.4-32",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "multtest": {
+      "Package": "multtest",
+      "Version": "2.68.0",
+      "Source": "Bioconductor"
+    },
+    "mutoss": {
+      "Package": "mutoss",
+      "Version": "0.1-14",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "mvtnorm": {
+      "Package": "mvtnorm",
+      "Version": "1.5-0",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
     "nlme": {
       "Package": "nlme",
       "Version": "3.1-169",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "numDeriv": {
+      "Package": "numDeriv",
+      "Version": "2016.8-1.1",
       "Source": "Repository",
       "Repository": "CRAN"
     },
@@ -754,6 +837,12 @@
     "plotly": {
       "Package": "plotly",
       "Version": "4.12.0",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "plotrix": {
+      "Package": "plotrix",
+      "Version": "3.8-16",
       "Source": "Repository",
       "Repository": "CRAN"
     },
@@ -822,9 +911,27 @@
       "Source": "Repository",
       "Repository": "CRAN"
     },
+    "qqconf": {
+      "Package": "qqconf",
+      "Version": "1.3.2",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "quantreg": {
+      "Package": "quantreg",
+      "Version": "6.1",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
     "rappdirs": {
       "Package": "rappdirs",
       "Version": "0.3.4",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "rbibutils": {
+      "Package": "rbibutils",
+      "Version": "2.4.1",
       "Source": "Repository",
       "Repository": "CRAN"
     },
@@ -849,6 +956,18 @@
     "rmarkdown": {
       "Package": "rmarkdown",
       "Version": "2.31",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "robustbase": {
+      "Package": "robustbase",
+      "Version": "0.99-7",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "sandwich": {
+      "Package": "sandwich",
+      "Version": "3.1-3",
       "Source": "Repository",
       "Repository": "CRAN"
     },
@@ -885,6 +1004,12 @@
     "sitmo": {
       "Package": "sitmo",
       "Version": "2.0.2",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "sn": {
+      "Package": "sn",
+      "Version": "2.1.3",
       "Source": "Repository",
       "Repository": "CRAN"
     },
@@ -1059,6 +1184,12 @@
     "zigg": {
       "Package": "zigg",
       "Version": "0.0.2",
+      "Source": "Repository",
+      "Repository": "CRAN"
+    },
+    "zoo": {
+      "Package": "zoo",
+      "Version": "1.8-15",
       "Source": "Repository",
       "Repository": "CRAN"
     }

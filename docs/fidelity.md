@@ -332,6 +332,22 @@ simulation. truecell finds the same quantity by maximum likelihood, without rand
 average and DESeq2's by 0.07. In 21 small comparisons made from ifnb, panc8 and THP-1 donors, 0 to
 8 % of the genes at a 5 % false discovery rate were called by one of the two only.
 
+**`LR` gives the exact p-value where a cell lies far from its group.** To compute the deviance of
+a fit, R's `glm` limits each cell's linear predictor to 30 in size. A cell of one group that looks
+entirely like the other, such as one without reads, can lie beyond that, and then counts by a wrong
+amount. On 358 cells of made-up data, one of them empty, both tools fitted the same coefficients, and the
+p-values of 8 of 86 genes differed by a factor of up to 220, all of them below 1e-77. truecell's are
+those of the deviance written out. Genes this strong keep their place at the top, but can change order
+among themselves.
+
+**`roc` keeps the exact AUC.** Seurat rounds `myAUC` to three decimals before it sorts. The values are
+equal after rounding truecell's, but genes that tie in Seurat do not tie here, so their rows can come
+in another order.
+
+**`find_all_markers` lists text identities in sorted order.** Seurat takes them in the order in which
+they first appear among the cells. The genes and values of each cluster, and their order in it, are the same. An
+order you declare, as with a categorical, is followed by both.
+
 **`latent_vars` stops where Seurat's p-values mean nothing.** Text and categorical
 covariates are fitted as in R, one effect per level, and the p-values are Seurat's (#382).
 When every batch is in one group only, the groups cannot be told from the batches: Seurat

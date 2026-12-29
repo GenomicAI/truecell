@@ -6,198 +6,205 @@ Every function, S4 class (shown as `.__C__<name>`) and operator Seurat 6.0.1 exp
 
 Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blob/main/ROADMAP.md).
 
+**Checked** says how the result was compared with Seurat's in a test that runs in CI, and with which version:
+
+- *exact*: the same names, order and whole numbers;
+- *rounding*: the same numbers up to rounding;
+- *close*: a small difference, explained in the note or in the fidelity report;
+- *none recorded*: nobody has written the evidence down here yet. Many of these have a test or a tutorial against Seurat all the same; see the [fidelity report](fidelity.md).
+
 ## Ported (152)
 
-| Seurat | truecell | Note |
-|---|---|---|
-| `.__C__Assay` | `Assay` |  |
-| `.__C__DimReduc` | `DimReduc` |  |
-| `.__C__Graph` | `Graph` |  |
-| `.__C__IntegrationAnchorSet` | `IntegrationAnchors` |  |
-| `.__C__JackStrawData` | `JackStrawData` |  |
-| `.__C__Neighbor` | `Neighbor` |  |
-| `.__C__Seurat` | `Truecell` |  |
-| `.__C__SeuratCommand` | `TruecellCommand` |  |
-| `.__C__SpatialImage` | `SpatialImage` |  |
-| `.__C__TransferAnchorSet` | `TransferAnchors` |  |
-| `.__C__VisiumV2` | `VisiumV2` |  |
-| `AddMetaData` | `Truecell.add_meta_data` |  |
-| `AddModuleScore` | `add_module_score` |  |
-| `AggregateExpression` | `aggregate_expression` | `totals_from_all_features=True`, which divides by the total of every feature when `features` names a few, is not in Seurat |
-| `Assays` | `Truecell.assays` |  |
-| `AverageExpression` | `average_expression` |  |
-| `BuildNicheAssay` | `build_niche_assay` |  |
-| `CCAIntegration` | `integrate_layers` | method="cca" |
-| `CalcPerturbSig` | `calc_perturb_sig` |  |
-| `CellCycleScoring` | `cell_cycle_scoring` |  |
-| `Cells` | `Truecell.cell_names` |  |
-| `CellsByIdentities` | `cells_by_identities` |  |
-| `Command` | `command` |  |
-| `CreateAssayObject` | `create_assay_object` |  |
-| `CreateDimReducObject` | `DimReduc` |  |
-| `CreateSeuratObject` | `create_truecell_object` |  |
-| `DefaultAssay` | `Truecell.default_assay` |  |
-| `DefaultAssay<-` | `Truecell.default_assay` |  |
-| `DietSeurat` | `diet_truecell` |  |
-| `DimHeatmap` | `dim_heatmap` |  |
-| `DimPlot` | `dim_plot` |  |
-| `DoHeatmap` | `do_heatmap` |  |
-| `DotPlot` | `dot_plot` |  |
-| `ElbowPlot` | `elbow_plot` |  |
-| `Embeddings` | `Truecell.embeddings` |  |
-| `FeaturePlot` | `feature_plot` |  |
-| `FeatureScatter` | `feature_scatter` |  |
-| `FetchData` | `Truecell.fetch_data` |  |
-| `FetchResiduals` | `fetch_residuals` | reads split and joined raw counts; Seurat's needs one layer for each model |
-| `FindAllMarkers` | `find_all_markers` |  |
-| `FindClusters` | `find_clusters` |  |
-| `FindConservedMarkers` | `find_conserved_markers` |  |
-| `FindIntegrationAnchors` | `find_integration_anchors` |  |
-| `FindMarkers` | `find_markers` |  |
-| `FindMultiModalNeighbors` | `find_multi_modal_neighbors` |  |
-| `FindSpatiallyVariableFeatures` | `find_spatially_variable_features` | genes with one value in every cell of the image get NaN and rank last; Seurat's markvariogram drops them or stops, and its moransi can rank them first (#381) |
-| `FindTransferAnchors` | `find_transfer_anchors` |  |
-| `FindVariableFeatures` | `find_variable_features` |  |
-| `GetAssay` | `Truecell.get_assay` |  |
-| `GetAssayData` | `Assay5.layer_data` | layer access on the assay |
-| `GetImage` | `VisiumV2.get_image` |  |
-| `GetResidual` | `get_residual` |  |
-| `GetTissueCoordinates` | `get_tissue_coordinates` |  |
-| `HTODemux` | `hto_demux` |  |
-| `HVFInfo` | `hvf_info` | truecell keeps only the latest selection method's statistics |
-| `HarmonyIntegration` | `integrate_layers` | method="harmony" |
-| `Idents` | `Truecell.idents` |  |
-| `Idents<-` | `Truecell.set_ident` |  |
-| `ImageDimPlot` | `image_dim_plot` |  |
-| `ImageFeaturePlot` | `image_feature_plot` |  |
-| `Images` | `Truecell.images` |  |
-| `IntegrateData` | `integrate_data` |  |
-| `IntegrateEmbeddings` | `integrate_embeddings` |  |
-| `IntegrateLayers` | `integrate_layers` |  |
-| `JackStraw` | `jack_straw` |  |
-| `Key` | `KeyMixin` |  |
-| `Key<-` | `KeyMixin` |  |
-| `LeverageScore` | `leverage_score` |  |
-| `Load10X_Spatial` | `load_visium` | Seurat keeps one layer per feature type. Here every feature goes into one layer, or each type into an assay of its own with separate_assays=True |
-| `LoadNanostring` | `load_cosmx` | keep_controls= can also drop the control probes, or give them their own assays |
-| `LoadVizgen` | `load_merscope` |  |
-| `LoadXenium` | `load_xenium` | the control features are dropped by default; keep_controls="separate" gives them Seurat's assays |
-| `Loadings` | `DimReduc.loadings` |  |
-| `Loadings<-` | `DimReduc.set_loadings` |  |
-| `LogNormalize` | `normalize_data` | normalization_method="LogNormalize" |
-| `LogSeuratCommand` | `log_truecell_command` |  |
-| `MULTIseqDemux` | `multiseq_demux` |  |
-| `MapQuery` | `map_query` |  |
-| `Misc` | `Truecell.misc` |  |
-| `Misc<-` | `Truecell.misc` |  |
-| `MixscapeHeatmap` | `mixscape_heatmap` |  |
-| `MixscapeLDA` | `mixscape_lda` |  |
-| `Neighbors` | `neighbors` |  |
-| `NormalizeData` | `normalize_data` |  |
-| `PCAPlot` | `dim_plot` | reduction="pca" |
-| `PCHeatmap` | `dim_heatmap` |  |
-| `PercentageFeatureSet` | `percentage_feature_set` |  |
-| `PlotPerturbScore` | `plot_perturb_score` |  |
-| `PrepSCTFindMarkers` | `prep_sct_find_markers` |  |
-| `PrepSCTIntegration` | `prep_sct_integration` |  |
-| `Project` | `Truecell.project_name` |  |
-| `Project<-` | `Truecell.project_name` |  |
-| `ProjectData` | `project_data` |  |
-| `ProjectUMAP` | `project_umap` |  |
-| `PseudobulkExpression` | `aggregate_expression` |  |
-| `RPCAIntegration` | `integrate_layers` | method="rpca" |
-| `Radius` | `FOV.radius` |  |
-| `Read10X` | `io.read_10x` |  |
-| `Read10X_Image` | `load_visium` |  |
-| `Read10X_ScaleFactors` | `spatial.visium.read_scale_factors` |  |
-| `Read10X_h5` | `io.read_10x_h5` |  |
-| `Read10X_probe_metadata` | `io.read_10x_probe_metadata` |  |
-| `ReadMtx` | `io.read_mtx` | Local files only; Seurat also downloads URLs. |
-| `ReadParseBio` | `io.read_parse_bio` |  |
-| `ReadSTARsolo` | `io.read_starsolo` |  |
-| `Reductions` | `Truecell.reductions` |  |
-| `RegroupIdents` | `regroup_idents` |  |
-| `RelativeCounts` | `normalize_data` | normalization_method="RC" |
-| `RenameCells` | `Truecell.rename_cells` |  |
-| `RenameIdents` | `Truecell.rename_idents` |  |
-| `ReorderIdent` | `Truecell.reorder_ident` |  |
-| `RidgePlot` | `ridge_plot` |  |
-| `RunICA` | `run_ica` |  |
-| `RunLeiden` | `find_clusters` | algorithm=4 |
-| `RunMarkVario` | `find_spatially_variable_features` | method="markvariogram" |
-| `RunMixscape` | `run_mixscape` |  |
-| `RunMoransI` | `find_spatially_variable_features` | method="moransi" |
-| `RunPCA` | `run_pca` |  |
-| `RunSPCA` | `run_spca` |  |
-| `RunTSNE` | `run_tsne` |  |
-| `RunUMAP` | `run_umap` |  |
-| `SCTransform` | `sctransform` | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat |
-| `ScaleData` | `scale_data` |  |
-| `ScaleFactors` | `ScaleFactors` |  |
-| `ScoreJackStraw` | `score_jackstraw` |  |
-| `SelectIntegrationFeatures` | `select_integration_features` |  |
-| `SelectSCTIntegrationFeatures` | `select_sct_integration_features` |  |
-| `SetAssayData` | `Assay5.set_layer_data` |  |
-| `SetIdent` | `Truecell.set_ident` |  |
-| `SetQuantile` | `plotting._set_quantile` | internal; the "q05" / "q95" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot |
-| `SketchData` | `sketch_data` |  |
-| `SpatialDimPlot` | `spatial_dim_plot` |  |
-| `SpatialFeaturePlot` | `spatial_feature_plot` |  |
-| `SplitObject` | `split_object` |  |
-| `StashIdent` | `Truecell.stash_ident` |  |
-| `Stdev` | `DimReduc.stdev` |  |
-| `TSNEPlot` | `dim_plot` | reduction="tsne" |
-| `Tool` | `Truecell.tool` |  |
-| `Tool<-` | `Truecell.set_tool` |  |
-| `TopCells` | `top_cells` |  |
-| `TopFeatures` | `top_features` |  |
-| `TopNeighbors` | `top_neighbors` | takes a cell name, not a row number |
-| `TransferData` | `transfer_data` |  |
-| `UMAPPlot` | `dim_plot` | reduction="umap" |
-| `VariableFeaturePlot` | `variable_feature_plot` |  |
-| `VariableFeatures` | `variable_features` |  |
-| `VariableFeatures<-` | `Assay5.variable_features` |  |
-| `VizDimLoadings` | `viz_dim_loadings` |  |
-| `VlnPlot` | `vln_plot` |  |
-| `WhichCells` | `Truecell.which_cells` |  |
-| `as.Graph` | `as_graph` |  |
-| `scalefactors` | `ScaleFactors` |  |
+| Seurat | truecell | Checked | Note |
+|---|---|---|---|
+| `.__C__Assay` | `Assay` | none recorded |  |
+| `.__C__DimReduc` | `DimReduc` | none recorded |  |
+| `.__C__Graph` | `Graph` | none recorded |  |
+| `.__C__IntegrationAnchorSet` | `IntegrationAnchors` | none recorded |  |
+| `.__C__JackStrawData` | `JackStrawData` | none recorded |  |
+| `.__C__Neighbor` | `Neighbor` | none recorded |  |
+| `.__C__Seurat` | `Truecell` | none recorded |  |
+| `.__C__SeuratCommand` | `TruecellCommand` | none recorded |  |
+| `.__C__SpatialImage` | `SpatialImage` | none recorded |  |
+| `.__C__TransferAnchorSet` | `TransferAnchors` | none recorded |  |
+| `.__C__VisiumV2` | `VisiumV2` | none recorded |  |
+| `AddMetaData` | `Truecell.add_meta_data` | none recorded |  |
+| `AddModuleScore` | `add_module_score` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `AggregateExpression` | `aggregate_expression` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `totals_from_all_features=True`, which divides by the total of every feature when `features` names a few, is not in Seurat |
+| `Assays` | `Truecell.assays` | none recorded |  |
+| `AverageExpression` | `average_expression` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `BuildNicheAssay` | `build_niche_assay` | none recorded |  |
+| `CCAIntegration` | `integrate_layers` | none recorded | method="cca" |
+| `CalcPerturbSig` | `calc_perturb_sig` | none recorded |  |
+| `CellCycleScoring` | `cell_cycle_scoring` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `Cells` | `Truecell.cell_names` | none recorded |  |
+| `CellsByIdentities` | `cells_by_identities` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
+| `Command` | `command` | none recorded |  |
+| `CreateAssayObject` | `create_assay_object` | none recorded |  |
+| `CreateDimReducObject` | `DimReduc` | none recorded |  |
+| `CreateSeuratObject` | `create_truecell_object` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_create_object_rules.py)) |  |
+| `DefaultAssay` | `Truecell.default_assay` | none recorded |  |
+| `DefaultAssay<-` | `Truecell.default_assay` | none recorded |  |
+| `DietSeurat` | `diet_truecell` | none recorded |  |
+| `DimHeatmap` | `dim_heatmap` | none recorded |  |
+| `DimPlot` | `dim_plot` | none recorded |  |
+| `DoHeatmap` | `do_heatmap` | none recorded |  |
+| `DotPlot` | `dot_plot` | none recorded |  |
+| `ElbowPlot` | `elbow_plot` | none recorded |  |
+| `Embeddings` | `Truecell.embeddings` | none recorded |  |
+| `FeaturePlot` | `feature_plot` | none recorded |  |
+| `FeatureScatter` | `feature_scatter` | none recorded |  |
+| `FetchData` | `Truecell.fetch_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `FetchResiduals` | `fetch_residuals` | none recorded | reads split and joined raw counts; Seurat's needs one layer for each model |
+| `FindAllMarkers` | `find_all_markers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_marker_calls_vs_seurat.py)) | values as `find_markers`; clusters come sorted, where Seurat takes text identities in order of first appearance |
+| `FindClusters` | `find_clusters` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `FindConservedMarkers` | `find_conserved_markers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_marker_calls_vs_seurat.py)) |  |
+| `FindIntegrationAnchors` | `find_integration_anchors` | none recorded |  |
+| `FindMarkers` | `find_markers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_marker_calls_vs_seurat.py)) | `mast`'s p-values differ by up to 0.13 %; `roc` keeps the exact AUC, which Seurat rounds to 3 decimals; `LR` differs where a cell lies far from its group |
+| `FindMultiModalNeighbors` | `find_multi_modal_neighbors` | none recorded |  |
+| `FindSpatiallyVariableFeatures` | `find_spatially_variable_features` | none recorded | genes with one value in every cell of the image get NaN and rank last; Seurat's markvariogram drops them or stops, and its moransi can rank them first (#381) |
+| `FindTransferAnchors` | `find_transfer_anchors` | none recorded |  |
+| `FindVariableFeatures` | `find_variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `GetAssay` | `Truecell.get_assay` | none recorded |  |
+| `GetAssayData` | `Assay5.layer_data` | none recorded | layer access on the assay |
+| `GetImage` | `VisiumV2.get_image` | none recorded |  |
+| `GetResidual` | `get_residual` | none recorded |  |
+| `GetTissueCoordinates` | `get_tissue_coordinates` | none recorded |  |
+| `HTODemux` | `hto_demux` | none recorded |  |
+| `HVFInfo` | `hvf_info` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) | truecell keeps only the latest selection method's statistics |
+| `HarmonyIntegration` | `integrate_layers` | none recorded | method="harmony" |
+| `Idents` | `Truecell.idents` | none recorded |  |
+| `Idents<-` | `Truecell.set_ident` | none recorded |  |
+| `ImageDimPlot` | `image_dim_plot` | none recorded |  |
+| `ImageFeaturePlot` | `image_feature_plot` | none recorded |  |
+| `Images` | `Truecell.images` | none recorded |  |
+| `IntegrateData` | `integrate_data` | none recorded |  |
+| `IntegrateEmbeddings` | `integrate_embeddings` | none recorded |  |
+| `IntegrateLayers` | `integrate_layers` | none recorded |  |
+| `JackStraw` | `jack_straw` | none recorded |  |
+| `Key` | `KeyMixin` | none recorded |  |
+| `Key<-` | `KeyMixin` | none recorded |  |
+| `LeverageScore` | `leverage_score` | none recorded |  |
+| `Load10X_Spatial` | `load_visium` | none recorded | Seurat keeps one layer per feature type. Here every feature goes into one layer, or each type into an assay of its own with separate_assays=True |
+| `LoadNanostring` | `load_cosmx` | none recorded | keep_controls= can also drop the control probes, or give them their own assays |
+| `LoadVizgen` | `load_merscope` | none recorded |  |
+| `LoadXenium` | `load_xenium` | none recorded | the control features are dropped by default; keep_controls="separate" gives them Seurat's assays |
+| `Loadings` | `DimReduc.loadings` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `Loadings<-` | `DimReduc.set_loadings` | none recorded |  |
+| `LogNormalize` | `normalize_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | normalization_method="LogNormalize" |
+| `LogSeuratCommand` | `log_truecell_command` | none recorded |  |
+| `MULTIseqDemux` | `multiseq_demux` | none recorded |  |
+| `MapQuery` | `map_query` | none recorded |  |
+| `Misc` | `Truecell.misc` | none recorded |  |
+| `Misc<-` | `Truecell.misc` | none recorded |  |
+| `MixscapeHeatmap` | `mixscape_heatmap` | none recorded |  |
+| `MixscapeLDA` | `mixscape_lda` | none recorded |  |
+| `Neighbors` | `neighbors` | none recorded |  |
+| `NormalizeData` | `normalize_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `PCAPlot` | `dim_plot` | none recorded | reduction="pca" |
+| `PCHeatmap` | `dim_heatmap` | none recorded |  |
+| `PercentageFeatureSet` | `percentage_feature_set` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `PlotPerturbScore` | `plot_perturb_score` | none recorded |  |
+| `PrepSCTFindMarkers` | `prep_sct_find_markers` | none recorded |  |
+| `PrepSCTIntegration` | `prep_sct_integration` | none recorded |  |
+| `Project` | `Truecell.project_name` | none recorded |  |
+| `Project<-` | `Truecell.project_name` | none recorded |  |
+| `ProjectData` | `project_data` | none recorded |  |
+| `ProjectUMAP` | `project_umap` | none recorded |  |
+| `PseudobulkExpression` | `aggregate_expression` | none recorded |  |
+| `RPCAIntegration` | `integrate_layers` | none recorded | method="rpca" |
+| `Radius` | `FOV.radius` | none recorded |  |
+| `Read10X` | `io.read_10x` | none recorded |  |
+| `Read10X_Image` | `load_visium` | none recorded |  |
+| `Read10X_ScaleFactors` | `spatial.visium.read_scale_factors` | none recorded |  |
+| `Read10X_h5` | `io.read_10x_h5` | none recorded |  |
+| `Read10X_probe_metadata` | `io.read_10x_probe_metadata` | none recorded |  |
+| `ReadMtx` | `io.read_mtx` | none recorded | Local files only; Seurat also downloads URLs. |
+| `ReadParseBio` | `io.read_parse_bio` | none recorded |  |
+| `ReadSTARsolo` | `io.read_starsolo` | none recorded |  |
+| `Reductions` | `Truecell.reductions` | none recorded |  |
+| `RegroupIdents` | `regroup_idents` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
+| `RelativeCounts` | `normalize_data` | none recorded | normalization_method="RC" |
+| `RenameCells` | `Truecell.rename_cells` | none recorded |  |
+| `RenameIdents` | `Truecell.rename_idents` | none recorded |  |
+| `ReorderIdent` | `Truecell.reorder_ident` | none recorded |  |
+| `RidgePlot` | `ridge_plot` | none recorded |  |
+| `RunICA` | `run_ica` | none recorded |  |
+| `RunLeiden` | `find_clusters` | none recorded | algorithm=4 |
+| `RunMarkVario` | `find_spatially_variable_features` | none recorded | method="markvariogram" |
+| `RunMixscape` | `run_mixscape` | none recorded |  |
+| `RunMoransI` | `find_spatially_variable_features` | none recorded | method="moransi" |
+| `RunPCA` | `run_pca` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `RunSPCA` | `run_spca` | none recorded |  |
+| `RunTSNE` | `run_tsne` | none recorded |  |
+| `RunUMAP` | `run_umap` | none recorded |  |
+| `SCTransform` | `sctransform` | none recorded | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat |
+| `ScaleData` | `scale_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `ScaleFactors` | `ScaleFactors` | none recorded |  |
+| `ScoreJackStraw` | `score_jackstraw` | none recorded |  |
+| `SelectIntegrationFeatures` | `select_integration_features` | none recorded |  |
+| `SelectSCTIntegrationFeatures` | `select_sct_integration_features` | none recorded |  |
+| `SetAssayData` | `Assay5.set_layer_data` | none recorded |  |
+| `SetIdent` | `Truecell.set_ident` | none recorded |  |
+| `SetQuantile` | `plotting._set_quantile` | none recorded | internal; the "q05" / "q95" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot |
+| `SketchData` | `sketch_data` | none recorded |  |
+| `SpatialDimPlot` | `spatial_dim_plot` | none recorded |  |
+| `SpatialFeaturePlot` | `spatial_feature_plot` | none recorded |  |
+| `SplitObject` | `split_object` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
+| `StashIdent` | `Truecell.stash_ident` | none recorded |  |
+| `Stdev` | `DimReduc.stdev` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `TSNEPlot` | `dim_plot` | none recorded | reduction="tsne" |
+| `Tool` | `Truecell.tool` | none recorded |  |
+| `Tool<-` | `Truecell.set_tool` | none recorded |  |
+| `TopCells` | `top_cells` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
+| `TopFeatures` | `top_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
+| `TopNeighbors` | `top_neighbors` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) | takes a cell name, not a row number |
+| `TransferData` | `transfer_data` | none recorded |  |
+| `UMAPPlot` | `dim_plot` | none recorded | reduction="umap" |
+| `VariableFeaturePlot` | `variable_feature_plot` | none recorded |  |
+| `VariableFeatures` | `variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
+| `VariableFeatures<-` | `Assay5.variable_features` | none recorded |  |
+| `VizDimLoadings` | `viz_dim_loadings` | none recorded |  |
+| `VlnPlot` | `vln_plot` | none recorded |  |
+| `WhichCells` | `Truecell.which_cells` | none recorded |  |
+| `as.Graph` | `as_graph` | none recorded |  |
+| `scalefactors` | `ScaleFactors` | none recorded |  |
 
 ## Partly covered (31)
 
-| Seurat | truecell | Note |
-|---|---|---|
-| `.__C__AnchorSet` | `IntegrationAnchors` | truecell has separate integration and transfer anchor classes |
-| `.__C__ModalityWeights` | `find_multi_modal_neighbors` | per-cell weights are written to meta_data as <assay>.weight; there is no class |
-| `AutoPointSize` | `dim_plot` | automatic point size is applied inside the plot functions |
-| `CollapseSpeciesExpressionMatrix` | `datasets.cbmc_citeseq` | done inside the CBMC loader, not exposed |
-| `CreateSCTAssayObject` | `sctransform` | built by sctransform |
-| `Distances` | `Neighbor` |  |
-| `FindNeighbors` | `find_neighbors` | exact Euclidean search only; annoy.metric "cosine", "manhattan" and "hamming" are not offered (M1) |
-| `GetTransferPredictions` | `transfer_data` | transfer_data returns the predictions as a table; there is no accessor for stored ones |
-| `JS` | `DimReduc.jackstraw` |  |
-| `JS<-` | `DimReduc.jackstraw` |  |
-| `L2CCA` | `find_integration_anchors` | used inside the CCA path |
-| `L2Dim` | `find_integration_anchors` | used inside the CCA path |
-| `LabelClusters` | `dim_plot` | dim_plot(label=True, repel=True) labels clusters; no standalone call (M1) |
-| `LabelPoints` | `_repel.place_labels` | the label placer behind dim_plot(repel=True); no standalone call (M1) |
-| `NNtoGraph` | `as_graph` |  |
-| `PrepLDA` | `mixscape_lda` |  |
-| `ReadNanostring` | `load_cosmx` |  |
-| `ReadVizgen` | `load_merscope` |  |
-| `ReadXenium` | `load_xenium` | no gene/region selection yet; protein counts are loaded with keep_controls=, not scaled (M4) |
-| `RunCCA` | `find_integration_anchors` | the CCA step runs inside the anchor functions; no standalone call |
-| `RunLDA` | `mixscape_lda` |  |
-| `SCTResults` | `sctransform` | models are stored on the assay; no accessor |
-| `SCTResults<-` | `sctransform` | models are stored on the assay; no accessor |
-| `SVFInfo` | `find_spatially_variable_features` | the statistics come back as the table the function returns; there is no SVFInfo() accessor |
-| `SpatialPlot` | `spatial_dim_plot` | spatial_feature_plot for features; no stroke_alpha yet (M4) |
-| `SpatiallyVariableFeatures` | `find_spatially_variable_features` | returned as a table, not stored under this accessor |
-| `TransferSketchLabels` | `project_data` | project_data(refdata=...) |
-| `VST` | `find_variable_features` | selection_method="vst" |
-| `as.Neighbor` | `Neighbor` |  |
-| `as.Seurat` | `compat.anndata.from_anndata` | AnnData only |
-| `as.SingleCellExperiment` | `compat.anndata.as_anndata` | AnnData replaces SingleCellExperiment |
+| Seurat | truecell | Checked | Note |
+|---|---|---|---|
+| `.__C__AnchorSet` | `IntegrationAnchors` | none recorded | truecell has separate integration and transfer anchor classes |
+| `.__C__ModalityWeights` | `find_multi_modal_neighbors` | none recorded | per-cell weights are written to meta_data as <assay>.weight; there is no class |
+| `AutoPointSize` | `dim_plot` | none recorded | automatic point size is applied inside the plot functions |
+| `CollapseSpeciesExpressionMatrix` | `datasets.cbmc_citeseq` | none recorded | done inside the CBMC loader, not exposed |
+| `CreateSCTAssayObject` | `sctransform` | none recorded | built by sctransform |
+| `Distances` | `Neighbor` | none recorded |  |
+| `FindNeighbors` | `find_neighbors` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | exact Euclidean search only; annoy.metric "cosine", "manhattan" and "hamming" are not offered (M1) |
+| `GetTransferPredictions` | `transfer_data` | none recorded | transfer_data returns the predictions as a table; there is no accessor for stored ones |
+| `JS` | `DimReduc.jackstraw` | none recorded |  |
+| `JS<-` | `DimReduc.jackstraw` | none recorded |  |
+| `L2CCA` | `find_integration_anchors` | none recorded | used inside the CCA path |
+| `L2Dim` | `find_integration_anchors` | none recorded | used inside the CCA path |
+| `LabelClusters` | `dim_plot` | none recorded | dim_plot(label=True, repel=True) labels clusters; no standalone call (M1) |
+| `LabelPoints` | `_repel.place_labels` | none recorded | the label placer behind dim_plot(repel=True); no standalone call (M1) |
+| `NNtoGraph` | `as_graph` | none recorded |  |
+| `PrepLDA` | `mixscape_lda` | none recorded |  |
+| `ReadNanostring` | `load_cosmx` | none recorded |  |
+| `ReadVizgen` | `load_merscope` | none recorded |  |
+| `ReadXenium` | `load_xenium` | none recorded | no gene/region selection yet; protein counts are loaded with keep_controls=, not scaled (M4) |
+| `RunCCA` | `find_integration_anchors` | none recorded | the CCA step runs inside the anchor functions; no standalone call |
+| `RunLDA` | `mixscape_lda` | none recorded |  |
+| `SCTResults` | `sctransform` | none recorded | models are stored on the assay; no accessor |
+| `SCTResults<-` | `sctransform` | none recorded | models are stored on the assay; no accessor |
+| `SVFInfo` | `find_spatially_variable_features` | none recorded | the statistics come back as the table the function returns; there is no SVFInfo() accessor |
+| `SpatialPlot` | `spatial_dim_plot` | none recorded | spatial_feature_plot for features; no stroke_alpha yet (M4) |
+| `SpatiallyVariableFeatures` | `find_spatially_variable_features` | none recorded | returned as a table, not stored under this accessor |
+| `TransferSketchLabels` | `project_data` | none recorded | project_data(refdata=...) |
+| `VST` | `find_variable_features` | none recorded | selection_method="vst" |
+| `as.Neighbor` | `Neighbor` | none recorded |  |
+| `as.Seurat` | `compat.anndata.from_anndata` | none recorded | AnnData only |
+| `as.SingleCellExperiment` | `compat.anndata.as_anndata` | none recorded | AnnData replaces SingleCellExperiment |
 
 ## Planned (84)
 
@@ -352,3 +359,105 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `as.CellDataSet` | Monocle 2 object, which Monocle itself retired |
 | `as.sparse` | low-level numeric helper that numpy / scipy already provide |
 | `components` | R object-system plumbing (S4 slots, versions, indexing) with no Python counterpart |
+
+## SeuratObject (78)
+
+What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and the methods that R's own functions have for a Seurat object (`merge.Seurat` is what `merge(object)` runs). Names that start with a dot are left out. 41 ported, 5 partly covered, 4 planned, 28 not applicable.
+
+### Ported (41)
+
+| Seurat | truecell | Checked | Note |
+|---|---|---|---|
+| `$.Seurat` | `Truecell.meta_data` | none recorded | `obj.meta_data["column"]` |
+| `$<-.Seurat` | `Truecell.meta_data` | none recorded | `obj.meta_data["column"] = values`, or `add_meta_data`, which matches cells by name |
+| `Boundaries` | `FOV.boundaries` | none recorded |  |
+| `CastAssay` | `Assay5.cast_assay` | none recorded |  |
+| `CreateAssay5Object` | `create_assay5_object` | none recorded |  |
+| `CreateCentroids` | `create_centroids` | none recorded |  |
+| `CreateFOV` | `create_fov` | none recorded |  |
+| `CreateMolecules` | `create_molecules` | none recorded |  |
+| `CreateSegmentation` | `create_segmentation` | none recorded |  |
+| `Crop` | `FOV.crop` | none recorded |  |
+| `DefaultBoundary` | `FOV.default_boundary` | none recorded |  |
+| `DefaultBoundary<-` | `FOV.set_default_boundary` | none recorded |  |
+| `DefaultLayer` | `Assay5.default_layer` | none recorded |  |
+| `DefaultLayer<-` | `generics.set_default_layer` | none recorded |  |
+| `Features` | `generics.features` | none recorded |  |
+| `Graphs` | `Truecell.graphs` | none recorded |  |
+| `IsMatrixEmpty` | `generics.is_matrix_empty` | none recorded |  |
+| `JoinLayers` | `Assay5.join_layers` | none recorded |  |
+| `LayerData` | `Assay5.layer_data` | none recorded |  |
+| `LayerData<-` | `Assay5.set_layer_data` | none recorded |  |
+| `Layers` | `Assay5.layers_list` | none recorded |  |
+| `LogMap` | `LogMap` | none recorded |  |
+| `Molecules` | `FOV.molecules` | none recorded |  |
+| `Overlay` | `FOV.overlay` | none recorded |  |
+| `Simplify` | `generics.simplify` | none recorded |  |
+| `Theta` | `FOV.theta` | none recorded |  |
+| `Version` | `Truecell.version` | none recorded |  |
+| `[.Seurat` | `Truecell.__getitem__` | none recorded | cells come first: `obj[cells, features]` |
+| `[[.Seurat` | `Truecell.assays` | none recorded | one attribute for each kind of part: `obj.assays["RNA"]`, `obj.reductions["pca"]`, `obj.graphs`, `obj.images`, `obj.meta_data[["column"]]` |
+| `as.Centroids` | `generics.as_centroids` | none recorded |  |
+| `dimnames.Seurat` | `Truecell.cell_names` | none recorded | and `feature_names()` |
+| `droplevels.Seurat` | `Truecell.idents` | none recorded | `obj.idents = obj.idents.remove_unused_categories()` |
+| `head.Seurat` | `Truecell.meta_data` | none recorded | `obj.meta_data.head()` |
+| `levels.Seurat` | `Truecell.idents` | none recorded | `obj.idents.categories` |
+| `levels<-.Seurat` | `Truecell.idents` | none recorded | `obj.idents = obj.idents.reorder_categories([...])` |
+| `merge.Seurat` | `Truecell.merge` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_merge_union_vs_seurat.py)) | layers are joined, where Seurat keeps one for each object |
+| `names.Seurat` | `Truecell.assay_names` | none recorded | and `reduction_names()`, `image_names()` |
+| `split.Assay5` | `Assay5.split_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_split_layers_seurat.py)) |  |
+| `split.Seurat` | `Assay5.split_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_split_layers_seurat.py)) | through the assay |
+| `subset.Seurat` | `Truecell.subset` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | by cells, features and identities; an expression is written with pandas, as in `obj[obj.meta_data["nCount_RNA"] > 500]` |
+| `tail.Seurat` | `Truecell.meta_data` | none recorded | `obj.meta_data.tail()` |
+
+### Partly covered (5)
+
+| Seurat | truecell | Checked | Note |
+|---|---|---|---|
+| `DefaultDimReduc` | `dim_plot` | none recorded | plots choose UMAP, then t-SNE, then PCA by themselves; there is no function that names the choice |
+| `DefaultFOV` | `Truecell.image_names` | none recorded | functions that draw or measure an image take its name; the object stores no default |
+| `Keys` | `generics.key` | none recorded | gives the key of one assay or reduction, not of all at once |
+| `dim.Seurat` | `Truecell.feature_names` | none recorded | `len(obj)` is the number of cells, `len(obj.feature_names())` that of features |
+| `dimnames<-.Seurat` | `Truecell.rename_cells` | none recorded | cells only; features cannot be renamed |
+
+### Planned (4)
+
+| Seurat | Milestone | Note |
+|---|---|---|
+| `RenameAssays` | M1 | renaming an assay has to rename it in its reductions, graphs and images too |
+| `LoadSeuratRds` | M3 | comes with saving an object whose counts stay on disk |
+| `SaveSeuratRds` | M3 | an object is saved with pickle or as .h5ad; on-disk counts are copied into the file |
+| `as.Segmentation` | M4 | centroids to polygons; the other way is `as_centroids` |
+
+### Not applicable (28)
+
+| Seurat | Why not |
+|---|---|
+| `AttachDeps` | R package loading |
+| `CheckDots` | argument and object checks inside R functions |
+| `CheckFeaturesNames` | argument and object checks inside R functions |
+| `CheckGC` | runs R's garbage collector |
+| `CheckLayersName` | argument and object checks inside R functions |
+| `CheckMatrix` | argument and object checks inside R functions |
+| `ClassKey` | builds the name of an S4 class |
+| `DefaultDimReduc<-` | in SeuratObject it only stores a name; pass `reduction=` to the function |
+| `DefaultFOV<-` | the object stores no default image; pass its name to the function |
+| `Degrees` | unit conversion; numpy.degrees |
+| `EmptyDF` | makes an empty R data frame |
+| `EmptyMatrix` | makes an empty R matrix |
+| `ExtractField` | splits text; Python's str.split |
+| `FilterObjects` | finds an object's parts by S4 class; `assay_names()`, `reduction_names()` and `image_names()` list them |
+| `IsNamedList` | argument and object checks inside R functions |
+| `IsS4List` | argument and object checks inside R functions |
+| `IsSparse` | scipy.sparse.issparse |
+| `ListToS4` | R's S4 object system |
+| `MatchCells` | argument and object checks inside R functions |
+| `PackageCheck` | argument and object checks inside R functions |
+| `PolyVtx` | corner points of a regular polygon, used inside SeuratObject |
+| `Radians` | unit conversion; numpy.radians |
+| `RandomName` | makes a random name |
+| `RegisterSparseMatrix` | R's S4 object system |
+| `S4ToList` | R's S4 object system |
+| `SparseEmptyMatrix` | makes an empty R matrix |
+| `StitchMatrix` | joins matrices inside SeuratObject; `join_layers` is the user's call |
+| `UpdateSlots` | R's S4 object system |
