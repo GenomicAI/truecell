@@ -130,6 +130,7 @@ assay is indexed `[features, cells]`, as in R.
 | Project UMAP | `ProjectUMAP(query, reference, reduction.model="umap")` | `project_umap(query, reference)` |
 | Leverage / sketch | `LeverageScore` / `SketchData` / `ProjectData` | `leverage_score` / `sketch_data` / `project_data` |
 | On-disk matrix | `write_matrix_dir` / `open_matrix_dir` (BPCells) | `write_lazy_matrix` / `open_lazy_matrix` |
+| Save with counts on disk | `SaveSeuratRds(obj, file)` / `LoadSeuratRds(file)` | `save_truecell(obj, file)` / `load_truecell(file)`. The matrix folders stay where they are; `on_disk="move"` is Seurat's default |
 | Hashing | `HTODemux` / `MULTIseqDemux` | `hto_demux` / `multiseq_demux` |
 | Mixscape | `CalcPerturbSig` / `RunMixscape` / `MixscapeLDA` | `calc_perturb_sig` / `run_mixscape` / `mixscape_lda` |
 | Markers | `FindMarkers(obj, ident.1)` | `find_markers(obj, ident_1=)` |

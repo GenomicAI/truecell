@@ -1588,9 +1588,9 @@
    "note": "R's S4 object system"
   },
   "LoadSeuratRds": {
-   "status": "planned",
-   "milestone": "M3",
-   "note": "comes with saving an object whose counts stay on disk"
+   "status": "ported",
+   "truecell": "load_truecell",
+   "note": "a missing or changed folder stops, where Seurat warns and returns the object without the layer"
   },
   "LogMap": {
    "status": "ported",
@@ -1638,9 +1638,9 @@
    "note": "R's S4 object system"
   },
   "SaveSeuratRds": {
-   "status": "planned",
-   "milestone": "M3",
-   "note": "an object is saved with pickle or as .h5ad; on-disk counts are copied into the file"
+   "status": "ported",
+   "truecell": "save_truecell",
+   "note": "on-disk matrices stay where they are by default; Seurat's default moves them next to the file"
   },
   "Simplify": {
    "status": "ported",

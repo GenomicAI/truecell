@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`save_truecell` and `load_truecell` keep on-disk matrices on disk.** (#518) The file holds the
+  object and a reference to the folder of each `LazyMatrix`, as `SaveSeuratRds` does. A pickle holds
+  the whole matrix, and loads it into memory: 424 MB for 56,000 cells, where the new file is 3 MB and
+  loading takes 8 MB. `on_disk="copy"` or `"move"` puts the folders next to the
+  file, to send them together, and `load_truecell(file, folder=...)` finds folders that have moved. A folder
+  that is missing, or holds another matrix, is named in an error. By default the folders stay where
+  they are, where Seurat moves them. Pickle works as before.
 - **`sctransform` fits one model per sample when the counts are split.** (#482) It used to stop
   and ask for `join_layers()`. Each layer is now fitted, corrected and centred by itself, as in
   Seurat 6.0.1. The assay holds every sample's corrected counts, also when the samples have
@@ -156,6 +163,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`scale_data` needs a third of the memory, and is faster.** (#517) It works on 200 genes at a time
+  and stores the result where it was computed: 1.4 GB at the peak for 2,000 genes × 56,000 cells, where
+  it was 4.5 GB, and 0.9 s where it was 2.4 s. The stored result alone is 1.3 GB. Counts on disk are read
+  10,000 cells at a time when only some genes are needed. The values are identical.
 - **CCA integration, `integrate_data` and label transfer need far less memory.** (#514, #515, #516)
   Three tables grew with the number of cells squared, or with anchors × cells. The anchor search
   with `reduction="cca"` no longer builds one of every cell against every other, and a cell's

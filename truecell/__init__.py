@@ -40,6 +40,7 @@ from .transfer import (
 from .mapping import map_query, project_umap
 from .sketch import sketch_data, project_data, leverage_score
 from .lazy import LazyMatrix, write_lazy_matrix, open_lazy_matrix, is_lazy
+from .saving import save_truecell, load_truecell
 from .hto import hto_demux
 from .multiseq import multiseq_demux
 from .mixscape import calc_perturb_sig, run_mixscape, mixscape_lda
@@ -202,6 +203,8 @@ __all__ = [
     "write_lazy_matrix",
     "open_lazy_matrix",
     "is_lazy",
+    "save_truecell",
+    "load_truecell",
     "hto_demux",
     "multiseq_demux",
     "calc_perturb_sig",

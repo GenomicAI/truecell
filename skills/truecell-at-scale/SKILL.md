@@ -183,6 +183,9 @@ small in-memory block.
   is the deliberate escape hatch — fine on a small dataset, fatal on the
   million-cell path. If a step is unexpectedly slow, check whether something
   densified.
+- **Save with `save_truecell(obj, file)`, read with `load_truecell(file)`.** The file refers
+  to the matrix's folder, so keep the folder; `on_disk="copy"` puts a copy next to the file,
+  to send both. `pickle` writes the whole matrix into the file and loads it into memory.
 - **Measure peak memory, don't infer it.** Going on disk once *raised* peak RAM
   4.6× because five functions densified the whole store. The bug was found only
   because someone measured and the number came out backwards.

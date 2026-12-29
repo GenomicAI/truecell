@@ -414,6 +414,8 @@ project_data(full, sketch, reduction="pca", full_reduction="pca.full",
 write_lazy_matrix(matrix, path, *, overwrite=False) -> LazyMatrix
 open_lazy_matrix(path) -> LazyMatrix
 is_lazy(x) -> bool
+save_truecell(obj, file, on_disk="keep") -> Path     # LazyMatrix layers stay on disk
+load_truecell(file, folder=None) -> Truecell
 ```
 
 ## Plotting → `truecell-plotting`

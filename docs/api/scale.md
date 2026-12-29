@@ -31,3 +31,9 @@ on-disk and in-memory paths are bit-identical to each other; Seurat's differ by
 ::: truecell.lazy.open_lazy_matrix
 
 ::: truecell.lazy.is_lazy
+
+## Saving with matrices on disk
+
+::: truecell.saving.save_truecell
+
+::: truecell.saving.load_truecell

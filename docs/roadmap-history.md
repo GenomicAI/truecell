@@ -1539,6 +1539,19 @@ result changed.
 - **The variance floor of an SCT query** is 0.04 in both tools, whatever the reference's own
   floor (#490).
 
+### M3a: less memory for integration, label transfer, scaling and saving — done (2026-12-29)
+
+The first part of M3. Results are the same, apart from rounding in the last digits.
+
+- **CCA anchors** without a table of every cell against every other (#514): 28,000 cells went
+  from 10 GB and 159 s to 1.5 GB and 5 s.
+- **`integrate_data`, `transfer_data` and `map_query`** keep only the weights a cell uses, and
+  work on blocks of genes (#515, #516). Labels for 26,000 cells went from 7.7 to 0.15 GB.
+- **`scale_data`** works on blocks of genes and stores the result where it was computed (#517):
+  4.5 to 1.4 GB for 2,000 genes × 56,000 cells, with identical values.
+- **`save_truecell` and `load_truecell`** leave on-disk matrices on disk (#518). Pickle still
+  puts everything in one file.
+
 ### Issues
 
 - **#466:** `subset(features=)` and `obj[:]` keep the neighbour objects, since every cell is

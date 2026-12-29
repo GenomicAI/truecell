@@ -1216,40 +1216,68 @@ def scale_data(
     # the reverse would read the whole store off disk to keep a few thousand rows.
     sub, features_present, cells = read_joined(
         assay_obj, layer, "scale_data", assay or seurat.active_assay, features=rows)
-    sub = (sub.toarray() if sp.issparse(sub) else np.asarray(sub)).astype(float)
+    # Dense and by columns or by rows as the layer is, so that a gene's sum runs in the
+    # same order whichever block it is in.
+    order: Any = "C" if sp.issparse(sub) and sub.format == "csr" else "F"
+    if sp.issparse(sub):
+        sub = sub.tocsr()
 
-    def scaled(sub, cells, regress):
-        # Regress out covariates
-        if regress:
-            as_genes = set(name_list(regress)) - set(seurat.meta_data.columns)
-            gene_rows = {f: sub[i].copy() for i, f in enumerate(features_present) if f in as_genes}
-            design = _latent_design(seurat.meta_data, regress, cells, gene_rows, stacklevel=4)
-            sub = (_regress_out(sub, design) if model_use == "linear"
-                   else _count_residuals(sub, design, model_use, features_present))
-        return _scale_rows(sub, do_center=do_center, do_scale=do_scale, scale_max=scale_max)
+    def dense(at) -> np.ndarray:
+        block = sub[at]
+        return (block.toarray(order=order) if sp.issparse(block)
+                else np.array(block)).astype(float, copy=False)
 
+    def regression(cells, at, regress):
+        """What takes the covariates out of a block of genes of these cells."""
+        if not regress:
+            return lambda block, genes: block
+        as_genes = set(name_list(regress)) - set(seurat.meta_data.columns)
+        gene_rows = {f: dense([i])[0, at] for i, f in enumerate(features_present)
+                     if f in as_genes}
+        design = _latent_design(seurat.meta_data, regress, cells, gene_rows, stacklevel=4)
+        if model_use == "linear":
+            basis = _basis(design, len(cells))
+            return lambda block, genes: _off_the_basis(block, basis)
+        return lambda block, genes: _count_residuals(block, design, model_use, genes)
+
+    # The groups of cells that are scaled by themselves: their columns, and the regression.
+    groups: list[tuple[Any, Any, Any]] = []
     if split_by is None:
-        sub = scaled(sub, cells, vars_to_regress)
+        groups.append((None, slice(None), regression(cells, slice(None), vars_to_regress)))
     else:
-        groups = _cells_by_value(seurat.meta_data[split_by].reindex(cells), split_by)
-        out = np.zeros_like(sub)
         regress = vars_to_regress
-        for name, at in groups.items():
+        for name, at in _cells_by_value(seurat.meta_data[split_by].reindex(cells),
+                                        split_by).items():
             if len(at) == 1 and do_scale:           # no spread to divide by: NaN in R, then 0
                 continue
             try:
-                out[:, at] = scaled(sub[:, at], [cells[i] for i in at], regress)
+                groups.append((name, at, regression([cells[i] for i in at], at, regress)))
             except ValueError as e:
                 raise ValueError(f"{split_by} {name!r}: {e}") from e
             if regress:                             # an absent name is reported once
                 known = set(seurat.meta_data.columns).union(features_present)
                 regress = [v for v in name_list(regress) if v in known]
-        sub = out
+
+    # A block of genes at a time. The result is by columns in one flat array, which is
+    # also how a CSC matrix without zeros stores its values.
+    n_genes, n_cells = len(features_present), len(cells)
+    values = np.zeros(n_genes * n_cells)
+    scaled = values.reshape((n_genes, n_cells), order="F")
+    for block_rows in row_blocks(n_genes):
+        block = dense(block_rows)
+        for name, at, regressed in groups:
+            try:
+                part = regressed(block[:, at], features_present[block_rows])
+            except ValueError as e:
+                raise ValueError(f"{split_by} {name!r}: {e}" if split_by else str(e)) from e
+            scaled[block_rows, at] = _scaled_block(part, do_center, do_scale, scale_max)
+    sub = np.empty((0, 0))      # let go of it
 
     # Store scaled data
     if isinstance(assay_obj, Assay5):
+        del scaled
         # Add/replace scale.data layer; update internal cell/feature maps
-        assay_obj.set_layer_data("scale.data", sp.csc_matrix(sub),
+        assay_obj.set_layer_data("scale.data", _csc_in_place(values, (n_genes, n_cells)),
                                  feature_names=features_present, cell_names=cells)
         # Store which features are scaled (needed for PCA)
         assay_obj._scaled_features = features_present
@@ -1257,12 +1285,44 @@ def scale_data(
         # Through `_set_layer` so the row labels are written with the matrix.
         # Assigning `assay_obj.scale_data` directly leaves `_scaled_features`
         # describing whatever was there before.
-        assay_obj._set_layer("scale_data", sub, features_present)
+        assay_obj._set_layer("scale_data", scaled, features_present)
     log_truecell_command(
         seurat, "ScaleData", assay=assay or seurat.active_assay,
         params={"do_center": do_center, "do_scale": do_scale, "split_by": split_by,
                 "model_use": model_use, "n_features": len(features_present)},
     )
+
+
+def _csc_in_place(values: np.ndarray, shape: tuple[int, int]) -> sp.csc_matrix:
+    """``sp.csc_matrix`` of a dense matrix, in the memory of the dense matrix.
+
+    ``values`` has the matrix column by column, owns its memory and is used up: the zeros
+    are taken out by moving the other values forward. ``sp.csc_matrix(dense)`` needs three
+    to four times the memory of the matrix on the way.
+    """
+    n_rows, n_columns = shape
+    kept = [np.count_nonzero(values[column * n_rows:(column + 1) * n_rows])
+            for column in range(n_columns)]
+    indptr = np.concatenate([[0], np.cumsum(kept, dtype=np.int64)])
+    nnz = int(indptr[-1])
+    index = np.int32 if max(nnz, n_rows, n_columns) <= np.iinfo(np.int32).max else np.int64
+    indices = np.empty(nnz, dtype=index)
+    every = np.arange(n_rows, dtype=index)
+    for column in range(n_columns):
+        start, stop = indptr[column], indptr[column + 1]
+        own = values[column * n_rows:(column + 1) * n_rows]
+        if stop - start == n_rows:
+            indices[start:stop] = every
+            if start != column * n_rows:
+                values[start:stop] = own            # numpy copies an overlap correctly
+        else:
+            rows = np.flatnonzero(own)
+            indices[start:stop] = rows
+            values[start:stop] = own[rows]
+    values.resize(nnz, refcheck=False)
+    out = sp.csc_matrix((values, indices, indptr.astype(index)), shape=shape, copy=False)
+    out.has_sorted_indices = out.has_canonical_format = True
+    return out
 
 
 def _cells_by_value(labels: pd.Series, column: str) -> dict[Any, np.ndarray]:
@@ -1555,12 +1615,20 @@ def _regress_out(data: np.ndarray, X: np.ndarray, block: int = 1024) -> np.ndarr
     (:func:`_column_space`). ``data`` (genes x cells, float) is overwritten in
     blocks of genes, which keeps the extra memory to one block.
     """
-    if X.shape[0] != data.shape[1]:
-        raise ValueError(
-            f"The design has {X.shape[0]} cells and the data {data.shape[1]}."
-        )
-    basis = _column_space(X)
+    basis = _basis(X, data.shape[1])
     for start in range(0, data.shape[0], block):
-        rows = data[start:start + block]
-        rows -= (rows @ basis) @ basis.T
+        _off_the_basis(data[start:start + block], basis)
     return data
+
+
+def _basis(X: np.ndarray, n_cells: int) -> np.ndarray:
+    """The column space of the design ``X`` (:func:`_column_space`), for ``n_cells`` cells."""
+    if X.shape[0] != n_cells:
+        raise ValueError(f"The design has {X.shape[0]} cells and the data {n_cells}.")
+    return _column_space(X)
+
+
+def _off_the_basis(rows: np.ndarray, basis: np.ndarray) -> np.ndarray:
+    """``rows`` (genes × cells) less their projection on ``basis``, where they are."""
+    rows -= (rows @ basis) @ basis.T
+    return rows
