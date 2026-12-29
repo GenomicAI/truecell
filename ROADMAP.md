@@ -15,7 +15,7 @@ what shipped in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 ## Order
 
 1. **A**, the audit against R.
-2. **M3's two memory items.** They do not wait for the benchmark.
+2. **M3's memory items.** They do not wait for the benchmark.
 3. **M4**, spatial platforms.
 4. **Everything else**, as the diagram allows.
 
@@ -117,13 +117,23 @@ name; each is recorded in `tests/data/seurat_arguments_not_ported.json`.
 
 **Memory, which can start now:**
 
+- **CCA anchors.** `find_integration_anchors` builds a table of every cell of one batch
+  against every cell of the other, and decomposes all of it: about 10 GB and 159 s for
+  28,000 cells. The same vectors come exactly from a genes × genes table, which does not
+  grow with the cells.
 - **Integration memory.** `integrate_data` holds its anchor weights as a dense anchors ×
   cells table, although a cell uses at most 100 anchors (`k_weight`): 125,000 anchors on
   50,000 cells would take 50 GB. Keep the weights sparse and correct the genes in blocks,
   with results equal to today's.
+- **Label transfer memory.** `transfer_data` and `map_query` use the same dense weights:
+  7.7 GB to give 26,000 cells their labels. Use the sparse ones, and predict expression in
+  blocks of genes.
+- **`scale_data` in blocks of genes.** It holds five copies of the matrix at its peak,
+  4.5 GB for 2,000 genes × 56,000 cells.
 - **On-disk counts that stay on disk.** Pickling an object with a `LazyMatrix` copies the
-  whole matrix into the file, and loading it reads it all into memory. Save the reference
-  instead, and let it be pointed to a folder that has moved.
+  whole matrix into the file, and loading it reads it all into memory. `save_truecell` and
+  `load_truecell` will save the reference instead, and can be pointed to a folder that has
+  moved. Pickle stays as it is, one file with everything in it.
 
 **Speed, after the benchmark rerun:**
 
