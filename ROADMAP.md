@@ -48,7 +48,8 @@ tutorials do not make. For each of the 152 ported exports that returns a result:
 - record the test, the Seurat version and the agreement in the parity table's *Checked*
   column.
 
-The core pipeline and the marker tests have that on awkward input. What the table shows as
+The core pipeline, the marker tests, label transfer and integration have that on awkward input.
+UMAP, t-SNE and Harmony are compared by the neighbours each cell keeps. What the table shows as
 *none recorded* is left: some of it has such a test already and needs only the entry.
 
 Argument-level gaps are not in the table yet: the defaults checker finds no

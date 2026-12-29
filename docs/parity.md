@@ -34,7 +34,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `Assays` | `Truecell.assays` | none recorded |  |
 | `AverageExpression` | `average_expression` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `BuildNicheAssay` | `build_niche_assay` | none recorded |  |
-| `CCAIntegration` | `integrate_layers` | none recorded | method="cca" |
+| `CCAIntegration` | `integrate_layers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | method="cca"; differs where a small batch lacks a gene |
 | `CalcPerturbSig` | `calc_perturb_sig` | none recorded |  |
 | `CellCycleScoring` | `cell_cycle_scoring` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `Cells` | `Truecell.cell_names` | none recorded |  |
@@ -59,11 +59,11 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `FindAllMarkers` | `find_all_markers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_marker_calls_vs_seurat.py)) | values as `find_markers`; clusters come sorted, where Seurat takes text identities in order of first appearance |
 | `FindClusters` | `find_clusters` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `FindConservedMarkers` | `find_conserved_markers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_marker_calls_vs_seurat.py)) |  |
-| `FindIntegrationAnchors` | `find_integration_anchors` | none recorded |  |
+| `FindIntegrationAnchors` | `find_integration_anchors` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | genes a dataset lacks are left out, and a very small dataset gets a warning where Seurat stops |
 | `FindMarkers` | `find_markers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_marker_calls_vs_seurat.py)) | `mast`'s p-values differ by up to 0.13 %; `roc` keeps the exact AUC, which Seurat rounds to 3 decimals; `LR` differs where a cell lies far from its group |
-| `FindMultiModalNeighbors` | `find_multi_modal_neighbors` | none recorded |  |
+| `FindMultiModalNeighbors` | `find_multi_modal_neighbors` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_wnn_options_vs_seurat.py)) |  |
 | `FindSpatiallyVariableFeatures` | `find_spatially_variable_features` | none recorded | genes with one value in every cell of the image get NaN and rank last; Seurat's markvariogram drops them or stops, and its moransi can rank them first (#381) |
-| `FindTransferAnchors` | `find_transfer_anchors` | none recorded |  |
+| `FindTransferAnchors` | `find_transfer_anchors` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) |  |
 | `FindVariableFeatures` | `find_variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `loess_span` and `clip_max` do what Seurat does on a v3 assay; it ignores both on a v5 one |
 | `GetAssay` | `Truecell.get_assay` | none recorded |  |
 | `GetAssayData` | `Assay5.layer_data` | none recorded | layer access on the assay |
@@ -72,15 +72,15 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `GetTissueCoordinates` | `get_tissue_coordinates` | none recorded |  |
 | `HTODemux` | `hto_demux` | none recorded |  |
 | `HVFInfo` | `hvf_info` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) | truecell keeps only the latest selection method's statistics |
-| `HarmonyIntegration` | `integrate_layers` | none recorded | method="harmony" |
+| `HarmonyIntegration` | `integrate_layers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_embeddings_vs_seurat.py)) | method="harmony"; random by design: cells keep the neighbours they keep in Seurat's own runs |
 | `Idents` | `Truecell.idents` | none recorded |  |
 | `Idents<-` | `Truecell.set_ident` | none recorded |  |
 | `ImageDimPlot` | `image_dim_plot` | none recorded |  |
 | `ImageFeaturePlot` | `image_feature_plot` | none recorded |  |
 | `Images` | `Truecell.images` | none recorded |  |
-| `IntegrateData` | `integrate_data` | none recorded |  |
-| `IntegrateEmbeddings` | `integrate_embeddings` | none recorded |  |
-| `IntegrateLayers` | `integrate_layers` | none recorded |  |
+| `IntegrateData` | `integrate_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) |  |
+| `IntegrateEmbeddings` | `integrate_embeddings` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) |  |
+| `IntegrateLayers` | `integrate_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | for CCA and RPCA; `HarmonyIntegration` has a line of its own |
 | `JackStraw` | `jack_straw` | none recorded |  |
 | `Key` | `KeyMixin` | none recorded |  |
 | `Key<-` | `KeyMixin` | none recorded |  |
@@ -94,7 +94,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `LogNormalize` | `normalize_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | normalization_method="LogNormalize" |
 | `LogSeuratCommand` | `log_truecell_command` | none recorded |  |
 | `MULTIseqDemux` | `multiseq_demux` | none recorded |  |
-| `MapQuery` | `map_query` | none recorded |  |
+| `MapQuery` | `map_query` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | the UMAP is placed from the same neighbours, by umap-learn instead of uwot |
 | `Misc` | `Truecell.misc` | none recorded |  |
 | `Misc<-` | `Truecell.misc` | none recorded |  |
 | `MixscapeHeatmap` | `mixscape_heatmap` | none recorded |  |
@@ -106,13 +106,13 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `PercentageFeatureSet` | `percentage_feature_set` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `PlotPerturbScore` | `plot_perturb_score` | none recorded |  |
 | `PrepSCTFindMarkers` | `prep_sct_find_markers` | none recorded |  |
-| `PrepSCTIntegration` | `prep_sct_integration` | none recorded |  |
+| `PrepSCTIntegration` | `prep_sct_integration` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_sct_integration_vs_seurat.py)) |  |
 | `Project` | `Truecell.project_name` | none recorded |  |
 | `Project<-` | `Truecell.project_name` | none recorded |  |
 | `ProjectData` | `project_data` | none recorded |  |
-| `ProjectUMAP` | `project_umap` | none recorded |  |
+| `ProjectUMAP` | `project_umap` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | the same neighbours, placed by umap-learn instead of uwot |
 | `PseudobulkExpression` | `aggregate_expression` | none recorded |  |
-| `RPCAIntegration` | `integrate_layers` | none recorded | method="rpca" |
+| `RPCAIntegration` | `integrate_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | method="rpca" |
 | `Radius` | `FOV.radius` | none recorded |  |
 | `Read10X` | `io.read_10x` | none recorded |  |
 | `Read10X_Image` | `load_visium` | none recorded |  |
@@ -136,14 +136,14 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `RunMoransI` | `find_spatially_variable_features` | none recorded | method="moransi" |
 | `RunPCA` | `run_pca` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `RunSPCA` | `run_spca` | none recorded |  |
-| `RunTSNE` | `run_tsne` | none recorded |  |
-| `RunUMAP` | `run_umap` | none recorded |  |
+| `RunTSNE` | `run_tsne` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_embeddings_vs_seurat.py)) | random by design: cells keep the neighbours they keep in Seurat's own runs |
+| `RunUMAP` | `run_umap` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_embeddings_vs_seurat.py)) | random by design: cells keep the neighbours they keep in Seurat's own runs |
 | `SCTransform` | `sctransform` | none recorded | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat |
 | `ScaleData` | `scale_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `split_by` with `vars_to_regress` gives each cell its own values; Seurat gives them to other cells unless the groups already stand in order |
 | `ScaleFactors` | `ScaleFactors` | none recorded |  |
 | `ScoreJackStraw` | `score_jackstraw` | none recorded |  |
-| `SelectIntegrationFeatures` | `select_integration_features` | none recorded |  |
-| `SelectSCTIntegrationFeatures` | `select_sct_integration_features` | none recorded |  |
+| `SelectIntegrationFeatures` | `select_integration_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_select_integration_features.py)) |  |
+| `SelectSCTIntegrationFeatures` | `select_sct_integration_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_sct_layers_vs_seurat.py)) |  |
 | `SetAssayData` | `Assay5.set_layer_data` | none recorded |  |
 | `SetIdent` | `Truecell.set_ident` | none recorded |  |
 | `SetQuantile` | `plotting._set_quantile` | none recorded | internal; the "q05" / "q95" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot |
@@ -159,7 +159,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `TopCells` | `top_cells` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
 | `TopFeatures` | `top_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
 | `TopNeighbors` | `top_neighbors` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) | takes a cell name, not a row number |
-| `TransferData` | `transfer_data` | none recorded |  |
+| `TransferData` | `transfer_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) |  |
 | `UMAPPlot` | `dim_plot` | none recorded | reduction="umap" |
 | `VariableFeaturePlot` | `variable_feature_plot` | none recorded |  |
 | `VariableFeatures` | `variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |

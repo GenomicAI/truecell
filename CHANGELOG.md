@@ -75,6 +75,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Nothing in truecell had to change. `docs/fidelity.md` explains three differences: `LR` p-values
   below 1e-77 where R's `glm` limits a cell's influence, the exact AUC of `roc`, and the order of
   the clusters in `find_all_markers`.
+- **Label transfer, integration, UMAP, t-SNE and Harmony are checked against Seurat 6.0.1 too.**
+  (#505, #506, #507) Label transfer and integration get awkward input: an empty cell, genes one
+  dataset lacks, a label of 3 cells, missing labels, and batches that differ much in size or share
+  no cell type. For UMAP, t-SNE and Harmony the test compares which cells stay neighbours: truecell's
+  runs share as many with R's as R's runs share with each other. No result changes.
+  `docs/fidelity.md` lists the differences that are deliberate.
+- **A batch too small for `k_score` or `k_anchor` is named in a warning.** (#506)
+  `find_integration_anchors` and `integrate_layers` scored such a batch on fewer neighbours
+  without a word, where Seurat stops: 30 cells or fewer, with the defaults. The result is the same
+  as before.
 - **Two tutorials for several samples with SCTransform.** (#489, #490) One goes from the raw
   counts of two samples to integrated clusters and marker genes, and says when to choose
   SCTransform over log-normalization. The other builds an SCT-integrated reference from three

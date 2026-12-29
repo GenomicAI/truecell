@@ -366,6 +366,22 @@ def _anchors_in_list_order(
 # ----------------------------------------------------------------------
 
 
+def _too_few_cells(names: Sequence[str], sizes: Sequence[int], k_anchor: int, k_score: int) -> str:
+    """Which datasets are too small for the neighbours asked for, or ``""`` if none is.
+
+    A cell's neighbours in its own dataset do not count the cell itself, so ``k`` of them
+    need ``k + 1`` cells.
+    """
+    wanted = max(("k_score", k_score), ("k_anchor", k_anchor), key=lambda named: named[1])
+    small = [(name, n) for name, n in zip(names, sizes) if n <= wanted[1]]
+    if not small:
+        return ""
+    held = ", ".join(f"{name} has {n} cells" for name, n in small)
+    return (f"Too few cells for {wanted[0]}={wanted[1]}: {held}. The anchors there are found and "
+            f"scored on fewer neighbours than asked for, where Seurat stops. A {wanted[0]} below "
+            f"{min(n for _, n in small)} uses the same number for every cell.")
+
+
 def _neighbor_sets(
     emb_a: np.ndarray, emb_b: np.ndarray, k: int
 ) -> dict[str, np.ndarray]:
@@ -777,7 +793,9 @@ def find_integration_anchors(
     k_anchor        : neighbours for the mutual-nearest-neighbour search.
     k_filter        : neighbourhood size for the feature-space anchor filter
                       (set to 0 or None to skip filtering). CCA only.
-    k_score         : neighbourhood size for anchor scoring.
+    k_score         : neighbourhood size for anchor scoring. A dataset with no more
+                      cells than this (or than ``k_anchor``) is named in a warning: it is
+                      scored on the neighbours it has. Seurat stops there.
     reference       : index in ``objects`` of the dataset to anchor every other
                       one to. ``None`` (the default, Seurat's ``NULL``) anchors
                       every pair. Seurat also takes several references; here it
@@ -843,6 +861,10 @@ def find_integration_anchors(
                 "prep_sct_integration(), or integrate an assay normalised with "
                 "normalize_data()."
             )
+    n_cells = [len(obj.cell_names()) for obj in objects]
+    few = _too_few_cells([f"object {i}" for i in range(len(objects))], n_cells, k_anchor, k_score)
+    if few:
+        warnings.warn(few, UserWarning, stacklevel=2)
     features = _integration_features(objects, anchor_features)
     pcas: list[tuple[np.ndarray, pd.DataFrame]] = []
     pair_features: dict[tuple[int, int], list[str]] = {}
@@ -889,7 +911,6 @@ def find_integration_anchors(
     # object's PCA loadings.
     rows = []
     weight_embeddings: dict = {}
-    n_cells = [len(obj.cell_names()) for obj in objects]
     if reduction == "rpca":
         used_dims = dims
     else:
