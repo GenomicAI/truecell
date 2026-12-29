@@ -4,18 +4,17 @@ What comes next for truecell. Finished milestones, with their notes and measurem
 in the [roadmap history](https://genomicai.github.io/truecell/roadmap-history/);
 what shipped in each release is in [`CHANGELOG.md`](CHANGELOG.md).
 
-> **Status, 24 December 2026.** 3.0.0 is the latest release. Of Seurat 6.0.1's exports,
-> 148 are ported, 31 are covered in part and 88 are planned, each under a milestone below;
+> **Status, 28 December 2026.** 3.0.0 is the latest release. Of Seurat 6.0.1's exports,
+> 152 are ported, 31 are covered in part and 84 are planned, each under a milestone below;
 > [`docs/parity.md`](https://genomicai.github.io/truecell/parity/) lists them all. M0
 > (the move to Seurat 6.0.1) is done except for its leftovers, and M1 has begun: readers
-> (#163), object helpers (#164) and the fixes in #165 to #171. Four results that could
-> mislead got a warning or an option after 3.0.0, for the next release
-> ([history](https://genomicai.github.io/truecell/roadmap-history/)). The rest has not started.
+> (#163), object helpers (#164), the fixes in #165 to #171, and SCTransform across several
+> samples. Four results that could mislead got a warning or an option after 3.0.0, for the
+> next release ([history](https://genomicai.github.io/truecell/roadmap-history/)). The rest has not started.
 
 ## Order
 
-1. **M1a**, SCTransform across several samples, with **A**, the audit against R, going on
-   beside it.
+1. **A**, the audit against R.
 2. **M3's two memory items.** They do not wait for the benchmark.
 3. **M4**, spatial platforms.
 4. **Everything else**, as the diagram allows.
@@ -24,8 +23,7 @@ Every line below can start now. What stands to the right waits for what is on it
 
 ```
 A   (per function, in parallel) ─────────── parity gate
-M1a (SCTransform across samples) ─┬─ M6
-M1b (one export at a time) ───────┘
+M1  (one export at a time) ─ M6
 M2 ── B2
 M3 memory;  benchmark rerun ── M3 speed
 M4 ── B4 (its Visium HD part)
@@ -41,7 +39,7 @@ B0, M4, M5 and the engineering items share no files.
 
 Re-running the tutorials did not catch the 48 problems that a review found and 3.0.0
 fixed ([history](https://genomicai.github.io/truecell/roadmap-history/)): they sat on calls the
-tutorials do not make. For each of the 148 ported exports that returns a result:
+tutorials do not make. For each of the 152 ported exports that returns a result:
 
 - run the default call and the common non-default ones (other layers, subsampling,
   unbalanced or single-type input, split layers) through both tools on a small fixed
@@ -65,21 +63,12 @@ groups' order.
 ### M0 leftovers
 
 - **Seurat 5.6 and 6.0 fixes with no recorded result:** `PercentageFeatureSet`'s
-  layer fix, `FindSpatiallyVariableFeatures`'s `nfeatures`, the SCT query variance floor,
-  and per-feature `RunMarkVario`.
+  layer fix, `FindSpatiallyVariableFeatures`'s `nfeatures`, and
+  per-feature `RunMarkVario`.
 - **Handled in code or tests, not recorded in `docs/fidelity.md`:** `LeverageScore`
   under 50 features, SCT `clip.range`, `AddModuleScore` on on-disk assays.
 
 ### M1: core scRNA parity
-
-#### M1a: SCTransform across several samples
-
-The largest item in M1. The object fixes it needed are in 3.0.0.
-
-- **New tutorials:** several samples through SCTransform, integration and marker genes,
-  from raw counts, on one page; SCT-integrated reference mapping on panc8.
-
-#### M1b: the other exports and arguments
 
 - **Exports (31):** `AnnotateAnchors`, `BarcodeInflectionsPlot`, `BuildClusterTree`,
   `CalculateBarcodeInflections`, `CellScatter`, `CollapseEmbeddingOutliers`,

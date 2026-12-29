@@ -79,7 +79,7 @@ p-values differed by up to 6.4e-5 relative in 560 genes, none crossing 0.05.)
 | Reference-mapping scores (panc8) | 2,654 anchors on both versions (counts compared, not the pairs), no label changed, largest score move 0.004; `MapQuery`'s `ref.pca` moved by up to 0.08 (2 of 2,394 cells get a different 30-neighbour set) | Anchor scoring |
 | Sketched leverage, sampled cells | Exact leverage identical (rank correlation 1.0); 2,370 of 4,000 sampled cells shared (370 of 2,000 leverage-sketch cells; all 2,000 uniform). `ProjectData` accuracy 0.8991 → 0.9070 | 6.0.0 draws the random projection in blocks, so the same seed gives other numbers. truecell draws as 6.0.1 does (#407). |
 | Moran's I p-values (Xenium) | Differ on every run, 14–19 rows, up to 0.8 relative | Not a version effect: `Rfast2::moranI` takes its p-values from unseeded random permutations. The observed values are identical. |
-| SCT `min_variance` | recorded as 0.04, not `"umi_median"` | 6.0.0 resolves the floor before storing it |
+| SCT `min_variance` | recorded as 0.04, not `"umi_median"` | 6.0.0 resolves the floor before storing it. A query mapped with the model still gets 0.04, whatever the model's own floor ([below](#the-least-variance-of-an-sct-query)) |
 | `Radius()` on a `VisiumV2` | `NULL` → a value (0.0077 at 38f39e3, 18 Dec 2026; not re-measured on 21 Dec) | Fixed in 5.6.0 ([#10454](https://github.com/satijalab/seurat/pull/10454)) |
 | `avg_log2FC` (DE suite) | 1.8e-15 from truecell's on 5.5.1, bit-identical on 6.0.1 | One unit in the last place |
 
@@ -381,6 +381,26 @@ change places. Measured on one Mac against Seurat 6.0.1:
 The computer matters as well: where its FFT rounds the other way, 90 genes
 change on PBMC 3k, which moves theta by up to 1.2 %. With 2,000 candidate genes
 or fewer nothing is drawn, and this does not arise.
+
+**A second cause shows on deep full-length data, and there truecell does not follow Seurat.** R's
+`glm.nb` fits a gene, then fits it once more only to report a null deviance. On a gene with thousands
+of reads in few cells that extra fit can diverge and stop with an error. `sctransform` then has no
+result, and takes the gene as not overdispersed (theta infinite). truecell gets the same theta at
+every step and keeps it. On panc8's Fluidigm C1 cells (638 cells, 1.5 million reads in the median
+cell) both tools draw the same 2,000 genes, and this happens to 5 of them. Smoothing spreads it: theta
+moves by up to 2.4 %, and 2,948 of the 3,000 variable features are shared. With truecell made to drop
+the same five fits, [the mapping tutorial](tutorials/sct_reference_vignette.md)'s integration genes
+and labels are all Seurat's. CEL-seq and CEL-seq2 have no such gene and agree to 2e-10. Measured on
+28 December 2026 with Seurat 6.0.1 and without glmGamPoi; with glmGamPoi installed `sctransform` fits
+another way, which was not measured.
+
+#### The least variance of an SCT query
+
+SCTransform keeps a gene's expected variance above a floor. For the data a model is fitted on, `"v2"`
+takes (median non-zero count / 5)², which is 0.1613 for panc8's CEL-seq2. For a query mapped with
+that model Seurat 6.0.1 takes the median as 1 whatever it is, so the floor is 0.04, and truecell does
+the same. `tests/test_transfer_reduction_vs_seurat.py` checks it against Seurat's projection, with a
+model whose own floor is 0.64: with that floor in the query, three of its tests fail.
 
 The table is for the default model, `vst_flavor="v2"`. `"v1"` draws its genes the same way. On
 PBMC 8k and K562 it draws Seurat's: theta is within 1e-11 (relative), and the 3,000 variable

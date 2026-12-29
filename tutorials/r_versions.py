@@ -36,6 +36,8 @@ VERIFY_SCRIPTS = {folder: f"`Rscript tutorials/{script}_verify.R`" for folder, s
     "figures_multimodal": "cbmc_citeseq",
     "figures_objects": "pbmc3k_objects",
     "figures_refmap": "panc8_reference_mapping",
+    "figures_sct_integration": "ifnb_sct_integration",
+    "figures_sct_reference": "panc8_sct_reference",
     "figures_sctransform": "pbmc3k_sctransform",
     "figures_sketch": "ifnb_sketch",
     "figures_spatial": "xenium_spatial",
@@ -44,12 +46,13 @@ VERIFY_SCRIPTS = {folder: f"`Rscript tutorials/{script}_verify.R`" for folder, s
 }.items()}
 
 
-def check_r_versions(folder: Path, files: Iterable[str], verbose: bool = True) -> dict[str, str]:
+def check_r_versions(folder: Path, files: Iterable[str], verbose: bool = True,
+                     seurats: tuple[str, ...] = SEURAT_VERSIONS) -> dict[str, str]:
     """The versions the R run that wrote ``files`` in ``folder`` recorded.
 
     Raises :class:`~tutorials.bands.StaleReferenceError` when there is no record, when
-    it cannot be read or lacks a version, when it names a Seurat not in :data:`SEURAT_VERSIONS`, and when
-    one of ``files`` is not the file that run wrote.
+    it cannot be read or lacks a version, when it names a Seurat not in ``seurats``, the ones
+    the tutorial was checked against, and when one of ``files`` is not the file that run wrote.
     """
     script = VERIFY_SCRIPTS.get(folder.name, "the tutorial's *_verify.R")
     again = f"Run {script} again to write {folder.name}/ anew."
@@ -70,10 +73,11 @@ def check_r_versions(folder: Path, files: Iterable[str], verbose: bool = True) -
     if unnamed:
         raise StaleReferenceError(f"{folder.name}/{RECORD} has no version for "
                                   f"{', '.join(unnamed)}. {again}")
-    if versions["Seurat"] not in SEURAT_VERSIONS:
+    if versions["Seurat"] not in seurats:
+        checked = ("The tutorials are" if seurats == SEURAT_VERSIONS else "This tutorial is")
         raise StaleReferenceError(
-            f"The R files in {folder.name}/ came from Seurat {versions['Seurat']}. The tutorials "
-            f"are checked against {' and '.join(SEURAT_VERSIONS)}. {again}")
+            f"The R files in {folder.name}/ came from Seurat {versions['Seurat']}. {checked} "
+            f"checked against {' and '.join(seurats)}. {again}")
     for name in files:
         if written.get(name) != hashlib.md5((folder / name).read_bytes()).hexdigest():
             why = "changed after" if name in written else "not written by"

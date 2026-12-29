@@ -3,7 +3,8 @@
 Three scripts of seventeen did, and the others printed whatever they measured and exited 0.
 The runs need the tutorials' data and Seurat's output, so these tests hand each script the
 numbers. ``data/tutorial_report_values.json`` holds what the reports measured against Seurat
-5.5.1 and 6.0.1 on 22 December 2026, on a Mac.
+5.5.1 and 6.0.1 on 22 December 2026, on a Mac, and against 6.0.1 on 28 December 2026 for the two
+SCTransform tutorials that came later.
 """
 import importlib
 import json
@@ -34,11 +35,14 @@ FROM_FILES = {
 }
 #: Scripts that run the analysis and compare it with R's saved run in one go.
 RUN_AND_COMPARE = {
-    "ifnb_integration_tutorial", "ifnb_sketch_tutorial", "panc8_reference_mapping_tutorial",
+    "ifnb_integration_tutorial", "ifnb_sct_integration_tutorial", "ifnb_sketch_tutorial",
+    "panc8_reference_mapping_tutorial", "panc8_sct_reference_tutorial",
     "pbmc3k_dimreduc_tutorial", "pbmc3k_objects_tutorial", "pbmc_hashing_tutorial",
     "thp1_cellcycle_tutorial", "thp1_mixscape_tutorial",
 }
 SCRIPTS = sorted(FROM_FILES | RUN_AND_COMPARE)
+#: Each script with each Seurat it was checked against.
+CHECKED = [(name, seurat) for name in SCRIPTS for seurat in VALUES[name]]
 
 
 def _module(name):
@@ -72,18 +76,18 @@ def _script_names() -> set[str]:
 
 def test_every_script_that_compares_with_r_is_here():
     assert set(SCRIPTS) == _script_names() == set(VALUES)
+    for name in SCRIPTS:
+        assert tuple(VALUES[name]) == getattr(_module(name), "SEURATS", SEURATS)
 
 
-@pytest.mark.parametrize("seurat", SEURATS)
-@pytest.mark.parametrize("name", SCRIPTS)
+@pytest.mark.parametrize("name,seurat", CHECKED)
 def test_the_published_numbers_are_inside_the_bands(monkeypatch, name, seurat):
     module, values = _module(name), VALUES[name][seurat]
     assert set(values) == set(_bands(module, seurat))
     assert _exit_status(monkeypatch, module, values, seurat=seurat) == 0
 
 
-@pytest.mark.parametrize("seurat", SEURATS)
-@pytest.mark.parametrize("name", SCRIPTS)
+@pytest.mark.parametrize("name,seurat", CHECKED)
 def test_a_number_just_outside_any_band_exits_with_an_error(monkeypatch, capsys, name, seurat):
     module, values = _module(name), VALUES[name][seurat]
     for number, band in _bands(module, seurat).items():
@@ -158,6 +162,13 @@ PLANTED = [
     ("ifnb_integration_tutorial", "rpca: clusters, best ARI with Seurat", 0.7624),     # Harmony's
     ("ifnb_integration_tutorial", "rpca: clusters, best ARI with Seurat", 0.7857),     # 10 % shuffled
     ("ifnb_integration_tutorial", "cca: clusters, best ARI with Seurat", 0.8836),      # Harmony's
+    # integrate_layers without normalization_method="SCT"
+    ("ifnb_sct_integration_tutorial", "integrated, smallest correlation", 0.998703),
+    ("ifnb_sct_integration_tutorial", "clusters after integration, ARI", 0.9200),
+    # 2,000 integration genes and not 3,000; and 20 dimensions for the mapping and not 30
+    ("panc8_sct_reference_tutorial", "integration genes in both, of 3,000", 1998),
+    ("panc8_sct_reference_tutorial", "cells labelled the same", 0.9958),
+    ("panc8_sct_reference_tutorial", "transfer anchors, truecell - R", 220),
     ("anchors_tutorial", "rpca: Seurat's anchors found", 0.9908),   # 6 of 654 lost
     ("anchors_tutorial", "rpca: anchors compared", 648),
     ("pbmc3k_dimreduc_tutorial", "pca_basis_median_r", 0.9580),

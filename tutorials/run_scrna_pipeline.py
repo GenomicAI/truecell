@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """A runnable application example: an scRNA-seq analysis from counts to results.
 
-Unlike the eighteen tutorials in ``tutorials/``, this is not an R-versus-Python
+Unlike the twenty tutorials in ``tutorials/``, this is not an R-versus-Python
 fidelity check. It is the shape of a real job: read a matrix, filter cells,
 cluster them, find marker genes, and write files someone else can use.
 

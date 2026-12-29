@@ -224,6 +224,8 @@ nav:
           - tutorials/integration_vignette.md
           - tutorials/anchors_vignette.md
           - tutorials/refmap_vignette.md
+          - tutorials/sct_integration_vignette.md
+          - tutorials/sct_reference_vignette.md
       - Multimodal and screens:
           - tutorials/multimodal_citeseq.md
           - tutorials/hashing_vignette.md

@@ -41,7 +41,7 @@ markers = truecell.find_all_markers(pbmc, only_pos=True, min_pct=0.25)
 
 ## What "checked against R" means here
 
-Eighteen tutorials, each with a matching R script that runs the same analysis
+Twenty tutorials, each with a matching R script that runs the same analysis
 under real Seurat (references taken on 5.5.1, re-run on 6.0.1) on the same data, and a comparison that names specific
 numbers rather than declaring success. A few of them:
 
@@ -74,7 +74,7 @@ genuinely differ.
 
 -   **[Tutorials](tutorials/README.md)**
 
-    Eighteen workflows, each side by side with its R original.
+    Twenty workflows, each side by side with its R original.
 
 -   **[API reference](api/index.md)**
 

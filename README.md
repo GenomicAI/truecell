@@ -18,7 +18,7 @@
 [![Docs](https://img.shields.io/badge/docs-genomicai.github.io%2Ftruecell-17423a.svg)](https://genomicai.github.io/truecell/)
 
 📖 **[Documentation](https://genomicai.github.io/truecell/)** — API reference, all
-eighteen tutorials, and [how the port is checked against R
+twenty tutorials, and [how the port is checked against R
 Seurat](https://genomicai.github.io/truecell/fidelity/).
 
 📄 **Citing Truecell?** See [Citation](#citation): the paper is in *Frontiers in
@@ -181,7 +181,7 @@ print(sobj.meta_data.head())
 
 ## Tutorials
 
-Eighteen end-to-end tutorials — from basic guided clustering through multimodal
+Twenty end-to-end tutorials — from basic guided clustering through multimodal
 CITE-seq, cell-hashing demultiplexing, pooled-CRISPR Mixscape, batch integration,
 reference mapping, cell-cycle scoring, PC-significance testing, leverage-score
 sketching and the object model itself to Xenium spatial — each pairing R Seurat
@@ -208,6 +208,8 @@ See **[`tutorials/README.md`](https://github.com/GenomicAI/truecell/blob/main/tu
 | 16 | [Out of Core — `LazyMatrix` vs BPCells](https://github.com/GenomicAI/truecell/blob/main/tutorials/lazy_vignette.md) | 2,700 PBMCs · 10x Genomics | Advanced |
 | 17 | [Visium — the Spatial Container](https://github.com/GenomicAI/truecell/blob/main/tutorials/visium_vignette.md) | 2,695 spots · 10x mouse brain | Spatial |
 | 18 | [Anchor Internals — CCA & RPCA](https://github.com/GenomicAI/truecell/blob/main/tutorials/anchors_vignette.md) | 2,400 cells · ifnb | Advanced |
+| 19 | [Several Samples with SCTransform — Counts to Markers](https://github.com/GenomicAI/truecell/blob/main/tutorials/sct_integration_vignette.md) | 13,999 cells · CTRL/STIM · ifnb | Intermediate |
+| 20 | [Mapping onto an SCT-Integrated Reference](https://github.com/GenomicAI/truecell/blob/main/tutorials/sct_reference_vignette.md) | 6,321 cells · 3 technologies→smartseq2 · panc8 | Advanced |
 
 Not a fidelity check, but a template for your own data: the
 [end-to-end example](https://github.com/GenomicAI/truecell/blob/main/tutorials/run_scrna_pipeline.md)
@@ -277,6 +279,12 @@ python tutorials/anchors_tutorial.py
 python tutorials/run_scrna_pipeline.py                                  # built-in PBMC 3k
 python tutorials/run_scrna_pipeline.py --input path/to/10x_matrix_dir  # your own 10x data
 python tutorials/run_scrna_pipeline.py --input data.h5ad --h5ad       # AnnData in, AnnData out
+
+# Tutorial 19 — Several samples with SCTransform (needs the one-time ifnb export, as Tutorial 8)
+python tutorials/ifnb_sct_integration_tutorial.py && python tutorials/generate_sct_integration_plots.py
+
+# Tutorial 20 — Mapping onto an SCT-integrated reference (needs the one-time panc8 export, as Tutorial 9)
+python tutorials/panc8_sct_reference_tutorial.py && python tutorials/generate_sct_reference_plots.py
 ```
 
 ---
