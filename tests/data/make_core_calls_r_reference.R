@@ -60,6 +60,7 @@ scaled <- function(...) layer_of(quiet(ScaleData(object, features = genes, verbo
 core$scale <- scaled()
 core$scale_centre_only <- scaled(do.scale = FALSE)
 core$scale_no_centre <- scaled(do.center = FALSE)
+core$scale_max <- scaled(scale.max = 1.5)      # no value here reaches the default of 10
 object <- quiet(ScaleData(object, verbose = FALSE))
 object <- quiet(RunPCA(object, npcs = 12, verbose = FALSE))
 core$pca <- list(embeddings = table_of(Embeddings(object, "pca")[some, ]),

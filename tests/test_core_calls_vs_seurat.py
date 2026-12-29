@@ -88,6 +88,16 @@ def test_percentage_feature_set(normalized):
     _same(obj.meta_data[["1"]], CORE["percentage"])
 
 
+def test_normalize_data_of_a_dense_layer(normalized):
+    """Dense counts, which only ``set_layer_data`` leaves dense, take their own way through."""
+    obj = _copy(normalized)
+    assay = obj.assays["RNA"]
+    assay.set_layer_data("counts", _dense(assay.layer_data("counts")))
+    tc.normalize_data(obj)
+    assert isinstance(assay.layer_data("data"), np.ndarray)
+    _same(_layer(obj, "data"), CORE["log_normalize"])
+
+
 @pytest.mark.parametrize("method", ["vst", "mvp", "disp"])
 def test_find_variable_features(normalized, method):
     obj = _copy(normalized)
@@ -97,6 +107,7 @@ def test_find_variable_features(normalized, method):
 
 @pytest.mark.parametrize("name,options", [
     ("scale", {}), ("scale_centre_only", {"do_scale": False}), ("scale_no_centre", {"do_center": False}),
+    ("scale_max", {"scale_max": 1.5}),
 ])
 def test_scale_data(normalized, name, options):
     obj = _copy(normalized)
