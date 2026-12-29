@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import re
 import warnings
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 
 import numpy as np
 import pandas as pd
@@ -536,3 +536,12 @@ def group_order(present, categories=None) -> list[str]:
     # it: it goes last.
     return ([g for g in declared if g in present]
             + sorted(present - set(declared), key=ident_sort_key))
+
+
+def row_blocks(n_rows: int, size: int = 200) -> Iterator[slice]:
+    """The rows of a features × cells matrix, ``size`` at a time.
+
+    For dense arithmetic whose intermediate results would otherwise each be as large as
+    the matrix.
+    """
+    return (slice(start, min(start + size, n_rows)) for start in range(0, n_rows, size))

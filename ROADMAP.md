@@ -117,17 +117,6 @@ name; each is recorded in `tests/data/seurat_arguments_not_ported.json`.
 
 **Memory, which can start now:**
 
-- **CCA anchors.** `find_integration_anchors` builds a table of every cell of one batch
-  against every cell of the other, and decomposes all of it: about 10 GB and 159 s for
-  28,000 cells. The same vectors come exactly from a genes × genes table, which does not
-  grow with the cells.
-- **Integration memory.** `integrate_data` holds its anchor weights as a dense anchors ×
-  cells table, although a cell uses at most 100 anchors (`k_weight`): 125,000 anchors on
-  50,000 cells would take 50 GB. Keep the weights sparse and correct the genes in blocks,
-  with results equal to today's.
-- **Label transfer memory.** `transfer_data` and `map_query` use the same dense weights:
-  7.7 GB to give 26,000 cells their labels. Use the sparse ones, and predict expression in
-  blocks of genes.
 - **`scale_data` in blocks of genes.** It holds five copies of the matrix at its peak,
   4.5 GB for 2,000 genes × 56,000 cells.
 - **On-disk counts that stay on disk.** Pickling an object with a `LazyMatrix` copies the
