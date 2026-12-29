@@ -38,6 +38,29 @@ def test_each_test_gives_seurats_table(obj, test, groups, name):
     same_markers(found, MARKERS[f"{test}_{name}"], gap=LOG10_P.get(test, 1e-9))
 
 
+def test_only_rows_that_rounding_can_swap_may_change_places(obj):
+    """G084 and G085 have 0.99999924 and 0.99999925. Rounding can end their fits a round earlier or
+    later, which moves the p-value by up to 9e-7 and on some machines puts G085 first."""
+    stored, gap = MARKERS["negbinom_rare"], LOG10_P["negbinom"]
+    want = table(stored)
+
+    def swapped(table, a, b):
+        rows = list(table.index)
+        i, j = rows.index(a), rows.index(b)
+        rows[i], rows[j] = b, a
+        return table.loc[rows]
+
+    same_markers(swapped(want, "G084", "G085"), stored, gap=gap)
+    for a, b in [("G081", "G069"), ("G058", "G050"), ("G008", "G084")]:
+        with pytest.raises(AssertionError, match=f"'{a}', '{b}'"):
+            same_markers(swapped(want, a, b), stored, gap=gap)
+    # The same p-value in Seurat: the fold change decides the order, on every machine.
+    tied = table(MARKERS["max_cells"])
+    assert tied.loc["G012", "p_val"] == tied.loc["G004", "p_val"]
+    with pytest.raises(AssertionError, match="'G012', 'G004'"):
+        same_markers(swapped(tied, "G012", "G004"), MARKERS["max_cells"])
+
+
 @pytest.mark.parametrize("groups,name", [(PAIR, "pair"), (RARE, "rare")])
 def test_roc_gives_the_exact_auc_that_seurat_rounds(obj, groups, name):
     """Seurat rounds the AUC to three decimals, so genes tie there that differ here."""
