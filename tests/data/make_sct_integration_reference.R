@@ -77,6 +77,13 @@ listed <- list(
   variable = lapply(objects, function(o) I(VariableFeatures(o))), genes = I(genes),
   residuals = residuals(ready), clipped = residuals(clipped[2]),
   anchors = lapply(sets, rows_of), integrated = lapply(sets[c("cca", "reference", "rpca")], integrated))
+# features.to.integrate with variable genes that are not anchor genes: their residuals are computed
+more <- head(setdiff(unique(unlist(lapply(objects, VariableFeatures))), genes), 5)
+more <- more[vapply(more, function(g) all(vapply(objects, function(o) g %in% rownames(o[["SCT"]]), NA)), NA)]
+wide <- quiet(IntegrateData(sets$cca, normalization.method = "SCT", dims = 1:10, k.weight = 20,
+                            verbose = FALSE, features.to.integrate = c(genes, more)))[["integrated"]]
+listed$wider <- list(more = I(more), genes = I(rownames(wide)),
+                     data = unname(as.matrix(LayerData(wide, "data"))[more, all_cells]))
 
 # IntegrateLayers on an SCT assay with one model for each batch: from split counts, and merged
 layers_of <- function(o, features = NULL) {

@@ -136,10 +136,7 @@
     "subset.ident": null
   },
   "truecell.find_integration_anchors": {
-    "assay": null,
     "eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
-    "l2.norm": null,
-    "max.features": null,
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "sct.clip.range": null,
@@ -182,10 +179,6 @@
     "mapping.score.k": null,
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "nn.method": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
-    "npcs": null,
-    "project.query": null,
-    "query.assay": "truecell reads the query's active assay; set active_assay instead.",
-    "reference.assay": "truecell reads the reference's active assay; set active_assay instead.",
     "reference.neighbors": null
   },
   "truecell.find_variable_features": {
@@ -241,14 +234,8 @@
     "split.by": null
   },
   "truecell.integrate_data": {
-    "dims": null,
     "eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
-    "features": null,
-    "features.to.integrate": null,
-    "weight.reduction": null
-  },
-  "truecell.integrate_embeddings": {
-    "weight.reduction": null
+    "features": null
   },
   "truecell.integrate_layers": {
     "features": null,
@@ -285,9 +272,7 @@
   "truecell.map_query": {
     "integrateembeddings.args": null,
     "query": null,
-    "query.dims": null,
     "reference": null,
-    "reference.dims": null,
     "store.weights": null,
     "transferdata.args": null
   },
@@ -345,34 +330,14 @@
     "rev.pca": null
   },
   "truecell.run_tsne": {
-    "cells": null,
-    "distance.matrix": null,
-    "features": null,
     "tsne.method": null
   },
   "truecell.run_umap": {
-    "a": null,
-    "angular.rp.forest": null,
-    "b": null,
-    "dens.frac": null,
-    "dens.lambda": null,
-    "dens.var.shift": null,
-    "densmap": null,
-    "features": null,
-    "learning.rate": null,
-    "local.connectivity": null,
-    "metric.kwds": null,
-    "negative.sample.rate": null,
     "nn.name": null,
     "reduction.model": null,
-    "repulsion.strength": null,
     "return.model": null,
-    "set.op.mix.ratio": null,
-    "slot": null,
-    "spread": null,
     "umap.method": null,
     "uwot.approx_pow": null,
-    "uwot.init": null,
     "uwot.sgd": null
   },
   "truecell.scale_data": {
@@ -427,7 +392,6 @@
     "stroke.alpha": null
   },
   "truecell.transfer_data": {
-    "dims": null,
     "eps": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "n.trees": "truecell's neighbour search is exact, so Annoy's settings have nothing to set.",
     "only.weights": null,
@@ -436,8 +400,7 @@
     "query.assay": null,
     "reference": null,
     "slot": null,
-    "store.weights": null,
-    "weight.reduction": null
+    "store.weights": null
   },
   "truecell.variable_feature_plot": {
     "cols": null,

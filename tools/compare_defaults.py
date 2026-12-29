@@ -170,6 +170,7 @@ FUNCTION_RENAMES: dict[str, dict[str, str]] = {
     "truecell.fetch_residuals": {"reference.SCT.model": "reference_model"},
     "truecell.run_spca": {"npcs": "npcs"},
     "truecell.run_tsne": {"dim.embed": "n_components"},
+    "truecell.run_umap": {"uwot.init": "init"},
     "truecell.find_multi_modal_neighbors": {"cross.contant.list": "cross_constant"},
     "truecell.find_integration_anchors": {"object.list": "objects"},
     "truecell.prep_sct_integration": {"object.list": "objects", "sct.clip.range": "clip_range"},
@@ -177,7 +178,7 @@ FUNCTION_RENAMES: dict[str, dict[str, str]] = {
     "truecell.integrate_data": {"anchorset": "anchors", "new.assay.name": "new_assay"},
     "truecell.integrate_embeddings": {"anchorset": "anchors", "reductions": "reduction",
                                       "new.reduction.name": "new_reduction"},
-    "truecell.find_transfer_anchors": {"features": "anchor_features"},
+    "truecell.find_transfer_anchors": {"features": "anchor_features", "npcs": "npcs"},
     "truecell.transfer_data": {"anchorset": "anchors"},
     "truecell.map_query": {"anchorset": "anchors"},
     "truecell.project_umap": {"reference.reduction": "reduction",
@@ -264,6 +265,9 @@ EQUIVALENT: dict[tuple[str, str], str] = {
     ("truecell.find_transfer_anchors", "k_filter"):
         "None skips the anchor filter, as Seurat's NA does (FindAnchors tests "
         "!is.na(k.filter)).",
+    ("truecell.transfer_data", "weight_reduction"):
+        "None is the space of the anchors: Seurat's 'pcaproject' for anchors found with it, and "
+        "'cca' for the others, where Seurat's default stops.",
     ("truecell.find_clusters", "n_start"):
         "None is 10 for algorithms 1-3. For Leiden it is one run, because Seurat's "
         "FindClusters does not pass n.start to RunLeiden.",
@@ -337,6 +341,12 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
     ("truecell.integrate_data", "normalization_method"):
         "Seurat's 'LogNormalize' corrects `data` whatever the anchors were found with; "
         "truecell's None follows the anchors, which are 'LogNormalize' unless asked otherwise.",
+    ("truecell.integrate_data", "dims"):
+        "Seurat uses 1:30 whatever dimensions the anchors were found in; truecell's None uses "
+        "those up to the anchors' last, so that one choice of dims holds for both steps.",
+    ("truecell.find_transfer_anchors", "npcs"):
+        "Seurat computes 30 components unless told otherwise, and uses only those dims names. "
+        "The PCA is exact here, so the rest change nothing: None computes what dims needs.",
     ("truecell.integrate_embeddings", "reduction"):
         "Seurat's reductions = NULL stops ('number of cells in the reduction "
         "provided (0)'); required in both.",

@@ -8,6 +8,7 @@ import warnings
 from typing import Optional
 
 import numpy as np
+import pandas as pd
 import scipy.sparse as sp
 
 from ._utils import name_list
@@ -413,36 +414,82 @@ def run_tsne(
     reduction_key: str = "tSNE_",
     seed: int = 42,
     assay: Optional[str] = None,
+    features: str | list[str] | None = None,
+    cells: str | list[str] | None = None,
+    distance_matrix=None,
 ) -> None:
-    """t-SNE embedding from an existing reduction.
+    """t-SNE embedding from a reduction, from genes or from distances between the cells.
 
     Mirrors R's ``RunTSNE(obj, dims = 1:5)``. Stores a DimReduc under
     ``reduction_name``. ``dims`` are 0-based and default to the first 5
     (``range(5)``), Seurat's ``dims = 1:5``; ``None`` raises, as Seurat stops
     without them. A dimension past the reduction's last raises too, where
     Seurat's RunTSNE warns and embeds the dimensions that exist.
+
+    ``features`` embeds the cells from these genes' values in the ``data`` layer of
+    ``assay`` instead. ``dims`` can then be left out, where Seurat needs ``dims = NULL``
+    and otherwise ignores ``features``.
+
+    ``distance_matrix`` embeds them from the distances between them (Seurat's
+    ``distance.matrix``, R's ``dist``): a square ``DataFrame`` named with cells, some or
+    all of the object's; or, for every cell in the object's order, a square array or
+    SciPy's condensed form (``pdist``). Its layout starts at random, so ``seed``
+    changes it; the others start from the first principal components.
+
+    ``cells`` embeds only these cells, which the stored reduction then holds, in the
+    object's order. It goes with ``dims`` or ``features``; a distance matrix names its
+    own cells.
+
+    Give only one of ``dims``, ``features`` and ``distance_matrix``.
     """
     from sklearn.manifold import TSNE
 
+    from .neighbors import _dims_columns, _feature_rows, _rows_by_cell
+
     assay_name = assay or seurat.active_assay
+    given = [name for name, there in (
+        ("dims", dims is not None and dims is not SEURAT_TSNE_DIMS),
+        ("features", features is not None),
+        ("distance_matrix", distance_matrix is not None)) if there]
+    if len(given) > 1:
+        raise ValueError(f"run_tsne takes one of dims, features and distance_matrix, not "
+                         f"{' and '.join(given)} together.")
 
-    if reduction not in seurat.reductions:
-        raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
-    from .neighbors import _dims_columns, _rows_by_cell
-
-    # Each cell's own row, by name (#291). Seurat's RunTSNE stops on a reduction
-    # over some of the cells ("subscript out of bounds"), so this stops too.
-    rows, cells = _rows_by_cell(seurat, reduction, "run_tsne", some_cells=False)
-    # RunTSNE.DimReduc records DefaultAssay(object = <the reduction>).
-    assay_name = seurat.reductions[reduction].assay_used or assay_name
-    emb = np.asarray(seurat.reductions[reduction].cell_embeddings)
-    emb = emb[rows][:, _dims_columns(dims, emb.shape[1], "run_tsne")]
+    how: dict = {"init": "pca"}
+    if distance_matrix is not None:
+        if cells is not None:
+            raise ValueError("cells goes with dims or features. Take the cells' rows and columns "
+                             "of distance_matrix instead.")
+        emb, held = _distances(distance_matrix, seurat.cell_names())
+        how = {"init": "random", "metric": "precomputed"}
+    elif features is not None:
+        emb, held, _ = _feature_rows(seurat, features, assay_name, "data", "run_tsne")
+    else:
+        if reduction not in seurat.reductions:
+            raise KeyError(f"Reduction '{reduction}' not found. Run run_pca() first.")
+        # Each cell's own row, by name (#291). Seurat's RunTSNE stops on a reduction
+        # over some of the cells ("subscript out of bounds"), so this stops too.
+        rows, held = _rows_by_cell(seurat, reduction, "run_tsne", some_cells=cells is not None)
+        # RunTSNE.DimReduc records DefaultAssay(object = <the reduction>).
+        assay_name = seurat.reductions[reduction].assay_used or assay_name
+        emb = np.asarray(seurat.reductions[reduction].cell_embeddings)
+        emb = emb[rows][:, _dims_columns(dims, emb.shape[1], "run_tsne")]
+    if cells is not None:
+        wanted, there = set(name_list(cells)), set(held)
+        if not wanted:
+            raise ValueError("run_tsne: cells is empty; leave it out for every cell.")
+        lacking = [c for c in name_list(cells) if c not in there]
+        if lacking:
+            raise ValueError(f"run_tsne: {len(lacking)} of the cells are not among those to "
+                             f"embed (first: {lacking[0]!r}).")
+        keep = [i for i, c in enumerate(held) if c in wanted]
+        emb, held = emb[keep], [held[i] for i in keep]
 
     tsne = TSNE(
         n_components=n_components,
         perplexity=perplexity,
         random_state=seed,
-        init="pca",
+        **how,
     )
     coords = tsne.fit_transform(emb)
 
@@ -451,9 +498,40 @@ def run_tsne(
         cell_embeddings=coords,
         assay_used=assay_name,
         key=reduction_key,
-        cell_names=cells,
+        cell_names=held,
         feature_names=dim_names,
     ))
+
+
+def _distances(distance_matrix, object_cells: list[str]) -> tuple[np.ndarray, list[str]]:
+    """The square distances of ``run_tsne`` in the object's cell order, and their cells."""
+    from scipy.spatial.distance import squareform
+
+    names = object_cells
+    if isinstance(distance_matrix, pd.DataFrame):
+        names = [str(c) for c in distance_matrix.index]
+        if names != [str(c) for c in distance_matrix.columns]:
+            raise ValueError("distance_matrix must have the same cells in its rows and its "
+                             "columns, in the same order.")
+        known = set(object_cells)
+        lacking = [c for c in names if c not in known]
+        if lacking or len(set(names)) < len(names):
+            raise ValueError("distance_matrix must name cells of the object, each once"
+                             + (f"; {lacking[0]!r} is not one." if lacking else "."))
+    values = np.asarray(distance_matrix, dtype=float)
+    if values.ndim == 1:
+        values = squareform(values)
+    if values.shape != (len(names), len(names)):
+        raise ValueError(f"distance_matrix has shape {values.shape} for the object's "
+                         f"{len(object_cells)} cells. Name the rows and columns of a DataFrame "
+                         "with cells to give distances for some of them.")
+    if not (values >= 0).all() or np.diagonal(values).any() or not np.allclose(values, values.T):
+        raise ValueError("distance_matrix must hold distances: symmetric, not negative, and 0 on "
+                         "the diagonal.")
+    row = {c: i for i, c in enumerate(names)}
+    held = [c for c in object_cells if c in row]
+    order = [row[c] for c in held]
+    return values[np.ix_(order, order)], held
 
 
 def _default_features(assay_obj, features: str | list[str] | None,

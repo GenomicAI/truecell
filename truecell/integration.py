@@ -30,6 +30,11 @@ def run_harmony(
     max_iter_harmony: int = 10,
     assay: Optional[str] = None,
     seed: int = 0,
+    tau: float = 0,
+    block_size: float = 0.05,
+    max_iter_cluster: int | None = None,
+    epsilon_cluster: float | None = None,
+    epsilon_harmony: float | None = None,
 ) -> None:
     """Run Harmony batch correction on an existing reduction.
 
@@ -54,6 +59,25 @@ def run_harmony(
                        when None)
     max_iter_harmony : maximum Harmony iterations
     seed             : random seed for reproducibility
+    tau              : protects small batches from being corrected too much: ``theta``
+                       shrinks for a batch with few cells per cluster next to ``tau``.
+                       0, the default, leaves ``theta`` as it is
+    block_size       : share of the cells reassigned at a time while clustering
+    max_iter_cluster : most rounds of clustering in one Harmony iteration
+                       (harmonypy's default when None, 4 in harmonypy 2)
+    epsilon_cluster  : relative change at which the clustering stops (harmonypy's
+                       default when None, 1e-3 in harmonypy 2)
+    epsilon_harmony  : relative change at which Harmony stops (harmonypy's default
+                       when None, 1e-2 in harmonypy 2)
+
+    Notes
+    -----
+    The defaults are those of harmonypy 2 and of R's ``RunHarmony``. Seurat's
+    ``HarmonyIntegration`` sets two of them itself: ``max_iter_cluster=20,
+    epsilon_cluster=1e-5`` gives its settings. The seed changes the result more than they do.
+
+    harmonypy before 2.0 is the older Harmony 1, which corrects every cluster with the same
+    strength. It gives another result than Seurat, and a warning.
     """
     try:
         import harmonypy
@@ -63,6 +87,7 @@ def run_harmony(
             "`pip install truecell[integration]` or `pip install harmonypy`."
         ) from exc
 
+    _warn_harmony_1()
     assay_name = assay or seurat.active_assay
 
     if reduction not in seurat.reductions:
@@ -101,6 +126,11 @@ def run_harmony(
     # One width per cluster: harmonypy fails on a single number with one cluster.
     widths = np.repeat(float(sigma), nclust) if np.ndim(sigma) == 0 else sigma
 
+    # harmonypy's names for the settings left to its own defaults unless given.
+    asked = {name: value for name, value in (
+        ("max_iter_kmeans", max_iter_cluster), ("epsilon_cluster", epsilon_cluster),
+        ("epsilon_harmony", epsilon_harmony)) if value is not None}
+
     # harmonypy before 2.0 draws from NumPy's global generator. The caller's own
     # random numbers go on afterwards where they were.
     state = np.random.get_state()
@@ -116,6 +146,9 @@ def run_harmony(
             nclust=nclust,
             max_iter_harmony=max_iter_harmony,
             random_state=seed,
+            tau=tau,
+            block_size=block_size,
+            **asked,
         )
     finally:
         np.random.set_state(state)
@@ -134,6 +167,22 @@ def run_harmony(
         cell_names=cells,
         feature_names=dim_names,
     ))
+
+
+def _warn_harmony_1() -> None:
+    """Say that harmonypy before 2.0 is another method than the one Seurat runs."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        installed = version("harmonypy")
+    except PackageNotFoundError:
+        return
+    if installed.split(".")[0] in ("0", "1"):
+        warnings.warn(
+            f"harmonypy {installed} is Harmony 1, which corrects every cluster with the same "
+            "strength. Seurat runs Harmony 2, and the results differ clearly. "
+            'Install harmonypy 2.0 or newer: pip install "harmonypy>=2".',
+            UserWarning, stacklevel=3)
 
 
 def integrate_layers(
@@ -179,10 +228,12 @@ def integrate_layers(
     **kwargs       : passed to ``run_harmony`` (Harmony) or to
                      ``find_integration_anchors`` (CCA, RPCA), which also take
                      ``k_weight``, ``sd_weight``, ``dims_to_integrate``,
-                     ``sample_tree`` and ``preserve_order`` of
-                     ``integrate_embeddings``. Batches are numbered in the order
+                     ``sample_tree``, ``preserve_order`` and ``weight_reduction`` of
+                     ``integrate_embeddings``; the last can be the name of a
+                     reduction of the object. Batches are numbered in the order
                      they first appear in ``group_by``; ``reference=0`` corrects
-                     every batch onto the first. ``seed`` changes
+                     every batch onto the first, and ``reference=[0, 2]`` combines
+                     two and corrects the others onto them. ``seed`` changes
                      the result only with Harmony: the anchor methods are
                      exact, as in Seurat, whose ``IntegrateLayers`` takes no seed.
     """
@@ -323,6 +374,7 @@ def _integrate_anchor_reduction(
 
     from .anchors import (
         _SCALE_HINT,
+        _dim_indices,
         _too_few_cells,
         find_integration_anchors,
         integrate_embeddings,
@@ -357,6 +409,13 @@ def _integrate_anchor_reduction(
     # integrate_embeddings combines them in Seurat's order. For two batches that
     # is the smaller onto the larger.
     order = {k: kwargs.pop(k) for k in ("sample_tree", "preserve_order") if k in kwargs}
+    # A reduction of the whole object: every batch then has the same dimensions.
+    weight_reduction = kwargs.pop("weight_reduction", None)
+    if isinstance(weight_reduction, str):
+        if weight_reduction not in seurat.reductions:
+            raise KeyError(f"weight_reduction {weight_reduction!r} not found; available: "
+                           f"{list(seurat.reductions)}.")
+        weight_reduction = seurat.reductions[weight_reduction]
     # CCAIntegration and RPCAIntegration both call FindIntegrationAnchors with
     # k.filter = NA. v4's default of 200 only applies to the object-list API.
     kwargs.setdefault("k_filter", None)
@@ -408,7 +467,7 @@ def _integrate_anchor_reduction(
     # scale.data, and subsetting already carried that slice through, so CCA is
     # left alone.
     if reduction == "rpca":
-        n_dims = kwargs.setdefault("dims", 30)
+        n_dims = max(_dim_indices(kwargs.setdefault("dims", 30))) + 1
         fewest = min(range(len(objects)), key=lambda i: len(objects[i].cell_names()))
         n_cells = len(objects[fewest].cell_names())
         if n_cells <= n_dims:
@@ -470,6 +529,7 @@ def _integrate_anchor_reduction(
         dims_to_integrate=dims_to_integrate,
         k_weight=k_weight,
         sd_weight=sd_weight,
+        weight_reduction=weight_reduction,
         **order,
     )
 

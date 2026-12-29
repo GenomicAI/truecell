@@ -551,7 +551,8 @@
   "IntegrateData": {
    "status": "ported",
    "truecell": "integrate_data",
-   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
+   "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
+   "note": "`features_to_integrate` does not change a gene's values, where Seurat's can"
   },
   "IntegrateEmbeddings": {
    "status": "ported",
@@ -730,7 +731,7 @@
    "status": "ported",
    "truecell": "map_query",
    "checked": {"test": "tests/test_awkward_anchors_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
-   "note": "the UMAP is placed from the same neighbours, by umap-learn instead of uwot"
+   "note": "the UMAP is placed from the same neighbours, by umap-learn instead of uwot; anchors found with `project_query` are refused"
   },
   "MappingScore": {
    "status": "planned",
@@ -1104,7 +1105,7 @@
    "status": "ported",
    "truecell": "run_umap",
    "checked": {"test": "tests/test_embeddings_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
-   "note": "random by design: cells keep the neighbours they keep in Seurat's own runs"
+   "note": "random by design: cells keep the neighbours they keep in Seurat's own runs; `uwot.sgd` and `uwot.approx_pow` have no counterpart"
   },
   "SCTResults": {
    "status": "partial",

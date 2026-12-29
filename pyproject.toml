@@ -52,11 +52,12 @@ analysis = [
 ]
 anndata = ["anndata>=0.11"]
 integration = [
-    "harmonypy>=0.0.9; python_version < '3.14'",
-    # 2.0.0 and earlier ship no cp314 wheel (cp39-cp313 only), so on 3.14 the
-    # resolver either builds the C++ extension from source, which needs BLAS and a
-    # CMake-fetched armadillo, or backtracks to 0.2.0 and its torch/CUDA stack.
-    # 2.1.0 is the first release with cp314 wheels on Linux and macOS. 3.15 has no
+    # 2.0.0 is the first Harmony 2, which Seurat's HarmonyIntegration runs too. 0.x corrects
+    # every cluster with lambda = 1 and gives a clearly different result.
+    "harmonypy>=2.0.0; python_version < '3.14'",
+    # 2.0.x ships no cp314 wheel (cp39-cp313 only), so on 3.14 the resolver would
+    # build the C++ extension from source, which needs BLAS and a CMake-fetched
+    # armadillo. 2.1.0 is the first release with cp314 wheels on Linux and macOS. 3.15 has no
     # harmonypy wheel yet, so there the extra builds from source; see installation.md.
     "harmonypy>=2.1.0; python_version >= '3.14'",
 ]
