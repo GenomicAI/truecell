@@ -362,9 +362,9 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 
 ## SeuratObject (78)
 
-What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and the methods that R's own functions have for a Seurat object (`merge.Seurat` is what `merge(object)` runs). Names that start with a dot are left out. 41 ported, 5 partly covered, 4 planned, 28 not applicable.
+What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and the methods that R's own functions have for a Seurat object (`merge.Seurat` is what `merge(object)` runs). Names that start with a dot are left out. 43 ported, 5 partly covered, 2 planned, 28 not applicable.
 
-### Ported (41)
+### Ported (43)
 
 | Seurat | truecell | Checked | Note |
 |---|---|---|---|
@@ -389,9 +389,11 @@ What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and
 | `LayerData` | `Assay5.layer_data` | none recorded |  |
 | `LayerData<-` | `Assay5.set_layer_data` | none recorded |  |
 | `Layers` | `Assay5.layers_list` | none recorded |  |
+| `LoadSeuratRds` | `load_truecell` | none recorded | a missing or changed folder stops, where Seurat warns and returns the object without the layer |
 | `LogMap` | `LogMap` | none recorded |  |
 | `Molecules` | `FOV.molecules` | none recorded |  |
 | `Overlay` | `FOV.overlay` | none recorded |  |
+| `SaveSeuratRds` | `save_truecell` | none recorded | on-disk matrices stay where they are by default; Seurat's default moves them next to the file |
 | `Simplify` | `generics.simplify` | none recorded |  |
 | `Theta` | `FOV.theta` | none recorded |  |
 | `Version` | `Truecell.version` | none recorded |  |
@@ -420,13 +422,11 @@ What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and
 | `dim.Seurat` | `Truecell.feature_names` | none recorded | `len(obj)` is the number of cells, `len(obj.feature_names())` that of features |
 | `dimnames<-.Seurat` | `Truecell.rename_cells` | none recorded | cells only; features cannot be renamed |
 
-### Planned (4)
+### Planned (2)
 
 | Seurat | Milestone | Note |
 |---|---|---|
 | `RenameAssays` | M1 | renaming an assay has to rename it in its reductions, graphs and images too |
-| `LoadSeuratRds` | M3 | comes with saving an object whose counts stay on disk |
-| `SaveSeuratRds` | M3 | an object is saved with pickle or as .h5ad; on-disk counts are copied into the file |
 | `as.Segmentation` | M4 | centroids to polygons; the other way is `as_centroids` |
 
 ### Not applicable (28)

@@ -64,6 +64,7 @@ _META = "meta.json"
 _DATA = "data.npy"
 _INDICES = "indices.npy"
 _INDPTR = "indptr.npy"
+_COLUMNS = 10_000       # how many are read at a time where only some of their rows are kept
 
 
 class LazyMatrix:
@@ -215,10 +216,21 @@ class LazyMatrix:
         rows = self._resolve(row_sel, self.nrow)
         cols = self._resolve(col_sel, self.ncol)
 
-        sub = self._read_columns(cols)
-        if not (isinstance(rows, slice) and rows == slice(None, None, None)):
-            sub = sub[rows, :]
-        return sp.csc_matrix(sub)
+        if isinstance(rows, slice) and rows == slice(None, None, None):
+            return self._read_columns(cols)
+        # Some of the rows: a block of columns at a time, so that the others are not all
+        # in memory at once.
+        parts: list[Union[slice, np.ndarray]]
+        if isinstance(cols, slice) and cols.indices(self.ncol)[2] == 1:
+            start, stop, _ = cols.indices(self.ncol)
+            parts = [slice(at, min(at + _COLUMNS, stop)) for at in range(start, stop, _COLUMNS)]
+        else:
+            at_columns = np.arange(self.ncol)[cols]
+            parts = [at_columns[at:at + _COLUMNS] for at in range(0, len(at_columns), _COLUMNS)]
+        if len(parts) <= 1:
+            return sp.csc_matrix(self._read_columns(parts[0] if parts else slice(0, 0))[rows, :])
+        return sp.csc_matrix(sp.hstack(
+            [self._read_columns(part)[rows, :] for part in parts], format="csc"))
 
     def col_blocks(
         self, block_size: int = 10_000

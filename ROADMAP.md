@@ -115,15 +115,6 @@ name; each is recorded in `tests/data/seurat_arguments_not_ported.json`.
 
 ### M3: speed and memory
 
-**Memory, which can start now:**
-
-- **`scale_data` in blocks of genes.** It holds five copies of the matrix at its peak,
-  4.5 GB for 2,000 genes × 56,000 cells.
-- **On-disk counts that stay on disk.** Pickling an object with a `LazyMatrix` copies the
-  whole matrix into the file, and loading it reads it all into memory. `save_truecell` and
-  `load_truecell` will save the reference instead, and can be pointed to a folder that has
-  moved. Pickle stays as it is, one file with everything in it.
-
 **Speed, after the benchmark rerun:**
 
 - **Benchmark rerun first,** on 3.0.0 or later, with the same number of threads for both

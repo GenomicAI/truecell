@@ -84,7 +84,8 @@ An AnnData layer is as wide as `var`, so a layer with fewer features than the as
 stays behind, and `as_anndata` warns and names it. That is `scale.data` after
 `scale_data()`'s default, which scales only the variable features. To keep it, scale
 every feature first: `scale_data(obj, features=obj.feature_names())`. Split layers are
-joined, with a warning. A `LazyMatrix` layer is read into memory whole.
+joined, with a warning. A `LazyMatrix` layer is read into memory whole;
+[`save_truecell`](saving.md#matrices-on-disk) leaves it on disk.
 
 An AnnData holds one assay. The others stay behind, as do `neighbors`, `tools`, a
 reduction's `misc` (a fitted UMAP model) and JackStraw results. Loadings on another

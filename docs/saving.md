@@ -1,7 +1,8 @@
 # Saving and loading an object
 
 There are two ways to keep a `Truecell` object: a pickle, which does what `saveRDS` does
-in R, and an `.h5ad` file, which other tools can read.
+in R, and an `.h5ad` file, which other tools can read. An object with
+[matrices on disk](#matrices-on-disk) has a third, which leaves them there.
 
 | | Pickle | `.h5ad` |
 |---|---|---|
@@ -38,7 +39,34 @@ Every assay, layer, reduction, graph and image comes back, with the command log.
     ```
 
 - **Matrices on disk.** A `LazyMatrix` layer goes into the pickle whole, and is in memory
-  when loaded.
+  when loaded. To leave it on disk, use `save_truecell`, below.
+
+## Matrices on disk { #matrices-on-disk }
+
+`save_truecell` and `load_truecell` do what `SaveSeuratRds` and `LoadSeuratRds` do in R. The
+file has the whole object, but only a reference to the folder of each `LazyMatrix`:
+
+```python
+counts = truecell.write_lazy_matrix(obj.get_assay().layers["counts"], "counts.mat")
+obj.get_assay().set_layer_data("counts", counts)
+
+truecell.save_truecell(obj, "pbmc.truecell")
+obj = truecell.load_truecell("pbmc.truecell")       # the counts are still on disk
+```
+
+Keep the folder: the counts are nowhere else.
+
+- **To send it, or move it to another computer,** save with `on_disk="copy"`. That puts a
+  copy of each folder next to the file. Send the file and the folders, and keep them side by
+  side. `on_disk="move"` moves the folders there instead. Neither overwrites anything.
+- **If a folder has moved,** say where it is: `load_truecell("pbmc.truecell", folder="new/place")`.
+  That can be the folder of the matrix, or the one that holds several. They are recognised
+  by their content, so new names don't matter.
+- **If a folder is missing or holds another matrix,** both functions stop and name it. To
+  recognise a matrix, its size, the number of values in each cell and a sample of the values
+  are compared, so a change to a few single values in a large matrix can go unnoticed.
+- The file is a pickle, so the first two points above hold for it too. `load_truecell` also
+  reads an ordinary pickle.
 
 ## `.h5ad`: for other tools
 

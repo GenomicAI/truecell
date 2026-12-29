@@ -246,7 +246,8 @@ exact SDs, layer names, the command log and SCT models are in `uns["truecell"]`.
 back as the layer it was. Changed since, it is the layer it now equals, or one named `X`,
 with a warning (keep the counts with `adata.layers["counts"] = adata.X.copy()` first). In a
 Scanpy file it is `counts`, or `data` when `layers["counts"]` holds something else. The object's other assays, a `scale.data` narrower than the assay,
-`neighbors`, and a reduction's `misc` stay behind. `pickle` keeps the whole object: see
+`neighbors`, and a reduction's `misc` stay behind. `pickle` keeps the whole object, and
+`save_truecell` / `load_truecell` do so with `LazyMatrix` layers left on disk: see
 [Saving and loading](https://genomicai.github.io/truecell/saving/).
 
 ## Subsetting
