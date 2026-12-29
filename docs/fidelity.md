@@ -244,17 +244,51 @@ are valid"; truecell uses them as labels. The score of a label `T cell_1` is in
 `prediction.score.T cell_1`, where R writes `prediction.score.T.cell_1`.
 
 **`HarmonyIntegration` clusters for longer than Harmony's own default.** Seurat sets
-`max.iter.cluster = 20` and `epsilon.cluster = 1e-5`. harmonypy 2, which truecell calls, and R's own
-`RunHarmony` use 4 and 1e-3. On 720 cells in three batches the seed matters far more: with the
+`max.iter.cluster = 20` and `epsilon.cluster = 1e-5`. harmonypy, which truecell calls, and R's own
+`RunHarmony` use 4 and 1e-3, and so does truecell. To get Seurat's settings, pass them to
+`run_harmony` or `integrate_layers`: `max_iter_cluster=20, epsilon_cluster=1e-5`. The other
+settings are the same in both. On 720 cells in three batches the seed matters far more: with the
 same seed the two settings share 99 % of each cell's 15 nearest neighbours, and two seeds with
 the same settings share 84 %, in R as in truecell.
 
-**Harmony follows Seurat only with harmonypy 2.0 or newer.** Harmony 2, in R and in Python, fits
-the strength of the correction (`lambda`) to each cluster. harmonypy 0.x is Harmony 1, which uses 1
-for all, and `truecell[integration]` accepts it on Python 3.12 and 3.13. On the same 720 cells it
-moves the cells about 40 % further, and its result shares 71 % of the neighbours with R's in place
-of 84 %, about as many as the uncorrected PCA does (70 %). A new installation gets 2.x.
-`importlib.metadata.version("harmonypy")` shows which one you have.
+**Harmony follows Seurat only with harmonypy 2.0 or newer.** `truecell[integration]` asks for it.
+Harmony 2, in R and in Python, fits the strength of the correction (`lambda`) to each cluster.
+harmonypy 0.x is Harmony 1, which uses 1 for all. If an older installation still has it, `run_harmony`
+warns. On the same 720 cells it moves the cells about 40 % further, and its result shares 71 % of the
+neighbours with R's in place of 84 %, about as many as the uncorrected PCA does (70 %).
+
+**Fewer genes in `integrate_data(features_to_integrate=)` do not change their values.** With three
+or more datasets, or with a reference, Seurat finds the anchor weights of a later step on those
+anchor genes alone that were asked for. The same gene then has another value in a shorter list: with
+20 of the 60 anchor genes of three batches, by up to 2.2 on the log scale. truecell weights on
+every anchor gene, so a gene's values are those of the full call. When the list holds every anchor
+gene, the two tools agree.
+
+**`weight_reduction` in the integration is read for the cells being corrected.** Seurat reads the
+second entry of `weight.reduction` in every step, and stops when that lacks the cells of the step.
+truecell takes the entry of the dataset it corrects, and one `DimReduc` with all cells can be given
+once. A step that corrects several datasets together needs that, as their own reductions do not
+compare.
+
+**`map_query` refuses anchors found with `project_query=True`.** `MapQuery` runs on them, but it
+looks for the query's neighbours in the query's own PCA and the reference's in the reference's, two
+spaces with nothing in common. `transfer_data` takes such anchors in both tools.
+
+**`map_query` pairs `reference_dims` and `query_dims` by dimension.** With `reference_dims` alone, the
+query's columns that hold those dimensions are used, and a dimension the anchors lack stops the call.
+`MapQuery` pairs by position, and replaces `query.dims` when the numbers differ. When both name
+the same dimensions, the neighbours are the same.
+
+**UMAP options are umap-learn's.** `run_umap` passes `spread`, `a`, `b` and the others to
+umap-learn, and the curve it fits to `spread` and `min_dist` is Seurat's. Two arguments have no
+counterpart: `uwot.sgd` and `uwot.approx_pow` make uwot faster and less exact, and umap-learn has
+nothing like them. `init` is Seurat's `uwot.init`, for the starts both libraries have (`"spectral"`,
+`"random"`, `"pca"`, or positions); uwot's others, such as `"lvrandom"`, stop with a message.
+A densMAP (`densmap=True`) is umap-learn's in Seurat too, and neither places new cells in one.
+
+**`run_tsne` stops when it gets two inputs.** `RunTSNE` uses a distance matrix before `dims`, and
+`dims` before `features`. As `dims` has a default, `features` alone does nothing there without
+`dims = NULL`. truecell uses `features` when `dims` is left out.
 
 **`run_umap(graph=)` optimises the layout; Seurat's `RunUMAP.Graph` does
 not.** It passes `n.epochs %||% 0` to umap-learn. In the installed umap-learn
@@ -661,6 +695,8 @@ in three batches, with 20 seeds in each tool:
 `min_dist` of 0.01 in place of 0.3, change the share by 2 points at most, so other tests hold those
 settings. The curve UMAP fits to `min_dist` and
 `spread` is not random, and agrees with Seurat's to 3e-6 for five values of `min_dist`.
+`tests/test_layout_options_vs_seurat.py` does the same for a UMAP and a t-SNE from genes, for a t-SNE of
+some of the cells or from distances, for Harmony with `tau`, and for the curve at three values of `spread`.
 
 ## Numbers that move are declared as bands { #bands }
 

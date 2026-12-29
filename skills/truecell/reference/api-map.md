@@ -159,10 +159,16 @@ run_ica(seurat, nics=50, features=None, assay=None, reduction_name="ica",
 run_spca(seurat, graph, npcs=50, features=None, assay=None, reduction_name="spca",
          reduction_key="SPC_", seed=42, layer="scale.data") -> None     # graph is required
 run_tsne(seurat, dims=range(5), reduction="pca", n_components=2, perplexity=30.0,
-         reduction_name="tsne", reduction_key="tSNE_", seed=42, assay=None) -> None
+         reduction_name="tsne", reduction_key="tSNE_", seed=42, assay=None,
+         features=None, cells=None, distance_matrix=None) -> None
 run_umap(seurat, dims=None, reduction="pca", graph=None, n_components=2,
          n_neighbors=30, min_dist=0.3, metric="cosine", reduction_name="umap",
-         reduction_key=None, seed=42, assay=None, n_epochs=None) -> None
+         reduction_key=None, seed=42, assay=None, n_epochs=None, features=None,
+         layer="data", spread=1.0, a=None, b=None, learning_rate=1.0,
+         repulsion_strength=1.0, negative_sample_rate=5, set_op_mix_ratio=1.0,
+         local_connectivity=1.0, metric_kwds=None, angular_rp_forest=False,
+         init="spectral", densmap=False, dens_lambda=2.0, dens_frac=0.3,
+         dens_var_shift=0.1) -> None
                                      # key None: "umap" -> "umap_"; graph mode: 200 epochs
 glm_pca(seurat, n_components=10, features=None, assay=None, reduction_name="glmpca",
         reduction_key="GLMPC_", family="poisson", layer="counts", max_iter=100,
@@ -175,8 +181,8 @@ score_jackstraw(seurat, reduction="pca", dims=5, score_thresh=1e-5) -> np.ndarra
 
 `jack_straw` raises on a reduction that is not a PCA, and on an SCT assay, as Seurat stops.
 
-`run_umap` takes **either** `dims=` on a reduction **or** `graph=` (a graph name),
-matching `RunUMAP`'s two modes, and raises with neither or both: like `RunUMAP` it
+`run_umap` takes **one** of `dims=` on a reduction, `graph=` (a graph name) and
+`features=` (genes), and raises with none or several: like `RunUMAP` it
 has no default `dims`. `find_neighbors` uses the first 10 dimensions and
 `run_tsne` the first 5 unless told otherwise, Seurat's `1:10` and `1:5`. `glm_pca` runs on `counts`, not scaled data.
 
@@ -264,36 +270,46 @@ SCTransformed separately, then merged): `find_markers` raises without it.
 ```python
 run_harmony(seurat, group_by, reduction="pca", dims=None, reduction_name="harmony",
             reduction_key="harmony_", theta=None, lambda_=None, sigma=0.1,
-            nclust=None, max_iter_harmony=10, assay=None, seed=0) -> None
+            nclust=None, max_iter_harmony=10, assay=None, seed=0, tau=0,
+            block_size=0.05, max_iter_cluster=None, epsilon_cluster=None,
+            epsilon_harmony=None) -> None      # Seurat's: max_iter_cluster=20, epsilon_cluster=1e-5
 integrate_layers(seurat, method="harmony", orig_reduction="pca", new_reduction=None,
                  group_by=None, assay=None, normalization_method="LogNormalize",
                  **kwargs) -> None
 find_integration_anchors(objects, anchor_features=2000, reduction="cca", dims=30,
                          k_anchor=5, k_filter=200, k_score=30, reference=None,
                          layer="scale.data", seed=42, scale=True,
-                         normalization_method="LogNormalize") -> IntegrationAnchors
+                         normalization_method="LogNormalize", l2_norm=True,
+                         max_features=200, assay=None) -> IntegrationAnchors
+                                     # dims: a number or 0-based list; reference: an index or a list
 prep_sct_integration(objects, assay=None, anchor_features=2000,
                      clip_range=None) -> list         # NEW objects; before the "SCT" anchors
 select_integration_features(objects, nfeatures=2000, assay=None,
                             fvf_nfeatures=2000) -> list[str]
 integrate_data(anchors, new_assay="integrated", k_weight=100, sd_weight=1.0,
                add_cell_ids=None, seed=42, sample_tree=None,
-               preserve_order=False, normalization_method=None)   # returns a NEW object
+               preserve_order=False, normalization_method=None,
+               features_to_integrate=None, dims=None,
+               weight_reduction=None)                             # returns a NEW object
 integrate_embeddings(anchors, reduction, new_reduction="integrated_dr",
                      dims_to_integrate=None, k_weight=100, sd_weight=1.0,
-                     sample_tree=None, preserve_order=False) -> DimReduc
+                     sample_tree=None, preserve_order=False,
+                     weight_reduction=None) -> DimReduc
 find_transfer_anchors(reference, query, anchor_features=None, reduction="pcaproject",
                       dims=30, k_anchor=5, k_filter=None, k_score=30, layer=None,
                       seed=42, scale=True, l2_norm=True,
                       max_features=200, normalization_method="LogNormalize",
                       reference_reduction=None,
-                      recompute_residuals=True) -> TransferAnchors
+                      recompute_residuals=True, npcs=None, project_query=False,
+                      reference_assay=None, query_assay=None) -> TransferAnchors
 transfer_data(anchors, refdata, k_weight=50, sd_weight=1.0,
-              refdata_features=None, l2_norm=False) -> pd.DataFrame
+              refdata_features=None, l2_norm=False, weight_reduction=None,
+              dims=None) -> pd.DataFrame     # refdata={"l1": ..., "l2": ...} -> a dict of them
 map_query(anchors, refdata=None, reference_reduction=None, reduction_model="umap",
           reduction_name="ref.umap", reduction_key="refUMAP_", k_weight=50,
           sd_weight=1.0, refdata_features=None, layer=None, new_reduction_name=None,
-          projectumap_args=None)
+          projectumap_args=None, reference_dims=None, query_dims=None)
+                                     # a dict of refdata also writes predicted.<name> on the query
 project_umap(query, reference, reduction="pca", umap_reduction="umap", dims=None,
              reduction_name="ref.umap", reduction_key="refUMAP_", layer=None,
              query_reduction=None, k_param=30, annoy_metric="cosine") -> DimReduc

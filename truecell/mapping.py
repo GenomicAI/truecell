@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import copy
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 import pandas as pd
@@ -48,11 +48,13 @@ from .transfer import (
     _data_feature_names,
     _data_rows,
     _embeddings_by_cell,
+    _is_labels,
     _named,
     _project_with_stats,
     _projection_loadings,
     _refuse_sct,
     _row_mean_sd,
+    _several,
     _transfer,
     _transfer_weights,
 )
@@ -244,18 +246,20 @@ def project_umap(
 
 def map_query(
     anchors: TransferAnchors,
-    refdata: str | np.ndarray | list | pd.Series | None = None,
+    refdata: str | np.ndarray | list | pd.Series | dict | None = None,
     reference_reduction: str | None = None,
     reduction_model: str | None = "umap",
     reduction_name: str = "ref.umap",
     reduction_key: str = "refUMAP_",
     k_weight: int = 50,
     sd_weight: float = 1.0,
-    refdata_features: str | list[str] | None = None,
+    refdata_features: str | list[str] | dict | None = None,
     layer: str | None = None,
     new_reduction_name: str | None = None,
     projectumap_args: dict | None = None,
-) -> pd.DataFrame | None:
+    reference_dims: Sequence[int] | None = None,
+    query_dims: Sequence[int] | None = None,
+) -> pd.DataFrame | dict[str, pd.DataFrame] | None:
     """Annotate and place a query in a reference (Seurat's ``MapQuery``).
 
     Mirrors ``MapQuery(anchorset, query, reference, refdata = ...,
@@ -264,7 +268,12 @@ def map_query(
     1. :func:`~truecell.transfer_data` carries ``refdata`` across the anchors, and
        — for a categorical label — writes ``predicted.id`` /
        ``prediction.score.*`` straight onto ``query.meta_data``, in place of an
-       earlier call's.
+       earlier call's. Several sets of labels go in one call, as a ``dict``: with
+       ``refdata={"l1": "celltype.l1", "l2": "celltype.l2", "adt": "ADT"}``, as in
+       Seurat, the query gets the columns ``predicted.l1`` and
+       ``predicted.l1.score``, the scores of every label as an assay
+       ``prediction.score.l1``, the same for ``l2``, and an assay ``adt`` with the
+       imputed values.
     2. **The query's projection is corrected towards the reference** (Seurat's
        ``IntegrateEmbeddings``). The query is projected into the reference's
        ``reference_reduction`` as :func:`project_umap` does; each anchor gives
@@ -311,8 +320,8 @@ def map_query(
     refdata             : reference labels to transfer (metadata column name, or a
                           per-reference-cell array or ``Series``, as
                           :func:`~truecell.transfer_data` takes them) or a 2-D
-                          ``features × reference-cells`` matrix to impute. Pass
-                          ``None`` to skip transfer.
+                          ``features × reference-cells`` matrix to impute, or a
+                          ``dict`` of them (above). Pass ``None`` to skip transfer.
     reference_reduction : reference reduction to correct the query in and to
                           search its neighbours in. Default: the one the
                           anchors were found in, else ``"pca"``. Another than
@@ -325,7 +334,8 @@ def map_query(
     k_weight, sd_weight : anchor weighting, for the transfer and the correction
                           (``k_weight`` at least 2).
     refdata_features    : row names for imputation output (2-D ``refdata``); by
-                          default a ``DataFrame``'s own.
+                          default a ``DataFrame``'s own. A ``dict`` with a ``dict``
+                          of ``refdata``.
     layer               : no longer used; passing it gives a ``FutureWarning``.
     new_reduction_name  : storage key for the corrected projection (default
                           ``"ref." + reference_reduction``). Not used with cca
@@ -335,12 +345,18 @@ def map_query(
                           :func:`project_umap`). Not ``k_param``: the number of
                           neighbours is the model's, and Seurat stops on a
                           ``k.param`` there too.
+    reference_dims      : which dimensions of ``reference_reduction`` to search the
+                          neighbours in for step 3 (0-based). Default: the anchors'.
+                          They change the UMAP only. Not used with cca anchors.
+    query_dims          : which columns of ``ref.pca`` to compare them with, one for
+                          each. Default: those that hold ``reference_dims``.
 
     Returns
     -------
-    pandas.DataFrame or None
+    pandas.DataFrame, a dict of them, or None
         The transferred predictions (classification) or imputed expression
-        (imputation); ``None`` when ``refdata`` is not given.
+        (imputation), a ``dict`` for a ``dict``; ``None`` when ``refdata`` is not
+        given.
     """
     if layer is not None:
         warnings.warn(_LAYER_IGNORED.format(fn="map_query"), FutureWarning,
@@ -390,6 +406,15 @@ def map_query(
             "reference_reduction='pca'). Seurat's MapQuery stops here too. "
             "transfer_data takes these anchors."
         )
+    if getattr(anchors, "project_query", False):
+        raise ValueError(
+            "map_query needs anchors in the reference's PCA, and these were found in the "
+            "query's (project_query=True). transfer_data takes them. For the UMAP, find the "
+            "anchors with find_transfer_anchors(reference_reduction='pca')."
+        )
+    several = _several(refdata, refdata_features)
+    for name in several or ():
+        _check_assay_names(query, name)
     reference_reduction = reference_reduction or own or "pca"
     model = _umap_model(reference, reduction_model) if reduction_model else None
     if own is not None:
@@ -404,6 +429,8 @@ def map_query(
         space = "cca"
         ref_emb = np.asarray(anchors.reference_embedding)
         dims = list(anchors.dim_indices)
+    ref_search, ref_dims, query_columns = _search_dims(
+        anchors, reference_reduction, ref_emb, dims, reference_dims, query_dims)
 
     # Every step runs before anything is written to the query, so a call that
     # fails leaves it as it was.
@@ -412,11 +439,14 @@ def map_query(
     if refdata is not None or anchors.reduction == "pcaproject":
         weights = _transfer_weights(anchors, k_weight, sd_weight)
     predictions: pd.DataFrame | None = None
-    classification = False
-    if refdata is not None:
+    found: dict[str, pd.DataFrame] = {}
+    if several is not None:
+        assert weights is not None
+        for name, (one, features) in several.items():
+            found[name] = _transfer(anchors, one, weights, features)
+    elif refdata is not None:
         assert weights is not None
         predictions = _transfer(anchors, refdata, weights, refdata_features)
-        classification = isinstance(refdata, str) or np.ndim(refdata) == 1
     if anchors.reduction == "pcaproject":
         assert weights is not None
         name = new_reduction_name or f"ref.{reference_reduction}"
@@ -430,11 +460,11 @@ def map_query(
     if model is not None:
         assert reduction_model is not None
         placed = _place_in_umap(
-            corrected, ref_emb, reference.cell_names(), reference,
+            corrected[:, query_columns], ref_search, reference.cell_names(), reference,
             reduction_model, model, _trained_k(model), annoy_metric, hint="",
         )
 
-    if predictions is not None and classification:
+    if predictions is not None and _is_labels(reference, refdata):
         # Write predicted.id / prediction.score.* onto the query metadata,
         # as Seurat's MapQuery does. Imputation output is returned, not stored.
         # An earlier call's scores, for other labels, go.
@@ -443,12 +473,15 @@ def map_query(
             query.meta_data[col] = (
                 predictions[col].reindex(query.meta_data.index).to_numpy()
             )
+    if several is not None:
+        for label, table in found.items():
+            _store_transferred(query, label, table, _is_labels(reference, several[label][0]))
     key = name.replace(".", "").replace("_", "") + "_"
     store_reduction(query, name, DimReduc(
         cell_embeddings=corrected,
         cell_names=query.cell_names(),
         feature_names=[f"{key}{i + 1}" for i in range(corrected.shape[1])],
-        assay_used=query.active_assay,
+        assay_used=getattr(anchors, "query_assay", None) or query.active_assay,
         key=key,
         # Seurat records ref.dims on ref.pca only: cca's columns are the
         # anchors' canonical vectors, not dimensions of the reference's PCA.
@@ -460,18 +493,88 @@ def map_query(
         _store_umap(query, coords, reduction_name, reduction_key, {
             "projected_from": reduction_model,
             "reference_reduction": space,
-            "reference_dims": dims,
+            "reference_dims": ref_dims,
             "query_reduction": name,
-            "query_pca": corrected,
+            "query_pca": corrected[:, query_columns],
             "neighbors": neighbors,
             "neighbor_distances": distances,
         })
-    return predictions
+    return predictions if several is None else found
 
 
 # ----------------------------------------------------------------------
 # Internals
 # ----------------------------------------------------------------------
+
+
+def _search_dims(anchors: TransferAnchors, reference_reduction: str, ref_emb: np.ndarray,
+                 dims: list[int], reference_dims, query_dims):
+    """``MapQuery``'s ``reference.dims`` and ``query.dims``, for the UMAP's neighbours.
+
+    Returns the reference's cells over ``reference_dims``, the dimensions themselves, and
+    the columns of the corrected query to compare with them (which holds ``dims``).
+    """
+    every = list(range(len(dims)))
+    if reference_dims is None and query_dims is None:
+        return ref_emb, dims, every
+    if anchors.reduction != "pcaproject":
+        warnings.warn("reference_dims and query_dims are not used with cca anchors: the "
+                      "neighbours are searched in all of the anchors' canonical vectors, as in "
+                      "Seurat.", stacklevel=3)
+        return ref_emb, dims, every
+    if reference_dims is None:
+        chosen, embedding = dims, ref_emb
+    else:
+        whole = _embeddings_by_cell(anchors.reference, reference_reduction,
+                                    anchors.reference.cell_names())
+        chosen = _checked_dims(reference_dims, whole.shape[1], reference_reduction)
+        embedding = whole[:, chosen]
+    if query_dims is None:
+        other = [d for d in chosen if d not in dims]
+        if other:
+            raise ValueError(
+                f"reference_dims has {other}, which the anchors do not use: the corrected query "
+                f"holds dimensions {dims} (0-based). Take some of those, or find the anchors "
+                "with more dims.")
+        return embedding, chosen, [dims.index(d) for d in chosen]
+    columns = _checked_dims(query_dims, len(dims), "corrected projection", role="query")
+    if len(columns) != len(chosen):
+        raise ValueError(
+            f"query_dims has {len(columns)} dimensions and reference_dims {len(chosen)}; the "
+            "neighbours need the same number. Without query_dims, the columns that hold "
+            "reference_dims are used.")
+    return embedding, chosen, columns
+
+
+# What an assay written by map_query has in its misc, so that a later call may replace it.
+_TRANSFERRED = "map_query"
+
+
+def _check_assay_names(query, name: str) -> None:
+    """Stop where writing the results called ``name`` would replace an assay of the user's."""
+    for assay in (name, f"prediction.score.{name}"):
+        held = query.assays.get(assay)
+        if held is not None and _TRANSFERRED not in (getattr(held, "misc", None) or {}):
+            raise ValueError(
+                f"The query already has an assay {assay!r}, which refdata[{name!r}] could "
+                "replace. Give that entry of refdata another name.")
+
+
+def _store_transferred(query, name: str, table: pd.DataFrame, labels: bool) -> None:
+    """One entry of a dict of refdata on the query, as ``TransferData(query = )`` stores it."""
+    from .assay import Assay
+
+    if labels:
+        ours = table.reindex(query.meta_data.index)
+        query.meta_data[f"predicted.{name}.score"] = ours["prediction.score.max"].to_numpy()
+        query.meta_data[f"predicted.{name}"] = ours["predicted.id"].to_numpy()
+        prefix = "prediction.score."
+        table = table.iloc[:, 1:-1].T
+        table.index = [column[len(prefix):] for column in table.index]
+        name = prefix + name
+    query.assays[name] = Assay(
+        data=table.to_numpy(float), feature_names=list(table.index),
+        cell_names=list(table.columns), misc={_TRANSFERRED: True})
 
 
 def _umap_model(reference, umap_reduction: str):
@@ -487,6 +590,11 @@ def _umap_model(reference, umap_reduction: str):
             "misc['umap_model']; run_umap(reference, dims=...) must be run from a reduction "
             "(not a graph) so the model is stored for transform-only projection."
         )
+    if getattr(model, "densmap", False):
+        raise ValueError(
+            f"The UMAP in {umap_reduction!r} was made with densmap=True, and umap-learn cannot "
+            "place new cells in a densMAP. Run run_umap(reference, dims=...) without it, under "
+            "another reduction_name to keep both.")
     _umap_cells(reference, umap_reduction, model)
     return model
 
@@ -537,6 +645,12 @@ def _model_dims(model, reference, reduction: str, umap_reduction: str) -> list[i
     Read off the model's stored training data: each of its columns has to be a
     column of the reference's ``reduction``, in the UMAP's cell order.
     """
+    genes = (reference.reductions[umap_reduction].misc or {}).get("umap_features")
+    if genes:
+        raise ValueError(
+            f"The UMAP in {umap_reduction!r} was made from features, not from {reduction!r}, so "
+            f"the dimensions of {reduction!r} to search the neighbours in are not known. Pass "
+            "dims=.")
     raw = getattr(model, "_raw_data", None)
     cells = reference.reductions[umap_reduction].cells()
     emb = _embeddings_by_cell(reference, reduction, cells).astype(np.float32)
@@ -767,8 +881,9 @@ def _integrate_embeddings(
         query_emb = np.asarray(anchors.query_embedding)
     else:
         _check_anchor_space(anchors, ref_emb, reference_reduction, stacklevel=4)
+        reference, query = anchors._on_assays()
         query_emb = _project_with_reference_stats(
-            anchors.query, anchors.reference, reference_reduction, dims=dims,
+            query, reference, reference_reduction, dims=dims,
             scale=anchors.scale, stacklevel=4,
         )
     cell1 = anchors.anchors["cell1"].to_numpy(dtype=int)

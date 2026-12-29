@@ -37,8 +37,10 @@ query in the reference UMAP) build on top of this in :mod:`truecell.mapping`.
 """
 from __future__ import annotations
 
+import copy
 import warnings
 from collections.abc import Sequence
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -60,6 +62,7 @@ from .anchors import (
     _top_dim_features,
 )
 from .assay5 import read_layer
+from .dimreduc import DimReduc
 from .sctransform import _new_residuals, _pearson_residuals, _raw_for_residuals
 
 REDUCTIONS = ("pcaproject", "cca")
@@ -116,6 +119,10 @@ class TransferAnchors:
       projected into, or ``None`` when the anchors run in a PCA computed for
       them. With one, ``projection_features`` are the genes of that reduction
       the projection used.
+    - ``project_query`` — whether the PCA is the query's and the reference was
+      projected into it. "Reference" in the entries above then means the query.
+    - ``reference_assay`` / ``query_assay`` — the assays the anchors were found in, or
+      ``None`` for the active ones.
     """
 
     __slots__ = (
@@ -128,11 +135,14 @@ class TransferAnchors:
         "feature_sd",
         "loadings",
         "normalization_method",
+        "project_query",
         "projection_features",
         "query",
+        "query_assay",
         "query_embedding",
         "reduction",
         "reference",
+        "reference_assay",
         "reference_embedding",
         "reference_reduction",
         "scale",
@@ -156,6 +166,9 @@ class TransferAnchors:
         scale: bool = True,
         normalization_method: str = "LogNormalize",
         reference_reduction: str | None = None,
+        project_query: bool = False,
+        reference_assay: str | None = None,
+        query_assay: str | None = None,
     ) -> None:
         self.anchors = anchors
         self.reference = reference
@@ -178,10 +191,19 @@ class TransferAnchors:
         self.scale = scale
         self.normalization_method = normalization_method
         self.reference_reduction = reference_reduction
+        self.project_query = project_query
+        self.reference_assay = reference_assay
+        self.query_assay = query_assay
         self._cells = [("the reference", reference.meta_data.index), ("the query", query.meta_data.index)]
 
     def _check_cells(self) -> None:
         stop_if_reordered(getattr(self, "_cells", None), [self.reference, self.query])
+
+    def _on_assays(self) -> tuple:
+        """The reference and the query, to read, with the anchors' assays active."""
+        # Anchors read from a file of an older truecell have neither name.
+        return (_with_assay(self.reference, getattr(self, "reference_assay", None), "reference"),
+                _with_assay(self.query, getattr(self, "query_assay", None), "query"))
 
     def __repr__(self) -> str:  # pragma: no cover - cosmetic
         return (
@@ -215,6 +237,10 @@ def find_transfer_anchors(
     normalization_method: str = "LogNormalize",
     reference_reduction: str | None = None,
     recompute_residuals: bool = True,
+    npcs: int | None = None,
+    project_query: bool = False,
+    reference_assay: str | None = None,
+    query_assay: str | None = None,
 ) -> TransferAnchors:
     """Find transfer anchors from a reference to a query (Seurat's ``FindTransferAnchors``).
 
@@ -274,10 +300,19 @@ def find_transfer_anchors(
     log-normalised expression. A query SCTransformed after ``normalize_data``
     can be mapped from its log-normalised assay once that is its active assay
     (``query.active_assay = "RNA"``), as Seurat maps it with
-    ``query.assay = "RNA"``.
+    ``query.assay = "RNA"``. ``query_assay="RNA"`` does the same without changing
+    the object.
+
+    **A PCA of the query.** With ``project_query=True`` (Seurat's ``project.query``) the
+    two change places in steps 1 to 3: the anchor features are the query's variable
+    features that the reference also has, the PCA is the query's, and the reference is
+    projected into it. It helps when the query is the larger or the better dataset. The
+    labels still go from the reference to the query. ``reference_reduction`` then names a
+    reduction of the query. :func:`truecell.map_query` refuses such anchors: they are
+    not in the reference's space, which its UMAP needs.
 
     Not offered, and refused: ``reduction="lsiproject"`` and ``"rpca"``, and
-    ``reduction="cca"`` with ``"SCT"``. ``project.query`` has no counterpart.
+    ``reduction="cca"`` or ``project_query`` with ``"SCT"``.
 
     Parameters
     ----------
@@ -319,6 +354,15 @@ def find_transfer_anchors(
     recompute_residuals : ``"SCT"`` only: whether a query whose active assay is
                       an SCTransform assay gets new residuals under the
                       reference's model (``True``) or keeps its own.
+    npcs            : Seurat's ``npcs``, how many components of the PCA to compute. The
+                      PCA is exact, so more than ``dims`` needs change nothing. Fewer
+                      give a warning, and as many as needed are computed, as in Seurat.
+    project_query   : learn the PCA on the query and project the reference into it
+                      (above). ``"pcaproject"`` with ``"LogNormalize"`` only.
+    reference_assay, query_assay : the assays to find the anchors in, by default the
+                      active ones. The objects are not changed;
+                      :func:`truecell.map_query` and :func:`transfer_data` use the same
+                      assays.
 
     Returns
     -------
@@ -344,6 +388,12 @@ def find_transfer_anchors(
             FutureWarning,
             stacklevel=2,
         )
+    objects = reference, query
+    reference = _with_assay(reference, reference_assay, "reference")
+    query = _with_assay(query, query_assay, "query")
+    if project_query and reduction != "pcaproject":
+        raise ValueError("project_query needs reduction='pcaproject', as in Seurat: 'cca' learns "
+                         "its space from both objects.")
     n_ref_cells, n_query_cells = len(reference.cell_names()), len(query.cell_names())
     for name, k in (("k_anchor", k_anchor), ("k_score", k_score)):
         if k + 1 > min(n_ref_cells, n_query_cells):
@@ -360,6 +410,10 @@ def find_transfer_anchors(
             "normalization_method='SCT' needs reduction='pcaproject'. Seurat also "
             "finds cca anchors on SCTransform residuals; truecell does not."
         )
+    if sct and project_query:
+        raise ValueError(
+            "project_query needs normalization_method='LogNormalize'. Map from assays "
+            "normalised with normalize_data(): reference_assay= and query_assay= name them.")
     if sct and k_filter:
         warnings.warn(
             "k_filter is not used with normalization_method='SCT', as in Seurat: "
@@ -382,27 +436,38 @@ def find_transfer_anchors(
         )
 
     residuals = _SCTQuery(reference, query, recompute_residuals) if sct else None
+    # The object the PCA is learned on, and the one projected into it.
+    base, other = (query, reference) if project_query else (reference, query)
+    base_is, other_is = ("query", "reference") if project_query else ("reference", "query")
     features = _transfer_features(
-        reference, query, anchor_features, residuals.features if residuals else None
+        base, other, anchor_features, residuals.features if residuals else None,
+        (base_is, other_is),
     )
 
     loadings = feature_mean = feature_sd = None
     if reduction == "pcaproject":
         if reference_reduction is not None:
-            pca = _stored_pca(reference, reference_reduction, features, dims, scale, sct)
+            pca = _stored_pca(base, reference_reduction, features, dims, scale, sct,
+                              (base_is, other_is))
         elif sct:
             features, ref_scaled = _reference_residuals(reference, features)
             pca = _reference_pca(ref_scaled, features, dims, scale, residuals=True)
         else:
-            pca = _reference_pca(_dense_rows(reference, features), features, dims, scale)
+            pca = _reference_pca(_dense_rows(base, features), features, dims, scale,
+                                 role=base_is)
+        needed = max(pca["dims"]) + 1
+        if npcs is not None and npcs < needed and reference_reduction is None:
+            warnings.warn(f"npcs ({npcs}) is smaller than the {needed} components dims asks "
+                          f"for; computing {needed}.", stacklevel=2)
         used_features, loadings = pca["features"], pca["loadings"]
         feature_mean, feature_sd = pca["mean"], pca["sd"]
-        ref_raw = pca["embeddings"]
         dim_indices = pca["dims"]
-        query_raw = (
+        projected = (
             residuals.project(used_features, loadings) if residuals else
-            _project_with_stats(query, used_features, feature_mean, feature_sd, loadings)
+            _project_with_stats(other, used_features, feature_mean, feature_sd, loadings)
         )
+        ref_raw, query_raw = ((projected, pca["embeddings"]) if project_query
+                              else (pca["embeddings"], projected))
         # TopDimFeatures ranks every gene of a stored reduction, also the ones
         # the projection leaves out.
         filter_names, filter_loadings = pca.get("all", (used_features, loadings))
@@ -457,8 +522,8 @@ def find_transfer_anchors(
 
     return TransferAnchors(
         anchors=anchors,
-        reference=reference,
-        query=query,
+        reference=objects[0],
+        query=objects[1],
         reduction=reduction,
         anchor_features=features,
         dims=used,
@@ -472,17 +537,22 @@ def find_transfer_anchors(
         scale=scale,
         normalization_method=normalization_method,
         reference_reduction=reference_reduction,
+        project_query=project_query,
+        reference_assay=reference_assay,
+        query_assay=query_assay,
     )
 
 
 def transfer_data(
     anchors: TransferAnchors,
-    refdata: str | np.ndarray | list | pd.Series,
+    refdata: str | np.ndarray | list | pd.Series | dict,
     k_weight: int = 50,
     sd_weight: float = 1.0,
-    refdata_features: str | list[str] | None = None,
+    refdata_features: str | list[str] | dict | None = None,
     l2_norm: bool = False,
-) -> pd.DataFrame:
+    weight_reduction: str | DimReduc | None = None,
+    dims: int | Sequence[int] | None = None,
+) -> pd.DataFrame | dict[str, pd.DataFrame]:
     """Transfer labels or expression from reference to query (Seurat's ``TransferData``).
 
     Mirrors ``TransferData(anchorset, refdata = "celltype")``. Each query cell
@@ -512,6 +582,11 @@ def transfer_data(
       ``ValueError``. An array's columns are taken in the reference's cell order; a
       ``DataFrame`` whose columns are the reference's cells is matched by name,
       and one with other names is refused (Seurat skips it with a warning).
+      The name of an assay of the reference, such as ``"ADT"``, stands for its ``data``;
+      a metadata column of that name comes first.
+    * **several at once** — a ``dict`` of any of these, such as ``{"broad": "l1",
+      "fine": "l2"}`` (Seurat's ``list``). Returns a ``dict`` with a DataFrame for each,
+      the one a call of its own gives. The weights are computed once.
 
     Parameters
     ----------
@@ -522,19 +597,36 @@ def transfer_data(
     k_weight         : anchors used to weight each query cell, at least 2.
     sd_weight        : bandwidth multiplier for the Gaussian anchor kernel.
     refdata_features : row names for the imputation output (2-D ``refdata``);
-                       by default a ``DataFrame``'s own.
+                       by default a ``DataFrame``'s own. With a ``dict`` of ``refdata``,
+                       a ``dict`` with the same keys.
     l2_norm          : weight on the L2-normalised embedding instead of the raw
                        one (Seurat's ``l2.norm``, default ``FALSE``). The raw
                        embedding is the query's projection for ``pcaproject``
                        (``weight.reduction = "pcaproject"``) and its canonical
                        vectors for ``cca`` (``weight.reduction = "cca"``).
+    weight_reduction : the space the distances between a query cell and the anchors are
+                       measured in (Seurat's ``weight.reduction``). ``None``: the anchors'
+                       own, which ``"pcaproject"`` or ``"cca"`` also name. ``"pca"``: a PCA
+                       of the query alone, computed here on the anchor features. Or a
+                       ``DimReduc`` with the query's cells, such as
+                       ``query.reductions["harmony"]``.
+    dims             : how many of its dimensions to use, or which ones, counted from 0
+                       within ``weight_reduction`` (the anchors' own space has only the
+                       dimensions the anchors used). Default: all of the anchors', and for
+                       ``"pca"`` as many. A ``DimReduc`` needs it, as in Seurat.
 
     Returns
     -------
-    pandas.DataFrame
+    pandas.DataFrame, or a dict of them
     """
-    weights = _transfer_weights(anchors, k_weight, sd_weight, l2_norm)
-    return _transfer(anchors, refdata, weights, refdata_features)
+    several = _several(refdata, refdata_features)
+    weights = _transfer_weights(anchors, k_weight, sd_weight, l2_norm, weight_reduction, dims)
+    if several is None:
+        return _transfer(anchors, refdata, weights, refdata_features)
+    found = {}
+    for name, (one, features) in several.items():
+        found[name] = _transfer(anchors, one, weights, features)
+    return found
 
 
 # ----------------------------------------------------------------------
@@ -542,8 +634,85 @@ def transfer_data(
 # ----------------------------------------------------------------------
 
 
+def _with_assay(obj, assay: str | None, role: str):
+    """``obj`` with ``assay`` active: a shallow copy to read from, or ``obj`` without one."""
+    if assay is None:
+        return obj
+    if assay not in obj.assays:
+        raise KeyError(f"The {role} has no assay {assay!r}; it has {list(obj.assays)}.")
+    view = copy.copy(obj)
+    view.active_assay = assay
+    return view
+
+
+def _several(refdata, refdata_features) -> dict[str, tuple] | None:
+    """``{name: (refdata, refdata_features)}`` for a dict of refdata, else ``None``."""
+    if not isinstance(refdata, dict):
+        if isinstance(refdata_features, dict):
+            raise ValueError("refdata_features is a dict, and refdata is not.")
+        return None
+    if not refdata:
+        raise ValueError("refdata is an empty dict: there is nothing to transfer.")
+    for name, one in refdata.items():
+        if not isinstance(name, str) or not name:
+            raise TypeError(f"The keys of refdata name the results, so {name!r} must be a "
+                            "non-empty string.")
+        if one is None or isinstance(one, dict):
+            raise TypeError(f"refdata[{name!r}] must be labels or a matrix, not "
+                            f"{type(one).__name__}.")
+    named = refdata_features or {}
+    if not isinstance(named, dict) or set(named) - set(refdata):
+        raise ValueError("With a dict of refdata, refdata_features must be a dict with some of "
+                         f"the same keys ({_named(list(refdata))}).")
+    return {name: (one, named.get(name)) for name, one in refdata.items()}
+
+
+def _weight_embedding(anchors: TransferAnchors, l2_norm: bool, weight_reduction, dims) -> np.ndarray:
+    """The query's cells in the space ``TransferData`` weights the anchors in."""
+    if isinstance(weight_reduction, DimReduc):
+        if dims is None:
+            raise ValueError("Say which dimensions of weight_reduction to use: dims=10, or "
+                             "dims=range(10), for the first 10. Seurat needs them too.")
+        if l2_norm:
+            raise ValueError("l2_norm has no effect on a DimReduc in Seurat. Normalise its "
+                             "embeddings yourself, or leave l2_norm out.")
+        query = anchors.query
+        holder = SimpleNamespace(reductions={"weight_reduction": weight_reduction})
+        embedding = _embeddings_by_cell(holder, "weight_reduction", query.cell_names())
+    elif weight_reduction == "pca":
+        if anchors.normalization_method == "SCT":
+            raise ValueError("weight_reduction='pca' scales log-normalised expression, and these "
+                             "anchors were found on SCTransform residuals. Pass a PCA of the "
+                             "query instead: weight_reduction=query.reductions['pca'].")
+        query = anchors._on_assays()[1]
+        held = _data_feature_names(query, "query")
+        genes = [f for f in anchors.anchor_features if f in held]
+        wanted = len(anchors.dim_indices) if dims is None else dims
+        whole = wanted if isinstance(wanted, (int, np.integer)) else max(wanted, default=0) + 1
+        embedding = _reference_pca(_dense_rows(query, genes), genes, int(whole), True,
+                                   role="query")["embeddings"]
+    elif weight_reduction in (None, anchors.reduction):
+        embedding = np.asarray(anchors.query_embedding)
+    else:
+        raise ValueError(
+            f"weight_reduction={weight_reduction!r} is neither the space of these anchors "
+            f"({anchors.reduction!r}) nor 'pca'. For another reduction of the query pass the "
+            "reduction itself: weight_reduction=query.reductions[name].")
+    if l2_norm:
+        embedding = _l2_normalize_rows(embedding)
+    if dims is None:
+        return embedding
+    n, asked = embedding.shape[1], dims if isinstance(dims, (int, np.integer)) else None
+    use = list(range(asked)) if asked is not None else [int(d) for d in dims]
+    if not use or min(use) < 0 or max(use) >= n:
+        raise ValueError(f"dims must be a positive number or 0-based dimensions among the {n} of "
+                         f"the weight reduction, not {dims!r}.")
+    return embedding[:, use]
+
+
 def _transfer_weights(
-    anchors: TransferAnchors, k_weight: int, sd_weight: float, l2_norm: bool = False
+    anchors: TransferAnchors, k_weight: int, sd_weight: float, l2_norm: bool = False,
+    weight_reduction: str | DimReduc | None = None, dims: int | Sequence[int] | None = None,
 ) -> np.ndarray:
     """Each query cell's weights over the anchors (``n_query × n_anchor``).
 
@@ -556,11 +725,8 @@ def _transfer_weights(
             "No anchors between reference and query; cannot transfer. Try a "
             "larger k_anchor, or k_filter=None in find_transfer_anchors."
         )
-    weight_emb = anchors.query_embedding
-    if l2_norm:
-        weight_emb = _l2_normalize_rows(weight_emb)
     return _anchor_weight_matrix(
-        weight_emb, anchor_df["cell2"].to_numpy(), anchor_df["score"].to_numpy(),
+        _weight_embedding(anchors, l2_norm, weight_reduction, dims), anchor_df["cell2"].to_numpy(), anchor_df["score"].to_numpy(),
         k_weight, sd_weight,
     )
 
@@ -569,19 +735,33 @@ def _transfer(
     anchors: TransferAnchors,
     refdata,
     weights: np.ndarray,
-    refdata_features: str | list[str] | None = None,
+    refdata_features=None,
 ) -> pd.DataFrame:
     """``TransferData`` over weights already computed."""
     query_cells = anchors.query.cell_names()
     ref_cell1 = anchors.anchors["cell1"].to_numpy()
-    classification = isinstance(refdata, str) or np.ndim(refdata) == 1
-    if classification:
+    if isinstance(refdata, str) and not _is_labels(anchors.reference, refdata):
+        assay = anchors.reference.assays[refdata]
+        rows, columns = layer_names(assay, "data")
+        refdata_features = rows if refdata_features is None else refdata_features
+        _, values = read_layer(assay, "data", "transfer_data", refdata)
+        refdata = in_order(values, (rows, columns), cells=anchors.reference.cell_names(),
+                           what=f"The 'data' layer of assay {refdata!r}")
+    if _is_labels(anchors.reference, refdata):
         return _transfer_labels(
             anchors.reference, refdata, ref_cell1, weights, query_cells
         )
     return _transfer_expression(
         anchors.reference.cell_names(), refdata, refdata_features, ref_cell1, weights, query_cells
     )
+
+
+def _is_labels(reference, refdata) -> bool:
+    """Whether ``refdata`` is labels, not values to impute: a string is a metadata column,
+    or else an assay of the reference."""
+    if isinstance(refdata, str):
+        return refdata in reference.meta_data.columns or refdata not in reference.assays
+    return np.ndim(refdata) == 1
 
 
 def _sct_models(obj) -> dict:
@@ -711,7 +891,8 @@ def _named(features: list[str], limit: int = 5) -> str:
 
 
 def _transfer_features(
-    reference, query, anchor_features, query_features: set[str] | None = None
+    reference, query, anchor_features, query_features: set[str] | None = None,
+    roles: tuple[str, str] = ("reference", "query"),
 ) -> list[str]:
     """The anchor features, chosen as ``ValidateParams_FindTransferAnchors`` does.
 
@@ -722,6 +903,7 @@ def _transfer_features(
     a subset) is left out with a warning that names it: the projection reads
     ``data``, and Seurat would stop there. ``query_features`` are the ones the
     query can give residuals for (``"SCT"``), whatever its ``data`` holds.
+    With ``project_query`` the two objects change places, and ``roles`` say so.
     """
     in_ref = set(reference.get_assay().features())
     in_query = (set(query.get_assay().features()) if query_features is None
@@ -730,7 +912,7 @@ def _transfer_features(
         variable = list(dict.fromkeys(reference.get_assay().variable_features))
         if not variable:
             raise ValueError(
-                "The reference has no variable features. Run "
+                f"The {roles[0]} has no variable features. Run "
                 "find_variable_features() on it, or pass anchor_features."
             )
         candidates = [f for f in variable if f in in_query]
@@ -744,8 +926,8 @@ def _transfer_features(
                 f"the remaining {len(candidates)}.",
                 stacklevel=3,
             )
-    data_ref = _data_feature_names(reference, "reference")
-    data_query = (_data_feature_names(query, "query") if query_features is None
+    data_ref = _data_feature_names(reference, roles[0])
+    data_query = (_data_feature_names(query, roles[1]) if query_features is None
                   else query_features)
     features = [f for f in candidates if f in data_ref and f in data_query]
     if len(features) < len(candidates):
@@ -869,6 +1051,7 @@ def _reference_pca(
     dims: int | Sequence[int],
     scale: bool,
     residuals: bool = False,
+    role: str = "reference",
 ) -> dict:
     """``ScaleData`` + ``RunPCA`` on the reference, as ``FindTransferAnchors`` runs them.
 
@@ -884,7 +1067,7 @@ def _reference_pca(
         scaled = ref_data
     kept = np.where(np.isfinite(sd) & (sd > 0))[0]
     if len(kept) == 0:
-        raise ValueError("None of the anchor features varies in the reference.")
+        raise ValueError(f"None of the anchor features varies in the {role}.")
     scaled = scaled[kept]
     use = _dims_list(dims, min(len(kept), scaled.shape[1]) - 1)
     loadings = _pca_loadings(scaled, max(use) + 1)[:, use]
@@ -900,7 +1083,8 @@ def _reference_pca(
 
 
 def _projection_loadings(
-    reference, reduction: str, usable: set[str], where: str, stacklevel: int
+    reference, reduction: str, usable: set[str], where: str, stacklevel: int,
+    role: str = "reference", projected: str = "query",
 ) -> tuple[list[str], np.ndarray, list[str], np.ndarray]:
     """The rows of a reference reduction's loadings a query can be projected on.
 
@@ -914,20 +1098,20 @@ def _projection_loadings(
     loadings = np.asarray(dr.feature_loadings)      # (genes × components)
     if loadings.ndim != 2 or loadings.shape[0] != len(names) or not names:
         raise ValueError(
-            f"Reference reduction {reduction!r} carries no feature loadings; it "
-            "cannot project a query. Use run_pca(reference)."
+            f"{role.capitalize()} reduction {reduction!r} carries no feature loadings; it "
+            f"cannot project a {projected}. Use run_pca({role})."
         )
     keep = [i for i, f in enumerate(names) if f in usable]
     if not keep:
         raise ValueError(
-            f"None of the {len(names)} genes of the reference's {reduction!r} is "
+            f"None of the {len(names)} genes of the {role}'s {reduction!r} is "
             f"in {where}."
         )
     if len(keep) < len(names):
         missing = [f for f in names if f not in usable]
         warnings.warn(
-            f"{len(missing)} of the {len(names)} genes of the reference's "
-            f"{reduction!r} are not in {where} and are left out of the query's "
+            f"{len(missing)} of the {len(names)} genes of the {role}'s "
+            f"{reduction!r} are not in {where} and are left out of the {projected}'s "
             f"projection: {_named(missing)}.",
             stacklevel=stacklevel,
         )
@@ -936,18 +1120,20 @@ def _projection_loadings(
 
 def _stored_pca(
     reference, reduction: str, features: list[str], dims: int | Sequence[int],
-    scale: bool, sct: bool,
+    scale: bool, sct: bool, roles: tuple[str, str] = ("reference", "query"),
 ) -> dict:
     """:func:`_reference_pca`'s answer from a reduction the reference has.
 
     ``FindTransferAnchors(reference.reduction = )``: the stored embeddings, the
     stored loadings on the anchor features, and (``LogNormalize``) the means
     and SDs of the reference's ``data``. Called from
-    :func:`find_transfer_anchors` only; its warnings point at the caller.
+    :func:`find_transfer_anchors` only; its warnings point at the caller. ``roles`` are
+    what the caller knows ``reference`` as, and the object projected into it.
     """
+    role, projected = roles
     if reduction not in reference.reductions:
         raise KeyError(
-            f"Reference reduction {reduction!r} not found; run run_pca(reference) "
+            f"{role.capitalize()} reduction {reduction!r} not found; run run_pca({role}) "
             "first."
         )
     dr = reference.reductions[reduction]
@@ -956,23 +1142,24 @@ def _stored_pca(
     asked = dims if isinstance(dims, (int, np.integer)) else max(dims, default=0) + 1
     if asked > n_components:
         raise ValueError(
-            f"The reference's {reduction!r} has {n_components} dimensions, not all "
+            f"The {role}'s {reduction!r} has {n_components} dimensions, not all "
             f"the ones dims asks for. Pass dims={n_components} or fewer, or run "
-            "run_pca(reference) with more components."
+            f"run_pca({role}) with more components."
         )
     use = _dims_list(dims, n_components, stacklevel=4)
     made_on = getattr(dr, "assay_used", None)
     if made_on in reference.assays and made_on != reference.active_assay:
         warnings.warn(
-            f"The reference's {reduction!r} was computed on its {made_on!r} assay, "
-            f"but its active assay is {reference.active_assay!r}: the query is "
+            f"The {role}'s {reduction!r} was computed on its {made_on!r} assay, "
+            f"but its active assay is {reference.active_assay!r}: the {projected} is "
             "projected from values that reduction was not computed on.",
             stacklevel=3,
         )
     names, loadings, all_names, all_loadings = _projection_loadings(
         reference, reduction, set(features),
-        "the anchor features (the reference's variable features, or "
-        "anchor_features, that the query has)", stacklevel=4,
+        f"the anchor features (the {role}'s variable features, or "
+        f"anchor_features, that the {projected} has)", stacklevel=4,
+        role=role, projected=projected,
     )
     mean = sd = None
     if not sct:
@@ -1224,7 +1411,8 @@ def _transfer_labels(
     if isinstance(refdata, str):
         if refdata not in reference.meta_data.columns:
             raise KeyError(
-                f"refdata column {refdata!r} not found in reference meta_data."
+                f"refdata {refdata!r} is neither a column of the reference's meta_data nor "
+                "one of its assays."
             )
         labels = reference.meta_data.loc[reference.cell_names(), refdata].to_numpy()
     else:

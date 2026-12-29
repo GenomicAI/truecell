@@ -103,11 +103,11 @@ def test_run_tsne_uses_the_first_5_dimensions(obj):
     np.testing.assert_array_equal(default, obj.reductions["tsne"].cell_embeddings)
 
 
-def test_run_umap_needs_exactly_one_of_dims_and_graph(obj):
+def test_run_umap_needs_exactly_one_input(obj):
     tc.find_neighbors(obj)
     with pytest.raises(ValueError, match="no default dims for RunUMAP"):
         tc.run_umap(obj)
-    with pytest.raises(ValueError, match="not both"):
+    with pytest.raises(ValueError, match="not dims and graph together"):
         tc.run_umap(obj, dims=range(10), graph="RNA_snn")
 
 

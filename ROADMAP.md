@@ -53,9 +53,8 @@ UMAP, t-SNE and Harmony are compared by the neighbours each cell keeps. What the
 *none recorded* is left: some of it has such a test already and needs only the entry.
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 352 Seurat arguments, many of which exist under another
-name; each is recorded in `tests/data/seurat_arguments_not_ported.json`. An example that
-matters: `weight.reduction` in `TransferData`.
+same-named parameter for 317 Seurat arguments, many of which exist under another
+name; each is recorded in `tests/data/seurat_arguments_not_ported.json`.
 
 ### M0 leftovers
 
@@ -76,7 +75,7 @@ matters: `weight.reduction` in `TransferData`.
   `MetaFeature`, `MixingMetric`, `NNPlot`, `PCASigGenes`, `PlotClusterTree`,
   `PolyDimPlot`, `PolyFeaturePlot`, `ProjectDim`, `SampleUMI`,
   `SelectIntegrationFeatures5`, `SubsetByBarcodeInflections`, `UnSketchEmbeddings`.
-- **Arguments added in Seurat 5.2 to 5.5:** `ElbowPlot(plot_type)`, `RunUMAP(uwot.init)`, `DimPlot(label.size.cutoff,
+- **Arguments added in Seurat 5.2 to 5.5:** `ElbowPlot(plot_type)`, `DimPlot(label.size.cutoff,
   stroke.size)`, `VlnPlot(raster.dpi)`, `DimHeatmap(legend.position)`, the igraph
   Leiden option, `FindTransferAnchors(reduction = "rpca")`.
 - **`exclude=` when choosing variable genes** (`find_variable_features`, `sctransform`,

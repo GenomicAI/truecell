@@ -181,6 +181,24 @@ def test_the_integrated_residuals_are_seurats(anchors, name):
     tc.run_pca(out, n_pcs=5)
 
 
+def test_genes_that_are_not_anchors_get_residuals_first(anchors, ready):
+    wider = LISTED["wider"]
+    more = wider["more"]
+    before = [o.assays["SCT"].features("scale.data") for o in ready]
+    assert more and not set(more) & set(before[0])
+    out = tc.integrate_data(anchors["cca"], k_weight=20, features_to_integrate=[*GENES, *more])
+    assay = out.assays["integrated"]
+    assert set(assay.features("data")) == set(wider["genes"])
+    np.testing.assert_allclose(_dense(assay, "data", more, CELLS), wider["data"], atol=1e-6)
+    # The anchor genes keep their values, and the objects given are not changed.
+    plain = tc.integrate_data(anchors["cca"], k_weight=20).assays["integrated"]
+    np.testing.assert_allclose(_dense(assay, "data", GENES, CELLS),
+                               _dense(plain, "data", GENES, CELLS), atol=1e-12)
+    assert [o.assays["SCT"].features("scale.data") for o in ready] == before
+    with pytest.warns(UserWarning, match="1 of the 51 features_to_integrate .*nope"):
+        tc.integrate_data(anchors["cca"], k_weight=20, features_to_integrate=[*GENES, "nope"])
+
+
 def test_integrate_data_renames_the_models_cells(anchors):
     out = tc.integrate_data(anchors["reference"], k_weight=20, add_cell_ids=["x", "y", "z"])
     model = out.assays["integrated"].misc["SCTModel.list"]["refmodel"]

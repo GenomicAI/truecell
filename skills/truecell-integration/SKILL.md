@@ -52,7 +52,8 @@ truecell.run_harmony(obj, group_by="batch", reduction="pca", dims=range(30),
                    reduction_name="harmony", theta=None, max_iter_harmony=10)
 ```
 
-Needs `pip install truecell[integration]` (harmonypy).
+Needs `pip install truecell[integration]` (harmonypy 2 or newer; 0.x is another method and warns).
+For the settings of Seurat's `HarmonyIntegration`, add `max_iter_cluster=20, epsilon_cluster=1e-5`.
 
 ### Choosing a method
 

@@ -44,6 +44,34 @@ def _rows_by_cell(seurat, reduction: str, function: str,
     return (np.arange(len(held)) if at is None else np.asarray(at, dtype=int)), ordered
 
 
+def _feature_rows(seurat, features, assay: str, layer: str,
+                  function: str) -> tuple[np.ndarray, list[str], list[str]]:
+    """The cells × ``features`` values of an assay's layer, its cells and the features.
+
+    The cells are in the object's order; an assay over some of them gives those, as in
+    Seurat. A feature the layer lacks stops.
+    """
+    from ._sparse import as_dense
+    from ._utils import name_list
+    from .assay5 import read_joined
+
+    features = name_list(features)
+    if not features:
+        raise ValueError(f"{function}: features is empty.")
+    if assay not in seurat.assays:
+        raise KeyError(f"Assay {assay!r} not found; the object has {list(seurat.assays)}.")
+    values, held, cells = read_joined(seurat.assays[assay], layer, function, assay,
+                                      features=features)
+    if len(held) < len(features):
+        known = set(held)
+        lacking = [f for f in features if f not in known]
+        raise KeyError(f"{function}: {len(lacking)} of the {len(features)} features are not in "
+                       f"the {layer!r} layer of assay {assay!r} (first: {lacking[0]!r}).")
+    column = {c: i for i, c in enumerate(cells)}
+    ordered = [c for c in seurat.cell_names() if c in column]
+    return as_dense(values)[:, [column[c] for c in ordered]].T, ordered, features
+
+
 def _dims_columns(dims, n_dims: int, function: str) -> list[int]:
     """The 0-based columns ``dims`` names, checked against the reduction's width.
 

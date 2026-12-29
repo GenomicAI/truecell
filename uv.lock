@@ -2577,7 +2577,7 @@ requires-dist = [
     { name = "anndata", marker = "extra == 'anndata'", specifier = ">=0.11" },
     { name = "build", marker = "extra == 'dev'" },
     { name = "harmonypy", marker = "python_full_version >= '3.14' and extra == 'integration'", specifier = ">=2.1.0" },
-    { name = "harmonypy", marker = "python_full_version < '3.14' and extra == 'integration'", specifier = ">=0.0.9" },
+    { name = "harmonypy", marker = "python_full_version < '3.14' and extra == 'integration'", specifier = ">=2.0.0" },
     { name = "leidenalg", marker = "extra == 'analysis'", specifier = ">=0.10.2" },
     { name = "matplotlib", marker = "extra == 'analysis'", specifier = ">=3.9" },
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },

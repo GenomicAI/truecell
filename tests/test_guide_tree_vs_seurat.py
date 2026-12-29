@@ -178,13 +178,13 @@ def test_an_order_that_cannot_be_followed_says_why(make, anchored):
     with pytest.raises(ValueError, match=r"Step 2 of sample_tree combines -1 and -3, but only "
                        r"\[-3, 1\] are there"):
         integrate([[-1, -2], [-1, -3]])
-    with pytest.raises(TypeError, match="reference must be one index or None"):
-        tc.find_integration_anchors(anchors.objects, reference=[0, 1])
+    with pytest.raises(TypeError, match="reference must be one index, a list of them or None"):
+        tc.find_integration_anchors(anchors.objects, reference="a")
     onto_one = tc.find_integration_anchors(anchors.objects, anchor_features=FEATURES, dims=15,
                                            reference=0)
-    with pytest.raises(ValueError, match="these anchors were found with a reference"):
+    with pytest.raises(ValueError, match="these anchors were found with one reference"):
         integrate([[-1, -2], [1, -3]], onto_one)
-    with pytest.raises(ValueError, match="these anchors were found with a reference"):
+    with pytest.raises(ValueError, match="these anchors were found with one reference"):
         tc.integrate_data(onto_one, k_weight=30, preserve_order=True)
     table = anchors.anchors
     apart = IntegrationAnchors(

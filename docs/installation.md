@@ -96,11 +96,10 @@ Published releases stay installable on the versions they declared: on 3.10 or
 retroactively.
 
 **3.14** works with everything, including `truecell[integration]`. It needs
-`harmonypy` 2.1.0, the first release with cp314 wheels (2.0.0 and earlier stop at
-cp313, so a 3.14 install built them from source, needing BLAS and a CMake-fetched
-armadillo, or let the resolver backtrack to harmonypy 0.2.0 and its torch/CUDA
-stack). The `integration` extra now asks for 2.1.0 on 3.14 and later, and nothing
-changes on 3.12 and 3.13.
+`harmonypy` 2.1.0, the first release with cp314 wheels, and the `integration` extra asks
+for it there. On 3.12 and 3.13 the extra asks for 2.0.0 or newer: 0.x is the older Harmony 1, whose
+result differs clearly from Seurat's ([why](fidelity.md)). harmonypy 2 has wheels for
+Linux and macOS. On Windows it is built from source, which needs a C++ compiler and BLAS.
 
 **3.15** is not tested yet. `h5py` (behind `anndata` and `deseq2`) and `harmonypy`
 have no 3.15 wheels, and neither do about twenty of the locked versions.

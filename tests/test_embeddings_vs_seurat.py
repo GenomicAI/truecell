@@ -11,7 +11,6 @@ Regenerate with:
     Rscript tests/data/make_embeddings_r_reference.R
 """
 import json
-from importlib.metadata import version
 from itertools import combinations
 from pathlib import Path
 
@@ -93,50 +92,32 @@ def test_tsne_keeps_the_neighbours_seurats_keeps(cells):
     assert _with_r("tsne", [cells.reductions["tsne"].cell_embeddings]) > FLOOR["tsne"]
 
 
-def _harmony_2():
-    """harmonypy, if it is Harmony 2, as R's harmony package is.
-
-    Releases before 2.0 are Harmony 1: they correct every cluster with lambda = 1, where Harmony 2
-    fits lambda to the cluster. They share 0.71 of the neighbours with R, and 2.x 0.73 when given
-    lambda = 1 (docs/fidelity.md).
-    """
-    harmonypy = pytest.importorskip("harmonypy")
-    if int(version("harmonypy").split(".")[0]) < 2:
-        pytest.skip("harmonypy before 2.0 is Harmony 1, and Seurat 6.0.1's reference is Harmony 2")
-    return harmonypy
-
-
-def _harmony(cells):
+def _harmony(cells, **options):
+    pytest.importorskip("harmonypy")
     layouts = []
     for seed in SEEDS:
-        tc.integrate_layers(cells, method="harmony", group_by="batch", seed=seed)
+        tc.integrate_layers(cells, method="harmony", group_by="batch", seed=seed, **options)
         layouts.append(cells.reductions["harmony"].cell_embeddings)
     return layouts
 
 
 def test_harmony_keeps_the_neighbours_seurats_keeps(cells):
-    _harmony_2()
     assert _with_r("harmony", _harmony(cells)) > FLOOR["harmony"]
     assert _with_r("harmony", [cells.reductions["pca"].cell_embeddings]) < FLOOR["harmony"] - 0.05
 
 
-def test_seurats_harmony_settings_change_little(cells, monkeypatch):
+def test_seurats_harmony_settings_change_little(cells):
     """``HarmonyIntegration`` lets each clustering step run longer than harmony itself does."""
-    harmonypy = _harmony_2()
     seurats, harmonys = R["harmony_settings"], R["harmony_library_settings"]
     differ = ("max.iter.cluster", "epsilon.cluster")
     assert [seurats[s] for s in differ] == [20, 1e-5]
     assert [harmonys[s] for s in differ] == [4, 1e-3]
-    given, original = [], harmonypy.run_harmony
-
-    def longer(*args, **kwargs):
-        given.append(kwargs)
-        return original(*args, **{**kwargs, "max_iter_kmeans": 20, "epsilon_cluster": 1e-5})
-
+    # Every setting truecell passes is what Seurat has by default.
+    for setting in ("tau", "block.size", "max.iter.harmony", "epsilon.harmony", "sigma"):
+        assert seurats[setting] == {"tau": 0, "block.size": 0.05, "max.iter.harmony": 10,
+                                    "epsilon.harmony": 0.01, "sigma": 0.1}[setting]
     ours = _harmony(cells)
-    monkeypatch.setattr(harmonypy, "run_harmony", longer)
-    theirs = _harmony(cells)
-    assert len(given) == len(SEEDS)
+    theirs = _harmony(cells, max_iter_cluster=20, epsilon_cluster=1e-5)
     assert _with_r("harmony", theirs) > FLOOR["harmony"]
     # Two seeds share 0.84, and the two settings with the same seed 0.99.
     assert np.mean([_shared(_neighbours(a), _neighbours(b)) for a, b in zip(ours, theirs)]) > 0.9

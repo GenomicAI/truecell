@@ -79,9 +79,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#505, #506, #507) Label transfer and integration get awkward input: an empty cell, genes one
   dataset lacks, a label of 3 cells, missing labels, and batches that differ much in size or share
   no cell type. For UMAP, t-SNE and Harmony the test compares which cells stay neighbours: truecell's
-  runs share as many with R's as R's runs share with each other. For Harmony that needs harmonypy 2.0
-  or newer: 0.x is the older Harmony 1. No result changes.
+  runs share as many with R's as R's runs share with each other. No result changes.
   `docs/fidelity.md` lists the differences that are deliberate.
+- **Several sets of labels go from a reference to a query in one call.** (#508)
+  `transfer_data` and `map_query` take a dict, such as
+  `refdata={"broad": "celltype.l1", "fine": "celltype.l2", "adt": "ADT"}`, Seurat's `list`.
+  `map_query` then writes `predicted.broad`, `predicted.broad.score` and an assay with the scores.
+  `transfer_data` can weight the anchors in another space (`weight_reduction`, `dims`), and
+  `find_transfer_anchors` gains `project_query`, `npcs`, `reference_assay` and `query_assay`.
+  `map_query` gains `reference_dims` and `query_dims`.
+- **Batches can be integrated onto several references.** (#509) `reference=[0, 2]` in
+  `find_integration_anchors` and `integrate_layers` combines those first and corrects the others onto
+  the result, in Seurat's order. `dims` can be a list, to leave out a dimension that follows a
+  technical effect; `find_integration_anchors` also gains `l2_norm`, `max_features` and `assay`,
+  `integrate_data` gains `features_to_integrate`, `dims` and `weight_reduction`, and
+  `integrate_embeddings` gains `weight_reduction`.
+- **`run_umap` has Seurat's remaining options, and can start from genes.** (#510) `spread`, `a`, `b`,
+  `learning_rate`, `repulsion_strength`, `negative_sample_rate`, `set_op_mix_ratio`,
+  `local_connectivity`, `metric_kwds`, `angular_rp_forest`, `init`, densMAP (`densmap` and its three
+  settings), and `features` with `layer`. New cells can still be placed in the UMAP, except in a densMAP,
+  which says so.
+- **`run_harmony` and `integrate_layers(method="harmony")` take Harmony's other settings**
+  (`tau`, `block_size`, `max_iter_cluster`, `epsilon_cluster`, `epsilon_harmony`), **and `run_tsne`
+  takes `features`, `cells` and a `distance_matrix`.** (#511) `max_iter_cluster=20,
+  epsilon_cluster=1e-5` are the settings of Seurat's `HarmonyIntegration`.
+- These options are checked against Seurat 6.0.1, and **no default result changes**.
+  `docs/fidelity.md` says where truecell stops or differs on purpose.
 - **A batch too small for `k_score` or `k_anchor` is named in a warning.** (#506)
   `find_integration_anchors` and `integrate_layers` scored such a batch on fewer neighbours
   without a word, where Seurat stops: 30 cells or fewer, with the defaults. The result is the same
@@ -133,6 +156,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`truecell[integration]` needs harmonypy 2.0 or newer.** (#511) harmonypy 0.x is Harmony 1, which
+  corrects every cluster with the same strength, and its result differs clearly from Seurat's. A new
+  installation already got 2.x. An older one keeps working, and `run_harmony` now warns there.
 - **CI no longer repeats a pull request's tests after the merge.** A merge into `main` ran
   the whole suite again on files that had just passed: 94 of the 99 runs on `main` from 15
   to 24 December. `tools/ci_scope.sh` now decides what a push to `main` still has to test.
