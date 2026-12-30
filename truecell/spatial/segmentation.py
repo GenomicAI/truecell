@@ -215,6 +215,40 @@ class Segmentation(SpatialImage):
         return Centroids(coords=_ring_centroids(self._coords), assay=self.assay,
                          misc=detached(self.misc))
 
+    def _meets_box(self, x_range, y_range) -> list[str]:
+        """The cells whose polygon has a point in the box, its edges included.
+
+        That is a corner in the box, an outline that crosses it, or a polygon around it.
+        """
+        codes, cells = pd.factorize(self._coords["cell"].to_numpy())
+        order = np.argsort(codes, kind="stable")          # each ring in one piece
+        codes = codes[order]
+        xy = self._coords[["x", "y"]].to_numpy(dtype=float)[order]
+        low, high = np.array([x_range, y_range], dtype=float).T
+        met = np.zeros(len(cells), dtype=bool)
+        met[codes[((xy >= low) & (xy <= high)).all(axis=1)]] = True
+
+        # The part of each edge between the box's sides, one axis after the other
+        # (Liang and Barsky 1984): an edge with any part left crosses the box.
+        edge = np.flatnonzero(codes[1:] == codes[:-1])
+        start, along = xy[edge], xy[edge + 1] - xy[edge]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            one, two = (low - start) / along, (high - start) / along
+        flat = along == 0
+        level = flat & (start >= low) & (start <= high)    # runs along this axis's strip
+        enter = np.where(flat, np.where(level, 0.0, np.inf), np.minimum(one, two)).max(axis=1)
+        leave = np.where(flat, np.where(level, 1.0, -np.inf), np.maximum(one, two)).min(axis=1)
+        met[codes[edge[np.maximum(enter, 0) <= np.minimum(leave, 1)]]] = True
+
+        # No edge in the box: the polygon is away from it, or all around it.
+        rows = pd.Series(np.arange(len(codes))).groupby(codes).indices if len(codes) else {}
+        ends = pd.DataFrame(xy).groupby(codes).agg(["min", "max"]).to_numpy() if len(codes) \
+            else np.empty((0, 4))
+        around = ~met & (ends[:, [0, 2]] <= low).all(axis=1) & (ends[:, [1, 3]] >= high).all(axis=1)
+        for cell in np.flatnonzero(around):
+            met[cell] = _inside_ring(low[None], xy[rows[cell]])[0]
+        return list(cells[met])
+
     def _contains(self, xy: np.ndarray) -> np.ndarray:
         """Which points are in any of the polygons, their edges included."""
         found = np.zeros(len(xy), dtype=bool)

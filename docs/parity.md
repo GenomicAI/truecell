@@ -105,7 +105,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `PCAPlot` | `dim_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) | reduction="pca" |
 | `PCHeatmap` | `dim_heatmap` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `PercentageFeatureSet` | `percentage_feature_set` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
-| `PlotPerturbScore` | `plot_perturb_score` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) | the curves are smoothed by another rule, and are off by up to a tenth of their height |
+| `PlotPerturbScore` | `plot_perturb_score` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `PrepSCTFindMarkers` | `prep_sct_find_markers` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
 | `PrepSCTIntegration` | `prep_sct_integration` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_sct_integration_vs_seurat.py)) |  |
 | `Project` | `Truecell.project_name` | nothing to compare |  |
@@ -167,7 +167,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `VariableFeatures<-` | `Assay5.variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `VizDimLoadings` | `viz_dim_loadings` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `VlnPlot` | `vln_plot` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) | a gene with no counts in three quarters of a group is a line in Seurat and a shape here |
-| `WhichCells` | `Truecell.which_cells` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `WhichCells` | `Truecell.which_cells` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plot_options_vs_seurat.py)) |  |
 | `as.Graph` | `as_graph` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `scalefactors` | `ScaleFactors` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 
@@ -378,7 +378,7 @@ What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and
 | `CreateFOV` | `create_fov` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `CreateMolecules` | `create_molecules` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `CreateSegmentation` | `create_segmentation` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
-| `Crop` | `FOV.crop` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | Seurat's `coords="tissue"`; an outline that crosses the box with no corner in it is kept by Seurat only |
+| `Crop` | `FOV.crop` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plot_options_vs_seurat.py)) | Seurat's `coords="tissue"` |
 | `DefaultBoundary` | `FOV.default_boundary` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `DefaultBoundary<-` | `FOV.set_default_boundary` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `DefaultLayer` | `Assay5.default_layer` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
@@ -410,7 +410,7 @@ What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and
 | `names.Seurat` | `Truecell.assay_names` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | and `reduction_names()`, `image_names()` |
 | `split.Assay5` | `Assay5.split_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_split_layers_seurat.py)) |  |
 | `split.Seurat` | `Assay5.split_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_split_layers_seurat.py)) | through the assay |
-| `subset.Seurat` | `Truecell.subset` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | by cells, features and identities; an expression is written with pandas, as in `obj[obj.meta_data["nCount_RNA"] > 500]` |
+| `subset.Seurat` | `Truecell.subset` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | a condition is given in quotes, as in `obj.subset(subset="nCount_RNA > 500")` |
 | `tail.Seurat` | `Truecell.meta_data` | nothing to compare | `obj.meta_data.tail()` |
 
 ### Partly covered (5)

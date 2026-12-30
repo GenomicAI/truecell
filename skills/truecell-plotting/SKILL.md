@@ -83,8 +83,18 @@ fig = truecell.ridge_plot(obj, ["CD3D", "LYZ"])
 fig = truecell.dot_plot(obj, canonical_markers, group_by="cell_type",
                       col_min=-2.5, col_max=2.5, dot_scale=6.0, scale=True)
 
+# Options as in Seurat, `_` for `.`
+some = obj.cell_names()[:50]
+fig = truecell.dim_plot(obj, reduction="pca", dims=(1, 3), cells=some, shape_by="batch", shuffle=True)
+fig = truecell.dim_plot(obj, cells_highlight={"mine": some}, sizes_highlight=10)
+fig = truecell.feature_plot(obj, ["CD3D", "MS4A1"], blend=True)     # two genes in one panel
+genes = ["LYZ", "MS4A1", "CD3D"]
+fig = truecell.vln_plot(obj, genes, stack=True, flip=True, sort=True)
+fig = truecell.vln_plot(obj, "CD3D", idents=["0", "1"], split_by="condition", split_plot=True)
+fig = truecell.dot_plot(obj, genes, split_by="condition", cols=["blue", "red"], cluster_idents=True)
+
 # QC and dimensionality
-fig = truecell.feature_scatter(obj, "nCount_RNA", "percent.mt")
+fig = truecell.feature_scatter(obj, "nCount_RNA", "percent.mt")     # the title is the correlation
 fig = truecell.variable_feature_plot(obj, n_label=10, repel=True)
 fig = truecell.elbow_plot(obj, ndims=50)
 fig = truecell.viz_dim_loadings(obj, dims=[1, 2])   # 30 genes by |loading|; balanced=True: 15 per end
@@ -95,6 +105,10 @@ fig = truecell.dim_heatmap(obj, dims=list(range(1, 10)), cells=500, balanced=Tru
 top = markers.groupby("cluster").head(10)
 fig = truecell.do_heatmap(obj, list(top["gene"]), layer="scale.data")
 ```
+
+`sort=True` puts the highest mean first, and `"increasing"` the lowest. A dot of `dot_plot` runs from 0 to
+100 % of cells; `scale_min=None, scale_max=None` stretches it over the plot's own range, Seurat's default.
+A `cols` with `blend=True` takes three colours; otherwise `feature_plot` takes a `colormap`.
 
 `do_heatmap` and `dim_heatmap` need `scale.data` and stop with a `ValueError`
 when it is missing (run `scale_data` with those features first), as Seurat's

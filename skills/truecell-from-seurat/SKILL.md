@@ -62,9 +62,8 @@ assay is indexed `[features, cells]`, as in R.
 | `pbmc@commands` | `pbmc.commands` |
 | `pbmc@misc` | `pbmc.misc` |
 | `Idents(pbmc)` | `pbmc.idents` |
-| `Idents(pbmc) <- "col"` | `pbmc.set_ident(cells, ident)` / set from a metadata column |
 | `Idents(pbmc) <- named_vector` | `pbmc.idents = series`; the index names the cells, all or some of them |
-| `Idents(pbmc) <- "column"` | `pbmc.idents = pbmc.meta_data["column"]`; text is sorted, where Seurat keeps the order of appearance. Pass a `pd.Categorical` for an order of your own |
+| `Idents(pbmc) <- "column"` | `pbmc.idents = "column"`; text is sorted, where Seurat keeps the order of appearance. Pass a `pd.Categorical` for an order of your own |
 | `Cells(pbmc)` | `pbmc.cell_names()` |
 | `Features(pbmc)` / `rownames(pbmc)` | `truecell.generics.features(pbmc)` |
 | `LayerData(obj, "data")` | `truecell.generics.layer_data(obj, "data")` |
@@ -79,6 +78,8 @@ assay is indexed `[features, cells]`, as in R.
 | `FetchData(obj, vars)` | `obj.fetch_data(vars)` |
 | `AddMetaData(obj, df)` | `obj.add_meta_data(df)` |
 | `WhichCells(obj, idents=)` | `obj.which_cells(ident=)`; numbers work, as in Seurat |
+| `WhichCells(obj, expression = MS4A1 > 1)` | `obj.which_cells(expression="MS4A1 > 1")`; `downsample=`, `invert=` and `seed=` too |
+| `subset(obj, subset = nFeature_RNA > 200 & type %in% c("B", "T"))` | `obj.subset(subset="nFeature_RNA > 200 & type in ['B', 'T']")` — rebind. A name with a hyphen goes in backticks |
 | `RenameIdents(obj, ...)` | `obj.rename_idents({0: "T cell", ...})`, in place; levels in Seurat's order, new names first |
 | `RenameCells(obj, add.cell.id = "s1")` | `obj.rename_cells(add_cell_id="s1")` — rebind |
 | `merge(a, b)` | `a.merge(b)` — rebind. Union of genes and assays, as Seurat; the layers come joined, as after `JoinLayers`, and a layer only some objects have is dropped with a warning (rerun `normalize_data` / `scale_data`). For variable features per sample, as Seurat picks them after `merge`, `split_layers(sample, layer="counts")` first |

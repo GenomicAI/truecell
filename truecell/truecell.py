@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import warnings
 from collections.abc import Iterable, Mapping
 from typing import Any, Optional, Union, cast
@@ -10,7 +11,9 @@ import pandas as pd
 import scipy.sparse as sp
 from packaging.version import Version
 
+from ._condition import cells_where
 from ._keys import AssayDict
+from ._r_random import RRandom
 from ._utils import (
     by_old_name,
     detached,
@@ -295,6 +298,11 @@ class Truecell:
         name, as Seurat matches a named vector. One that names only some cells changes
         those, and one with a name the object lacks raises ``ValueError``.
 
+        The name of a metadata column takes the identities from it: ``obj.idents =
+        "cell_type"``. Another text raises ``KeyError``, where Seurat gives it to every cell
+        as its identity, so that a misspelt column merges them all; for that, use
+        ``obj.set_ident(obj.cell_names(), "one")``.
+
         The categorical returned has no cell names. It is in the order of ``cell_names()``,
         which is not an assay's when the metadata was sorted in place or the assay lacks cells.
         Beside an assay's matrix, use ``pd.Series(obj.idents, index=obj.cell_names())``.
@@ -304,6 +312,11 @@ class Truecell:
     @idents.setter
     def idents(self, value) -> None:
         cells = self.cell_names()
+        if isinstance(value, str):
+            if value not in self.meta_data.columns:
+                raise KeyError(f"{value!r} is not a metadata column. To give every cell this "
+                               f"identity, use obj.set_ident(obj.cell_names(), {value!r}).")
+            value = self.meta_data[value]
         if isinstance(value, (pd.Categorical, list, np.ndarray, pd.Series)):
             if isinstance(value, pd.Series):
                 names = given_names(value.index, cells, "cell")
@@ -792,10 +805,14 @@ class Truecell:
         self,
         ident: str | float | list[Any] | None = None,
         cells: str | list[str] | None = None,
+        expression: str | pd.Series | np.ndarray | list[bool] | None = None,
+        downsample: int | None = None,
+        invert: bool = False,
+        seed: int | None = 1,
+        layer: str | None = None,
     ) -> list[str]:
-        """The cells whose identity is one of ``ident``, as Seurat's
-        ``WhichCells(idents = )``, in the order of ``cells`` (all cells if
-        ``None``).
+        """The cells that meet every condition given, as Seurat's ``WhichCells``, in the
+        order of ``cells`` (all cells if ``None``).
 
         An identity no cell carries raises ``KeyError``, as Seurat stops
         ("Cannot find the following identities in the object"), rather than
@@ -804,6 +821,25 @@ class Truecell:
         Identities are compared as R's ``as.character`` writes them, so ``0``
         and ``0.0`` find cluster ``"0"``. A name in ``cells`` the object does
         not have is dropped, as in Seurat.
+
+        Parameters
+        ----------
+        ident      : keep the cells with one of these identities.
+        cells      : choose from these cells only.
+        expression : a condition on metadata columns, genes and reduction columns, written as
+                     in Seurat but in quotes: ``"nFeature_RNA > 200 & percent.mt < 5"``,
+                     ``"MS4A1 > 1 | cell_type == 'B'"``. It takes ``& | !`` (or ``and``,
+                     ``or``, ``not``), ``== != < <= > >=``, ``in ["a", "b"]`` for R's
+                     ``%in%``, and ``+ - * /``. A name with a hyphen goes in backticks:
+                     ``"`HLA-DRA` > 1"``. For a value of your own use an f-string. Or ``True``
+                     or ``False`` for each cell, such as ``obj.meta_data["x"] > 2``. A cell
+                     whose value is missing is not kept.
+        downsample : at most so many cells of each identity, drawn at random. With the same
+                     ``seed`` and the same order of identities they are the cells Seurat draws.
+        invert     : the cells that do *not* meet the conditions, in the object's order;
+                     ``downsample`` then draws from those.
+        seed       : for ``downsample``; ``None`` draws other cells each time.
+        layer      : the layer a gene in ``expression`` is read from, by default ``data``.
         """
         all_cells = self.cell_names()
         result = all_cells
@@ -821,7 +857,63 @@ class Truecell:
             chosen = set(np.asarray(all_cells, dtype=object)[hit])
             result = [c for c in result if c in chosen]
 
+        if expression is not None and result:
+            result = [c for c, kept in zip(result, self._meets(expression, result, layer)) if kept]
+        if invert:
+            chosen = set(result)
+            result = [c for c in all_cells if c not in chosen]
+        if downsample is not None:
+            result = self._downsampled(result, downsample, seed)
         return result
+
+    def _meets(self, expression, cells: list[str], layer: str | None) -> np.ndarray:
+        """Which of ``cells`` meet the condition ``expression`` of :meth:`which_cells`."""
+        if isinstance(expression, str):
+            def fetch(name: str) -> pd.Series:
+                try:
+                    frame = self.fetch_data([name], cells=cells, layer=layer)
+                except KeyError as error:
+                    hint = ("; a name with a hyphen goes in backticks"
+                            if re.search(rf"(?<!`){re.escape(name)}\s*-", expression) else "")
+                    raise KeyError(f"{name!r} in the condition {expression!r}: "
+                                   f"{error.args[0]}{hint}") from None
+                if frame.shape[1] != 1:
+                    raise KeyError(f"{name!r} in the condition {expression!r} names "
+                                   f"{frame.shape[1]} columns; name one, such as "
+                                   f"{frame.columns[0]!r}.")
+                return frame.iloc[:, 0].reset_index(drop=True)
+
+            return cells_where(expression, fetch)
+        every = self.cell_names()
+        flags = expression if isinstance(expression, pd.Series) else pd.Series(list(expression))
+        names = given_names(flags.index, every, "cell") if isinstance(expression, pd.Series) else None
+        if names is None and len(flags) != len(every):
+            raise ValueError(f"The condition has {len(flags)} values for {len(every)} cells.")
+        flags = flags.set_axis(every if names is None else names).reindex(cells)
+        known = flags.dropna()
+        if not all(isinstance(flag, (bool, np.bool_)) for flag in known):
+            raise ValueError("The condition must be True or False for each cell, or text such as "
+                             "'nFeature_RNA > 200'.")
+        return np.array([flag is not None and not pd.isna(flag) and bool(flag) for flag in flags],
+                        dtype=bool)
+
+    def _downsampled(self, cells: list[str], size: int, seed: int | None) -> list[str]:
+        """At most ``size`` of ``cells`` from each identity, in their order (Seurat's draw)."""
+        if isinstance(size, (bool, np.bool_)) or size != int(size) or size < 1:
+            raise ValueError(f"downsample is a whole number of cells, at least 1, not {size!r}.")
+        if size > len(cells):
+            return cells
+        random = RRandom(seed)
+        own = dict(zip(self.cell_names(), ident_labels(self._active_ident)))
+        members: dict[str | None, list[str]] = {level: [] for level in self._ident_order()}
+        members[None] = []                       # cells without an identity come last
+        for cell in cells:
+            members[own[cell]].append(cell)
+        kept: set[str] = set()
+        for group in members.values():
+            kept.update(group if len(group) <= size
+                        else [group[i] for i in random.sample(len(group), int(size))])
+        return [c for c in cells if c in kept]
 
     # ------------------------------------------------------------------
     # Rename cells
@@ -973,10 +1065,20 @@ class Truecell:
         cells: str | list[str] | None = None,
         features: str | list[str] | None = None,
         idents: str | float | list[Any] | None = None,
+        subset: str | pd.Series | np.ndarray | list[bool] | None = None,
+        downsample: int | None = None,
+        invert: bool = False,
+        seed: int | None = 1,
+        layer: str | None = None,
     ) -> "Truecell":
         """Restrict the object to ``cells`` and/or ``features``.
 
-        Mirrors R's ``subset(x, cells = , features = , idents = )``.
+        Mirrors R's ``subset(x, subset = , cells = , features = , idents = )``.
+
+        ``subset`` is a condition in quotes, ``obj.subset(subset="nFeature_RNA > 200 &
+        percent.mt < 5")``. With ``downsample`` at most so many cells of each identity are
+        kept, and with ``invert`` all cells but the chosen ones; ``features`` is not inverted.
+        :meth:`which_cells` describes these, ``seed`` and ``layer``.
 
         The result keeps the **object's** cell order whatever order ``cells``
         arrives in, as Seurat's ``intersect(colnames(x), cells)`` does. Every slot
@@ -1031,8 +1133,12 @@ class Truecell:
                 known = set(index)
                 missing = [c for c in dict.fromkeys(cells) if c not in known]
                 raise KeyError(f"{len(missing)} cell(s) not in the object: {missing[:5]}")
-        if idents is not None:
-            cells = self.which_cells(ident=idents, cells=cells)
+        if (idents is not None or subset is not None or downsample is not None
+                or (invert and cells is not None)):
+            cells = self.which_cells(ident=idents, cells=cells, expression=subset, seed=seed,
+                                     downsample=downsample, invert=invert, layer=layer)
+        elif invert:
+            raise ValueError("invert needs cells, idents or subset to leave out.")
         if cells is None:
             positions = np.arange(len(index))
         else:

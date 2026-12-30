@@ -359,6 +359,16 @@ KNOWN_DIVERGENCES: dict[tuple[str, str], str] = {
         "Plotting choice: truecell labels the groups unless told not to.",
     ("truecell.dim_plot", "label_size"):
         "Units differ: None scales with the theme; Seurat's 4 is ggplot2 millimetres.",
+    ("truecell.dim_plot", "sizes_highlight"):
+        "Units differ: None is Seurat's 1, a ggplot2 size, in matplotlib's points squared.",
+    ("truecell.feature_plot", "label_size"):
+        "Units differ: None scales with the theme; Seurat's 4 is ggplot2 millimetres.",
+    ("truecell.dot_plot", "scale_min"):
+        "Seurat's NA makes the plot's smallest percentage no dot at all; truecell's 0 gives a "
+        "size the same meaning in every plot, and None is Seurat's.",
+    ("truecell.dot_plot", "scale_max"):
+        "Seurat's NA makes the plot's largest percentage the largest dot; truecell's 100 gives "
+        "a size the same meaning in every plot, and None is Seurat's.",
     ("truecell.dim_plot", "alpha"):
         "Plotting choice: points at 0.7 opacity show where they overlap.",
     ("truecell.dim_plot", "reduction"):

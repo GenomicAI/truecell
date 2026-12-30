@@ -226,22 +226,40 @@ from 1 and truecell from 0, the largest first. The default, `algorithm=1`, gives
 clusters on the same graph.
 
 **Smoothed curves in plots.** `ridge_plot` draws Seurat's curves, with the
-first group at the top where Seurat has it at the bottom. Two plots smooth in another way:
-
-- `vln_plot`, for a gene that is 0 in more than three quarters of a group's cells. Seurat takes
-  its smoothing width from the quartiles, which are then equal but for the noise of 1e-5 it
-  adds, so the violin is a line. truecell uses the standard deviation there, which is R's own rule
-  without the noise, and draws a shape. Other violins agree to 0.2 % of their width.
-- `plot_perturb_score` uses scipy's rule for the width. The curves are up to a tenth of their
-  height off, and with `split_by` and few cells up to a third.
+first group at the top where Seurat has it at the bottom, and `plot_perturb_score` draws them too.
+`vln_plot` differs for a gene that is 0 in more than three quarters of a group's cells. Seurat takes
+its smoothing width from the quartiles, which are then equal but for the noise of 1e-5 it
+adds, so the violin is a line. truecell uses the standard deviation there, which is R's own rule
+without the noise, and draws a shape. Other violins agree to 0.2 % of their width. On a log axis
+(`log=True`) Seurat's noise is 1/200, and they agree to 3 %.
 
 The default colours of a violin or ridge plot are also those of the other plots here. Seurat leaves
 a group of one cell, which has no curve, out of the colours, so the others change theirs.
 
 **`fov.crop` takes the coordinates as they are stored,** as `Crop(coords = "tissue")` does. Seurat's
-default is `coords = "plot"`, which swaps x and y, as its plots do. Outlines differ in one
-case: truecell keeps a cell when a corner of its outline is in the box, and Seurat also when the
-outline crosses the box with no corner in it. An outline is kept whole in both.
+default is `coords = "plot"`, which swaps x and y, as its plots do.
+
+**Options that do what they say, where Seurat's do not.** The numbers behind each plot are
+Seurat's, but for these:
+
+| Option | Seurat 6.0.1 | truecell |
+|---|---|---|
+| `obj.idents = "name"`, not a column | Every cell gets that identity, so a misspelt column merges them all | `KeyError` |
+| `downsample`, with cells that have no identity | Each identity can get fewer cells than there are | As many as asked for, or all there are |
+| `sort` in violins and ridges | `"increasing"` puts the highest mean first, and `"decreasing"` the lowest | The other way round. `True` is the highest first in both |
+| Colours and sizes of highlighted groups | Colours go to the groups from the last name to the first, sizes in the order given | Both in the order given |
+| `cols` of `dot_plot(split_by=...)` | In the order the conditions come up in the cells | In the order of the conditions' levels |
+| `cluster_idents` with `group_by` | The order found is put on the active identities | The groups drawn are put in it |
+| `split_plot`, when a group lacks one of the conditions | The halves after it change sides | Each condition keeps its side |
+| `log` with `y_max` | `y_max` is not used | It is |
+
+`feature_plot(blend=True)` follows Seurat in having two steps for each gene: a cell gets the
+gene's colour when it is above the middle of the gene's range. The key beside it shows more shades
+than are drawn, in both tools.
+
+**The size of a dot means the same in every `dot_plot`.** It runs from 0 to 100 % of cells. Seurat
+stretches it over the percentages in the plot, so its smallest dot has no size even when most of
+the group's cells have the gene. `scale_min=None, scale_max=None` does that here.
 
 **CCA on small batches can differ when a batch lacks a gene.** A gene that a batch
 does not express has one constant value there in the joint `scale.data`. Seurat leaves

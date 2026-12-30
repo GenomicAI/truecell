@@ -53,15 +53,13 @@ and Harmony are compared by the neighbours each cell keeps. The plots are compar
 draw: places, groups, colours, values and curves. 127 of the 152 have an entry in the table, and the
 other 25 are classes, or names that only read or set what an object stores.
 
-Still open:
+Differences kept on purpose, such as the violin of a gene that is 0 in most of a group, are listed
+with their [reasons](https://genomicai.github.io/truecell/fidelity/#what-actually-differs).
 
-- choosing cells by a condition, and the plot options most often used in Seurat scripts;
-- the violin of a gene that is 0 in most of a group, and the curves of `plot_perturb_score`,
-  which are not Seurat's ([why](https://genomicai.github.io/truecell/fidelity/#what-actually-differs)).
-
-Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 309 Seurat arguments, many of which exist under another
-name; each is recorded in `tests/data/seurat_arguments_not_ported.json`.
+Still open: argument-level gaps are not in the table. The defaults checker finds no
+same-named parameter for 269 Seurat arguments, many of which exist under another
+name; each is recorded in `tests/data/seurat_arguments_not_ported.json`, with a reason
+for those of the main plots.
 
 ### M0 leftovers
 

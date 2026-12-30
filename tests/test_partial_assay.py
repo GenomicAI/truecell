@@ -888,7 +888,7 @@ def test_dot_plot_draws_seurats_numbers(order, use_v5):
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        groups, avg, pct, scaled, _ = _dot_plot_data(
+        groups, avg, pct, scaled, _, _ = _dot_plot_data(
             _merged(order, use_v5), PROTEINS, None, "ADT", None, True, -2.5, 2.5)
     assert groups == ["x", "y", "z"]
     # R's rows run over the proteins within each group.
@@ -1076,9 +1076,9 @@ def test_dot_plot_keeps_a_metadata_nan():
     obj.meta_data["score"] = score
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        groups, avg, pct, colour, _ = _dot_plot_data(
+        groups, avg, pct, colour, _, _ = _dot_plot_data(
             obj, ["score", "g1"], "grp", None, None, True, -2.5, 2.5)
-        _, gene_avg, gene_pct, gene_colour, _ = _dot_plot_data(
+        _, gene_avg, gene_pct, gene_colour, _, _ = _dot_plot_data(
             obj, ["g1"], "grp", None, None, True, -2.5, 2.5)
     assert groups == ["a", "b", "c"]
     want_avg = [np.expm1(score[i:i + 10]).mean() for i in (0, 10, 20)]
@@ -1149,7 +1149,7 @@ def test_dot_plot_with_a_metadata_column_gives_seurats_na():
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        groups, avg, pct, scaled, _ = _dot_plot_data(
+        groups, avg, pct, scaled, _, _ = _dot_plot_data(
             _with_partial_layer(), ["score", "P1"], None, None, None, True, -2.5, 2.5)
     assert groups == ["a", "b", "c"]
     np.testing.assert_allclose(avg[0], [0.2920643, 0.7354200, 1.3542946], rtol=1e-6)
