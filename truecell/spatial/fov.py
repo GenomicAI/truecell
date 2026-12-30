@@ -242,6 +242,10 @@ class FOV(SpatialImage):
         A cell is kept when any of its coordinates, its centroid or a corner of its
         polygon, is in the box. A molecule is kept when it is there itself, whichever
         cell it was assigned to, as Seurat's ``Crop`` keeps it.
+
+        The ranges are those of ``get_tissue_coordinates()``, Seurat's
+        ``Crop(coords = "tissue")``. Its default, ``coords = "plot"``, swaps x and y. An
+        outline that crosses the box with no corner in it is left out here and kept in Seurat.
         """
         all_cells: set[str] = set()
         for b in self.boundaries.values():

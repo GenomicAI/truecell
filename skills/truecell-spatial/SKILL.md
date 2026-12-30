@@ -112,7 +112,8 @@ fovs = truecell.create_fovs(coords_df, fov="fov_column")      # one FOV per leve
 `coords` frames are `x`, `y` (plus `cell`), indexed or columned to match the
 object's barcodes.
 
-`fov.crop((x0, x1), (y0, y1))` keeps the cells and the molecules in a box.
+`fov.crop((x0, x1), (y0, y1))` keeps the cells and the molecules in a box, in tissue
+coordinates: Seurat's `Crop(coords = "tissue")`, whose default swaps x and y.
 `fov.overlay(seg)` lists the cells whose centroids are inside a `Segmentation`, which can
 be one region you drew: `create_segmentation` of its corners. Given a `FOV` it takes the box
 around it, as Seurat does. `seg.simplify(tol)` drops vertices without moving an outline by

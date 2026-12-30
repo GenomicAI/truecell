@@ -16,7 +16,8 @@
   },
   ".__C__Assay": {
    "status": "ported",
-   "truecell": "Assay"
+   "truecell": "Assay",
+   "nothing_to_compare": true
   },
   ".__C__BridgeReferenceSet": {
    "status": "planned",
@@ -24,15 +25,18 @@
   },
   ".__C__DimReduc": {
    "status": "ported",
-   "truecell": "DimReduc"
+   "truecell": "DimReduc",
+   "nothing_to_compare": true
   },
   ".__C__Graph": {
    "status": "ported",
-   "truecell": "Graph"
+   "truecell": "Graph",
+   "nothing_to_compare": true
   },
   ".__C__IntegrationAnchorSet": {
    "status": "ported",
-   "truecell": "IntegrationAnchors"
+   "truecell": "IntegrationAnchors",
+   "nothing_to_compare": true
   },
   ".__C__IntegrationData": {
    "status": "not_applicable",
@@ -40,7 +44,8 @@
   },
   ".__C__JackStrawData": {
    "status": "ported",
-   "truecell": "JackStrawData"
+   "truecell": "JackStrawData",
+   "nothing_to_compare": true
   },
   ".__C__ModalityWeights": {
    "status": "partial",
@@ -49,23 +54,28 @@
   },
   ".__C__Neighbor": {
    "status": "ported",
-   "truecell": "Neighbor"
+   "truecell": "Neighbor",
+   "nothing_to_compare": true
   },
   ".__C__Seurat": {
    "status": "ported",
-   "truecell": "Truecell"
+   "truecell": "Truecell",
+   "nothing_to_compare": true
   },
   ".__C__SeuratCommand": {
    "status": "ported",
-   "truecell": "TruecellCommand"
+   "truecell": "TruecellCommand",
+   "nothing_to_compare": true
   },
   ".__C__SpatialImage": {
    "status": "ported",
-   "truecell": "SpatialImage"
+   "truecell": "SpatialImage",
+   "nothing_to_compare": true
   },
   ".__C__TransferAnchorSet": {
    "status": "ported",
-   "truecell": "TransferAnchors"
+   "truecell": "TransferAnchors",
+   "nothing_to_compare": true
   },
   ".__C__VisiumV1": {
    "status": "not_applicable",
@@ -73,7 +83,8 @@
   },
   ".__C__VisiumV2": {
    "status": "ported",
-   "truecell": "VisiumV2"
+   "truecell": "VisiumV2",
+   "nothing_to_compare": true
   },
   "AddAzimuthResults": {
    "status": "not_applicable",
@@ -101,7 +112,8 @@
   },
   "Assays": {
    "status": "ported",
-   "truecell": "Truecell.assays"
+   "truecell": "Truecell.assays",
+   "nothing_to_compare": true
   },
   "AugmentPlot": {
    "status": "not_applicable",
@@ -184,7 +196,8 @@
   },
   "Cells": {
    "status": "ported",
-   "truecell": "Truecell.cell_names"
+   "truecell": "Truecell.cell_names",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CellsByIdentities": {
    "status": "ported",
@@ -214,7 +227,8 @@
   },
   "Command": {
    "status": "ported",
-   "truecell": "command"
+   "truecell": "command",
+   "nothing_to_compare": true
   },
   "CountSketch": {
    "status": "planned",
@@ -223,7 +237,8 @@
   },
   "CreateAssayObject": {
    "status": "ported",
-   "truecell": "create_assay_object"
+   "truecell": "create_assay_object",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CreateCategoryMatrix": {
    "status": "not_applicable",
@@ -231,7 +246,8 @@
   },
   "CreateDimReducObject": {
    "status": "ported",
-   "truecell": "DimReduc"
+   "truecell": "DimReduc",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CreateSCTAssayObject": {
    "status": "partial",
@@ -261,23 +277,28 @@
   },
   "DefaultAssay": {
    "status": "ported",
-   "truecell": "Truecell.default_assay"
+   "truecell": "Truecell.default_assay",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "DefaultAssay<-": {
    "status": "ported",
-   "truecell": "Truecell.default_assay"
+   "truecell": "Truecell.default_assay",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "DietSeurat": {
    "status": "ported",
-   "truecell": "diet_truecell"
+   "truecell": "diet_truecell",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "DimHeatmap": {
    "status": "ported",
-   "truecell": "dim_heatmap"
+   "truecell": "dim_heatmap",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "DimPlot": {
    "status": "ported",
-   "truecell": "dim_plot"
+   "truecell": "dim_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "DiscretePalette": {
    "status": "planned",
@@ -299,11 +320,13 @@
   },
   "ElbowPlot": {
    "status": "ported",
-   "truecell": "elbow_plot"
+   "truecell": "elbow_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "Embeddings": {
    "status": "ported",
-   "truecell": "Truecell.embeddings"
+   "truecell": "Truecell.embeddings",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "ExpMean": {
    "status": "not_applicable",
@@ -331,11 +354,13 @@
   },
   "FeaturePlot": {
    "status": "ported",
-   "truecell": "feature_plot"
+   "truecell": "feature_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "FeatureScatter": {
    "status": "ported",
-   "truecell": "feature_scatter"
+   "truecell": "feature_scatter",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "FetchData": {
    "status": "ported",
@@ -451,16 +476,19 @@
   },
   "GetAssay": {
    "status": "ported",
-   "truecell": "Truecell.get_assay"
+   "truecell": "Truecell.get_assay",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "GetAssayData": {
    "status": "ported",
    "truecell": "Assay5.layer_data",
-   "note": "layer access on the assay"
+   "note": "layer access on the assay",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "GetImage": {
    "status": "ported",
-   "truecell": "VisiumV2.get_image"
+   "truecell": "VisiumV2.get_image",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "GetIntegrationData": {
    "status": "not_applicable",
@@ -528,23 +556,28 @@
   },
   "Idents": {
    "status": "ported",
-   "truecell": "Truecell.idents"
+   "truecell": "Truecell.idents",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Idents<-": {
    "status": "ported",
-   "truecell": "Truecell.set_ident"
+   "truecell": "Truecell.set_ident",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "ImageDimPlot": {
    "status": "ported",
-   "truecell": "image_dim_plot"
+   "truecell": "image_dim_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "ImageFeaturePlot": {
    "status": "ported",
-   "truecell": "image_feature_plot"
+   "truecell": "image_feature_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "Images": {
    "status": "ported",
-   "truecell": "Truecell.images"
+   "truecell": "Truecell.images",
+   "nothing_to_compare": true
   },
   "Index": {
    "status": "not_applicable",
@@ -610,11 +643,13 @@
   },
   "Key": {
    "status": "ported",
-   "truecell": "KeyMixin"
+   "truecell": "KeyMixin",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Key<-": {
    "status": "ported",
-   "truecell": "KeyMixin"
+   "truecell": "KeyMixin",
+   "nothing_to_compare": true
   },
   "L2CCA": {
    "status": "partial",
@@ -716,7 +751,8 @@
   },
   "Loadings<-": {
    "status": "ported",
-   "truecell": "DimReduc.set_loadings"
+   "truecell": "DimReduc.set_loadings",
+   "nothing_to_compare": true
   },
   "LocalStruct": {
    "status": "planned",
@@ -730,7 +766,8 @@
   },
   "LogSeuratCommand": {
    "status": "ported",
-   "truecell": "log_truecell_command"
+   "truecell": "log_truecell_command",
+   "nothing_to_compare": true
   },
   "LogVMR": {
    "status": "not_applicable",
@@ -766,11 +803,13 @@
   },
   "Misc": {
    "status": "ported",
-   "truecell": "Truecell.misc"
+   "truecell": "Truecell.misc",
+   "nothing_to_compare": true
   },
   "Misc<-": {
    "status": "ported",
-   "truecell": "Truecell.misc"
+   "truecell": "Truecell.misc",
+   "nothing_to_compare": true
   },
   "MixingMetric": {
    "status": "planned",
@@ -778,7 +817,8 @@
   },
   "MixscapeHeatmap": {
    "status": "ported",
-   "truecell": "mixscape_heatmap"
+   "truecell": "mixscape_heatmap",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "MixscapeLDA": {
    "status": "ported",
@@ -795,7 +835,8 @@
   },
   "Neighbors": {
    "status": "ported",
-   "truecell": "neighbors"
+   "truecell": "neighbors",
+   "nothing_to_compare": true
   },
   "NoAxes": {
    "status": "not_applicable",
@@ -821,7 +862,8 @@
   "PCAPlot": {
    "status": "ported",
    "truecell": "dim_plot",
-   "note": "reduction=\"pca\""
+   "note": "reduction=\"pca\"",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "PCASigGenes": {
    "status": "planned",
@@ -829,7 +871,8 @@
   },
   "PCHeatmap": {
    "status": "ported",
-   "truecell": "dim_heatmap"
+   "truecell": "dim_heatmap",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "PercentAbove": {
    "status": "not_applicable",
@@ -850,7 +893,9 @@
   },
   "PlotPerturbScore": {
    "status": "ported",
-   "truecell": "plot_perturb_score"
+   "truecell": "plot_perturb_score",
+   "note": "the curves are smoothed by another rule, and are off by up to a tenth of their height",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"}
   },
   "PolyDimPlot": {
    "status": "planned",
@@ -888,11 +933,13 @@
   },
   "Project": {
    "status": "ported",
-   "truecell": "Truecell.project_name"
+   "truecell": "Truecell.project_name",
+   "nothing_to_compare": true
   },
   "Project<-": {
    "status": "ported",
-   "truecell": "Truecell.project_name"
+   "truecell": "Truecell.project_name",
+   "nothing_to_compare": true
   },
   "ProjectCellEmbeddings": {
    "status": "planned",
@@ -943,7 +990,8 @@
   },
   "Radius": {
    "status": "ported",
-   "truecell": "FOV.radius"
+   "truecell": "FOV.radius",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "Read10X": {
    "status": "ported",
@@ -960,11 +1008,13 @@
   },
   "Read10X_Image": {
    "status": "ported",
-   "truecell": "load_visium"
+   "truecell": "load_visium",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "Read10X_ScaleFactors": {
    "status": "ported",
-   "truecell": "spatial.visium.read_scale_factors"
+   "truecell": "spatial.visium.read_scale_factors",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Read10X_Segmentations": {
    "status": "planned",
@@ -1027,7 +1077,8 @@
   },
   "Reductions": {
    "status": "ported",
-   "truecell": "Truecell.reductions"
+   "truecell": "Truecell.reductions",
+   "nothing_to_compare": true
   },
   "RegroupIdents": {
    "status": "ported",
@@ -1042,7 +1093,8 @@
   },
   "RenameCells": {
    "status": "ported",
-   "truecell": "Truecell.rename_cells"
+   "truecell": "Truecell.rename_cells",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "RenameIdents": {
    "status": "ported",
@@ -1051,7 +1103,8 @@
   },
   "ReorderIdent": {
    "status": "ported",
-   "truecell": "Truecell.reorder_ident"
+   "truecell": "Truecell.reorder_ident",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "RestoreLegend": {
    "status": "not_applicable",
@@ -1059,7 +1112,8 @@
   },
   "RidgePlot": {
    "status": "ported",
-   "truecell": "ridge_plot"
+   "truecell": "ridge_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "RotatedAxis": {
    "status": "not_applicable",
@@ -1094,7 +1148,8 @@
   "RunLeiden": {
    "status": "ported",
    "truecell": "find_clusters",
-   "note": "algorithm=4"
+   "note": "algorithm=4. Seurat's default, leidenbase, is not given the graph's weights; truecell uses them, as Seurat's igraph method does ([more](fidelity.md#what-actually-differs))",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"}
   },
   "RunMarkVario": {
    "status": "ported",
@@ -1182,7 +1237,8 @@
   },
   "ScaleFactors": {
    "status": "ported",
-   "truecell": "ScaleFactors"
+   "truecell": "ScaleFactors",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "ScoreJackStraw": {
    "status": "ported",
@@ -1205,7 +1261,8 @@
   },
   "SetAssayData": {
    "status": "ported",
-   "truecell": "Assay5.set_layer_data"
+   "truecell": "Assay5.set_layer_data",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "SetIdent": {
    "status": "ported",
@@ -1219,7 +1276,8 @@
   "SetQuantile": {
    "status": "ported",
    "truecell": "plotting._set_quantile",
-   "note": "internal; the \"q05\" / \"q95\" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot"
+   "note": "internal; the \"q05\" / \"q95\" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "SeuratAxes": {
    "status": "not_applicable",
@@ -1268,11 +1326,13 @@
   },
   "SpatialDimPlot": {
    "status": "ported",
-   "truecell": "spatial_dim_plot"
+   "truecell": "spatial_dim_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "SpatialFeaturePlot": {
    "status": "ported",
-   "truecell": "spatial_feature_plot"
+   "truecell": "spatial_feature_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "SpatialPlot": {
    "status": "partial",
@@ -1310,15 +1370,18 @@
   "TSNEPlot": {
    "status": "ported",
    "truecell": "dim_plot",
-   "note": "reduction=\"tsne\""
+   "note": "reduction=\"tsne\"",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "Tool": {
    "status": "ported",
-   "truecell": "Truecell.tool"
+   "truecell": "Truecell.tool",
+   "nothing_to_compare": true
   },
   "Tool<-": {
    "status": "ported",
-   "truecell": "Truecell.set_tool"
+   "truecell": "Truecell.set_tool",
+   "nothing_to_compare": true
   },
   "TopCells": {
    "status": "ported",
@@ -1353,7 +1416,8 @@
   "UMAPPlot": {
    "status": "ported",
    "truecell": "dim_plot",
-   "note": "reduction=\"umap\""
+   "note": "reduction=\"umap\"",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "UnSketchEmbeddings": {
    "status": "planned",
@@ -1378,7 +1442,8 @@
   },
   "VariableFeaturePlot": {
    "status": "ported",
-   "truecell": "variable_feature_plot"
+   "truecell": "variable_feature_plot",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "VariableFeatures": {
    "status": "ported",
@@ -1387,19 +1452,24 @@
   },
   "VariableFeatures<-": {
    "status": "ported",
-   "truecell": "Assay5.variable_features"
+   "truecell": "Assay5.variable_features",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "VizDimLoadings": {
    "status": "ported",
-   "truecell": "viz_dim_loadings"
+   "truecell": "viz_dim_loadings",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "VlnPlot": {
    "status": "ported",
-   "truecell": "vln_plot"
+   "truecell": "vln_plot",
+   "note": "a gene with no counts in three quarters of a group is a line in Seurat and a shape here",
+   "checked": {"test": "tests/test_plots_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"}
   },
   "WhichCells": {
    "status": "ported",
-   "truecell": "Truecell.which_cells"
+   "truecell": "Truecell.which_cells",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "WhiteBackground": {
    "status": "not_applicable",
@@ -1411,7 +1481,8 @@
   },
   "as.Graph": {
    "status": "ported",
-   "truecell": "as_graph"
+   "truecell": "as_graph",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "as.Neighbor": {
    "status": "partial",
@@ -1449,7 +1520,8 @@
   },
   "scalefactors": {
    "status": "ported",
-   "truecell": "ScaleFactors"
+   "truecell": "ScaleFactors",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "setThreads": {
    "status": "planned",
@@ -1460,12 +1532,14 @@
   "$.Seurat": {
    "status": "ported",
    "truecell": "Truecell.meta_data",
-   "note": "`obj.meta_data[\"column\"]`"
+   "note": "`obj.meta_data[\"column\"]`",
+   "nothing_to_compare": true
   },
   "$<-.Seurat": {
    "status": "ported",
    "truecell": "Truecell.meta_data",
-   "note": "`obj.meta_data[\"column\"] = values`, or `add_meta_data`, which matches cells by name"
+   "note": "`obj.meta_data[\"column\"] = values`, or `add_meta_data`, which matches cells by name",
+   "nothing_to_compare": true
   },
   "AttachDeps": {
    "status": "not_applicable",
@@ -1473,11 +1547,13 @@
   },
   "Boundaries": {
    "status": "ported",
-   "truecell": "FOV.boundaries"
+   "truecell": "FOV.boundaries",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CastAssay": {
    "status": "ported",
-   "truecell": "Assay5.cast_assay"
+   "truecell": "Assay5.cast_assay",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CheckDots": {
    "status": "not_applicable",
@@ -1505,35 +1581,44 @@
   },
   "CreateAssay5Object": {
    "status": "ported",
-   "truecell": "create_assay5_object"
+   "truecell": "create_assay5_object",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CreateCentroids": {
    "status": "ported",
-   "truecell": "create_centroids"
+   "truecell": "create_centroids",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "CreateFOV": {
    "status": "ported",
-   "truecell": "create_fov"
+   "truecell": "create_fov",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CreateMolecules": {
    "status": "ported",
-   "truecell": "create_molecules"
+   "truecell": "create_molecules",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "CreateSegmentation": {
    "status": "ported",
-   "truecell": "create_segmentation"
+   "truecell": "create_segmentation",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "Crop": {
    "status": "ported",
-   "truecell": "FOV.crop"
+   "truecell": "FOV.crop",
+   "note": "Seurat's `coords=\"tissue\"`; an outline that crosses the box with no corner in it is kept by Seurat only",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"}
   },
   "DefaultBoundary": {
    "status": "ported",
-   "truecell": "FOV.default_boundary"
+   "truecell": "FOV.default_boundary",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "DefaultBoundary<-": {
    "status": "ported",
-   "truecell": "FOV.set_default_boundary"
+   "truecell": "FOV.set_default_boundary",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "DefaultDimReduc": {
    "status": "partial",
@@ -1555,11 +1640,13 @@
   },
   "DefaultLayer": {
    "status": "ported",
-   "truecell": "Assay5.default_layer"
+   "truecell": "Assay5.default_layer",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "DefaultLayer<-": {
    "status": "ported",
-   "truecell": "generics.set_default_layer"
+   "truecell": "generics.set_default_layer",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Degrees": {
    "status": "not_applicable",
@@ -1579,7 +1666,8 @@
   },
   "Features": {
    "status": "ported",
-   "truecell": "generics.features"
+   "truecell": "generics.features",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "FilterObjects": {
    "status": "not_applicable",
@@ -1587,11 +1675,13 @@
   },
   "Graphs": {
    "status": "ported",
-   "truecell": "Truecell.graphs"
+   "truecell": "Truecell.graphs",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "IsMatrixEmpty": {
    "status": "ported",
-   "truecell": "generics.is_matrix_empty"
+   "truecell": "generics.is_matrix_empty",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "IsNamedList": {
    "status": "not_applicable",
@@ -1607,7 +1697,8 @@
   },
   "JoinLayers": {
    "status": "ported",
-   "truecell": "Assay5.join_layers"
+   "truecell": "Assay5.join_layers",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Keys": {
    "status": "partial",
@@ -1616,15 +1707,18 @@
   },
   "LayerData": {
    "status": "ported",
-   "truecell": "Assay5.layer_data"
+   "truecell": "Assay5.layer_data",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "LayerData<-": {
    "status": "ported",
-   "truecell": "Assay5.set_layer_data"
+   "truecell": "Assay5.set_layer_data",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Layers": {
    "status": "ported",
-   "truecell": "Assay5.layers_list"
+   "truecell": "Assay5.layers_list",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "ListToS4": {
    "status": "not_applicable",
@@ -1633,11 +1727,13 @@
   "LoadSeuratRds": {
    "status": "ported",
    "truecell": "load_truecell",
-   "note": "a missing or changed folder stops, where Seurat warns and returns the object without the layer"
+   "note": "a missing or changed folder stops, where Seurat warns and returns the object without the layer",
+   "nothing_to_compare": true
   },
   "LogMap": {
    "status": "ported",
-   "truecell": "LogMap"
+   "truecell": "LogMap",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "MatchCells": {
    "status": "not_applicable",
@@ -1645,11 +1741,13 @@
   },
   "Molecules": {
    "status": "ported",
-   "truecell": "FOV.molecules"
+   "truecell": "FOV.molecules",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Overlay": {
    "status": "ported",
-   "truecell": "FOV.overlay"
+   "truecell": "FOV.overlay",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "PackageCheck": {
    "status": "not_applicable",
@@ -1683,11 +1781,14 @@
   "SaveSeuratRds": {
    "status": "ported",
    "truecell": "save_truecell",
-   "note": "on-disk matrices stay where they are by default; Seurat's default moves them next to the file"
+   "note": "on-disk matrices stay where they are by default; Seurat's default moves them next to the file",
+   "nothing_to_compare": true
   },
   "Simplify": {
    "status": "ported",
-   "truecell": "generics.simplify"
+   "truecell": "generics.simplify",
+   "note": "as many corners, but not always the same ones",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"}
   },
   "SparseEmptyMatrix": {
    "status": "not_applicable",
@@ -1699,7 +1800,8 @@
   },
   "Theta": {
    "status": "ported",
-   "truecell": "FOV.theta"
+   "truecell": "FOV.theta",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "UpdateSlots": {
    "status": "not_applicable",
@@ -1707,21 +1809,25 @@
   },
   "Version": {
    "status": "ported",
-   "truecell": "Truecell.version"
+   "truecell": "Truecell.version",
+   "nothing_to_compare": true
   },
   "[.Seurat": {
    "status": "ported",
    "truecell": "Truecell.__getitem__",
-   "note": "cells come first: `obj[cells, features]`"
+   "note": "cells come first: `obj[cells, features]`",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "[[.Seurat": {
    "status": "ported",
    "truecell": "Truecell.assays",
-   "note": "one attribute for each kind of part: `obj.assays[\"RNA\"]`, `obj.reductions[\"pca\"]`, `obj.graphs`, `obj.images`, `obj.meta_data[[\"column\"]]`"
+   "note": "one attribute for each kind of part: `obj.assays[\"RNA\"]`, `obj.reductions[\"pca\"]`, `obj.graphs`, `obj.images`, `obj.meta_data[[\"column\"]]`",
+   "nothing_to_compare": true
   },
   "as.Centroids": {
    "status": "ported",
-   "truecell": "generics.as_centroids"
+   "truecell": "generics.as_centroids",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "as.Segmentation": {
    "status": "planned",
@@ -1731,37 +1837,44 @@
   "dim.Seurat": {
    "status": "partial",
    "truecell": "Truecell.feature_names",
-   "note": "`len(obj)` is the number of cells, `len(obj.feature_names())` that of features"
+   "note": "`len(obj)` is the number of cells, `len(obj.feature_names())` that of features",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "dimnames.Seurat": {
    "status": "ported",
    "truecell": "Truecell.cell_names",
-   "note": "and `feature_names()`"
+   "note": "and `feature_names()`",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "dimnames<-.Seurat": {
    "status": "partial",
    "truecell": "Truecell.rename_cells",
-   "note": "cells only; features cannot be renamed"
+   "note": "cells only; features cannot be renamed",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "droplevels.Seurat": {
    "status": "ported",
    "truecell": "Truecell.idents",
-   "note": "`obj.idents = obj.idents.remove_unused_categories()`"
+   "note": "`obj.idents = obj.idents.remove_unused_categories()`",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "head.Seurat": {
    "status": "ported",
    "truecell": "Truecell.meta_data",
-   "note": "`obj.meta_data.head()`"
+   "note": "`obj.meta_data.head()`",
+   "nothing_to_compare": true
   },
   "levels.Seurat": {
    "status": "ported",
    "truecell": "Truecell.idents",
-   "note": "`obj.idents.categories`"
+   "note": "`obj.idents.categories`",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "levels<-.Seurat": {
    "status": "ported",
    "truecell": "Truecell.idents",
-   "note": "`obj.idents = obj.idents.reorder_categories([...])`"
+   "note": "`obj.idents = obj.idents.reorder_categories([...])`",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "merge.Seurat": {
    "status": "ported",
@@ -1772,7 +1885,8 @@
   "names.Seurat": {
    "status": "ported",
    "truecell": "Truecell.assay_names",
-   "note": "and `reduction_names()`, `image_names()`"
+   "note": "and `reduction_names()`, `image_names()`",
+   "checked": {"test": "tests/test_object_parts_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "split.Assay5": {
    "status": "ported",
@@ -1794,7 +1908,8 @@
   "tail.Seurat": {
    "status": "ported",
    "truecell": "Truecell.meta_data",
-   "note": "`obj.meta_data.tail()`"
+   "note": "`obj.meta_data.tail()`",
+   "nothing_to_compare": true
   }
  }
 }

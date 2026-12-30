@@ -11,49 +11,50 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 - *exact*: the same names, order and whole numbers;
 - *rounding*: the same numbers up to rounding;
 - *close*: a small difference, explained in the note or in the fidelity report;
+- *nothing to compare*: a class, or a name that only reads or sets what the object stores, so there is no result;
 - *none recorded*: nobody has written the evidence down here yet. Many of these have a test or a tutorial against Seurat all the same; see the [fidelity report](fidelity.md).
 
 ## Ported (152)
 
 | Seurat | truecell | Checked | Note |
 |---|---|---|---|
-| `.__C__Assay` | `Assay` | none recorded |  |
-| `.__C__DimReduc` | `DimReduc` | none recorded |  |
-| `.__C__Graph` | `Graph` | none recorded |  |
-| `.__C__IntegrationAnchorSet` | `IntegrationAnchors` | none recorded |  |
-| `.__C__JackStrawData` | `JackStrawData` | none recorded |  |
-| `.__C__Neighbor` | `Neighbor` | none recorded |  |
-| `.__C__Seurat` | `Truecell` | none recorded |  |
-| `.__C__SeuratCommand` | `TruecellCommand` | none recorded |  |
-| `.__C__SpatialImage` | `SpatialImage` | none recorded |  |
-| `.__C__TransferAnchorSet` | `TransferAnchors` | none recorded |  |
-| `.__C__VisiumV2` | `VisiumV2` | none recorded |  |
+| `.__C__Assay` | `Assay` | nothing to compare |  |
+| `.__C__DimReduc` | `DimReduc` | nothing to compare |  |
+| `.__C__Graph` | `Graph` | nothing to compare |  |
+| `.__C__IntegrationAnchorSet` | `IntegrationAnchors` | nothing to compare |  |
+| `.__C__JackStrawData` | `JackStrawData` | nothing to compare |  |
+| `.__C__Neighbor` | `Neighbor` | nothing to compare |  |
+| `.__C__Seurat` | `Truecell` | nothing to compare |  |
+| `.__C__SeuratCommand` | `TruecellCommand` | nothing to compare |  |
+| `.__C__SpatialImage` | `SpatialImage` | nothing to compare |  |
+| `.__C__TransferAnchorSet` | `TransferAnchors` | nothing to compare |  |
+| `.__C__VisiumV2` | `VisiumV2` | nothing to compare |  |
 | `AddMetaData` | `Truecell.add_meta_data` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_partial_metadata_and_two_layers.py)) |  |
 | `AddModuleScore` | `add_module_score` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `AggregateExpression` | `aggregate_expression` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `totals_from_all_features=True`, which divides by the total of every feature when `features` names a few, is not in Seurat |
-| `Assays` | `Truecell.assays` | none recorded |  |
+| `Assays` | `Truecell.assays` | nothing to compare |  |
 | `AverageExpression` | `average_expression` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `BuildNicheAssay` | `build_niche_assay` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_niche_assay_seurat.py)) |  |
 | `CCAIntegration` | `integrate_layers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | method="cca"; differs where a small batch lacks a gene |
 | `CalcPerturbSig` | `calc_perturb_sig` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
 | `CellCycleScoring` | `cell_cycle_scoring` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
-| `Cells` | `Truecell.cell_names` | none recorded |  |
+| `Cells` | `Truecell.cell_names` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `CellsByIdentities` | `cells_by_identities` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
-| `Command` | `command` | none recorded |  |
-| `CreateAssayObject` | `create_assay_object` | none recorded |  |
-| `CreateDimReducObject` | `DimReduc` | none recorded |  |
+| `Command` | `command` | nothing to compare |  |
+| `CreateAssayObject` | `create_assay_object` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `CreateDimReducObject` | `DimReduc` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `CreateSeuratObject` | `create_truecell_object` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_create_object_rules.py)) |  |
-| `DefaultAssay` | `Truecell.default_assay` | none recorded |  |
-| `DefaultAssay<-` | `Truecell.default_assay` | none recorded |  |
-| `DietSeurat` | `diet_truecell` | none recorded |  |
-| `DimHeatmap` | `dim_heatmap` | none recorded |  |
-| `DimPlot` | `dim_plot` | none recorded |  |
+| `DefaultAssay` | `Truecell.default_assay` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `DefaultAssay<-` | `Truecell.default_assay` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `DietSeurat` | `diet_truecell` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `DimHeatmap` | `dim_heatmap` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
+| `DimPlot` | `dim_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `DoHeatmap` | `do_heatmap` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_do_heatmap_seurat.py)) |  |
 | `DotPlot` | `dot_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_dot_plot_seurat.py)) |  |
-| `ElbowPlot` | `elbow_plot` | none recorded |  |
-| `Embeddings` | `Truecell.embeddings` | none recorded |  |
-| `FeaturePlot` | `feature_plot` | none recorded |  |
-| `FeatureScatter` | `feature_scatter` | none recorded |  |
+| `ElbowPlot` | `elbow_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
+| `Embeddings` | `Truecell.embeddings` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `FeaturePlot` | `feature_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
+| `FeatureScatter` | `feature_scatter` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `FetchData` | `Truecell.fetch_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `FetchResiduals` | `fetch_residuals` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_sct_layers_vs_seurat.py)) | reads split and joined raw counts; Seurat's needs one layer for each model |
 | `FindAllMarkers` | `find_all_markers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_marker_calls_vs_seurat.py)) | values as `find_markers`; clusters come sorted, where Seurat takes text identities in order of first appearance |
@@ -65,72 +66,72 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `FindSpatiallyVariableFeatures` | `find_spatially_variable_features` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_markvariogram.py)) | genes with one value in every cell of the image get NaN and rank last; Seurat's markvariogram drops them or stops, and its moransi can rank them first (#381) |
 | `FindTransferAnchors` | `find_transfer_anchors` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) |  |
 | `FindVariableFeatures` | `find_variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `loess_span` and `clip_max` do what Seurat does on a v3 assay; it ignores both on a v5 one |
-| `GetAssay` | `Truecell.get_assay` | none recorded |  |
-| `GetAssayData` | `Assay5.layer_data` | none recorded | layer access on the assay |
-| `GetImage` | `VisiumV2.get_image` | none recorded |  |
+| `GetAssay` | `Truecell.get_assay` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `GetAssayData` | `Assay5.layer_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | layer access on the assay |
+| `GetImage` | `VisiumV2.get_image` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `GetResidual` | `get_residual` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_sct_layers_vs_seurat.py)) |  |
 | `GetTissueCoordinates` | `get_tissue_coordinates` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_loaders_vs_seurat.py)) |  |
 | `HTODemux` | `hto_demux` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
 | `HVFInfo` | `hvf_info` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) | truecell keeps only the latest selection method's statistics |
 | `HarmonyIntegration` | `integrate_layers` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_embeddings_vs_seurat.py)) | method="harmony"; random by design: cells keep the neighbours they keep in Seurat's own runs |
-| `Idents` | `Truecell.idents` | none recorded |  |
-| `Idents<-` | `Truecell.set_ident` | none recorded |  |
-| `ImageDimPlot` | `image_dim_plot` | none recorded |  |
-| `ImageFeaturePlot` | `image_feature_plot` | none recorded |  |
-| `Images` | `Truecell.images` | none recorded |  |
+| `Idents` | `Truecell.idents` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Idents<-` | `Truecell.set_ident` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `ImageDimPlot` | `image_dim_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
+| `ImageFeaturePlot` | `image_feature_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
+| `Images` | `Truecell.images` | nothing to compare |  |
 | `IntegrateData` | `integrate_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | `features_to_integrate` does not change a gene's values, where Seurat's can |
 | `IntegrateEmbeddings` | `integrate_embeddings` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) |  |
 | `IntegrateLayers` | `integrate_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | for CCA and RPCA; `HarmonyIntegration` has a line of its own |
 | `JackStraw` | `jack_straw` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
-| `Key` | `KeyMixin` | none recorded |  |
-| `Key<-` | `KeyMixin` | none recorded |  |
+| `Key` | `KeyMixin` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Key<-` | `KeyMixin` | nothing to compare |  |
 | `LeverageScore` | `leverage_score` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) | exact here; Seurat's solver for smaller data is not, see the fidelity report |
 | `Load10X_Spatial` | `load_visium` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_load_visium_h5.py)) | Seurat keeps one layer per feature type. Here every feature goes into one layer, or each type into an assay of its own with separate_assays=True |
 | `LoadNanostring` | `load_cosmx` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_loaders_vs_seurat.py)) | keep_controls= can also drop the control probes, or give them their own assays |
 | `LoadVizgen` | `load_merscope` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_loaders_vs_seurat.py)) |  |
 | `LoadXenium` | `load_xenium` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_loaders_vs_seurat.py)) | the control features are dropped by default; keep_controls="separate" gives them Seurat's assays |
 | `Loadings` | `DimReduc.loadings` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
-| `Loadings<-` | `DimReduc.set_loadings` | none recorded |  |
+| `Loadings<-` | `DimReduc.set_loadings` | nothing to compare |  |
 | `LogNormalize` | `normalize_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | normalization_method="LogNormalize" |
-| `LogSeuratCommand` | `log_truecell_command` | none recorded |  |
+| `LogSeuratCommand` | `log_truecell_command` | nothing to compare |  |
 | `MULTIseqDemux` | `multiseq_demux` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) | with `autothresh=True` some doublets have another name; see the fidelity report |
 | `MapQuery` | `map_query` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | the UMAP is placed from the same neighbours, by umap-learn instead of uwot; anchors found with `project_query` are refused |
-| `Misc` | `Truecell.misc` | none recorded |  |
-| `Misc<-` | `Truecell.misc` | none recorded |  |
-| `MixscapeHeatmap` | `mixscape_heatmap` | none recorded |  |
+| `Misc` | `Truecell.misc` | nothing to compare |  |
+| `Misc<-` | `Truecell.misc` | nothing to compare |  |
+| `MixscapeHeatmap` | `mixscape_heatmap` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `MixscapeLDA` | `mixscape_lda` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
-| `Neighbors` | `neighbors` | none recorded |  |
+| `Neighbors` | `neighbors` | nothing to compare |  |
 | `NormalizeData` | `normalize_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
-| `PCAPlot` | `dim_plot` | none recorded | reduction="pca" |
-| `PCHeatmap` | `dim_heatmap` | none recorded |  |
+| `PCAPlot` | `dim_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) | reduction="pca" |
+| `PCHeatmap` | `dim_heatmap` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `PercentageFeatureSet` | `percentage_feature_set` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
-| `PlotPerturbScore` | `plot_perturb_score` | none recorded |  |
+| `PlotPerturbScore` | `plot_perturb_score` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) | the curves are smoothed by another rule, and are off by up to a tenth of their height |
 | `PrepSCTFindMarkers` | `prep_sct_find_markers` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
 | `PrepSCTIntegration` | `prep_sct_integration` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_sct_integration_vs_seurat.py)) |  |
-| `Project` | `Truecell.project_name` | none recorded |  |
-| `Project<-` | `Truecell.project_name` | none recorded |  |
+| `Project` | `Truecell.project_name` | nothing to compare |  |
+| `Project<-` | `Truecell.project_name` | nothing to compare |  |
 | `ProjectData` | `project_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_project_data_vs_seurat.py)) |  |
 | `ProjectUMAP` | `project_umap` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | the same neighbours, placed by umap-learn instead of uwot |
 | `PseudobulkExpression` | `aggregate_expression` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
 | `RPCAIntegration` | `integrate_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) | method="rpca" |
-| `Radius` | `FOV.radius` | none recorded |  |
+| `Radius` | `FOV.radius` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `Read10X` | `io.read_10x` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_readers_vs_seurat.py)) |  |
-| `Read10X_Image` | `load_visium` | none recorded |  |
-| `Read10X_ScaleFactors` | `spatial.visium.read_scale_factors` | none recorded |  |
+| `Read10X_Image` | `load_visium` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Read10X_ScaleFactors` | `spatial.visium.read_scale_factors` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `Read10X_h5` | `io.read_10x_h5` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_readers_vs_seurat.py)) |  |
 | `Read10X_probe_metadata` | `io.read_10x_probe_metadata` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_readers_vs_seurat.py)) |  |
 | `ReadMtx` | `io.read_mtx` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_readers_vs_seurat.py)) | Local files only; Seurat also downloads URLs. |
 | `ReadParseBio` | `io.read_parse_bio` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_readers_vs_seurat.py)) |  |
 | `ReadSTARsolo` | `io.read_starsolo` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_readers_vs_seurat.py)) |  |
-| `Reductions` | `Truecell.reductions` | none recorded |  |
+| `Reductions` | `Truecell.reductions` | nothing to compare |  |
 | `RegroupIdents` | `regroup_idents` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
 | `RelativeCounts` | `normalize_data` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_rc_normalize_vs_seurat.py)) | normalization_method="RC" |
-| `RenameCells` | `Truecell.rename_cells` | none recorded |  |
+| `RenameCells` | `Truecell.rename_cells` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `RenameIdents` | `Truecell.rename_idents` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_rename_idents_order.py)) |  |
-| `ReorderIdent` | `Truecell.reorder_ident` | none recorded |  |
-| `RidgePlot` | `ridge_plot` | none recorded |  |
+| `ReorderIdent` | `Truecell.reorder_ident` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `RidgePlot` | `ridge_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `RunICA` | `run_ica` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
-| `RunLeiden` | `find_clusters` | none recorded | algorithm=4 |
+| `RunLeiden` | `find_clusters` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | algorithm=4. Seurat's default, leidenbase, is not given the graph's weights; truecell uses them, as Seurat's igraph method does ([more](fidelity.md#what-actually-differs)) |
 | `RunMarkVario` | `find_spatially_variable_features` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_markvariogram.py)) | method="markvariogram" |
 | `RunMixscape` | `run_mixscape` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) | the posterior of a cell no mixture was fitted to is NaN, where Seurat writes 0 |
 | `RunMoransI` | `find_spatially_variable_features` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_svf_images_and_ranking_seurat.py)) | method="moransi"; Seurat's p-values are random draws and are not compared |
@@ -140,35 +141,35 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `RunUMAP` | `run_umap` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_embeddings_vs_seurat.py)) | random by design: cells keep the neighbours they keep in Seurat's own runs; `uwot.sgd` and `uwot.approx_pow` have no counterpart |
 | `SCTransform` | `sctransform` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat; with `residual_features` the counts stay corrected, where Seurat stores the raw ones |
 | `ScaleData` | `scale_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `split_by` with `vars_to_regress` gives each cell its own values; Seurat gives them to other cells unless the groups already stand in order |
-| `ScaleFactors` | `ScaleFactors` | none recorded |  |
+| `ScaleFactors` | `ScaleFactors` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `ScoreJackStraw` | `score_jackstraw` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
 | `SelectIntegrationFeatures` | `select_integration_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_select_integration_features.py)) |  |
 | `SelectSCTIntegrationFeatures` | `select_sct_integration_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_sct_layers_vs_seurat.py)) |  |
-| `SetAssayData` | `Assay5.set_layer_data` | none recorded |  |
+| `SetAssayData` | `Assay5.set_layer_data` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 | `SetIdent` | `Truecell.set_ident` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_numeric_idents.py)) |  |
-| `SetQuantile` | `plotting._set_quantile` | none recorded | internal; the "q05" / "q95" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot |
+| `SetQuantile` | `plotting._set_quantile` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | internal; the "q05" / "q95" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot |
 | `SketchData` | `sketch_data` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_seurat_draws.py)) | returns the sketch as an object of its own |
-| `SpatialDimPlot` | `spatial_dim_plot` | none recorded |  |
-| `SpatialFeaturePlot` | `spatial_feature_plot` | none recorded |  |
+| `SpatialDimPlot` | `spatial_dim_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
+| `SpatialFeaturePlot` | `spatial_feature_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `SplitObject` | `split_object` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
 | `StashIdent` | `Truecell.stash_ident` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_rename_idents_order.py)) |  |
 | `Stdev` | `DimReduc.stdev` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
-| `TSNEPlot` | `dim_plot` | none recorded | reduction="tsne" |
-| `Tool` | `Truecell.tool` | none recorded |  |
-| `Tool<-` | `Truecell.set_tool` | none recorded |  |
+| `TSNEPlot` | `dim_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) | reduction="tsne" |
+| `Tool` | `Truecell.tool` | nothing to compare |  |
+| `Tool<-` | `Truecell.set_tool` | nothing to compare |  |
 | `TopCells` | `top_cells` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
 | `TopFeatures` | `top_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |
 | `TopNeighbors` | `top_neighbors` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) | takes a cell name, not a row number |
 | `TransferData` | `transfer_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_anchors_vs_seurat.py)) |  |
-| `UMAPPlot` | `dim_plot` | none recorded | reduction="umap" |
-| `VariableFeaturePlot` | `variable_feature_plot` | none recorded |  |
+| `UMAPPlot` | `dim_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) | reduction="umap" |
+| `VariableFeaturePlot` | `variable_feature_plot` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
 | `VariableFeatures` | `variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) |  |
-| `VariableFeatures<-` | `Assay5.variable_features` | none recorded |  |
-| `VizDimLoadings` | `viz_dim_loadings` | none recorded |  |
-| `VlnPlot` | `vln_plot` | none recorded |  |
-| `WhichCells` | `Truecell.which_cells` | none recorded |  |
-| `as.Graph` | `as_graph` | none recorded |  |
-| `scalefactors` | `ScaleFactors` | none recorded |  |
+| `VariableFeatures<-` | `Assay5.variable_features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `VizDimLoadings` | `viz_dim_loadings` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) |  |
+| `VlnPlot` | `vln_plot` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_plots_vs_seurat.py)) | a gene with no counts in three quarters of a group is a line in Seurat and a shape here |
+| `WhichCells` | `Truecell.which_cells` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `as.Graph` | `as_graph` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `scalefactors` | `ScaleFactors` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
 
 ## Partly covered (31)
 
@@ -368,49 +369,49 @@ What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and
 
 | Seurat | truecell | Checked | Note |
 |---|---|---|---|
-| `$.Seurat` | `Truecell.meta_data` | none recorded | `obj.meta_data["column"]` |
-| `$<-.Seurat` | `Truecell.meta_data` | none recorded | `obj.meta_data["column"] = values`, or `add_meta_data`, which matches cells by name |
-| `Boundaries` | `FOV.boundaries` | none recorded |  |
-| `CastAssay` | `Assay5.cast_assay` | none recorded |  |
-| `CreateAssay5Object` | `create_assay5_object` | none recorded |  |
-| `CreateCentroids` | `create_centroids` | none recorded |  |
-| `CreateFOV` | `create_fov` | none recorded |  |
-| `CreateMolecules` | `create_molecules` | none recorded |  |
-| `CreateSegmentation` | `create_segmentation` | none recorded |  |
-| `Crop` | `FOV.crop` | none recorded |  |
-| `DefaultBoundary` | `FOV.default_boundary` | none recorded |  |
-| `DefaultBoundary<-` | `FOV.set_default_boundary` | none recorded |  |
-| `DefaultLayer` | `Assay5.default_layer` | none recorded |  |
-| `DefaultLayer<-` | `generics.set_default_layer` | none recorded |  |
-| `Features` | `generics.features` | none recorded |  |
-| `Graphs` | `Truecell.graphs` | none recorded |  |
-| `IsMatrixEmpty` | `generics.is_matrix_empty` | none recorded |  |
-| `JoinLayers` | `Assay5.join_layers` | none recorded |  |
-| `LayerData` | `Assay5.layer_data` | none recorded |  |
-| `LayerData<-` | `Assay5.set_layer_data` | none recorded |  |
-| `Layers` | `Assay5.layers_list` | none recorded |  |
-| `LoadSeuratRds` | `load_truecell` | none recorded | a missing or changed folder stops, where Seurat warns and returns the object without the layer |
-| `LogMap` | `LogMap` | none recorded |  |
-| `Molecules` | `FOV.molecules` | none recorded |  |
-| `Overlay` | `FOV.overlay` | none recorded |  |
-| `SaveSeuratRds` | `save_truecell` | none recorded | on-disk matrices stay where they are by default; Seurat's default moves them next to the file |
-| `Simplify` | `generics.simplify` | none recorded |  |
-| `Theta` | `FOV.theta` | none recorded |  |
-| `Version` | `Truecell.version` | none recorded |  |
-| `[.Seurat` | `Truecell.__getitem__` | none recorded | cells come first: `obj[cells, features]` |
-| `[[.Seurat` | `Truecell.assays` | none recorded | one attribute for each kind of part: `obj.assays["RNA"]`, `obj.reductions["pca"]`, `obj.graphs`, `obj.images`, `obj.meta_data[["column"]]` |
-| `as.Centroids` | `generics.as_centroids` | none recorded |  |
-| `dimnames.Seurat` | `Truecell.cell_names` | none recorded | and `feature_names()` |
-| `droplevels.Seurat` | `Truecell.idents` | none recorded | `obj.idents = obj.idents.remove_unused_categories()` |
-| `head.Seurat` | `Truecell.meta_data` | none recorded | `obj.meta_data.head()` |
-| `levels.Seurat` | `Truecell.idents` | none recorded | `obj.idents.categories` |
-| `levels<-.Seurat` | `Truecell.idents` | none recorded | `obj.idents = obj.idents.reorder_categories([...])` |
+| `$.Seurat` | `Truecell.meta_data` | nothing to compare | `obj.meta_data["column"]` |
+| `$<-.Seurat` | `Truecell.meta_data` | nothing to compare | `obj.meta_data["column"] = values`, or `add_meta_data`, which matches cells by name |
+| `Boundaries` | `FOV.boundaries` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `CastAssay` | `Assay5.cast_assay` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `CreateAssay5Object` | `create_assay5_object` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `CreateCentroids` | `create_centroids` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `CreateFOV` | `create_fov` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `CreateMolecules` | `create_molecules` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `CreateSegmentation` | `create_segmentation` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Crop` | `FOV.crop` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | Seurat's `coords="tissue"`; an outline that crosses the box with no corner in it is kept by Seurat only |
+| `DefaultBoundary` | `FOV.default_boundary` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `DefaultBoundary<-` | `FOV.set_default_boundary` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `DefaultLayer` | `Assay5.default_layer` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `DefaultLayer<-` | `generics.set_default_layer` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Features` | `generics.features` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Graphs` | `Truecell.graphs` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `IsMatrixEmpty` | `generics.is_matrix_empty` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `JoinLayers` | `Assay5.join_layers` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `LayerData` | `Assay5.layer_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `LayerData<-` | `Assay5.set_layer_data` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Layers` | `Assay5.layers_list` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `LoadSeuratRds` | `load_truecell` | nothing to compare | a missing or changed folder stops, where Seurat warns and returns the object without the layer |
+| `LogMap` | `LogMap` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Molecules` | `FOV.molecules` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Overlay` | `FOV.overlay` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `SaveSeuratRds` | `save_truecell` | nothing to compare | on-disk matrices stay where they are by default; Seurat's default moves them next to the file |
+| `Simplify` | `generics.simplify` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | as many corners, but not always the same ones |
+| `Theta` | `FOV.theta` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `Version` | `Truecell.version` | nothing to compare |  |
+| `[.Seurat` | `Truecell.__getitem__` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | cells come first: `obj[cells, features]` |
+| `[[.Seurat` | `Truecell.assays` | nothing to compare | one attribute for each kind of part: `obj.assays["RNA"]`, `obj.reductions["pca"]`, `obj.graphs`, `obj.images`, `obj.meta_data[["column"]]` |
+| `as.Centroids` | `generics.as_centroids` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) |  |
+| `dimnames.Seurat` | `Truecell.cell_names` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | and `feature_names()` |
+| `droplevels.Seurat` | `Truecell.idents` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | `obj.idents = obj.idents.remove_unused_categories()` |
+| `head.Seurat` | `Truecell.meta_data` | nothing to compare | `obj.meta_data.head()` |
+| `levels.Seurat` | `Truecell.idents` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | `obj.idents.categories` |
+| `levels<-.Seurat` | `Truecell.idents` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | `obj.idents = obj.idents.reorder_categories([...])` |
 | `merge.Seurat` | `Truecell.merge` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_merge_union_vs_seurat.py)) | layers are joined, where Seurat keeps one for each object |
-| `names.Seurat` | `Truecell.assay_names` | none recorded | and `reduction_names()`, `image_names()` |
+| `names.Seurat` | `Truecell.assay_names` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | and `reduction_names()`, `image_names()` |
 | `split.Assay5` | `Assay5.split_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_split_layers_seurat.py)) |  |
 | `split.Seurat` | `Assay5.split_layers` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_split_layers_seurat.py)) | through the assay |
 | `subset.Seurat` | `Truecell.subset` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | by cells, features and identities; an expression is written with pandas, as in `obj[obj.meta_data["nCount_RNA"] > 500]` |
-| `tail.Seurat` | `Truecell.meta_data` | none recorded | `obj.meta_data.tail()` |
+| `tail.Seurat` | `Truecell.meta_data` | nothing to compare | `obj.meta_data.tail()` |
 
 ### Partly covered (5)
 
@@ -419,8 +420,8 @@ What SeuratObject 5.4.0 has and Seurat does not export again: its functions, and
 | `DefaultDimReduc` | `dim_plot` | none recorded | plots choose UMAP, then t-SNE, then PCA by themselves; there is no function that names the choice |
 | `DefaultFOV` | `Truecell.image_names` | none recorded | functions that draw or measure an image take its name; the object stores no default |
 | `Keys` | `generics.key` | none recorded | gives the key of one assay or reduction, not of all at once |
-| `dim.Seurat` | `Truecell.feature_names` | none recorded | `len(obj)` is the number of cells, `len(obj.feature_names())` that of features |
-| `dimnames<-.Seurat` | `Truecell.rename_cells` | none recorded | cells only; features cannot be renamed |
+| `dim.Seurat` | `Truecell.feature_names` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | `len(obj)` is the number of cells, `len(obj.feature_names())` that of features |
+| `dimnames<-.Seurat` | `Truecell.rename_cells` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_parts_vs_seurat.py)) | cells only; features cannot be renamed |
 
 ### Planned (2)
 

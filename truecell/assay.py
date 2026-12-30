@@ -23,6 +23,7 @@ from ._utils import (
     detached,
     frame_by_name,
     frame_names,
+    known_features,
     name_list,
     names_chosen,
     new_cell_names,
@@ -293,7 +294,7 @@ class Assay(KeyMixin):
 
     @variable_features.setter
     def variable_features(self, value: list[str]) -> None:
-        self.var_features = name_list(value)
+        self.var_features = known_features(value, self._feature_names)
 
     # ------------------------------------------------------------------
     # Calc nCount / nFeature

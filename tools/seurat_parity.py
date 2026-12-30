@@ -23,7 +23,9 @@ have for a Seurat object. Names that start with a dot are SeuratObject's own bus
 
 A ported or partial entry may carry ``checked``, how truecell's result was compared with
 Seurat's: the ``test`` that does it in CI, the ``seurat`` version its numbers come from, and the
-``agreement``, one of ``AGREEMENTS``. An entry without it is shown as having none recorded.
+``agreement``, one of ``AGREEMENTS``. An entry without it is shown as having none recorded,
+unless it carries ``"nothing_to_compare": true``: a class, or a name that only reads or sets what
+the object stores.
 """
 from __future__ import annotations
 
@@ -130,6 +132,8 @@ def problems() -> list[str]:
             out.append(f"{name}: planned with no milestone")
         elif status == "not_applicable" and len(e.get("note", "")) < 15:
             out.append(f"{name}: not applicable needs a reason")
+        if "nothing_to_compare" in e and ("checked" in e or status not in ("ported", "partial")):
+            out.append(f"{name}: nothing to compare, but it is checked or not ported")
         if "checked" in e:
             out += [f"{name}: {what}" for what in _wrong_evidence(e, parity["seurat"])]
     return out
@@ -156,6 +160,8 @@ def _wrong_evidence(e: dict, target: str) -> list[str]:
 
 
 def _evidence(e: dict) -> str:
+    if e.get("nothing_to_compare"):
+        return "nothing to compare"
     if "checked" not in e:
         return "none recorded"
     test = e["checked"]["test"]
@@ -190,6 +196,8 @@ def render() -> str:
          "and with which version:"),
         "",
         *[f"- *{level}*: {what};" for level, what in AGREEMENTS.items()],
+        ("- *nothing to compare*: a class, or a name that only reads or sets what the object "
+         "stores, so there is no result;"),
         ("- *none recorded*: nobody has written the evidence down here yet. Many of these have a "
          "test or a tutorial against Seurat all the same; see the "
          "[fidelity report](fidelity.md)."),

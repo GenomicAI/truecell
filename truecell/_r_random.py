@@ -157,17 +157,19 @@ def _decreasing_order(values: np.ndarray) -> np.ndarray:
     return np.array([i for _, i in heap], dtype=np.intp)
 
 
-def density_at(x, bandwidth: float, points: int = 512) -> np.ndarray:
-    """Gaussian kernel density of ``x`` at each ``x``, through a grid as R's ``density``.
+def density_curve(x, bandwidth: float, start: float, stop: float,
+                  points: int = 512) -> tuple[np.ndarray, np.ndarray]:
+    """``(places, density)`` of ``x`` at ``points`` places from ``start`` to ``stop``, which
+    lie outside the values: a Gaussian kernel density through a grid, as R's ``density``.
 
     Each observation is shared between its two neighbouring grid points in proportion to
     its distance from them, the grid is convolved with the kernel by FFT, padded to twice
-    its length so that nothing wraps round, and the result is interpolated twice: onto
-    the ``points`` values R returns, and from those onto ``x``. The answer agrees with
-    R's to about 1e-13 relative, the rounding of two different FFTs.
+    its length so that nothing wraps round, and the result is interpolated onto the
+    ``points`` values R returns. The answer agrees with R's to about 1e-13 relative, the
+    rounding of two different FFTs.
     """
     x = np.asarray(x, dtype=float)
-    low, high = x.min() - 7 * bandwidth, x.max() + 7 * bandwidth
+    low, high = start - 4 * bandwidth, stop + 4 * bandwidth
     spacing = (high - low) / (points - 1)
 
     place = (x - low) / spacing
@@ -181,6 +183,13 @@ def density_at(x, bandwidth: float, points: int = 512) -> np.ndarray:
     kernel = np.exp(-0.5 * (distance / bandwidth) ** 2) / (bandwidth * np.sqrt(2 * np.pi))
     smooth = np.fft.irfft(np.fft.rfft(mass) * np.fft.rfft(kernel), 2 * points)[:points]
 
-    returned = np.linspace(x.min() - 3 * bandwidth, x.max() + 3 * bandwidth, points)
-    curve = np.interp(returned, np.linspace(low, high, points), np.maximum(smooth, 0))
+    returned = np.linspace(start, stop, points)
+    return returned, np.interp(returned, np.linspace(low, high, points), np.maximum(smooth, 0))
+
+
+def density_at(x, bandwidth: float, points: int = 512) -> np.ndarray:
+    """The density of ``x`` at each ``x``, as R's ``approx`` reads it off ``density``."""
+    x = np.asarray(x, dtype=float)
+    returned, curve = density_curve(x, bandwidth, x.min() - 3 * bandwidth,
+                                    x.max() + 3 * bandwidth, points)
     return np.interp(x, returned, curve)

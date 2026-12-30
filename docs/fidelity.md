@@ -117,7 +117,7 @@ or the same labels.
 | Mixscape | THP-1 pooled and arrayed, K562 | Same classes, probabilities within 2e-14 |
 | Coordinates, Moran's I, mark variogram, niches | Visium brain, kidney and lymph node, Xenium brain and breast | Exact; mark variogram 2e-8. 5 to 527 Visium cells per slide have a tie between neighbours, and the two tools take another one |
 | Merge, subset, layers, `fetch_data`, identities, renaming, `diet_truecell`, `top_features`, export to AnnData and back | PBMC 8k, ifnb, panc8 | Exact, but for two deliberate differences: `reorder_ident(reverse=True)` reverses, which does nothing in Seurat, and identities given as text are sorted, where Seurat takes them as they first appear |
-| The values drawn by the violin, ridge, dot, scatter, reduction, loading, elbow and heatmap plots | PBMC 8k, ifnb, panc8 | Exact |
+| The values given to the violin, ridge, dot, scatter, reduction, loading, elbow and heatmap plots | PBMC 8k, ifnb, panc8 | Exact. This compared values and not curves; [some plots](#what-actually-differs) also smooth them |
 
 It found ten groups of defects, most of them in odd inputs the tutorials do not have. All are fixed
 ([#432](https://github.com/GenomicAI/truecell/issues/432),
@@ -131,7 +131,7 @@ It found ten groups of defects, most of them in odd inputs the tutorials do not 
 [#448](https://github.com/GenomicAI/truecell/issues/448),
 [#450](https://github.com/GenomicAI/truecell/issues/450)). It did not
 cover CosMx, MERSCOPE, STARsolo and Parse files, the spatial and Mixscape plots, or GLM-PCA and
-Leiden, whose R packages were not at hand.
+Leiden, whose R packages were not at hand. The plots and Leiden have been compared since.
 
 ### Two kinds of comparison, deliberately
 
@@ -204,8 +204,44 @@ for cell. End to end each tool builds its own graph, and on PBMC 3k the two
 partitions agree at ARI 0.957, nine clusters on both sides. Where edge weights tie
 exactly, Seurat's own partition depends on the processor: built for arm64, its C++
 fuses a multiply-add that flips near-tied moves. truecell follows the x86_64 build,
-as it does for `clara`. Leiden (`algorithm=4`) gets the graph Seurat builds, but runs in
-leidenalg where Seurat runs leidenbase, and the two have not been compared.
+as it does for `clara`.
+
+**Leiden uses the graph's weights, and Seurat's default does not.** `FindClusters(algorithm = 4)`
+runs `leidenbase` without handing it the weights of the edges, so two cells that share one
+neighbour count as much as two that share twenty: setting every weight to 1 gives the same
+clusters. truecell uses the weights, as Seurat's own `leiden_method = "igraph"` does, and
+as leidenbase does when it is given them. On a small graph whose blocks only the weights
+tell apart, those three find the four blocks and Seurat's default finds two. On the shared nearest
+neighbour graphs of PBMC 3k and 8k, at resolutions 0.4 to 1.2:
+
+| Compared on the same graph | Agreement (ARI) |
+|---|---|
+| truecell and Seurat's default | 0.64 to 0.94 |
+| the same, with truecell given no weights either | 0.83 to 0.997 |
+| truecell and Seurat's `igraph` method | 0.66 to 0.97 |
+| one tool with itself, two seeds | 0.66 to 0.999 |
+
+So the seed can move Leiden's clusters as much as the choice of tool. Seurat counts its clusters
+from 1 and truecell from 0, the largest first. The default, `algorithm=1`, gives Seurat's own
+clusters on the same graph.
+
+**Smoothed curves in plots.** `ridge_plot` draws Seurat's curves, with the
+first group at the top where Seurat has it at the bottom. Two plots smooth in another way:
+
+- `vln_plot`, for a gene that is 0 in more than three quarters of a group's cells. Seurat takes
+  its smoothing width from the quartiles, which are then equal but for the noise of 1e-5 it
+  adds, so the violin is a line. truecell uses the standard deviation there, which is R's own rule
+  without the noise, and draws a shape. Other violins agree to 0.2 % of their width.
+- `plot_perturb_score` uses scipy's rule for the width. The curves are up to a tenth of their
+  height off, and with `split_by` and few cells up to a third.
+
+The default colours of a violin or ridge plot are also those of the other plots here. Seurat leaves
+a group of one cell, which has no curve, out of the colours, so the others change theirs.
+
+**`fov.crop` takes the coordinates as they are stored,** as `Crop(coords = "tissue")` does. Seurat's
+default is `coords = "plot"`, which swaps x and y, as its plots do. Outlines differ in one
+case: truecell keeps a cell when a corner of its outline is in the box, and Seurat also when the
+outline crosses the box with no corner in it. An outline is kept whole in both.
 
 **CCA on small batches can differ when a batch lacks a gene.** A gene that a batch
 does not express has one constant value there in the joint `scale.data`. Seurat leaves
