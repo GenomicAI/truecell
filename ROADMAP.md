@@ -131,8 +131,10 @@ for those of the main plots.
 - **PCA** on an implicitly centred sparse operator.
 - **A one-pass Wilcoxon** for `find_all_markers`, 5 to 10.6 times slower than Seurat 6.0.1
   with presto on the benchmark's four datasets.
-- **Approximate neighbours** as an option; exact stays the default. They report their
-  recall against the exact ones.
+- **Later: approximate neighbours** as an option. The exact search takes about 5 s on
+  125,991 cells with 30 dimensions; an approximate one took 4.5 s on its first call and
+  0.5 s after that, so at this size they save a few seconds at most. Exact stays the
+  default, and they would report their recall against the exact ones.
 
 **Gate:** each step's wall time at or below Seurat 6.0.1's on PBMC 3k and on a named
 dataset of more than 100,000 cells, with the thread setting stated for both tools,
