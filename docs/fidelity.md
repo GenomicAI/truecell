@@ -612,6 +612,24 @@ any gene, and still ranks them in the order they came in, without a warning.
 `find_spatially_variable_features(method="moransi")` stops and says why. The mark variogram has no
 such weight and gives Seurat's values there.
 
+A grid (`x_cuts=` and `y_cuts=`, Seurat's `x.cuts` and `y.cuts`) also gives an answer for such cells.
+With one of the two given, Seurat makes no grid and does not say so. truecell uses it for both.
+
+**Naming the genes in `sctransform` changes nothing but which residuals are kept.** With
+`residual.features`, Seurat's `SCTransform` stores the raw counts as the assay's corrected `counts`,
+and `data` as their logarithm. It also takes the floor on the variance from the named genes'
+counts alone, so a gene's residuals depend on which others are named: weakly expressed genes
+named together with strongly expressed ones moved by up to 2.5 on a made-up panel.
+`sctransform(residual_features=)` keeps the corrected counts and the floor it has without the
+argument. The variable genes are the same, and so are the residuals where the floors are.
+
+**Sketched layers remember their own variable genes.** `leverage_score` and `sketch_data` score each
+part of a split layer on the variable genes `find_variable_features` found in it, as Seurat does. If
+you then set `variable_features` yourself, truecell scores on those. Seurat's `LeverageScore`
+ignores them, for a layer in one piece too: it goes on with the ones it had found, or takes every
+gene when there are none. `ncells` with a wrong number of entries or an unknown name stops here;
+Seurat drops a surplus number, and stops on `c(x = 50)` where it wants `c(data.x = 50)`.
+
 **Antibodies on a Visium slide can have an assay of their own.** For a bundle of genes and
 antibodies, Seurat's `Load10X_Spatial` keeps one assay with a layer for each feature type.
 `load_visium(separate_assays=True)` keeps the genes in `Spatial` and puts the antibodies in

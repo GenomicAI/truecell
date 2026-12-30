@@ -233,6 +233,7 @@ class StdAssay(KeyMixin, ABC):
         "_all_feature_names",
         "_scaled_features",
         "_var_features",
+        "_part_variable",
         "_split_stems",
     )
 
@@ -267,6 +268,8 @@ class StdAssay(KeyMixin, ABC):
         self._layer_cells: dict[str, list[str]] = {}
         self._scaled_features: list[str] = []
         self._var_features: list[str] = []
+        # Part of a split layer -> its own variable features. See `variable_in_part`.
+        self._part_variable: dict[str, list[str]] = {}
         # Layer name -> the layer it was split from. See `_stem_of`.
         self._split_stems: dict[str, str] = {}
 
@@ -501,8 +504,19 @@ class StdAssay(KeyMixin, ABC):
     @variable_features.setter
     def variable_features(self, value: list[str]) -> None:
         self._var_features = name_list(value)
+        self._part_variable = {}
         # Also keep a boolean column for downstream use
         self.meta_data["highly_variable"] = self.meta_data.index.isin(self._var_features)
+
+    def variable_in_part(self, part: str) -> list[str]:
+        """The variable features of one part of a split layer (``data.x``): its own, as
+        ``find_variable_features`` found them in that part or in the ``counts`` of the same
+        cells, else the assay's. Setting ``variable_features`` by hand replaces them all.
+        """
+        # An assay pickled by an earlier version has none.
+        found = getattr(self, "_part_variable", {})
+        _, dot, group = part.partition(_SPLIT_SEP)
+        return list(found.get(part) or found.get(f"counts{dot}{group}") or self.variable_features)
 
     # ------------------------------------------------------------------
     # Join / split layers
@@ -701,6 +715,9 @@ class StdAssay(KeyMixin, ABC):
                   self.features(name), own) for g, own in groups.items()],
                 stem=name,
             )
+            # Another split may use the same names for other cells.
+            new_obj._part_variable = {part: own for part, own in new_obj._part_variable.items()
+                                      if not part.startswith(name + _SPLIT_SEP)}
         return new_obj
 
     # ------------------------------------------------------------------
@@ -789,6 +806,8 @@ class StdAssay(KeyMixin, ABC):
             layer_cells=new_layer_cells,
         )
         new._var_features = [f for f in self._var_features if f in keep_feat]
+        new._part_variable = {part: [f for f in own if f in keep_feat]
+                              for part, own in getattr(self, "_part_variable", {}).items()}
         new._scaled_features = [f for f in self._scaled_features if f in keep_feat]
         if cells is not None and self.misc.get("SCTModel.list"):
             kept = _subset_sct_models(new.misc["SCTModel.list"], keep_cell)
@@ -1057,6 +1076,7 @@ class StdAssay(KeyMixin, ABC):
             layer_cells={k: list(v) for k, v in self._layer_cells.items()},
         )
         new._var_features = list(self._var_features)
+        new._part_variable = {k: list(v) for k, v in getattr(self, "_part_variable", {}).items()}
         new._scaled_features = list(self._scaled_features)
         new._split_stems = dict(self._split_stems)
         return new

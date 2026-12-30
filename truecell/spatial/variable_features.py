@@ -96,7 +96,8 @@ def _inverse_square_base(xy: np.ndarray, start: int, stop: int) -> np.ndarray:
     if not d2.all():
         raise ValueError(
             "Two cells share the same coordinates, so an inverse-distance weight "
-            "is infinite. Deduplicate the coordinates, or pass weights='knn'."
+            "is infinite. Deduplicate the coordinates, average the cells over a grid with "
+            "x_cuts= and y_cuts=, or pass weights='knn'."
         )
     return 1.0 / d2
 
@@ -420,6 +421,8 @@ def find_spatially_variable_features(
     image: Optional[Union[str, Sequence[str]]] = None,
     r_metric: float = 5.0,
     bandwidth: float | None = None,
+    x_cuts: int | None = None,
+    y_cuts: int | None = None,
 ) -> pd.DataFrame:
     """Rank features by how spatially structured their expression is.
 
@@ -446,6 +449,13 @@ def find_spatially_variable_features(
     bandwidth: *markvariogram only* — standard deviation of the kernel that
                averages over pairs close to ``r_metric`` apart, in the same units.
                Default: R's rule, ``bw.nrd0`` over the pair distances.
+    x_cuts, y_cuts : average the cells in each square of a grid first, and score the
+               squares: this many columns and rows, as Seurat's ``x.cuts`` and ``y.cuts``.
+               Both statistics compare every pair, so a grid makes a slide of many cells
+               affordable, and lets Moran's I run when cells share a place. A pattern finer
+               than a square is lost. A square is at the mean place of its cells, and an
+               empty one is left out. With one of the two given, the other is the same;
+               Seurat then makes no grid. The default is no grid.
     layer    : expression layer. ``"scale.data"`` by default, as in Seurat's
                object method, so only the features that were scaled are
                ranked; ``"data"`` ranks every gene on its log-normalized values.
@@ -567,6 +577,12 @@ def find_spatially_variable_features(
     genes = [feature_names[i] for i in rows]
 
     sub = data[rows, :][:, col_idx]
+    if x_cuts is not None or y_cuts is not None:
+        sub, xy = _binned(sub, xy, y_cuts if x_cuts is None else x_cuts,
+                          x_cuts if y_cuts is None else y_cuts)
+        if len(xy) < 3:
+            raise ValueError(f"Only {len(xy)} squares of the grid have cells, and at least 3 are "
+                             "needed. Use more x_cuts and y_cuts.")
     X = np.asarray(sub.toarray() if sp.issparse(sub) else sub, dtype=float)
     Z = X - X.mean(axis=1, keepdims=True)
     # The mean of equal values can miss them by rounding, and a row of 1e-17 would
@@ -581,6 +597,33 @@ def find_spatially_variable_features(
 
     _write_feature_meta(assay_obj, res)
     return res
+
+
+def _cut(values: np.ndarray, n: int, name: str) -> np.ndarray:
+    """Which of ``n`` equal intervals each value is in: R's ``cut(values, n)``, whose
+    intervals hold their upper end and whose outer ends are moved out by a thousandth."""
+    if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 2:
+        raise ValueError(f"{name} must be a whole number of at least 2, not {n!r}.")
+    low, high = values.min(), values.max()
+    if low == high:
+        margin = (abs(low) or 1.0) / 1000
+        breaks = np.linspace(low - margin, high + margin, n + 1)
+    else:
+        breaks = np.linspace(low, high, n + 1)
+        margin = (high - low) / 1000
+        breaks[0], breaks[-1] = low - margin, high + margin
+    return np.searchsorted(breaks, values, side="left") - 1
+
+
+def _binned(data, xy: np.ndarray, x_cuts, y_cuts) -> tuple[np.ndarray, np.ndarray]:
+    """``data`` (genes × cells) and ``xy`` averaged over the squares of a grid, in the order
+    the cells reach them: Seurat's ``BinData``."""
+    square = _cut(xy[:, 0], x_cuts, "x_cuts") * int(y_cuts) + _cut(xy[:, 1], y_cuts, "y_cuts")
+    codes = pd.factorize(square)[0]
+    n_cells = np.bincount(codes)
+    into = sp.csr_matrix((1.0 / n_cells[codes], (np.arange(len(codes)), codes)))
+    means = data @ into
+    return np.asarray(means.toarray() if sp.issparse(means) else means), into.T @ xy
 
 
 def _has_layer(assay_obj, layer: str) -> bool:

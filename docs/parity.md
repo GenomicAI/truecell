@@ -138,7 +138,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `RunSPCA` | `run_spca` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_spca_vs_seurat.py)) | within 1e-6: Seurat's iterative solver stops there |
 | `RunTSNE` | `run_tsne` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_embeddings_vs_seurat.py)) | random by design: cells keep the neighbours they keep in Seurat's own runs |
 | `RunUMAP` | `run_umap` | close, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_embeddings_vs_seurat.py)) | random by design: cells keep the neighbours they keep in Seurat's own runs; `uwot.sgd` and `uwot.approx_pow` have no counterpart |
-| `SCTransform` | `sctransform` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat |
+| `SCTransform` | `sctransform` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) | `keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat; with `residual_features` the counts stay corrected, where Seurat stores the raw ones |
 | `ScaleData` | `scale_data` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_core_calls_vs_seurat.py)) | `split_by` with `vars_to_regress` gives each cell its own values; Seurat gives them to other cells unless the groups already stand in order |
 | `ScaleFactors` | `ScaleFactors` | none recorded |  |
 | `ScoreJackStraw` | `score_jackstraw` | rounding, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_awkward_results_vs_seurat.py)) |  |
@@ -147,7 +147,7 @@ Milestones are those of [`ROADMAP.md`](https://github.com/GenomicAI/truecell/blo
 | `SetAssayData` | `Assay5.set_layer_data` | none recorded |  |
 | `SetIdent` | `Truecell.set_ident` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_numeric_idents.py)) |  |
 | `SetQuantile` | `plotting._set_quantile` | none recorded | internal; the "q05" / "q95" cutoffs work in feature_plot, image_feature_plot and spatial_feature_plot |
-| `SketchData` | `sketch_data` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_seurat_draws.py)) |  |
+| `SketchData` | `sketch_data` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_seurat_draws.py)) | returns the sketch as an object of its own |
 | `SpatialDimPlot` | `spatial_dim_plot` | none recorded |  |
 | `SpatialFeaturePlot` | `spatial_feature_plot` | none recorded |  |
 | `SplitObject` | `split_object` | exact, 6.0.1 ([test](https://github.com/GenomicAI/truecell/blob/main/tests/test_object_helpers_vs_seurat.py)) |  |

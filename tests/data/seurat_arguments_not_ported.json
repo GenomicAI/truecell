@@ -169,9 +169,7 @@
   },
   "truecell.find_spatially_variable_features": {
     "nfeatures": null,
-    "spatial.location": null,
-    "x.cuts": null,
-    "y.cuts": null
+    "spatial.location": null
   },
   "truecell.find_transfer_anchors": {
     "approx.pca": null,
@@ -318,11 +316,6 @@
     "ndims.print": "Only prints or plots; changes nothing computed.",
     "nfeatures.print": "Only prints or plots; changes nothing computed."
   },
-  "truecell.run_mixscape": {
-    "fine.mode": null,
-    "fine.mode.labels": null,
-    "split.by": null
-  },
   "truecell.run_pca": {
     "approx": null,
     "ndims.print": "Only prints or plots; changes nothing computed.",
@@ -350,15 +343,12 @@
     "do.plot": "Only prints or plots; changes nothing computed."
   },
   "truecell.sctransform": {
-    "cell.attr": null,
-    "conserve.memory": null,
-    "defer.residual.matrix": null,
-    "do.correct.umi": null,
-    "do.scale": null,
-    "latent.data": null,
-    "reference.SCT.model": null,
-    "residual.features": null,
-    "return.only.var.genes": null
+    "cell.attr": "Internal: SCTransform passes the object's meta data to its own methods here.",
+    "conserve.memory": "Seurat's way to save memory. truecell always works in blocks of genes.",
+    "defer.residual.matrix": "Internal: when Seurat's methods compute the residuals.",
+    "do.correct.umi": "FALSE stores the raw counts as corrected ones. The raw counts are in the assay the model was fitted on.",
+    "latent.data": "Internal: the columns that vars.to.regress names, which truecell reads from the meta data.",
+    "reference.SCT.model": "fetch_residuals(reference_model=) gives a query's residuals under a reference's model."
   },
   "truecell.sketch_data": {
     "cast": null,

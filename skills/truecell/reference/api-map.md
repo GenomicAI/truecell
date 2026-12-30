@@ -122,7 +122,8 @@ sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000
             n_features=3000, min_cells=5, vars_to_regress=None, clip_range=None,
             gene_chunk=500, seed=1448145, set_default=True, vst_flavor="v2",
             bw_adjust=3.0, verbose=False, do_center=True, keep_zeros=False,
-            sample_col=None, variance_cutoff=1.3, fill_missing=False)
+            sample_col=None, variance_cutoff=1.3, fill_missing=False,
+            return_only_var_genes=True, residual_features=None, do_scale=False)
 ```
 
 - `normalization_method`: `"LogNormalize"`, `"CLR"`, `"RC"`. `margin=1` = per
@@ -132,6 +133,8 @@ sctransform(seurat, assay=None, new_assay_name="SCT", n_cells=5000, n_genes=2000
   `sample_col` is for the warning about that only. Neither is in Seurat.
 - `sctransform` on split counts (`split_layers`) fits one model per layer.
   `n_features=None` keeps the genes whose residual variance reaches `variance_cutoff`.
+- `sctransform` keeps the residuals of the variable genes. `return_only_var_genes=False`
+  keeps every gene's, and `residual_features=[...]` those of the genes named.
 - `selection_method`: `"vst"` (default; honours `nfeatures`), `"mvp"` /
   `"dispersion"` (honours `mean_cutoff` / `dispersion_cutoff` instead).
 - `scale_data(features=None)` scales the **variable features**, as Seurat does.
@@ -352,7 +355,8 @@ calc_perturb_sig(seurat, assay="RNA", features=None, layer="data", labels="gene"
 run_mixscape(seurat, assay="PRTB", labels="gene", nt_class="NT", de_assay="RNA",
              layer="scale.data", min_de_genes=5, min_cells=5, logfc_threshold=0.25,
              min_pct=0.1, pval_cutoff=0.05, iter_num=10, prtb_type="KO",
-             new_class="mixscape_class", de_test="wilcox", seed=1, verbose=False)
+             new_class="mixscape_class", de_test="wilcox", seed=1, verbose=False,
+             split_by=None, fine_mode=False, fine_mode_labels="guide_ID")
 mixscape_lda(seurat, labels="gene", nt_class="NT", assay="PRTB", de_assay="RNA",
              layer="data", npcs=10, logfc_threshold=0.25, min_pct=0.1,
              pval_cutoff=0.05, de_test="wilcox", reduction_name="lda",
@@ -386,7 +390,8 @@ build_niche_assay(seurat, group_by, image=None, k=20, niches=4, assay_name="nich
                   cluster=True, seed=0, cluster_name="niches")
 find_spatially_variable_features(seurat, features=None, method="markvariogram", k=10,
                                  weights="inverse_square", assay=None, layer="scale.data",
-                                 image=None, r_metric=5.0, bandwidth=None) -> pd.DataFrame
+                                 image=None, r_metric=5.0, bandwidth=None,
+                                 x_cuts=None, y_cuts=None) -> pd.DataFrame
 composition_test(seurat, group_by, split_by, reference=None, sample_col=None) -> pd.DataFrame
 ```
 

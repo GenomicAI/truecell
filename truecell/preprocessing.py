@@ -574,6 +574,8 @@ def find_variable_features(
     for col in hvf_df.columns:
         table[col] = hvf_df[col]
     assay_obj.variable_features = hvg_names
+    if parts:
+        assay_obj._part_variable = dict(zip(parts, lists))
     log_truecell_command(
         seurat, "FindVariableFeatures", assay=assay or seurat.active_assay,
         params={"selection_method": selection_method, "nfeatures": nfeatures,

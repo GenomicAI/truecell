@@ -203,6 +203,10 @@ between every pair of cells, row-standardised. It is O(n²). `weights="knn"` is 
 approximation trading that for O(nk); reach for it only when the slide is too
 large to wait on, and say which you used.
 
+`x_cuts=50, y_cuts=50` averages the cells in each square of a 50 × 50 grid first, as
+Seurat's `x.cuts` and `y.cuts`, for either method. It makes a large slide affordable, and
+lets Moran's I run when cells share a place. A pattern finer than a square is lost.
+
 `method="markvariogram"` gives Seurat's values and ranks, and is the faster of the two on
 a large slide; it has no p-value. On a regular grid of spots with the default `r_metric`,
 rounding noise in R can move a value slightly (5.5e-4 on 1,050 spots, two genes swapped). Lower is more structured, and about 1 is none. Its
@@ -265,7 +269,7 @@ the recipes, checked through zarr.
 | `from_anndata` gives an `RNA` assay on a Xenium file | `as_anndata` did not write the file, so it has no assay name. Pass `assay=`. |
 | `obj.images` empty after loading | Wrong path level — point at the directory holding the matrix and `spatial/`, not one above. |
 | Plot is mirrored vertically | `flip_y`; toggle it. |
-| `find_spatially_variable_features` never returns | `weights="inverse_square"` is O(n²) over all cells. Restrict `features=`, or use `weights="knn"` and note the approximation. |
+| `find_spatially_variable_features` never returns | `weights="inverse_square"` is O(n²) over all cells. Average over a grid with `x_cuts=` and `y_cuts=`, or use `weights="knn"`, and note the approximation. |
 | Spots overlap on the H&E | Radius vs diameter — see above. truecell is deliberately half of Seurat. |
 | Control probes among the variable features, or `nCount_Nanostring` too high | Loaded with `keep_controls=True`, which is `load_cosmx`'s default. |
 | Niches look like cell types | `k` too small; the niche assay degenerates to the cell's own identity. |
