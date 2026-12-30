@@ -47,9 +47,20 @@ tutorials do not make. For each of the 152 ported exports that returns a result:
 - record the test, the Seurat version and the agreement in the parity table's *Checked*
   column.
 
-The core pipeline, the marker tests, label transfer and integration have that on awkward input.
-UMAP, t-SNE and Harmony are compared by the neighbours each cell keeps. What the table shows as
-*none recorded* is left: some of it has such a test already and needs only the entry.
+The core pipeline, the marker tests, label transfer, integration, hashing, Mixscape, SCTransform,
+JackStraw, ICA, leverage scores and the spatial statistics have that on awkward input. UMAP, t-SNE
+and Harmony are compared by the neighbours each cell keeps. 82 of the 152 have an entry. The other
+70 are:
+
+- **results (4):** `RunLeiden`, which is checked against the same algorithm run by hand and not
+  against Seurat; `DietSeurat`, checked against 5.5.1 only; `Read10X_Image` and
+  `Read10X_ScaleFactors`;
+- **plots (19):** `DimPlot`, `PCAPlot`, `TSNEPlot`, `UMAPPlot`, `FeaturePlot`, `ImageFeaturePlot` and
+  `SpatialFeaturePlot` (the last three have their colour scales checked), `ImageDimPlot`,
+  `SpatialDimPlot`, `VlnPlot`, `RidgePlot`, `FeatureScatter`, `ElbowPlot`, `VariableFeaturePlot`,
+  `VizDimLoadings`, `DimHeatmap` with `PCHeatmap`, and Mixscape's two;
+- **the classes and the helpers that read or set a part of an object:** the rest, among them
+  `RenameCells`, `ReorderIdent` and `WhichCells`.
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
 same-named parameter for 317 Seurat arguments, many of which exist under another
@@ -60,8 +71,8 @@ name; each is recorded in `tests/data/seurat_arguments_not_ported.json`.
 - **Seurat 5.6 and 6.0 fixes with no recorded result:** `PercentageFeatureSet`'s
   layer fix, `FindSpatiallyVariableFeatures`'s `nfeatures`, and
   per-feature `RunMarkVario`.
-- **Handled in code or tests, not recorded in `docs/fidelity.md`:** `LeverageScore`
-  under 50 features, SCT `clip.range`, `AddModuleScore` on on-disk assays.
+- **Handled in code or tests, not recorded in `docs/fidelity.md`:** SCT `clip.range`,
+  `AddModuleScore` on on-disk assays.
 
 ### M1: core scRNA parity
 

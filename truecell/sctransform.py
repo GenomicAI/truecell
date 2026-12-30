@@ -819,6 +819,19 @@ def _warn_zeros_filled(function: str, filled: np.ndarray, genes: Sequence[str],
         skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
 
 
+def _warn_cells_without_counts(layers: list[tuple]) -> None:
+    """Say how many cells have no counts. Seurat's ``SCTransform`` stops at one."""
+    empty = sum(int((np.asarray(layer[1].sum(axis=0)).ravel() == 0).sum()) for layer in layers)
+    if not empty:
+        return
+    warnings.warn(
+        f"{empty} {'cell has' if empty == 1 else 'cells have'} no counts, where Seurat's "
+        "SCTransform stops. sctransform fits them as if they had one read, and gives them "
+        "corrected counts and residuals that say nothing about them. Leave them out first, "
+        "for example with subset().", UserWarning,
+        skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+
+
 def _sct_source_assay(assay_obj, name: str, assays) -> str | None:
     """The assay an SCT assay was fitted on, or None if ``assay_obj`` is not one.
 
@@ -1281,6 +1294,9 @@ def sctransform(
     in the most cells. Cells of much the same depth do not set it off. A tissue section
     can, since the depth of its spots varies a lot.
 
+    When cells have no counts, with how many they are. Seurat's ``SCTransform`` stops there.
+    They are fitted as if they had one read, and their result says nothing about them.
+
     When a gene that is variable in one sample has no residuals because another sample's
     model lacks it.
 
@@ -1324,6 +1340,7 @@ def sctransform(
         design = (_latent_design(seurat.meta_data, vars_to_regress, cells,
                                  function="sctransform") if vars_to_regress else None)
         layers.append((label, mat, all_genes, layer_cells, cells, design))
+    _warn_cells_without_counts(layers)
 
     fits: list[_Fit] = []
     for label, mat, all_genes, layer_cells, cells, _ in layers:
