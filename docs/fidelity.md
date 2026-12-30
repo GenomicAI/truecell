@@ -589,6 +589,29 @@ averages all the group has and warns with the count; with none it stops too. In
 `run_mixscape`'s posterior column the cells no mixture was fit to are NaN, where Seurat
 writes 0.
 
+**One hashtag is not enough to demultiplex.** Seurat's `HTODemux` and `MULTIseqDemux` call cells with
+a single hashtag, though never a doublet, since nothing tells one from a singlet (with
+`autoThresh = TRUE` `MULTIseqDemux` stops). `hto_demux` and `multiseq_demux` ask for two.
+
+**A cell without counts does not stop `sctransform`.** Seurat's `SCTransform` stops on the first one,
+because the logarithm of its total is not finite. truecell takes the total as 1, warns with
+the number of such cells, and keeps them. Their corrected counts are what the model expects of
+any cell, not reads: 456 of them for an emptied cell of a made-up panel. Leave such cells out first.
+
+**Leverage scores of small data are exact.** Below 1.5 × `nsketch` cells, 7,500 by default, Seurat's
+`LeverageScore` takes the leading 50 components from `irlba`, a solver that starts at random and
+stops when it is close. `leverage_score` computes them to rounding. On 360 cells and 150 genes
+Seurat's scores were 2e-5 to 9e-5 from an exact decomposition. With 30 genes, where 29 of the 30
+components are wanted, `irlba` warned that it had not converged; the scores were 0.07 to 0.24 off,
+on a scale from 0 to 1, and different in each run, whatever the `seed`. Above that size both tools
+sketch, with the same draws and the same scores.
+
+**Moran's I needs every cell in a place of its own.** Two cells in the same place have an infinite
+weight. Seurat's `FindSpatiallyVariableFeatures(selection.method = "moransi")` then has no value for
+any gene, and still ranks them in the order they came in, without a warning.
+`find_spatially_variable_features(method="moransi")` stops and says why. The mark variogram has no
+such weight and gives Seurat's values there.
+
 **Antibodies on a Visium slide can have an assay of their own.** For a bundle of genes and
 antibodies, Seurat's `Load10X_Spatial` keeps one assay with a layer for each feature type.
 `load_visium(separate_assays=True)` keeps the genes in `Spatial` and puts the antibodies in

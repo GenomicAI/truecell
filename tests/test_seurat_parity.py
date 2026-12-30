@@ -100,7 +100,7 @@ def test_only_what_is_ported_can_be_checked(monkeypatch):
 def test_the_page_shows_what_was_checked_and_what_was_not():
     rows = {line.split("|")[1].strip(" `"): line for line in sp.render().splitlines() if line.startswith("| `")}
     assert "| rounding, 6.0.1 ([test](" in rows["ScaleData"]
-    assert "| none recorded |" in rows["AddMetaData"]
+    assert "| none recorded |" in rows["ElbowPlot"]
     assert "| exact, 6.0.1 ([test](" in rows["merge.Seurat"]
 
 

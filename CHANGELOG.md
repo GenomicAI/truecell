@@ -88,6 +88,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no cell type. For UMAP, t-SNE and Harmony the test compares which cells stay neighbours: truecell's
   runs share as many with R's as R's runs share with each other. No result changes.
   `docs/fidelity.md` lists the differences that are deliberate.
+- **Hashing, Mixscape, SCTransform, JackStraw, ICA and the spatial statistics are checked against
+  Seurat 6.0.1 on awkward input.** (#521, #522, #523, #524) The panel has a hashtag no cell carries,
+  guides of 2 and 4 cells, a cell type of 4 cells, a gene without counts, a cell without a tag and
+  cells in the same place. No result changes. `docs/fidelity.md` explains three differences: a
+  single hashtag, leverage scores, which are exact here and approximate in Seurat, and Moran's I
+  with cells in the same place. The parity table now names the check of 82 of the 152 ported
+  functions, and the roadmap lists the others.
+- **`sctransform` warns when cells have no counts, with how many they are.** (#523) Seurat's
+  `SCTransform` stops there. truecell gave such cells corrected counts and residuals without a
+  word. The result is the same as before.
 - **Several sets of labels go from a reference to a query in one call.** (#508)
   `transfer_data` and `map_query` take a dict, such as
   `refdata={"broad": "celltype.l1", "fine": "celltype.l2", "adt": "ADT"}`, Seurat's `list`.

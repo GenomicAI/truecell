@@ -81,7 +81,8 @@
   },
   "AddMetaData": {
    "status": "ported",
-   "truecell": "Truecell.add_meta_data"
+   "truecell": "Truecell.add_meta_data",
+   "checked": {"test": "tests/test_partial_metadata_and_two_layers.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "AddModuleScore": {
    "status": "ported",
@@ -146,7 +147,8 @@
   },
   "BuildNicheAssay": {
    "status": "ported",
-   "truecell": "build_niche_assay"
+   "truecell": "build_niche_assay",
+   "checked": {"test": "tests/test_niche_assay_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "CCAIntegration": {
    "status": "ported",
@@ -156,7 +158,8 @@
   },
   "CalcPerturbSig": {
    "status": "ported",
-   "truecell": "calc_perturb_sig"
+   "truecell": "calc_perturb_sig",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "CalculateBarcodeInflections": {
    "status": "planned",
@@ -286,11 +289,13 @@
   },
   "DoHeatmap": {
    "status": "ported",
-   "truecell": "do_heatmap"
+   "truecell": "do_heatmap",
+   "checked": {"test": "tests/test_do_heatmap_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "DotPlot": {
    "status": "ported",
-   "truecell": "dot_plot"
+   "truecell": "dot_plot",
+   "checked": {"test": "tests/test_dot_plot_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "ElbowPlot": {
    "status": "ported",
@@ -340,6 +345,7 @@
   "FetchResiduals": {
    "status": "ported",
    "truecell": "fetch_residuals",
+   "checked": {"test": "tests/test_sct_layers_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
    "note": "reads split and joined raw counts; Seurat's needs one layer for each model"
   },
   "FilterSlideSeq": {
@@ -396,6 +402,7 @@
   "FindSpatiallyVariableFeatures": {
    "status": "ported",
    "truecell": "find_spatially_variable_features",
+   "checked": {"test": "tests/test_markvariogram.py", "seurat": "6.0.1", "agreement": "rounding"},
    "note": "genes with one value in every cell of the image get NaN and rank last; Seurat's markvariogram drops them or stops, and its moransi can rank them first (#381)"
   },
   "FindSubCluster": {
@@ -461,11 +468,13 @@
   },
   "GetResidual": {
    "status": "ported",
-   "truecell": "get_residual"
+   "truecell": "get_residual",
+   "checked": {"test": "tests/test_sct_layers_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "GetTissueCoordinates": {
    "status": "ported",
-   "truecell": "get_tissue_coordinates"
+   "truecell": "get_tissue_coordinates",
+   "checked": {"test": "tests/test_loaders_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "GetTransferPredictions": {
    "status": "partial",
@@ -482,7 +491,8 @@
   },
   "HTODemux": {
    "status": "ported",
-   "truecell": "hto_demux"
+   "truecell": "hto_demux",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "HTOHeatmap": {
    "status": "planned",
@@ -587,7 +597,8 @@
   },
   "JackStraw": {
    "status": "ported",
-   "truecell": "jack_straw"
+   "truecell": "jack_straw",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "JackStrawPlot": {
    "status": "planned",
@@ -627,7 +638,9 @@
   },
   "LeverageScore": {
    "status": "ported",
-   "truecell": "leverage_score"
+   "truecell": "leverage_score",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "exact here; Seurat's solver for smaller data is not, see the fidelity report"
   },
   "LinkedDimPlot": {
    "status": "planned",
@@ -640,6 +653,7 @@
   "Load10X_Spatial": {
    "status": "ported",
    "truecell": "load_visium",
+   "checked": {"test": "tests/test_load_visium_h5.py", "seurat": "6.0.1", "agreement": "rounding"},
    "note": "Seurat keeps one layer per feature type. Here every feature goes into one layer, or each type into an assay of its own with separate_assays=True"
   },
   "LoadAkoya": {
@@ -677,6 +691,7 @@
   "LoadNanostring": {
    "status": "ported",
    "truecell": "load_cosmx",
+   "checked": {"test": "tests/test_loaders_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"},
    "note": "keep_controls= can also drop the control probes, or give them their own assays"
   },
   "LoadSTARmap": {
@@ -685,11 +700,13 @@
   },
   "LoadVizgen": {
    "status": "ported",
-   "truecell": "load_merscope"
+   "truecell": "load_merscope",
+   "checked": {"test": "tests/test_loaders_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "LoadXenium": {
    "status": "ported",
    "truecell": "load_xenium",
+   "checked": {"test": "tests/test_loaders_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"},
    "note": "the control features are dropped by default; keep_controls=\"separate\" gives them Seurat's assays"
   },
   "Loadings": {
@@ -725,7 +742,9 @@
   },
   "MULTIseqDemux": {
    "status": "ported",
-   "truecell": "multiseq_demux"
+   "truecell": "multiseq_demux",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "with `autothresh=True` some doublets have another name; see the fidelity report"
   },
   "MapQuery": {
    "status": "ported",
@@ -763,7 +782,8 @@
   },
   "MixscapeLDA": {
    "status": "ported",
-   "truecell": "mixscape_lda"
+   "truecell": "mixscape_lda",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "NNPlot": {
    "status": "planned",
@@ -850,7 +870,8 @@
   },
   "PrepSCTFindMarkers": {
    "status": "ported",
-   "truecell": "prep_sct_find_markers"
+   "truecell": "prep_sct_find_markers",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "PrepSCTIntegration": {
    "status": "ported",
@@ -879,7 +900,8 @@
   },
   "ProjectData": {
    "status": "ported",
-   "truecell": "project_data"
+   "truecell": "project_data",
+   "checked": {"test": "tests/test_project_data_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "ProjectDim": {
    "status": "planned",
@@ -902,7 +924,8 @@
   },
   "PseudobulkExpression": {
    "status": "ported",
-   "truecell": "aggregate_expression"
+   "truecell": "aggregate_expression",
+   "checked": {"test": "tests/test_core_calls_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "PurpleAndYellow": {
    "status": "not_applicable",
@@ -924,7 +947,8 @@
   },
   "Read10X": {
    "status": "ported",
-   "truecell": "io.read_10x"
+   "truecell": "io.read_10x",
+   "checked": {"test": "tests/test_readers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Read10X_Coordinates": {
    "status": "planned",
@@ -948,11 +972,13 @@
   },
   "Read10X_h5": {
    "status": "ported",
-   "truecell": "io.read_10x_h5"
+   "truecell": "io.read_10x_h5",
+   "checked": {"test": "tests/test_readers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Read10X_probe_metadata": {
    "status": "ported",
-   "truecell": "io.read_10x_probe_metadata"
+   "truecell": "io.read_10x_probe_metadata",
+   "checked": {"test": "tests/test_readers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "ReadAkoya": {
    "status": "planned",
@@ -965,6 +991,7 @@
   "ReadMtx": {
    "status": "ported",
    "truecell": "io.read_mtx",
+   "checked": {"test": "tests/test_readers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"},
    "note": "Local files only; Seurat also downloads URLs."
   },
   "ReadNanostring": {
@@ -973,11 +1000,13 @@
   },
   "ReadParseBio": {
    "status": "ported",
-   "truecell": "io.read_parse_bio"
+   "truecell": "io.read_parse_bio",
+   "checked": {"test": "tests/test_readers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "ReadSTARsolo": {
    "status": "ported",
-   "truecell": "io.read_starsolo"
+   "truecell": "io.read_starsolo",
+   "checked": {"test": "tests/test_readers_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "ReadSlideSeq": {
    "status": "planned",
@@ -1008,6 +1037,7 @@
   "RelativeCounts": {
    "status": "ported",
    "truecell": "normalize_data",
+   "checked": {"test": "tests/test_rc_normalize_vs_seurat.py", "seurat": "6.0.1", "agreement": "exact"},
    "note": "normalization_method=\"RC\""
   },
   "RenameCells": {
@@ -1016,7 +1046,8 @@
   },
   "RenameIdents": {
    "status": "ported",
-   "truecell": "Truecell.rename_idents"
+   "truecell": "Truecell.rename_idents",
+   "checked": {"test": "tests/test_rename_idents_order.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "ReorderIdent": {
    "status": "ported",
@@ -1053,7 +1084,8 @@
   },
   "RunICA": {
    "status": "ported",
-   "truecell": "run_ica"
+   "truecell": "run_ica",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "RunLDA": {
    "status": "partial",
@@ -1067,16 +1099,20 @@
   "RunMarkVario": {
    "status": "ported",
    "truecell": "find_spatially_variable_features",
+   "checked": {"test": "tests/test_markvariogram.py", "seurat": "6.0.1", "agreement": "rounding"},
    "note": "method=\"markvariogram\""
   },
   "RunMixscape": {
    "status": "ported",
-   "truecell": "run_mixscape"
+   "truecell": "run_mixscape",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
+   "note": "the posterior of a cell no mixture was fitted to is NaN, where Seurat writes 0"
   },
   "RunMoransI": {
    "status": "ported",
    "truecell": "find_spatially_variable_features",
-   "note": "method=\"moransi\""
+   "checked": {"test": "tests/test_svf_images_and_ranking_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
+   "note": "method=\"moransi\"; Seurat's p-values are random draws and are not compared"
   },
   "RunPCA": {
    "status": "ported",
@@ -1093,7 +1129,9 @@
   },
   "RunSPCA": {
    "status": "ported",
-   "truecell": "run_spca"
+   "truecell": "run_spca",
+   "checked": {"test": "tests/test_spca_vs_seurat.py", "seurat": "6.0.1", "agreement": "close"},
+   "note": "within 1e-6: Seurat's iterative solver stops there"
   },
   "RunTSNE": {
    "status": "ported",
@@ -1120,6 +1158,7 @@
   "SCTransform": {
    "status": "ported",
    "truecell": "sctransform",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
    "note": "`keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat"
   },
   "SVFInfo": {
@@ -1147,7 +1186,8 @@
   },
   "ScoreJackStraw": {
    "status": "ported",
-   "truecell": "score_jackstraw"
+   "truecell": "score_jackstraw",
+   "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"}
   },
   "SelectIntegrationFeatures": {
    "status": "ported",
@@ -1169,7 +1209,8 @@
   },
   "SetIdent": {
    "status": "ported",
-   "truecell": "Truecell.set_ident"
+   "truecell": "Truecell.set_ident",
+   "checked": {"test": "tests/test_numeric_idents.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "SetIntegrationData": {
    "status": "not_applicable",
@@ -1218,7 +1259,8 @@
   },
   "SketchData": {
    "status": "ported",
-   "truecell": "sketch_data"
+   "truecell": "sketch_data",
+   "checked": {"test": "tests/test_seurat_draws.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "SketchDataByGroup": {
    "status": "planned",
@@ -1253,7 +1295,8 @@
   },
   "StashIdent": {
    "status": "ported",
-   "truecell": "Truecell.stash_ident"
+   "truecell": "Truecell.stash_ident",
+   "checked": {"test": "tests/test_rename_idents_order.py", "seurat": "6.0.1", "agreement": "exact"}
   },
   "Stdev": {
    "status": "ported",
