@@ -32,22 +32,13 @@
     "slot": null
   },
   "truecell.dim_plot": {
-    "cells": null,
-    "cells.highlight": null,
-    "cols.highlight": null,
-    "combine": null,
-    "dims": null,
-    "label.box": null,
-    "label.color": null,
-    "label.size.cutoff": null,
-    "na.value": null,
-    "order": null,
-    "raster.dpi": null,
-    "seed": null,
-    "shape.by": null,
-    "shuffle": null,
-    "sizes.highlight": null,
-    "stroke.size": null
+    "combine": "truecell returns one matplotlib figure with every panel in fig.axes, so there is no list of plots to return.",
+    "label.box": "truecell's labels always have a white box behind them, so that they can be read over the cells.",
+    "label.color": "Labels are black on a white box; on the figure, fig.axes[0].texts can be recoloured.",
+    "label.size.cutoff": "Every group is labelled, as with Seurat's default of 0; fig.axes[0].texts can be removed one by one.",
+    "na.value": "Cells without a label are drawn in Seurat's default, grey50.",
+    "raster.dpi": "Points are drawn as pixels at the resolution the figure is saved with: fig.savefig(path, dpi=300).",
+    "stroke.size": "truecell's points have no outline, so there is no width to set."
   },
   "truecell.do_heatmap": {
     "angle": null,
@@ -62,50 +53,35 @@
     "vjust": null
   },
   "truecell.dot_plot": {
-    "cluster.idents": null,
-    "idents": null,
-    "scale.by": null,
-    "scale.max": null,
-    "scale.min": null,
-    "split.by": null
+    "scale.by": "A dot's radius follows the percentage, Seurat's default 'radius'; its area does with 'size'."
   },
   "truecell.elbow_plot": {
     "plot_type": null
   },
   "truecell.feature_plot": {
-    "alpha": null,
-    "blend": null,
-    "blend.threshold": null,
-    "by.col": null,
-    "cells": null,
-    "combine": null,
-    "coord.fixed": null,
-    "dims": null,
-    "interactive": null,
-    "keep.scale": null,
-    "label": null,
-    "label.color": null,
-    "label.size": null,
-    "raster.dpi": null,
-    "repel": null,
-    "shape.by": null,
-    "sort.cell": null,
-    "stroke.size": null
+    "alpha": "Points are opaque, Seurat's default; fig.axes[0].collections can be given another alpha.",
+    "by.col": "Split panels have a row for each feature; Seurat's default, a column for each, holds the same panels.",
+    "combine": "truecell returns one matplotlib figure with every panel in fig.axes, so there is no list of plots to return.",
+    "coord.fixed": "The axes are free, Seurat's default; fig.axes[0].set_aspect('equal') fixes them.",
+    "interactive": "It opens a Shiny window, which is Seurat's R interface and not part of a figure.",
+    "label.color": "Labels are black on a white box, Seurat's default colour; fig.axes[0].texts can be recoloured.",
+    "raster.dpi": "Points are drawn as pixels at the resolution the figure is saved with: fig.savefig(path, dpi=300).",
+    "sort.cell": "Deprecated in Seurat in favour of order, which truecell has.",
+    "stroke.size": "truecell's points have no outline, so there is no width to set."
   },
   "truecell.feature_scatter": {
-    "cells": null,
-    "combine": null,
-    "jitter": null,
-    "log": null,
-    "ncol": null,
-    "plot.cor": null,
-    "raster.dpi": null,
-    "seed": null,
-    "shape.by": null,
-    "shuffle": null,
-    "smooth": null,
-    "span": null,
-    "split.by": null
+    "cells": "feature_scatter draws one panel of the active assay's cells; draw obj.subset(...) for some of them.",
+    "combine": "truecell returns one matplotlib figure with every panel in fig.axes, so there is no list of plots to return.",
+    "jitter": "Points lie on their own values, Seurat's default.",
+    "log": "Both axes are linear, Seurat's default; fig.axes[0].set_xscale('log') changes one.",
+    "ncol": "It arranges the panels of split.by, and feature_scatter draws one panel.",
+    "raster.dpi": "Points are drawn as pixels at the resolution the figure is saved with: fig.savefig(path, dpi=300).",
+    "seed": "Only read with shuffle, which feature_scatter does not have.",
+    "shape.by": "Points are circles, Seurat's default; dim_plot and feature_plot have shape_by.",
+    "shuffle": "Cells are drawn group by group, Seurat's default being the object's order; dim_plot has shuffle.",
+    "smooth": "No density is drawn behind the points, Seurat's default.",
+    "span": "No loess line is drawn, Seurat's default; it would need a smoother truecell does not have.",
+    "split.by": "feature_scatter draws one panel of the active assay's cells; draw obj.subset(...) for some of them."
   },
   "truecell.fetch_residuals": {
     "layer": null
@@ -302,14 +278,7 @@
     "reference.dims": "truecell's dims names one set for both sides, as Seurat's reference.dims = NULL does by falling back to query.dims."
   },
   "truecell.ridge_plot": {
-    "combine": null,
-    "fill.by": null,
-    "idents": null,
-    "log": null,
-    "same.y.lims": null,
-    "sort": null,
-    "stack": null,
-    "y.max": null
+    "combine": "truecell returns one matplotlib figure with every panel in fig.axes, so there is no list of plots to return."
   },
   "truecell.run_ica": {
     "ica.function": null,
@@ -403,19 +372,10 @@
     "combine": null
   },
   "truecell.vln_plot": {
-    "add.noise": null,
-    "adjust": null,
-    "alpha": null,
-    "combine": null,
-    "fill.by": null,
-    "flip": null,
-    "idents": null,
-    "log": null,
-    "raster.dpi": null,
-    "same.y.lims": null,
-    "sort": null,
-    "split.plot": null,
-    "stack": null,
-    "y.max": null
+    "add.noise": "truecell never adds noise to the values, which is Seurat's add.noise = FALSE.",
+    "adjust": "The smoothing width is R's bw.nrd0 as it is, Seurat's default of 1 times that.",
+    "alpha": "The points over the violins have one opacity; fig.axes[0].collections can be given another.",
+    "combine": "truecell returns one matplotlib figure with every panel in fig.axes, so there is no list of plots to return.",
+    "raster.dpi": "Points are drawn as pixels at the resolution the figure is saved with: fig.savefig(path, dpi=300)."
   }
 }

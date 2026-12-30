@@ -40,11 +40,13 @@ obj.get_assay(assay=None)            -> Assay5
 obj.embeddings(reduction, dims=None) -> np.ndarray       # Embeddings()
 obj.fetch_data(vars, cells=None, layer=None) -> pd.DataFrame   # FetchData()
 obj.add_meta_data(metadata, col_name=None)   -> Truecell   # AddMetaData()
-obj.subset(cells=None, features=None, idents=None) -> Truecell   # NEW object; features= removes other assays, and
+obj.subset(cells=None, features=None, idents=None, subset=None, downsample=None,
+           invert=False, seed=1, layer=None) -> Truecell   # NEW object; features= removes other assays, and
                                      # reductions with loadings, that have none of them, with a warning
 obj.merge(y, add_cell_ids=None, project=None)      -> Truecell   # NEW object; union of genes, assays, images (Seurat's merge)
 obj.rename_cells(new_names=None, add_cell_id=None) -> Truecell   # RenameCells(); NEW object, unique names; a list, {old: new}, or a prefix
-obj.which_cells(ident=None, cells=None) -> list[str]     # WhichCells()
+obj.which_cells(ident=None, cells=None, expression=None, downsample=None,
+                invert=False, seed=1, layer=None) -> list[str]   # WhichCells()
 obj.set_ident(cells, ident)          -> None
 obj.rename_idents(mapping)           -> Truecell           # RenameIdents(); new names first, in the order given
 obj.reorder_ident(var, reverse=False, afxn=np.mean) -> Truecell  # ReorderIdent()
@@ -62,7 +64,7 @@ its name: `idents=[0, 3]` is `idents=["0", "3"]`. To compare by hand, use the te
 `obj.idents == "0"`.
 Set it with a Series and each value goes to the cell its index names, whatever the order,
 as in Seurat; one that names some cells changes only those, and a name the object lacks
-raises `ValueError`. A list, an array or a Series pandas numbered itself goes by position
+raises `ValueError`. `obj.idents = "cell_type"` takes that metadata column. A list, an array or a Series pandas numbered itself goes by position
 and needs one value per cell.
 `obj.default_assay` is a property too.
 
@@ -256,6 +258,9 @@ Scanpy file it is `counts`, or `data` when `layers["counts"]` holds something el
 sub = obj.subset(cells=list_of_barcodes)          # by barcode
 sub = obj.subset(idents=["0", "3"])               # by active identity
 sub = obj.subset(features=gene_list)              # by feature
+sub = obj.subset(subset="nFeature_RNA > 200 & percent.mt < 5")   # by a condition, in quotes
+sub = obj.subset(subset="`MT-CO1` > 5 | cell_type in ['B', 'T']")   # a hyphen: backticks
+sub = obj.subset(downsample=100)                  # at most 100 cells of each identity, Seurat's draw
 ```
 
 A barcode the object does not have, or an identity no cell carries, raises

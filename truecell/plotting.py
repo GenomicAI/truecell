@@ -24,6 +24,7 @@ from __future__ import annotations
 import os
 import re
 import warnings
+from collections.abc import Mapping
 from contextlib import contextmanager
 from functools import wraps
 from typing import TYPE_CHECKING, Callable, Optional, TypeVar, Union
@@ -39,6 +40,7 @@ from ._utils import (
     ident_names,
     name_list,
     named_values,
+    unknown_idents_message,
 )
 from .truecell import _warn_name_clash, _warn_user
 
@@ -716,8 +718,10 @@ def _values_to_draw(obj, features, assay: str | None, layer: str | None, held,
     return out
 
 
-def _get_embedding(obj, reduction: str, function: str) -> np.ndarray:
-    """Return cell embeddings (n_cells × 2) for *reduction*, in the object's order.
+def _get_embedding(obj, reduction: str, function: str, dims=(1, 2)) -> np.ndarray:
+    """Return two dimensions of *reduction* (n_cells × 2), in the object's order.
+
+    ``dims`` are counted from 1, as in Seurat.
 
     The plots pair these rows with the object's metadata by position, so the
     rows are taken by cell name (#291); a reduction over other cells, or over
@@ -731,10 +735,17 @@ def _get_embedding(obj, reduction: str, function: str) -> np.ndarray:
     from .neighbors import _rows_by_cell
 
     rows, _ = _rows_by_cell(obj, reduction, function, some_cells=False)
-    return np.asarray(obj.reductions[reduction].cell_embeddings)[rows, :2]
+    embedding = np.asarray(obj.reductions[reduction].cell_embeddings)
+    dims = list(dims) if pd.api.types.is_list_like(dims) else [dims]
+    held = embedding.shape[1]
+    if len(dims) != 2 or any(isinstance(d, (bool, np.bool_)) or not isinstance(d, (int, np.integer))
+                             or not 1 <= d <= held for d in dims):
+        raise ValueError(f"dims are two dimensions of {reduction!r}, numbered from 1 to {held}, "
+                         f"not {tuple(dims)!r}.")
+    return embedding[rows][:, [int(d) - 1 for d in dims]]
 
 
-def _axis_labels(obj, reduction: str) -> tuple[str, str]:
+def _axis_labels(obj, reduction: str, dims=(1, 2)) -> tuple[str, str]:
     """Axis titles from the reduction's key: ``PC_1``, ``umap_1``, ``tSNE_1``.
 
     DimPlot and FeaturePlot fetch ``paste0(Key(object[[reduction]]), dims)``, and
@@ -742,7 +753,133 @@ def _axis_labels(obj, reduction: str) -> tuple[str, str]:
     name gave ``PCA_1`` and ``TSNE_1``, which name no column in either tool.
     """
     key = getattr(obj.reductions[reduction], "key", None) or f"{reduction}_"
-    return f"{key}1", f"{key}2"
+    return f"{key}{dims[0]}", f"{key}{dims[1]}"
+
+
+def _rows_to_draw(obj, cells) -> np.ndarray:
+    """The positions of ``cells`` in the object, in the order given; all of them for ``None``."""
+    names = obj.cell_names()
+    if cells is None:
+        return np.arange(len(names))
+    cells = list(dict.fromkeys(name_list(cells)))
+    position = {name: i for i, name in enumerate(names)}
+    unknown = [c for c in cells if c not in position]
+    if unknown:
+        raise KeyError(f"{len(unknown)} cell(s) not in the object: {unknown[:5]}")
+    if not cells:
+        raise ValueError("cells is empty; leave it out for every cell.")
+    return np.array([position[c] for c in cells])
+
+
+def _cells_to_draw(obj, cells, split_by: str | None, shape_by: str | None) -> tuple:
+    """``(rows, split_labels, split_levels, shapes, shape_levels)`` for a plot of cells.
+
+    ``rows`` are positions in the object; the labels and shapes are those of ``rows``, or
+    ``None``. Cells with no value to split or shape by are left out, with a warning.
+    """
+    rows = _rows_to_draw(obj, cells)
+    split_labels, levels = None, []
+    if split_by is not None:
+        names = None if cells is None else [obj.cell_names()[i] for i in rows]
+        kept, split_labels, levels = _split_levels(obj, split_by, names)
+        rows = rows[kept]
+    if shape_by is None:
+        return rows, split_labels, levels, None, []
+    shapes, shape_levels = _shapes_of(obj, shape_by)
+    held = shapes[rows] >= 0
+    if not held.any():
+        raise ValueError(f"shape_by column {shape_by!r} has no value in any cell to draw.")
+    if not held.all():
+        _warn_user(f"Removing {int((~held).sum())} cells with no {shape_by!r}, the shape_by column")
+        rows = rows[held]
+        if split_labels is not None:
+            split_labels = split_labels[held]
+            levels = [level for level in levels if level in set(split_labels)]
+    return rows, split_labels, levels, shapes[rows], shape_levels
+
+
+# ggplot's first six shapes as near as matplotlib has them filled, then six of its own.
+_MARKERS = ["o", "^", "s", "P", "X", "*", "D", "v", "p", "<", ">", "h"]
+
+
+def _shapes_of(obj, shape_by: str) -> tuple[np.ndarray, list[str]]:
+    """``(each cell's marker, the levels)``; a cell with no value has marker -1."""
+    if shape_by not in obj.meta_data.columns:
+        raise KeyError(f"shape_by column {shape_by!r} not found in meta_data.")
+    labels = named_values(obj.meta_data[shape_by])
+    known = ~pd.isna(labels)
+    levels = _group_levels(obj, shape_by, labels[known])
+    if len(levels) > len(_MARKERS):
+        raise ValueError(f"shape_by column {shape_by!r} has {len(levels)} values, and there are "
+                         f"{len(_MARKERS)} shapes to tell apart.")
+    number = {level: i for i, level in enumerate(levels)}
+    return np.array([number[v] if k else -1 for v, k in zip(labels, known)]), levels
+
+
+def _set_shapes(points, shapes) -> None:
+    """Draw point ``i`` of one ``scatter`` with marker ``shapes[i]``, in the order it has."""
+    from matplotlib.markers import MarkerStyle
+
+    paths = [style.get_path().transformed(style.get_transform())
+             for style in map(MarkerStyle, _MARKERS)]
+    points.set_paths([paths[s] for s in shapes])
+
+
+def _shape_handles(ax, levels: list[str], size: float) -> list:
+    return [ax.scatter([], [], marker=_MARKERS[i], s=size, color="black", linewidths=0)
+            for i in range(len(levels))]
+
+
+def _label_groups(ax, emb: np.ndarray, groups: np.ndarray, levels: list[str],
+                  size: float | None, repel: bool) -> None:
+    """Each group's name at the median of its cells, as Seurat's ``LabelClusters`` puts it."""
+    texts, anchors, members = [], [], []
+    for g in levels:
+        mask = groups == g
+        if g == _MISSING or not mask.any():
+            continue
+        # The median, as LabelClusters takes it. A mean is pulled towards
+        # a group's outlying cells, off the cells the label names.
+        cx, cy = np.nanmedian(emb[mask], axis=0)
+        texts.append(ax.text(
+            cx, cy, g,
+            fontsize=_fs("label") if size is None else size,
+            fontweight="bold", ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.25", fc="white",
+                      alpha=0.75, ec="none")))
+        anchors.append((cx, cy))
+        members.append(emb[mask])
+    if repel and texts:
+        # Imported here: it subclasses a matplotlib artist, and
+        # matplotlib is optional for the package as a whole.
+        from ._repel import attach
+        attach(ax, texts, anchors, members)
+
+
+def _highlighted(cells_highlight, names: np.ndarray) -> tuple[np.ndarray, list[str]]:
+    """``(each cell's group, the groups in the order given)`` of the cells to highlight.
+
+    A list of names is one group, ``"Group_1"``; a mapping names its groups. A cell in two of
+    them takes the later one, as in Seurat.
+    """
+    if isinstance(cells_highlight, Mapping):
+        given = {str(name): name_list(cells) for name, cells in cells_highlight.items()}
+    else:
+        chosen = cells_highlight if isinstance(cells_highlight, str) else list(cells_highlight)
+        lists = ([chosen] if isinstance(chosen, str) or not any(map(pd.api.types.is_list_like, chosen))
+                 else chosen)
+        given = {f"Group_{i}": name_list(cells) for i, cells in enumerate(lists, 1)}
+    known = set(names)
+    given = {name: own for name, cells in given.items() if (own := [c for c in cells if c in known])}
+    if not given:
+        raise KeyError("None of the cells to highlight is among the cells drawn.")
+    place = pd.Series(_UNSELECTED, index=names, dtype=object)
+    for name, cells in given.items():
+        place[cells] = name
+    return place.to_numpy(), list(given)
+
+
+_UNSELECTED = "Unselected"
 
 
 # The group of the cells with no label, and ggplot's colour for NA, grey50. Every
@@ -894,6 +1031,271 @@ def _auto_point_size(n_cells: int) -> float:
     return float(min(1583.0 / max(n_cells, 1), 1.0) ** 2 * _GGPLOT_SIZE_TO_MPL_AREA)
 
 
+def _cells_of_idents(obj, held: np.ndarray, idents) -> np.ndarray:
+    """The mask ``held``, without the cells whose active identity is not in ``idents``."""
+    if idents is None:
+        return held
+    chosen = set(obj.which_cells(ident=idents))
+    held = held & np.array([c in chosen for c in obj.cell_names()], dtype=bool)
+    if not held.any():
+        raise ValueError("No cell to draw has one of these idents.")
+    return held
+
+
+def _sorted_levels(levels: list[str], groups: np.ndarray, values: np.ndarray,
+                   valued: np.ndarray, sort) -> list[str]:
+    """``levels`` by their mean: the highest first, or the lowest with ``"increasing"``."""
+    if isinstance(sort, str):
+        if sort not in ("increasing", "decreasing"):
+            raise ValueError(f"sort is True, 'increasing' or 'decreasing', not {sort!r}.")
+    elif not sort:
+        return levels
+    mean = {g: values[(groups == g) & valued].mean() if ((groups == g) & valued).any() else np.nan
+            for g in levels}
+    named = [g for g in levels if g != _MISSING and np.isfinite(mean[g])]
+    named.sort(key=lambda g: mean[g] if sort == "increasing" else -mean[g])
+    return named + [g for g in levels if g not in named]
+
+
+def _on_log_axis(feat: str, values: np.ndarray, valued: np.ndarray) -> tuple:
+    """``(values + 1, valued)``, as Seurat's ``log = TRUE`` draws them on a log axis."""
+    values = values + 1
+    above = valued & (np.nan_to_num(values, nan=-1.0) > 0)
+    if not above.any():
+        raise ValueError(f"No cell to draw has a value of {feat!r} above -1, which log needs.")
+    if (left_out := int(valued.sum() - above.sum())):
+        _warn_user(f"{feat!r} is -1 or less in {left_out} of the cells to draw, which are left out "
+                   "of a log axis.")
+    return values, above
+
+
+def _within(feat: str, values: np.ndarray, valued: np.ndarray, y_max: float) -> np.ndarray:
+    """``valued``, without the cells above ``y_max``, which ggplot leaves out of the shape too."""
+    inside = valued & (np.nan_to_num(values, nan=np.inf) <= y_max)
+    if not inside.any():
+        raise ValueError(f"Every cell to draw is above y_max={y_max!r} in {feat!r}.")
+    if (left_out := int(valued.sum() - inside.sum())):
+        _warn_user(f"{feat!r} is above y_max={y_max:g} in {left_out} of the cells, which are left "
+                   "out, of the shape as well.")
+    return inside
+
+
+def _similarity_order(features: list[str], values: list[np.ndarray], groups: np.ndarray,
+                      levels: list[str]) -> tuple[list[int], list[str]]:
+    """``(features, groups)`` as ``VlnPlot(stack = TRUE, sort = TRUE)`` puts them.
+
+    Both are clustered on the groups' means, and a feature then goes where the group it is
+    highest in is, so that the high values run down the diagonal.
+    """
+    from ._r_hclust import hclust_complete
+
+    def unit(rows: np.ndarray) -> np.ndarray:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rows = rows / np.sqrt((rows ** 2).sum(axis=1, keepdims=True))
+        return np.where(np.isfinite(rows), rows, 0)
+
+    # By name, as R's split() and tapply() number them: that decides between equals.
+    named = sorted(g for g in levels if g != _MISSING)
+    by_name = sorted(range(len(features)), key=lambda i: features[i])
+    if len(named) < 2:
+        return list(range(len(values))), levels
+    means = np.array([[values[i][groups == g].mean() for g in named] for i in by_name])
+    _, by_group = hclust_complete(unit(means.T))
+    means = unit(means[:, by_group])
+    peak = means.argmax(axis=1)
+    parts = [[i] for i in range(len(values))]
+    for a, b in hclust_complete(means)[0]:
+        first = peak[parts[a]].min() < peak[parts[b]].min()
+        parts.append(parts[a] + parts[b] if first else parts[b] + parts[a])
+    return [by_name[i] for i in parts[-1]], [named[i] for i in by_group] + [g for g in levels if g == _MISSING]
+
+
+def _violin(ax, vals: np.ndarray, centre: float, body: float, colour, side: int = 0,
+            across: bool = False, log: bool = False) -> None:
+    """One violin around ``centre``, ``body`` wide.
+
+    ``side`` -1 or 1 draws only its left or right half, ``across`` lays it along the x axis,
+    and ``log`` takes the shape from the logarithms, for a log axis.
+    """
+    from scipy.stats import gaussian_kde
+
+    def line(at, values, **style):
+        ax.plot(*((values, at) if across else (at, values)), **style)
+
+    if vals.size < 2:
+        return
+    if log:
+        vals = np.log10(vals)
+    left, right = 0 if side > 0 else 1, 0 if side < 0 else 1
+    lo, hi = float(vals.min()), float(vals.max())
+    if hi - lo < 1e-12:
+        # Constant within the group: a density is undefined, but the
+        # group still exists. Draw a flat marker at the value so it is
+        # not silently missing from the panel.
+        # 0.4375 of the body, which is exactly +/-0.35 at the default
+        # width of 0.8 — the constant this used before it had to scale
+        # with a dodge slot. Keeping it identical matters: a cluster with
+        # no variance in a `counts` layer hits this branch, and the two
+        # tutorial figures that draw one would otherwise shift by 0.002.
+        level = 10 ** lo if log else lo
+        line([centre - left * body * 0.4375, centre + right * body * 0.4375],
+             [level, level], color=colour, linewidth=1.5, zorder=2)
+        return
+
+    # trim = TRUE: the support is the observed range, so the violin does
+    # not tail off below zero where expression cannot go.
+    grid = np.linspace(lo, hi, 512)
+    bw = _bw_nrd0(vals)
+    sd = float(np.std(vals, ddof=1))
+    # scipy takes a factor multiplying the sample sd, not a bandwidth.
+    dens = gaussian_kde(vals, bw_method=bw / sd if sd > 0 else None)(grid)
+
+    # scale = "width": every violin reaches the same maximum width, so
+    # groups are comparable in shape rather than in cell count.
+    peak = dens.max()
+    if peak <= 0:
+        return
+    half = dens / peak * (body / 2)
+    med = float(np.median(vals))
+    w_at_med = float(np.interp(med, grid, half))
+    if log:
+        grid, med = 10 ** grid, 10 ** med
+    fill = ax.fill_between if across else ax.fill_betweenx
+    fill(grid, centre - left * half, centre + right * half,
+         facecolor=colour, alpha=0.8, linewidth=0,
+         zorder=2)
+    line([centre - left * w_at_med, centre + right * w_at_med], [med, med],
+         color="black", linewidth=1.5, zorder=4)
+
+
+def _split_halves(split_plot: bool, split_by, sub_levels: list) -> bool:
+    """Whether to draw two conditions as the halves of one violin."""
+    if not split_plot:
+        return False
+    if split_by is None:
+        raise ValueError("split_plot draws the two conditions of split_by; name that column.")
+    if len(sub_levels) > 2:
+        _warn_user(f"split_plot draws two conditions, and {split_by!r} has {len(sub_levels)}: "
+                   "drawing them side by side.")
+        return False
+    return True
+
+
+def _stacked(obj, features: list[str], kind: str, group_by, assay, layer, idents, sort, log: bool,
+             same_y_lims: bool, fill_by: str, palette, figsize, split_by=None,
+             split_plot: bool = False, flip: bool = False, width: float = 0.8) -> Figure:
+    """``VlnPlot`` and ``RidgePlot`` with ``stack = TRUE``: many features, one row of groups."""
+    from matplotlib.ticker import MaxNLocator
+
+    plt = _mpl()
+    if len(features) < 2:
+        raise ValueError("stack needs two features or more.")
+    held = np.flatnonzero(_cells_of_idents(obj, _assay_cells(obj, assay), idents))
+    sub_levels: list = [None]
+    split_labels = None
+    if split_by is not None:
+        cells = obj.cell_names()
+        kept, split_labels, sub_levels = _split_levels(obj, split_by, [cells[i] for i in held])
+        held = held[kept]
+    halves = _split_halves(split_plot, split_by, sub_levels)
+    groups = _get_groups(obj, group_by)[held]
+    levels = _group_levels(obj, group_by, groups)
+    drawn = _values_to_draw(obj, features, assay, layer, held, violin=kind == "violin")
+    order = list(range(len(features)))
+    if isinstance(sort, str) or sort:
+        if not all(valued.all() for _, valued in drawn):
+            raise ValueError("sort needs a value of every feature in every cell drawn.")
+        order, levels = _similarity_order(features, [v for v, _ in drawn], groups, levels)
+        features, drawn = [features[i] for i in order], [drawn[i] for i in order]
+        if flip:                                  # as Seurat: the diagonal runs the other way
+            levels = [g for g in levels if g != _MISSING][::-1] + [g for g in levels if g == _MISSING]
+    if log:
+        drawn = [_on_log_axis(f, *d) for f, d in zip(features, drawn)]
+
+    of_split = _first_colours(palette, len(sub_levels)) if split_by is not None else []
+    of_feature = _first_colours(palette, len(features)) if fill_by == "feature" and not of_split else []
+    of_group = _group_colours(levels, palette) if not of_feature and not of_split else {}
+
+    n, m = len(features), len(levels)
+    if figsize is None:
+        figsize = (max(5, 0.6 * m + 2), max(3, 0.9 * n)) if flip else (max(5, 0.9 * n + 2),
+                                                                       max(3, 0.5 * m + 1.5))
+    fig, axes = plt.subplots(*((n, 1) if flip else (1, n)), figsize=figsize, squeeze=False,
+                             sharex=flip or same_y_lims, sharey=not flip or same_y_lims)
+    # First group at the top, as in ridge_plot; with flip, on the left.
+    row_of = {g: i if flip else m - 1 - i for i, g in enumerate(levels)}
+    if kind == "ridge":
+        from ._r_random import RRandom
+
+        # One draw over the features as they were given.
+        noise = RRandom(42).normals(n * len(held)).reshape(n, -1)[order]
+    for i, (ax, feat, (values, valued)) in enumerate(zip(axes.flat, features, drawn)):
+        if kind == "ridge":
+            order_up = levels[::-1]
+            _draw_ridges(ax, _ridge_curves(
+                values, [np.flatnonzero((groups == g) & valued) for g in order_up], noise[i], log),
+                m, [of_feature[i] if of_feature else of_group[g] for g in order_up])
+        else:
+            slot = width / len(sub_levels)
+            for g in levels:
+                for k, level in enumerate(sub_levels):
+                    own = (groups == g) & valued
+                    if level is not None:
+                        own = own & (split_labels == level)
+                    colour = of_split[k] if of_split else of_feature[i] if of_feature else of_group[g]
+                    if level is None or halves:
+                        _violin(ax, values[own], row_of[g], width, colour, across=not flip, log=log,
+                                # The first on the left, or above where the groups go down.
+                                side=(2 * k - 1) * (1 if flip else -1) if halves else 0)
+                    else:
+                        shift = (k - (len(sub_levels) - 1) / 2) * slot
+                        _violin(ax, values[own], row_of[g] + (shift if flip else -shift),
+                                slot * 0.9, colour, across=not flip, log=log)
+        value_axis, group_axis = (ax.yaxis, ax.xaxis) if flip else (ax.xaxis, ax.yaxis)
+        if log:
+            (ax.set_yscale if flip else ax.set_xscale)("log")
+        else:                                     # none at the ends, where the panels meet
+            value_axis.set_major_locator(MaxNLocator(3, prune="both"))
+        group_axis.set_ticks([row_of[g] for g in levels])
+        group_axis.set_ticklabels(levels, fontsize=_fs("label"))
+        value_axis.set_tick_params(labelsize=_fs("tiny"))
+        if flip:
+            ax.set_xlim(-0.6, m - 0.4)
+            ax.set_ylabel(feat, fontsize=_fs("label"), rotation=0, ha="left", va="center")
+            ax.yaxis.set_label_position("right")
+            if m > 6:
+                ax.tick_params(axis="x", rotation=45)
+        else:
+            if kind == "violin":
+                ax.set_ylim(-0.6, m - 0.4)
+            ax.set_title(feat, fontsize=_fs("label"), rotation=90)
+    if flip:
+        fig.supylabel("Expression", fontsize=_fs("label"))
+    else:
+        fig.supxlabel("Expression", fontsize=_fs("label"))
+    fig.tight_layout()
+    fig.subplots_adjust(**({"hspace": 0} if flip else {"wspace": 0}))
+    if of_split:
+        from matplotlib.patches import Patch
+
+        _legend_of(fig, [Patch(facecolor=c, alpha=0.8, linewidth=0) for c in of_split], sub_levels,
+                   title=split_by, fontsize=_fs("small"), title_fontsize=_fs("small"),
+                   loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False)
+    return fig
+
+
+def _checked_stack(ncol, y_max, fill_by) -> str:
+    """The ``fill_by`` of a stacked plot, warning of what it leaves out as Seurat does."""
+    if ncol is not None:
+        _warn_user("'ncol' is ignored when 'stack' is True")
+    if y_max is not None:
+        _warn_user("'y_max' is ignored when 'stack' is True")
+    fill_by = "feature" if fill_by is None else fill_by
+    if fill_by not in ("feature", "ident"):
+        raise ValueError(f"fill_by is 'feature' or 'ident', not {fill_by!r}.")
+    return fill_by
+
+
 # ---------------------------------------------------------------------------
 # 1. vln_plot — VlnPlot
 # ---------------------------------------------------------------------------
@@ -913,6 +1315,15 @@ def vln_plot(
     jitter_seed: Optional[int] = 0,
     raster: Optional[bool] = None,
     split_by: Optional[str] = None,
+    idents: str | float | list | None = None,
+    sort: bool | str = False,
+    log: bool = False,
+    y_max: float | None = None,
+    same_y_lims: bool = False,
+    split_plot: bool = False,
+    stack: bool = False,
+    flip: bool = False,
+    fill_by: str = "feature",
 ) -> "Figure":
     """Violin plot of feature expression per cluster/identity.
 
@@ -946,15 +1357,33 @@ def vln_plot(
                level, not drawn as one split violin and not faceted into
                separate panels. Cells with no value there are left out, with a
                warning, as in Seurat.
+    idents   : draw only the cells with these active identities.
+    sort     : order the groups of each panel by their mean, the highest first, or the
+               lowest first with ``"increasing"``. (Seurat's violins take ``"increasing"``
+               and ``"decreasing"`` the other way round.) With ``stack``, groups and
+               features are put beside those they resemble.
+    log      : draw the values plus 1 on a logarithmic axis, the shapes taken there.
+    y_max    : the top of the axis. The cells above it are left out, of the shape as well,
+               with a warning, as ggplot does.
+    same_y_lims : the same top of the axis in every panel; with ``stack``, the same axis.
+    split_plot  : draw the two values of ``split_by`` as the two halves of one violin.
+    stack    : many features in one figure, a column each, the groups along the side, and
+               no points. ``ncol`` and ``y_max`` are not used then.
+    flip     : with ``stack``, a row for each feature and the groups along the bottom.
+    fill_by  : with ``stack``, colour by ``"feature"`` (default) or by ``"ident"``.
     """
-    from scipy.stats import gaussian_kde
-
     plt = _mpl()
     if isinstance(features, str):
         features = [features]
+    if stack:
+        return _stacked(obj, features, "violin", group_by, assay, layer, idents, sort, log,
+                        same_y_lims, _checked_stack(ncol, y_max, fill_by), palette, figsize,
+                        split_by, split_plot, flip, violin_width)
+    if flip:
+        raise ValueError("flip is for stack=True.")
 
     # The assay's cells: after merge it may hold only some of the object's (#304).
-    held = np.flatnonzero(_assay_cells(obj, assay))
+    held = np.flatnonzero(_cells_of_idents(obj, _assay_cells(obj, assay), idents))
 
     # Seurat's `split.by` on a violin is a *dodge*, not a facet and not a split
     # violin: `VlnPlot` has `split.plot = FALSE` by default, and its own message
@@ -967,9 +1396,11 @@ def vln_plot(
         names = obj.cell_names()
         kept, split_labels, sub_levels = _split_levels(obj, split_by, [names[i] for i in held])
         held = held[kept]
+    halves = _split_halves(split_plot, split_by, sub_levels)
 
     groups = _get_groups(obj, group_by)[held]
-    unique = _group_levels(obj, group_by, groups)
+    levels = _group_levels(obj, group_by, groups)
+    unique = levels
     if split_by is None:
         colors = list(_group_colours(unique, palette).values())
     else:
@@ -977,6 +1408,13 @@ def vln_plot(
     if pt_size is None:
         pt_size = _auto_point_size(len(groups))
     drawn = _values_to_draw(obj, features, assay, layer, held, violin=True)
+    order_of = [_sorted_levels(levels, groups, *values, sort) for values in drawn]
+    if log:
+        drawn = [_on_log_axis(f, *values) for f, values in zip(features, drawn)]
+    if y_max is not None:
+        drawn = [(v, _within(f, v, valued, y_max)) for f, (v, valued) in zip(features, drawn)]
+    elif same_y_lims:
+        y_max = max(float(v[valued].max()) for v, valued in drawn)
 
     n_sub = len(sub_levels)
     slot = violin_width / n_sub  # ggplot dodges within one group's width
@@ -993,54 +1431,20 @@ def vln_plot(
     for i, (feat, (expr, valued)) in enumerate(zip(features, drawn)):
         ax = axes_flat[i]
 
+        unique = order_of[i]
+        if split_by is None and unique != levels:       # in the order drawn, as in Seurat
+            colors = list(_group_colours(unique, palette).values())
+
         for j, g in enumerate(unique):
-          for k, lv in enumerate(sub_levels):
-            in_cell = (groups == g) & valued
-            if lv is not None:
-                in_cell = in_cell & (split_labels == lv)
-            vals = expr[in_cell]
-            colour = colors[j if lv is None else k]
-            # Centre of this violin's slot within the group's width.
-            centre = j + (0 if lv is None else (k - (n_sub - 1) / 2) * slot)
-            body = violin_width if lv is None else slot * 0.9
-
-            if vals.size < 2:
-                continue
-            lo, hi = float(vals.min()), float(vals.max())
-            if hi - lo < 1e-12:
-                # Constant within the group: a density is undefined, but the
-                # group still exists. Draw a flat marker at the value so it is
-                # not silently missing from the panel.
-                # 0.4375 of the body, which is exactly +/-0.35 at the default
-                # width of 0.8 — the constant this used before it had to scale
-                # with a dodge slot. Keeping it identical matters: a cluster with
-                # no variance in a `counts` layer hits this branch, and the two
-                # tutorial figures that draw one would otherwise shift by 0.002.
-                ax.plot([centre - body * 0.4375, centre + body * 0.4375],
-                        [lo, lo], color=colour, linewidth=1.5, zorder=2)
-                continue
-
-            # trim = TRUE: the support is the observed range, so the violin does
-            # not tail off below zero where expression cannot go.
-            grid = np.linspace(lo, hi, 512)
-            bw = _bw_nrd0(vals)
-            sd = float(np.std(vals, ddof=1))
-            # scipy takes a factor multiplying the sample sd, not a bandwidth.
-            dens = gaussian_kde(vals, bw_method=bw / sd if sd > 0 else None)(grid)
-
-            # scale = "width": every violin reaches the same maximum width, so
-            # groups are comparable in shape rather than in cell count.
-            peak = dens.max()
-            if peak <= 0:
-                continue
-            half = dens / peak * (body / 2)
-            ax.fill_betweenx(grid, centre - half, centre + half,
-                             facecolor=colour, alpha=0.8, linewidth=0,
-                             zorder=2)
-            med = float(np.median(vals))
-            w_at_med = float(np.interp(med, grid, half))
-            ax.plot([centre - w_at_med, centre + w_at_med], [med, med],
-                    color="black", linewidth=1.5, zorder=4)
+            for k, lv in enumerate(sub_levels):
+                in_cell = (groups == g) & valued
+                if lv is not None:
+                    in_cell = in_cell & (split_labels == lv)
+                # Centre of this violin's slot within the group's width.
+                centre = j + (0 if lv is None or halves else (k - (n_sub - 1) / 2) * slot)
+                body = violin_width if lv is None or halves else slot * 0.9
+                _violin(ax, expr[in_cell], centre, body, colors[j if lv is None else k],
+                        side=(2 * k - 1) if halves else 0, log=log)
 
         if pt_size > 0:
             jitter_span = 0.2 * (1 if n_sub == 1 else slot / violin_width)
@@ -1062,6 +1466,16 @@ def vln_plot(
                            ha="right" if len(unique) > 6 else "center", fontsize=_fs("label"))
         ax.set_ylabel("Expression")
         ax.set_title(feat, fontsize=_fs("title"), fontweight="bold")
+        if log:
+            ax.set_yscale("log")
+        if y_max is not None:
+            # ggplot's room of 5 % at each end, on the axis as it is drawn.
+            low = float(expr[valued].min())
+            if log:
+                room = (y_max / low) ** 0.05
+                ax.set_ylim(low / room, y_max * room)
+            else:
+                ax.set_ylim(low - 0.05 * (y_max - low), y_max + 0.05 * (y_max - low))
         _strip_axes(ax)
 
     for i in range(len(features), len(axes_flat)):
@@ -1140,6 +1554,111 @@ def _cmap_with_na(cmap):
     return _mpl().get_cmap(cmap).with_extremes(bad="#7F7F7F")
 
 
+def _feature_scale(feat: str, expr: np.ndarray, min_cutoff, max_cutoff) -> tuple[float, float]:
+    """The ends of one feature's colour scale, equal for a feature with one value."""
+    # Seurat's FeaturePlot: a cutoff left as NA is the feature's minimum or
+    # maximum (#209), not 0.
+    # A NaN or an infinite value is left out of the scale, as ggplot leaves it,
+    # and drawn in its na.value colour.
+    values = expr[np.isfinite(expr)]
+    lo, hi = (float(values.min()), float(values.max())) if values.size else (0.0, 0.0)
+    q_lo = None if min_cutoff is None else _set_quantile(min_cutoff, values)
+    q_hi = None if max_cutoff is None else _set_quantile(max_cutoff, values)
+    vmin = lo if q_lo is None else q_lo
+    vmax = hi if q_hi is None else q_hi
+    # Seurat clips the values to the cutoffs and its scale spans what is
+    # left, so a cutoff beyond the data does not stretch the scale.
+    vmin, vmax = max(vmin, lo), min(vmax, hi)
+    if hi == lo and values.size:
+        _warn_user(f"All cells have the same value ({lo:.15g}) of \u201c{feat}\u201d")
+        return lo, lo
+    if not vmax > vmin and hi > lo:
+        # The feature varies, so it is the cutoffs that left the scale no range:
+        # one colour for every cell, and nothing to tell the plot is wrong.
+        _warn_user(
+            f"feature_plot: for {feat!r}, min_cutoff={min_cutoff!r} and "
+            f"max_cutoff={max_cutoff!r} give {vmin:.3g} and {vmax:.3g}, which leaves "
+            f"the colour scale no range. Drawing it over the feature's own range, "
+            f"{lo:.3g} to {hi:.3g}, instead.")
+        return lo, hi
+    return vmin, vmax
+
+
+def _blend_colours(threshold: float, cols) -> np.ndarray:
+    """Seurat's ``BlendMatrix``: a 10 × 10 grid of RGB, first feature down, second across.
+
+    ``cols`` are the colours of neither feature, of the first and of the second.
+    """
+    from matplotlib.colors import to_rgb
+
+    if not 0 <= threshold <= 1:
+        raise ValueError(f"blend_threshold is between 0 and 1, not {threshold!r}.")
+    none, one, two = (np.round(np.array(to_rgb(_r_colour(c))) * 255) for c in cols)
+    if np.array_equal(none, one) or np.array_equal(none, two):
+        raise ValueError("cols needs a colour for neither feature that is not a feature's own.")
+
+    def weight(share: float) -> float:
+        low, high, own = (1 / (1 + np.exp(-5 * (at - threshold))) for at in (0.1, 1.0, share))
+        return (own - low) / (high - low)
+
+    # Seurat's own order of steps, since R's rgb() then cuts a colour's decimals off.
+    long = [np.sqrt(((c - none) ** 2).sum()) for c in (one, two)]
+    out = np.empty((10, 10, 3))
+    for i in range(10):
+        for j in range(10):
+            mixed = ((one - none) / long[0] * weight((i + 1) / 10) * i * long[0] / 9
+                     + (two - none) / long[1] * weight((j + 1) / 10) * j * long[1] / 9
+                     + i * j * weight((i + j + 2) / 20) * none / 81 + none)
+            out[i, j] = np.floor(np.clip(mixed, 0, 255)) / 255
+    return out
+
+
+def _blended(features: list[str], exprs: list, panels: list, emb, limits, threshold: float, cols,
+             order: bool, pt_size: float, figsize, rast: bool, shapes, label_axes,
+             finish) -> Figure:
+    """``FeaturePlot(blend = TRUE)``: each feature, both in one, and the key to the colours."""
+    plt = _mpl()
+    grid = _blend_colours(threshold, cols)
+    steps = []
+    for feat, (expr, (vmin, vmax)) in zip(features, exprs):
+        if not vmax > vmin:
+            raise ValueError(f"{feat!r} has the same value in every cell, so there is nothing to "
+                             "blend.")
+        # Two steps, as Seurat's: above the middle of the range or not.
+        steps.append(np.where(np.clip(expr, vmin, vmax) > vmin + (vmax - vmin) / 2, 9, 0))
+    known = np.isfinite(exprs[0][0]) & np.isfinite(exprs[1][0])
+    first, second = steps
+    zero = np.zeros_like(first)
+    drawings = [(features[0], first, first, zero), (features[1], second, zero, second),
+                ("_".join(features), first + 10 * second, first, second)]
+    fig, axes = plt.subplots(len(panels), 4, squeeze=False,
+                             figsize=figsize or (16, 3.9 * len(panels)))
+    for row, (level, in_panel) in zip(axes, panels):
+        for ax, (title, value, i, j) in zip(row, drawings):
+            now = np.flatnonzero(in_panel)
+            if order:
+                now = now[np.argsort(value[now], kind="stable")]
+            colours = np.where(known[now, None], grid[i[now], j[now]], 127 / 255)
+            drawn = ax.scatter(emb[now, 0], emb[now, 1], c=colours, s=pt_size, linewidths=0,
+                               rasterized=rast)
+            if shapes is not None:
+                _set_shapes(drawn, shapes[now])
+            ax.set_xlim(*limits[0])
+            ax.set_ylim(*limits[1])
+            label_axes(ax, title if level is None else f"{title} — {level}")
+            finish(ax, in_panel)
+        key = row[3]
+        key.imshow(grid.transpose(1, 0, 2), origin="lower", extent=(0.5, 10.5, 0.5, 10.5),
+                   aspect="equal")
+        key.set_xticks(range(2, 11, 2))
+        key.set_yticks(range(2, 11, 2))
+        key.set_xlabel(features[0], fontsize=_fs("small"))
+        key.set_ylabel(features[1], fontsize=_fs("small"))
+        key.set_title(f"Colour threshold: {threshold:g}", fontsize=_fs("small"))
+    fig.tight_layout()
+    return fig
+
+
 @_closes_on_error
 def feature_plot(
     obj,
@@ -1156,6 +1675,16 @@ def feature_plot(
     figsize: Optional[tuple] = None,
     raster: Optional[bool] = None,
     split_by: Optional[str] = None,
+    dims: tuple[int, int] = (1, 2),
+    cells: list[str] | None = None,
+    shape_by: str | None = None,
+    keep_scale: str | None = "feature",
+    blend: bool = False,
+    blend_threshold: float = 0.5,
+    cols: list[str] | None = None,
+    label: bool = False,
+    label_size: float | None = None,
+    repel: bool = False,
 ) -> "Figure":
     """Visualise feature expression on a dimensionality reduction embedding.
 
@@ -1200,19 +1729,76 @@ def feature_plot(
                   every panel — per-panel scales would make the levels look
                   alike however different they are. Cells with no value in this
                   column are left out, with a warning, as in Seurat.
+    dims        : the two dimensions to draw, counted from 1.
+    cells       : draw only these cells; the scales are then theirs.
+    shape_by    : metadata column that gives each cell its marker, up to 12 values. Cells
+                  with no value there are left out, with a warning.
+    keep_scale  : which panels share a colour scale: ``"feature"`` those of one feature,
+                  ``"all"`` every panel, and ``None`` gives each panel its own.
+    blend       : draw two features in one panel, beside a panel of each and the key to the
+                  colours. As in Seurat there are two steps to a feature: a cell takes its
+                  colour when the value is above the middle of the feature's range, so the
+                  key shows more shades than are drawn. ``max_cutoff`` lowers that middle.
+    blend_threshold : from 0 to 1, how soon the colours of the key turn from the first to
+                  the features' own.
+    cols        : three colours for ``blend``: a cell with neither feature, the first and
+                  the second. Default light grey, red and green. For one feature, set
+                  ``colormap``.
+    label       : write each active identity at the median of its cells.
+    label_size  : font size of these labels (default: scales with the theme)
+    repel       : move the labels apart, as in :func:`dim_plot`
     """
     plt = _mpl()
     if isinstance(features, str):
         features = [features]
+    if keep_scale not in ("feature", "all", None):
+        raise ValueError(f"keep_scale is 'feature', 'all' or None, not {keep_scale!r}.")
+    if blend and len(features) != 2:
+        raise ValueError(f"blend needs two features, not {len(features)}.")
+    if cols is not None and (not blend or len(cols) != 3):
+        raise ValueError("cols are the three colours of blend=True: neither feature, the first and "
+                         "the second. For one feature, set colormap.")
 
-    emb = _get_embedding(obj, reduction, "feature_plot")
-    ax1_label, ax2_label = _axis_labels(obj, reduction)
+    emb = _get_embedding(obj, reduction, "feature_plot", dims)
+    ax1_label, ax2_label = _axis_labels(obj, reduction, dims)
     _warn_name_clash(obj, features, assay or obj.active_assay)
-    exprs = [_get_expression(obj, feat, assay, layer) for feat in features]
-    if split_by is not None:
-        kept, split_labels, levels = _split_levels(obj, split_by)
-        emb, exprs = emb[kept], [expr[kept] for expr in exprs]
+    rows, split_labels, levels, shapes, shape_levels = _cells_to_draw(obj, cells, split_by, shape_by)
+    emb = emb[rows]
+    exprs = [_get_expression(obj, feat, assay, layer)[rows] for feat in features]
+    idents = _get_groups(obj, None)[rows]
+    ident_levels = _group_levels(obj, None, idents)
     rast = _should_raster(raster, len(emb))
+
+    def label_axes(ax, title: str) -> None:
+        ax.set_xlabel(ax1_label, fontsize=_fs("small"))
+        ax.set_ylabel(ax2_label, fontsize=_fs("small"))
+        ax.set_title(title, fontsize=_fs("title"), fontweight="bold")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+
+    def finish(ax, in_panel) -> None:
+        if label:
+            _label_groups(ax, emb[in_panel], idents[in_panel], ident_levels, label_size, repel)
+
+    panels: list = [(None, np.ones(len(emb), dtype=bool))] if split_by is None else [
+        (lv, split_labels == lv) for lv in levels]
+    # Cutoffs from every cell, not the panel's subset — that is what makes
+    # the row comparable.
+    scales = [_feature_scale(feat, expr, min_cutoff, max_cutoff)
+              for feat, expr in zip(features, exprs)]
+    if blend:
+        fig = _blended(features, list(zip(exprs, scales)), panels, emb, _shared_limits(emb),
+                       blend_threshold, ("lightgrey", "#ff0000", "#00ff00") if cols is None else cols,
+                       order, pt_size, figsize, rast, shapes, label_axes, finish)
+        if shapes is not None:
+            _legend_of(fig, _shape_handles(fig.axes[0], shape_levels, 25), shape_levels, title=shape_by,
+                       fontsize=_fs("small"), title_fontsize=_fs("small"), loc="center left",
+                       bbox_to_anchor=(1.0, 0.5), frameon=False)
+        return fig
+    if keep_scale == "all":
+        scales = [(min(lo for lo, _ in scales), max(hi for _, hi in scales))] * len(features)
 
     if split_by is None:
         nrow, nc = _subplot_grid(len(features), ncol)
@@ -1220,10 +1806,8 @@ def feature_plot(
             figsize = (nc * 4.5, nrow * 4)
         fig, axes = plt.subplots(nrow, nc, figsize=figsize, squeeze=False)
         axes_flat = axes.flatten()
-        cells = [(None, np.ones(len(emb), dtype=bool))]
         xlim = ylim = None
     else:
-        cells = [(lv, split_labels == lv) for lv in levels]
         nrow, nc = len(features), len(levels)
         if figsize is None:
             figsize = (nc * 4.2, nrow * 3.9)
@@ -1232,87 +1816,69 @@ def feature_plot(
         xlim, ylim = _shared_limits(emb)
 
     for fi, (feat, expr) in enumerate(zip(features, exprs)):
-        # Cutoffs from every cell, not the panel's subset — that is what makes
-        # the row comparable.
-        # Seurat's FeaturePlot: a cutoff left as NA is the feature's minimum or
-        # maximum (#209), not 0.
-        # A NaN or an infinite value is left out of the scale, as ggplot leaves it,
-        # and drawn in its na.value colour.
         finite = np.isfinite(expr)
-        values = expr[finite]
-        lo, hi = (float(values.min()), float(values.max())) if values.size else (0.0, 0.0)
-        q_lo = None if min_cutoff is None else _set_quantile(min_cutoff, values)
-        q_hi = None if max_cutoff is None else _set_quantile(max_cutoff, values)
-        vmin = lo if q_lo is None else q_lo
-        vmax = hi if q_hi is None else q_hi
-        # Seurat clips the values to the cutoffs and its scale spans what is
-        # left, so a cutoff beyond the data does not stretch the scale.
-        vmin, vmax = max(vmin, lo), min(vmax, hi)
-        if hi == lo and values.size:
-            # Seurat's FeaturePlot warns and draws every cell in the middle of
-            # its gradient, a 0 too (#306): it first gives a 0 a one-colour
-            # scale, but keep.scale = "feature", the default, replaces that with
-            # the whole gradient over limits (0, 0), and ggplot draws a value on
-            # a scale with no range in its middle.
-            _warn_user(f"All cells have the same value ({lo:.15g}) of \u201c{feat}\u201d")
-            vmin, vmax = lo - 1.0, lo + 1.0
-        elif not vmax > vmin and hi > lo:
-            # The feature varies, so it is the cutoffs that left the scale no range:
-            # one colour for every cell, and nothing to tell the plot is wrong.
-            _warn_user(
-                f"feature_plot: for {feat!r}, min_cutoff={min_cutoff!r} and "
-                f"max_cutoff={max_cutoff!r} give {vmin:.3g} and {vmax:.3g}, which leaves "
-                f"the colour scale no range. Drawing it over the feature's own range, "
-                f"{lo:.3g} to {hi:.3g}, instead.")
-            vmin, vmax = lo, hi
-        vmax = max(vmax, vmin + 1e-9)
-
-        for ci, (level, in_panel) in enumerate(cells):
-            ax = axes_flat[fi * len(cells) + ci]
+        for ci, (level, in_panel) in enumerate(panels):
+            ax = axes_flat[fi * len(panels) + ci]
+            vmin, vmax = scales[fi]
+            if keep_scale is None:
+                own = np.clip(expr[finite & in_panel], vmin, vmax)
+                vmin, vmax = (float(own.min()), float(own.max())) if own.size else (0.0, 0.0)
+            if vmax == vmin and not (keep_scale is None and vmin == 0):
+                # Seurat draws every cell in the middle of its gradient, a 0 too (#306): it
+                # first gives a 0 a one-colour scale, but keep.scale = "feature", the default,
+                # replaces that with the whole gradient over limits (0, 0), and ggplot draws a
+                # value on a scale with no range in its middle.
+                vmin, vmax = _colour_limits(vmin, vmax)
+            vmax = max(vmax, vmin + 1e-9)
 
             # Cells at or below the bottom of the scale (for a gene in data, the
             # ones not expressing it) in light grey, as Seurat's gradient starts;
             # the rest drawn on top, sorted by value.
             zero_mask = (expr <= vmin) & finite & in_panel
             nonzero_mask = (expr > vmin) & finite & in_panel
-            ax.scatter(emb[zero_mask, 0], emb[zero_mask, 1],
-                       c="#D3D3D3", s=pt_size, linewidths=0, rasterized=rast)
+            low = ax.scatter(emb[zero_mask, 0], emb[zero_mask, 1],
+                             c="#D3D3D3", s=pt_size, linewidths=0, rasterized=rast)
 
             expr_nz = expr[nonzero_mask]
             emb_nz = emb[nonzero_mask]
+            shapes_nz = None if shapes is None else shapes[nonzero_mask]
             if order:
                 sort_idx = np.argsort(expr_nz)
                 expr_nz = expr_nz[sort_idx]
                 emb_nz = emb_nz[sort_idx]
+                shapes_nz = shapes_nz if shapes_nz is None else shapes_nz[sort_idx]
 
             sc = ax.scatter(emb_nz[:, 0], emb_nz[:, 1], c=expr_nz, s=pt_size,
                             cmap=colormap, vmin=vmin, vmax=vmax, linewidths=0,
                             rasterized=rast)
             # One colourbar per row when split: it applies to the whole row, and
             # repeating it per panel would say otherwise.
-            if level is None or ci == len(cells) - 1:
+            if level is None or ci == len(panels) - 1 or keep_scale is None:
                 plt.colorbar(sc, ax=ax, shrink=0.6, pad=0.01, aspect=25)
-            if xlim is not None:
+            if xlim is not None and ylim is not None:
                 ax.set_xlim(*xlim)
                 ax.set_ylim(*ylim)
             missing = ~finite & in_panel
             if missing.any():
                 # Last, on top, where R's order() puts NA.
-                ax.scatter(emb[missing, 0], emb[missing, 1], c="#7F7F7F", s=pt_size,
-                           linewidths=0, rasterized=rast)
-            ax.set_xlabel(ax1_label, fontsize=_fs("small"))
-            ax.set_ylabel(ax2_label, fontsize=_fs("small"))
-            ax.set_title(feat if level is None else f"{feat} — {level}",
-                         fontsize=_fs("title"), fontweight="bold")
-            ax.set_xticks([])
-            ax.set_yticks([])
-            for spine in ax.spines.values():
-                spine.set_visible(False)
+                grey = ax.scatter(emb[missing, 0], emb[missing, 1], c="#7F7F7F", s=pt_size,
+                                  linewidths=0, rasterized=rast)
+                if shapes is not None:
+                    _set_shapes(grey, shapes[missing])
+            if shapes is not None:
+                _set_shapes(low, shapes[zero_mask])
+                _set_shapes(sc, shapes_nz)
+            label_axes(ax, feat if level is None else f"{feat} — {level}")
+            finish(ax, in_panel)
 
-    for i in range(len(features) * len(cells), len(axes_flat)):
+    for i in range(len(features) * len(panels), len(axes_flat)):
         axes_flat[i].set_visible(False)
 
     fig.tight_layout()
+    if shapes is not None:
+        _legend_of(fig, _shape_handles(axes_flat[0], shape_levels, 25), shape_levels, title=shape_by,
+                   fontsize=_fs("small"), title_fontsize=_fs("small"), loc="center left",
+                   bbox_to_anchor=(1.0, 0.5), frameon=False)
     return fig
 
 
@@ -1336,6 +1902,15 @@ def dim_plot(
     split_by: Optional[str] = None,
     ncol: Optional[int] = None,
     repel: bool = False,
+    dims: tuple[int, int] = (1, 2),
+    cells: list[str] | None = None,
+    shape_by: str | None = None,
+    order: bool | str | list[str] | None = None,
+    shuffle: bool = False,
+    seed: int | None = 1,
+    cells_highlight: list | dict[str, list[str]] | None = None,
+    cols_highlight: str | list[str] = "#DE2D26",
+    sizes_highlight: float | list[float] | None = None,
 ) -> "Figure":
     """Plot cells in a reduced-dimension embedding coloured by identity.
 
@@ -1375,21 +1950,77 @@ def dim_plot(
                 in each. Cells with no value in this column are left out, with a
                 warning, as in Seurat.
     ncol      : panels per row when ``split_by`` is set.
+    dims      : the two dimensions to draw, counted from 1.
+    cells     : draw only these cells.
+    shape_by  : metadata column that gives each cell its marker, up to 12 values. Cells with
+                no value there are left out, with a warning.
+    order     : which groups lie on top. By default each group is drawn over the one before
+                it. ``True`` does the same with the cells in Seurat's order. One name or
+                several put those groups on top, the first uppermost; as in Seurat the legend
+                then runs from the bottom group to the top one, and so do the colours.
+    shuffle   : draw the cells in random order, so that no group hides another. With ``seed``
+                they are in the order Seurat gives them; ``None`` is another each time.
+    cells_highlight : cells to pick out, over the others in grey: a list of names, a list of
+                such lists, or ``{"name of the group": cells}``. The colours of ``group_by``
+                are not used then; a ``palette`` gives its first colour to the other cells.
+    cols_highlight  : their colour, or one per group in the order given. (Seurat gives the
+                colours to the groups sorted by name, the last one first.)
+    sizes_highlight : their point size, or one per group; default Seurat's size 1, which is
+                6.4 in the units of ``pt_size``.
     """
     plt = _mpl()
-    emb = _get_embedding(obj, reduction, "dim_plot")
+    emb = _get_embedding(obj, reduction, "dim_plot", dims)
     groups = _get_groups(obj, group_by)
-    if split_by is not None:
-        kept, split_labels, levels = _split_levels(obj, split_by)
-        emb, groups = emb[kept], groups[kept]
+    known_groups = set(groups)
+    rows, split_labels, levels, shapes, shape_levels = _cells_to_draw(obj, cells, split_by, shape_by)
+    if shuffle:
+        from ._r_random import RRandom
+
+        mixed = RRandom(seed).sample(len(rows), len(rows))
+        rows = rows[mixed]
+        split_labels = split_labels if split_labels is None else split_labels[mixed]
+        shapes = shapes if shapes is None else shapes[mixed]
+    emb, groups = emb[rows], groups[rows]
     unique = _group_levels(obj, group_by, groups)
-    colour_of = _group_colours(unique, palette)
+    names, by_group = unique, groups                       # for the labels
+    sizes = None
+    # The drawing order, or None to draw one group after the other.
+    drawing = np.arange(len(rows)) if shuffle or shapes is not None else None
+    if cells_highlight is not None:
+        groups, chosen = _highlighted(cells_highlight, np.array(obj.cell_names(), dtype=object)[rows])
+        base = "#C3C3C3" if palette is None or len(palette) == 0 else name_list(palette)[0]
+        colours = name_list(cols_highlight)
+        wide = np.atleast_1d(np.asarray(
+            _GGPLOT_SIZE_TO_MPL_AREA if sizes_highlight is None else sizes_highlight, dtype=float))
+        colour_of = {_UNSELECTED: base, **{g: colours[i % len(colours)] for i, g in enumerate(chosen)}}
+        size_of = {_UNSELECTED: pt_size, **{g: wide[i % len(wide)] for i, g in enumerate(chosen)}}
+        sizes = np.array([size_of[g] for g in groups], dtype=float)
+        unique = [g for g in [_UNSELECTED, *sorted(chosen, reverse=True)] if g in set(groups)]
+        drawing = np.argsort([unique.index(g) for g in groups], kind="stable")
+    elif order is None or isinstance(order, (bool, np.bool_)):
+        colour_of = _group_colours(unique, palette)
+        if order:
+            place = {g: i if g != _MISSING else -1 for i, g in enumerate(unique)}
+            drawing = np.argsort([place[g] for g in groups], kind="stable")
+    else:
+        first = ident_names(order)
+        message = unknown_idents_message(first, known_groups)
+        if message:
+            raise KeyError(message)
+        drawn_groups = set(groups)
+        unique = [g for g in dict.fromkeys([*first, *groups])
+                  if g in drawn_groups and g != _MISSING][::-1]
+        place = {g: i for i, g in enumerate(unique)}
+        if _MISSING in drawn_groups:                            # underneath, and last in the legend
+            unique.append(_MISSING)
+        colour_of = _group_colours(unique, palette)
+        drawing = np.argsort([place.get(g, -1) for g in groups], kind="stable")
     # On the whole embedding, not the per-group slice: the decision is about the
     # figure's total path count, and a 200k-cell object split across 20 clusters
     # would otherwise never cross the threshold in any single call below.
     rast = _should_raster(raster, len(emb))
 
-    ax1_label, ax2_label = _axis_labels(obj, reduction)
+    ax1_label, ax2_label = _axis_labels(obj, reduction, dims)
 
     if split_by is None:
         panels: list = [(None, np.ones(len(emb), dtype=bool))]
@@ -1408,7 +2039,15 @@ def dim_plot(
     points: dict = {}
     for i, (level, in_panel) in enumerate(panels):
         ax = axes_flat[i]
-        for g in sorted(unique, key=lambda g: g != _MISSING):      # no label: underneath
+        if drawing is not None:
+            now = drawing[in_panel[drawing]]
+            drawn = ax.scatter(emb[now, 0], emb[now, 1], c=[colour_of[g] for g in groups[now]],
+                               s=pt_size if sizes is None else sizes[now], alpha=alpha,
+                               linewidths=0, rasterized=rast)
+            if shapes is not None:
+                _set_shapes(drawn, shapes[now])
+        for g in [] if drawing is not None else sorted(unique, key=lambda g: g != _MISSING):
+            # No label: underneath.
             mask = (groups == g) & in_panel
             # Draw even when empty, so the legend carries every group in every
             # panel and the colours stay attached to the same labels.
@@ -1418,37 +2057,17 @@ def dim_plot(
             points.setdefault(g, drawn)
 
         if label:
-            texts, anchors, members = [], [], []
-            for g in unique:
-                mask = (groups == g) & in_panel
-                if g == _MISSING or not mask.any():
-                    continue
-                # The median, as LabelClusters takes it. A mean is pulled towards
-                # a group's outlying cells, off the cells the label names.
-                cx, cy = np.nanmedian(emb[mask], axis=0)
-                texts.append(ax.text(
-                    cx, cy, g,
-                    fontsize=_fs("label") if label_size is None else label_size,
-                    fontweight="bold", ha="center", va="center",
-                    bbox=dict(boxstyle="round,pad=0.25", fc="white",
-                              alpha=0.75, ec="none")))
-                anchors.append((cx, cy))
-                members.append(emb[mask])
-            if repel and texts:
-                # Imported here: it subclasses a matplotlib artist, and
-                # matplotlib is optional for the package as a whole.
-                from ._repel import attach
-                attach(ax, texts, anchors, members)
+            _label_groups(ax, emb[in_panel], by_group[in_panel], names, label_size, repel)
 
-        if xlim is not None:
+        if xlim is not None and ylim is not None:
             ax.set_xlim(*xlim)
             ax.set_ylim(*ylim)
         ax.set_xlabel(ax1_label)
         ax.set_ylabel(ax2_label)
         if level is None:
-            ax.set_title(title or f"{reduction.upper()} — coloured by "
-                                  f"{'ident' if group_by is None else group_by}",
-                         fontsize=_fs("large"))
+            shown = ("highlighted cells" if cells_highlight is not None
+                     else f"coloured by {'ident' if group_by is None else group_by}")
+            ax.set_title(title or f"{reduction.upper()} — {shown}", fontsize=_fs("large"))
         else:
             ax.set_title(str(level), fontsize=_fs("title"), fontweight="bold")
         _strip_axes(ax)
@@ -1458,7 +2077,11 @@ def dim_plot(
 
     # One legend for the figure. Anchoring it to the first panel would put it
     # inside the grid; on the figure it sits clear of every panel.
-    handles = [points[g] for g in unique]
+    if drawing is not None:
+        points = {g: axes_flat[0].scatter([], [], s=pt_size, color=colour_of[g], linewidths=0)
+                  for g in unique}
+    handles = [points[g] for g in unique] + _shape_handles(axes_flat[0], shape_levels, pt_size)
+    unique = [*unique, *shape_levels]
     if split_by is None:
         _legend_of(axes_flat[0], handles, unique, markerscale=2.5,
                    fontsize=_fs("small"), bbox_to_anchor=(1.01, 1),
@@ -1519,6 +2142,15 @@ def elbow_plot(
 # 5. feature_scatter — FeatureScatter
 # ---------------------------------------------------------------------------
 
+def _correlation(x: np.ndarray, y: np.ndarray) -> str:
+    """``round(cor(x, y), 2)`` as R writes it. A missing value leaves none, as in R."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if len(x) < 2 or not (np.isfinite(x).all() and np.isfinite(y).all()) \
+            or np.ptp(x) == 0 or np.ptp(y) == 0:
+        return "NA"
+    return f"{round(float(np.corrcoef(x, y)[0, 1]), 2) + 0.0:.15g}"
+
+
 @_closes_on_error
 def feature_scatter(
     obj,
@@ -1532,10 +2164,12 @@ def feature_scatter(
     figsize: tuple = (6, 5),
     palette: Optional[list] = None,
     raster: Optional[bool] = None,
+    plot_cor: bool = True,
 ) -> "Figure":
     """Scatter plot of two features coloured by identity.
 
     Mirrors R's ``FeatureScatter(pbmc, feature1 = "nCount_RNA", feature2 = "percent.mt")``.
+    The title is the Pearson correlation of the two over the cells drawn, as in Seurat.
 
     Parameters
     ----------
@@ -1547,6 +2181,8 @@ def feature_scatter(
                no label are drawn grey, under the others, and come last in the legend.
     raster   : draw the cells as a raster layer instead of vector paths.
                ``None`` (default) rasterises above 100,000 cells.
+    plot_cor : the correlation as the title, to two decimals, and ``NA`` when there is
+               none, as for a gene without counts. ``False`` leaves the title out.
     """
     plt = _mpl()
     _warn_name_clash(obj, [feature1, feature2], assay or obj.active_assay)
@@ -1575,7 +2211,8 @@ def feature_scatter(
 
     ax.set_xlabel(feature1)
     ax.set_ylabel(feature2)
-    ax.set_title(f"{feature1} vs {feature2}", fontsize=_fs("large"))
+    if plot_cor:
+        ax.set_title(_correlation(x, y), fontsize=_fs("large"))
     _legend_of(ax, [points[g] for g in unique], unique, markerscale=2.5, fontsize=_fs("small"),
                bbox_to_anchor=(1.01, 1), loc="upper left", frameon=False)
     _strip_axes(ax)
@@ -2246,26 +2883,48 @@ def do_heatmap(
 _RIDGE_SCALE = 4
 
 
-def _ridge_curves(values: np.ndarray, members: list[np.ndarray]) -> dict:
+def _ridge_curves(values: np.ndarray, members: list[np.ndarray], noise: np.ndarray,
+                  log: bool = False) -> dict:
     """``{group: (places, density)}``, the curves Seurat's ``RidgePlot`` draws of one feature.
 
     ``members`` gives the positions in ``values`` of each group's cells. A group of fewer
     than three cells has no curve, though one of two still counts for the shared bandwidth.
+    ``noise`` is a draw of ``rnorm`` for each value. With ``log`` the curves are those of the
+    values' logarithms, at places along the values.
     """
-    from ._r_random import RRandom, density_curve
+    from ._r_random import density_curve
 
     drawn = np.concatenate(members)
     if np.ptp(values[drawn]) > 0:
         # The noise Seurat adds, from the same draws. It is too small to see, but it is
         # what gives a group with mostly one value a bandwidth of almost nothing.
-        values = values + RRandom(42).normals(values.size) / 1e5
+        values = values + noise / (200 if log else 1e5)
+    if log:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = np.log10(values)
+        members = [own[np.isfinite(values[own])] for own in members]
+        drawn = np.concatenate(members)
     widths = [_bw_nrd0(values[own]) for own in members if own.size > 1]
     if not widths:
         return {}
     width = float(np.mean(widths))
     start, stop = values[drawn].min() - 3 * width, values[drawn].max() + 3 * width
-    return {j: density_curve(values[own], width, start, stop)
-            for j, own in enumerate(members) if own.size >= 3}
+    curves = {j: density_curve(values[own], width, start, stop)
+              for j, own in enumerate(members) if own.size >= 3}
+    return {j: (10 ** xs, ys) for j, (xs, ys) in curves.items()} if log else curves
+
+
+def _draw_ridges(ax, curves: dict, n: int, colours: list) -> None:
+    """Draw ``curves`` on their rows of ``n``, the lower ones in front."""
+    # Seurat scales by the mean distance between the rows that have a curve.
+    step = np.ptp(list(curves)) / (len(curves) - 1) if len(curves) > 1 else 1.0
+    height = _RIDGE_SCALE * step / max((ys.max() for _, ys in curves.values()), default=1.0)
+    for j, (xs, ys) in curves.items():
+        ys = j + height * ys
+        depth = 2 + (n - j) / n                         # over the rows above it
+        ax.fill_between(xs, ys, j, color=colours[j], linewidth=0, zorder=depth)
+        ax.plot(xs, ys, color="black", linewidth=0.5, zorder=depth)
+        ax.set_xlim(xs[0], xs[-1])
 
 
 @_closes_on_error
@@ -2278,6 +2937,13 @@ def ridge_plot(
     ncol: Optional[int] = None,
     figsize: Optional[tuple] = None,
     palette: Optional[list] = None,
+    idents: str | float | list | None = None,
+    sort: bool | str = False,
+    log: bool = False,
+    y_max: float | None = None,
+    same_y_lims: bool = False,
+    stack: bool = False,
+    fill_by: str | None = None,
 ) -> "Figure":
     """Ridgeline (joy) plots of feature expression per group.
 
@@ -2299,19 +2965,32 @@ def ridge_plot(
     A group whose cells all have one value is a narrow peak at that value, and one of
     fewer than three cells has no curve, as in Seurat. ``palette`` gives one colour per
     group, the first to the top one; too few is an error.
+
+    ``idents``, ``sort``, ``log``, ``y_max``, ``same_y_lims``, ``stack`` and ``fill_by`` are
+    those of :func:`vln_plot`, on the axis of the values, which here is the x axis. ``sort``
+    puts the highest mean at the top, and ``same_y_lims`` gives every panel the same axis.
     """
     plt = _mpl()
 
     if isinstance(features, str):
         features = [features]
 
+    if stack:
+        return _stacked(obj, features, "ridge", group_by, assay, layer, idents, sort, log,
+                        same_y_lims, _checked_stack(ncol, y_max, fill_by), palette, figsize)
     # The assay's cells: after merge it may hold only some of the object's (#304).
-    held = _assay_cells(obj, assay)
+    held = _cells_of_idents(obj, _assay_cells(obj, assay), idents)
     groups = _get_groups(obj, group_by)[held]
     unique = _group_levels(obj, group_by, groups)
-    colour_of = _group_colours(unique, palette)
-    unique = unique[::-1]
     drawn = _values_to_draw(obj, features, assay, layer, held)
+    order_of = [_sorted_levels(unique, groups, *values, sort) for values in drawn]
+    if log:
+        drawn = [_on_log_axis(f, *values) for f, values in zip(features, drawn)]
+    if y_max is not None:
+        drawn = [(v, _within(f, v, valued, y_max)) for f, (v, valued) in zip(features, drawn)]
+    from ._r_random import RRandom
+
+    noise = RRandom(42).normals(int(held.sum()))        # each panel starts from this seed
 
     nrow, nc = _subplot_grid(len(features), ncol)
     user_figsize = figsize
@@ -2324,16 +3003,18 @@ def ridge_plot(
 
     for i, (feat, (expr, valued)) in enumerate(zip(features, drawn)):
         ax = axes_flat[i]
-        curves = _ridge_curves(expr, [np.flatnonzero((groups == g) & valued) for g in unique])
-        # Seurat scales by the mean distance between the rows that have a curve.
-        step = np.ptp(list(curves)) / (len(curves) - 1) if len(curves) > 1 else 1.0
-        height = _RIDGE_SCALE * step / max((ys.max() for _, ys in curves.values()), default=1.0)
-        for j, (xs, ys) in curves.items():
-            ys = j + height * ys
-            depth = 2 + (len(unique) - j) / len(unique)     # over the rows above it
-            ax.fill_between(xs, ys, j, color=colour_of[unique[j]], linewidth=0, zorder=depth)
-            ax.plot(xs, ys, color="black", linewidth=0.5, zorder=depth)
-            ax.set_xlim(xs[0], xs[-1])
+        colour_of = _group_colours(order_of[i], palette)
+        unique = order_of[i][::-1]
+        curves = _ridge_curves(expr, [np.flatnonzero((groups == g) & valued) for g in unique],
+                               noise, log)
+        _draw_ridges(ax, curves, len(unique), [colour_of[g] for g in unique])
+        if log:
+            ax.set_xscale("log")
+        if same_y_lims:
+            ax.set_xlim(min(v[kept].min() for v, kept in drawn),
+                        max(v[kept].max() for v, kept in drawn) if y_max is None else y_max)
+        elif y_max is not None:
+            ax.set_xlim(right=y_max)
 
         ax.set_yticks(range(len(unique)))
         # Row j holds the density for unique[j] (see loop above), so the tick
@@ -2412,7 +3093,8 @@ def _warn_if_panels_collide(fig, func: str, default_figsize: tuple) -> None:
 # dot_plot — DotPlot
 # ---------------------------------------------------------------------------
 
-def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_max):
+def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_max,
+                   idents=None, split_by=None, cluster_idents=False):
     """The numbers ``DotPlot`` draws (#208), per feature (rows) and group (columns).
 
     As Seurat 6.0.1's ``DotPlot`` computes them from the ``data`` layer: the
@@ -2429,15 +3111,28 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
     (``counts``, ``scale.data``) is not log-normalised, so its values are
     averaged as they are and the colour is that average.
 
-    Returns the group levels, the averages, the fractions, the colour values
-    and whether they were scaled. A colour value can be infinite or NaN, as in
+    With ``split_by`` a group is one identity in one condition, ``"identity_condition"``.
+
+    Returns the group levels, the averages, the fractions, the colour values,
+    whether they were scaled and, for each group, its condition (or ``None``). A colour value can be infinite or NaN, as in
     R: ``expm1`` of a metadata column such as ``nFeature_RNA`` overflows.
     """
     # The assay's cells: after merge it may hold only some of the object's, and
     # a group with none of them is not drawn, as in Seurat (#304).
-    held = _assay_cells(obj, assay)
+    held = _cells_of_idents(obj, _assay_cells(obj, assay), idents)
+    split_of: list = []
+    if split_by is not None:
+        cells = np.array(obj.cell_names(), dtype=object)
+        kept, conditions, split_of = _split_levels(obj, split_by, list(cells[held]))
+        held[np.flatnonzero(held)[~kept]] = False
     groups = _get_groups(obj, group_by)[held]
     unique = _group_levels(obj, group_by, groups)
+    if split_by is not None:
+        both = [(f"{g}_{c}", c) for g in unique for c in split_of]
+        groups = np.array([f"{g}_{c}" for g, c in zip(groups, conditions)], dtype=object)
+        present = set(groups)
+        unique = [name for name, _ in both if name in present]
+        split_of = [c for name, c in both if name in present]
 
     # Seurat undoes a log1p whichever layer it falls back to.
     logged = layer in (None, "data")
@@ -2475,6 +3170,15 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
                 avg[fi, gi] = (np.expm1(cell_vals) if logged else cell_vals).mean()
                 pct[fi, gi] = float((cell_vals > 0).mean())
 
+    if cluster_idents and len(unique) > 1:
+        from ._r_hclust import hclust_complete
+
+        with np.errstate(divide="ignore", invalid="ignore"):
+            known = avg.T - avg.T.mean(axis=0)
+            order = hclust_complete(known / np.sqrt((known ** 2).sum(axis=0)
+                                                    / (len(unique) - 1)))[1]
+        unique, avg, pct = [unique[i] for i in order], avg[:, order], pct[:, order]
+        split_of = [split_of[i] for i in order] if split_of else []
     if len(unique) == 1:
         _warn_user("Only one identity present, the expression values will be not scaled")
         scale = False
@@ -2489,7 +3193,31 @@ def _dot_plot_data(obj, features, group_by, assay, layer, scale, col_min, col_ma
                     row[:] = np.nan
                 else:
                     row[:] = np.clip((row - known.mean()) / known.std(ddof=1), col_min, col_max)
-    return unique, avg, pct, color_vals, scale
+    return unique, avg, pct, color_vals, scale, split_of
+
+
+def _split_dot_colours(values: np.ndarray, split_of: list, cols) -> np.ndarray:
+    """Each dot's colour with ``split_by``: from grey to its condition's in 20 steps (Seurat)."""
+    from matplotlib.colors import to_hex, to_rgb
+
+    conditions = list(dict.fromkeys(split_of))
+    of = dict(zip(sorted(conditions, key=split_of.index), cols))
+    finite = values[np.isfinite(values)]
+    out = np.full(values.shape, _NA_COLOUR, dtype=object)
+    if not finite.size:
+        return out
+    # R's cut(breaks = 20): bins of one width, closed on the right.
+    lo, hi = float(finite.min()), float(finite.max())
+    inner = np.linspace(lo, hi, 21)[1:-1]
+    grey = np.array(to_rgb("#BEBEBE"))
+    for gi, condition in enumerate(split_of):
+        full = np.array(to_rgb(_r_colour(of[condition])))
+        for fi in range(values.shape[0]):
+            if np.isfinite(values[fi, gi]):
+                step = int(np.searchsorted(inner, values[fi, gi], side="left"))
+                mixed = np.round(255 * grey) + (np.round(255 * full) - np.round(255 * grey)) * step / 19
+                out[fi, gi] = to_hex(tuple(np.floor(mixed + 0.5) / 255))
+    return out
 
 
 @_closes_on_error
@@ -2506,6 +3234,11 @@ def dot_plot(
     dot_scale: float = 6.0,
     scale: bool = True,
     figsize: Optional[tuple] = None,
+    idents: str | float | list | None = None,
+    split_by: str | None = None,
+    cluster_idents: bool = False,
+    scale_min: float | None = 0,
+    scale_max: float | None = 100,
 ) -> "Figure":
     """Dot plot of feature expression across groups.
 
@@ -2531,6 +3264,16 @@ def dot_plot(
     col_min/col_max : limits the scaled values are clipped to.
     dot_min  : minimum fraction-expressing to draw a dot.
     dot_scale: scaling factor for dot area.
+    idents   : draw only the cells with these active identities; the colours are then
+               scaled over these.
+    split_by : metadata column: a row for each identity in each of its values, coloured from
+               grey to that value's colour in ``cols``, which needs one for each, in their order. Cells
+               with no value there are left out, with a warning.
+    cluster_idents : put the groups beside those they resemble, by hierarchical clustering
+               of their averages.
+    scale_min/scale_max : the percentages drawn as no dot and as the largest; one beyond is
+               drawn as the end. By default 0 and 100, so that a size means the same in every
+               plot. ``None`` takes the smallest or largest in the plot, Seurat's default.
     """
     plt = _mpl()
     import matplotlib as mpl
@@ -2538,8 +3281,26 @@ def dot_plot(
     if isinstance(features, str):
         features = [features]
 
-    unique, _avg, pct, color_vals, scale = _dot_plot_data(
-        obj, features, group_by, assay, layer, scale, col_min, col_max)
+    unique, _avg, pct, color_vals, scale, split_of = _dot_plot_data(
+        obj, features, group_by, assay, layer, scale, col_min, col_max, idents, split_by,
+        cluster_idents)
+    if split_by is not None and len(cols) < len(set(split_of)):
+        raise ValueError(f"cols needs a colour for each of the {len(set(split_of))} values of "
+                         f"{split_by!r}, and has {len(cols)}.")
+    of_split = _split_dot_colours(color_vals, split_of, cols) if split_by is not None else None
+    shown = np.where(pct < dot_min, np.nan, pct)
+    if not np.isfinite(shown).any():
+        shown = pct
+    smallest = float(np.nanmin(shown)) if scale_min is None else scale_min / 100
+    largest = float(np.nanmax(shown)) if scale_max is None else scale_max / 100
+    if largest < smallest:
+        raise ValueError(f"scale_max ({scale_max!r}) is below scale_min ({scale_min!r}).")
+
+    def area(frac: float) -> float:
+        """The size of a dot, its radius rising evenly from none at ``smallest``."""
+        share = (min(max(frac, smallest), largest) - smallest) / (largest - smallest) \
+            if largest > smallest else 0.5
+        return (share * dot_scale) ** 2 * np.pi
     # ggplot's colour scale spans every finite value computed, the dots that
     # dot_min hides and the 0 % ones included; a value that is not finite is
     # drawn grey50, its na.value. With no range at all, ggplot puts the value
@@ -2566,8 +3327,9 @@ def dot_plot(
                 continue
             value = color_vals[fi, gi]
             ax.scatter(
-                fi, gi, s=(frac * dot_scale) ** 2 * np.pi,
-                c=[cmap(norm(value)) if np.isfinite(value) else "#7F7F7F"],
+                fi, gi, s=area(frac),
+                c=[of_split[fi, gi] if of_split is not None
+                   else cmap(norm(value)) if np.isfinite(value) else "#7F7F7F"],
                 edgecolors="black", linewidths=0.3, zorder=3,
             )
 
@@ -2583,13 +3345,16 @@ def dot_plot(
         ax.spines[s].set_visible(False)
 
     # Colour bar (average expression) and a size legend (% expressed).
-    sm = mpl.cm.ScalarMappable(norm=norm, cmap=cmap)
-    sm.set_array([])
-    cbar = fig.colorbar(sm, ax=ax, shrink=0.4, pad=0.02, aspect=12)
-    cbar.set_label("Average expression" + (" (scaled)" if scale else ""), fontsize=_fs("small"))
+    if of_split is None:                    # split, each value of split_by has a ramp of its own
+        sm = mpl.cm.ScalarMappable(norm=norm, cmap=cmap)
+        sm.set_array([])
+        cbar = fig.colorbar(sm, ax=ax, shrink=0.4, pad=0.02, aspect=12)
+        cbar.set_label("Average expression" + (" (scaled)" if scale else ""), fontsize=_fs("small"))
 
-    for frac in (0.25, 0.5, 0.75, 1.0):
-        ax.scatter([], [], s=(frac * dot_scale) ** 2 * np.pi, c="grey",
+    keys = (0.25, 0.5, 0.75, 1.0) if (smallest, largest) == (0, 1) else tuple(
+        np.linspace(smallest, largest, 5)[1:]) if largest > smallest else (largest,)
+    for frac in keys:
+        ax.scatter([], [], s=area(frac), c="grey",
                    edgecolors="black", linewidths=0.3, label=f"{int(frac * 100)}%")
     ax.legend(title="% expressed", bbox_to_anchor=(1.22, 0.0), loc="lower left",
               labelspacing=1.2, frameon=False, fontsize=_fs("small"), title_fontsize=_fs("small"))
@@ -3105,6 +3870,13 @@ def spatial_feature_plot(
 # Mixscape — PlotPerturbScore / MixscapeHeatmap
 # ---------------------------------------------------------------------------
 
+def _density_between(values: np.ndarray, start: float, stop: float) -> tuple:
+    """R's ``density(values)``, bandwidth ``bw.nrd0``, at 512 places from ``start`` to ``stop``."""
+    from ._r_random import density_curve
+
+    return density_curve(values, _bw_nrd0(values), start, stop)
+
+
 def _mixscape_scores(obj, target_gene_ident: str, assay: str) -> pd.DataFrame:
     """The stored perturbation-score frame for one target gene.
 
@@ -3188,7 +3960,6 @@ def plot_perturb_score(
     -------
     matplotlib Figure
     """
-    from scipy.stats import gaussian_kde
     plt = _mpl()
 
     target_gene_ident = ident_name(target_gene_ident)
@@ -3246,31 +4017,31 @@ def plot_perturb_score(
     nrow, ncol = _subplot_grid(len(facets))
     if figsize is None:
         figsize = (5.5 * ncol, 4.0 * nrow)
-    fig, axes = plt.subplots(nrow, ncol, figsize=figsize, squeeze=False)
+    fig, axes = plt.subplots(nrow, ncol, figsize=figsize, squeeze=False, sharex=True, sharey=True)
     axes_flat = axes.ravel()
     rng = np.random.default_rng(seed)
 
+    everyone = np.concatenate([idx for _, idx in facets])
+    ends = float(pvec[everyone].min()), float(pvec[everyone].max())
+
+    def curves_of(idx) -> list:
+        """R's ``density`` of each class of two cells or more, over the range of all cells."""
+        out = []
+        for cls in classes:
+            vals = pvec[idx][group[idx] == cls]
+            if vals.size >= 2:
+                out.append((cls, *_density_between(vals, *ends)))
+        return out
+
+    # The peak of the curves without split_by sets the band the jitter strip occupies,
+    # mirroring R's read of the built panel's y-range, with ggplot's 5 % of room.
+    top = max((float(dens.max()) for *_, dens in curves_of(np.arange(len(cells)))), default=0.0) or 1.0
+    band = 1.05 * top / 10.0
+
     for ax, (level, idx) in zip(axes_flat, facets):
         sub_p, sub_g = pvec[idx], group[idx]
-
-        # Densities first — their peak sets the band the jitter strip occupies,
-        # mirroring R's read of the built panel's y-range.
-        top = 0.0
-        curves = []
-        for cls in classes:
-            vals = sub_p[sub_g == cls]
-            if vals.size < 2 or np.ptp(vals) <= 0:
-                continue
-            grid = np.linspace(sub_p.min(), sub_p.max(), 256)
-            dens = gaussian_kde(vals)(grid)
-            curves.append((cls, grid, dens))
-            top = max(top, float(dens.max()))
-        for cls, grid, dens in curves:
+        for cls, grid, dens in curves_of(idx):
             ax.plot(grid, dens, color=colours[cls], linewidth=1.5, label=cls)
-
-        if top <= 0:
-            top = 1.0
-        band = top / 10.0
         for cls in classes:
             vals = sub_p[sub_g == cls]
             if vals.size == 0:

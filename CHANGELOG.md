@@ -20,6 +20,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Pick cells by a condition, or a few of each identity.** (#535) `obj.subset(subset="nFeature_RNA >
+  200 & percent.mt < 5")` and `obj.which_cells(expression=...)` take conditions on metadata, genes and
+  reductions, written as in Seurat but in quotes. `downsample` keeps at most so many cells of each
+  identity, the same ones Seurat draws for the same `seed`, and `invert` gives all other cells.
+  `obj.idents = "cell_type"` takes the identities from a column.
+- **`dim_plot` and `feature_plot` take Seurat's most used options.** (#536) Both: `dims`, `cells` and
+  `shape_by`. `dim_plot`: `cells_highlight`, `cols_highlight`, `sizes_highlight`, `order` and
+  `shuffle`. `feature_plot`: `blend`, for two genes in one panel, `keep_scale`, and `label`.
+- **`vln_plot`, `ridge_plot` and `dot_plot` do too.** (#537) `vln_plot` and `ridge_plot`: `idents`,
+  `sort`, `log`, `y_max`, `same_y_lims`, and `stack`, for many genes in one figure. `vln_plot`: `flip`, and
+  `split_plot`, for two conditions as the halves of a violin. `dot_plot`: `idents`, `split_by`,
+  `cluster_idents`, `scale_min` and `scale_max`.
+  [Where they differ from Seurat](https://genomicai.github.io/truecell/fidelity/#what-actually-differs)
+  is written down, and so is a reason for each option left out.
 - **`save_truecell` and `load_truecell` keep on-disk matrices on disk.** (#518) The file holds the
   object and a reference to the folder of each `LazyMatrix`, as `SaveSeuratRds` does. A pickle holds
   the whole matrix, and loads it into memory: 424 MB for 56,000 cells, where the new file is 3 MB and
@@ -187,6 +201,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The title of `feature_scatter` is the correlation of the two features,** as in Seurat. (#536) It was
+  their names, which are on the axes. `plot_cor=False` leaves it out.
+- **`plot_perturb_score` draws Seurat's curves.** (#537) They were smoothed by another rule, and up to a
+  tenth of their height off, or a third with `split_by` and few cells. All panels now share their axes.
+- **`fov.crop` keeps a cell whose outline crosses the box with no corner in it,** or lies all around it,
+  as Seurat does. (#535) A small box inside one large cell gave nothing.
 - **`ridge_plot` draws Seurat's curves, so every ridge plot looks different.** (#534) All groups share
   one smoothing width, the curves run out to zero, and all have one height scale, on which the
   tallest reaches over the groups above it. Before, each group had its own width, was cut

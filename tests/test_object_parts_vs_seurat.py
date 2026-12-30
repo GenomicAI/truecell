@@ -328,11 +328,10 @@ def test_crop():
 
 
 def test_crop_of_outlines_keeps_whole_cells():
-    """c03 and c05 have a corner in the box, c06 lies inside it. Known difference: c02
-    crosses the box with no corner in it. Seurat keeps it, and truecell goes by corners."""
+    """c03 and c05 have a corner in the box, c06 lies inside it, and c02 crosses it with no
+    corner in it."""
     part = _fov("rings", type_="segmentation").crop(*BOX)
-    assert S["crop_outlines"] == ["c02", "c03", "c05", "c06"]
-    assert part.cells() == ["c03", "c05", "c06"]
+    assert part.cells() == S["crop_outlines"] == ["c02", "c03", "c05", "c06"]
     counts = part.get_tissue_coordinates()
     cells = counts["cell"] if "cell" in counts else counts.index
     assert set(pd.Series(cells).value_counts()) == {5}      # the closed outline, not cut

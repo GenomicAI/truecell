@@ -333,25 +333,20 @@ def screen():
     return o
 
 
-@pytest.mark.parametrize("case,options,within", [
-    ("after", {}, 0.05), ("before", dict(before_mixscape=True), 0.1),
-    ("split", dict(split_by="half"), 0.35)])
-def test_plot_perturb_score(screen, case, options, within):
-    """The classes, colours, panels and range agree. The curves are smoothed by another
-    rule (scipy's, not R's ``bw.nrd0``): ``within`` is the largest gap, as a share of the
-    curve's height."""
+@pytest.mark.parametrize("case,options", [
+    ("after", {}), ("before", dict(before_mixscape=True)), ("split", dict(split_by="half"))])
+def test_plot_perturb_score(screen, case, options):
+    """The classes, colours, panels, range and curves agree."""
     axes = tc.plot_perturb_score(screen, "T1", **options).axes
     ours = {(k + 1, to_hex(line.get_color())): line.get_xydata()
             for k, ax in enumerate(axes) for line in ax.lines if len(line.get_xydata()) > 10}
     theirs = {(c["panel"], R_COLOURS[c["colour"]]): c for c in R["mixscape"][case].values()}
     assert set(ours) == set(theirs)
+    pick = np.round(np.linspace(1, 512, 32)).astype(int) - 1
     for which, curve in ours.items():
         r = theirs[which]
-        x, y = np.array(r["x"]), np.array(r["y"])
-        if case != "split":                         # a panel's curves end at its own cells
-            np.testing.assert_allclose(curve[[0, -1], 0], x[[0, -1]], atol=1e-9)
-        held = (x >= curve[0, 0]) & (x <= curve[-1, 0])
-        assert np.abs(np.interp(x, *curve.T) - y)[held].max() < within * y.max()
+        np.testing.assert_allclose(curve[pick, 0], r["x"], atol=1e-7)
+        np.testing.assert_allclose(curve[pick, 1], r["y"], atol=1e-6 * max(r["y"]))
 
 
 @pytest.mark.parametrize("case,balanced", [("heatmap", True), ("up", False)])

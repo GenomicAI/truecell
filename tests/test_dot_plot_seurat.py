@@ -83,7 +83,7 @@ def test_the_numbers_are_seurats(name):
     obj, kw = _call(name)
     levels, r = _r_table(REF[name], kw["features"])
     with pytest.warns(UserWarning) if REF[name]["warning"] else _no_warning():
-        got_levels, avg, pct, color, scaled = _dot_plot_data(
+        got_levels, avg, pct, color, scaled, _ = _dot_plot_data(
             obj, kw["features"], None, None, "data", kw["scale"], kw["col_min"], kw["col_max"])
     assert list(got_levels) == levels
     assert scaled is (kw["scale"] and len(levels) > 1)
@@ -158,7 +158,7 @@ def test_another_layer_is_averaged_as_it_is():
     obj = _obj()
     counts = np.asarray(REF["counts"], dtype=float)
     group = np.asarray(REF["group"])
-    levels, avg, _, color, _ = _dot_plot_data(obj, GENES, None, None, "counts", False, -2.5, 2.5)
+    levels, avg, _, color, _, _ = _dot_plot_data(obj, GENES, None, None, "counts", False, -2.5, 2.5)
     want = np.stack([counts[:, group == g].mean(axis=1) for g in levels], axis=1)
     np.testing.assert_allclose(avg, want, rtol=1e-12)
     np.testing.assert_allclose(color, want, rtol=1e-12)
@@ -172,7 +172,7 @@ def test_a_group_with_a_missing_average_leaves_the_others_scaled():
     first = np.asarray(obj.idents == levels[0])
     score = np.linspace(0.1, 1.0, len(first))
     obj.meta_data["score"] = np.where(first, np.nan, score)
-    got_levels, avg, _, color, _ = _dot_plot_data(obj, ["score"], None, None, None, True, -2.5, 2.5)
+    got_levels, avg, _, color, _, _ = _dot_plot_data(obj, ["score"], None, None, None, True, -2.5, 2.5)
     assert got_levels == levels and np.isnan([avg[0, 0], color[0, 0]]).all()
     x = np.log1p(avg[0, 1:])
     np.testing.assert_allclose(color[0, 1:], (x - x.mean()) / x.std(ddof=1), rtol=1e-12)
