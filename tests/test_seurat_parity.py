@@ -97,10 +97,24 @@ def test_only_what_is_ported_can_be_checked(monkeypatch):
     assert "checked, but not ported" in _with(monkeypatch, "RenameAssays", checked=GOOD)
 
 
+def test_a_result_cannot_be_called_nothing_to_compare(monkeypatch):
+    says = "nothing to compare, but"
+    assert says in _with(monkeypatch, "ScaleData", nothing_to_compare=True)
+    assert says in _with(monkeypatch, "RenameAssays", nothing_to_compare=True)
+
+
+def test_every_ported_name_has_its_evidence():
+    """Part A of the roadmap: a comparison with Seurat, or that there is nothing to compare."""
+    parity = sp.load()[1]
+    assert [name for part in ("entries", "object_entries") for name, e in parity[part].items()
+            if e["status"] == "ported" and not {"checked", "nothing_to_compare"} & set(e)] == []
+
+
 def test_the_page_shows_what_was_checked_and_what_was_not():
     rows = {line.split("|")[1].strip(" `"): line for line in sp.render().splitlines() if line.startswith("| `")}
     assert "| rounding, 6.0.1 ([test](" in rows["ScaleData"]
-    assert "| none recorded |" in rows["ElbowPlot"]
+    assert "| none recorded |" in rows["SVFInfo"]
+    assert "| nothing to compare |" in rows["Misc"]
     assert "| exact, 6.0.1 ([test](" in rows["merge.Seurat"]
 
 

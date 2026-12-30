@@ -49,18 +49,15 @@ tutorials do not make. For each of the 152 ported exports that returns a result:
 
 The core pipeline, the marker tests, label transfer, integration, hashing, Mixscape, SCTransform,
 JackStraw, ICA, leverage scores and the spatial statistics have that on awkward input. UMAP, t-SNE
-and Harmony are compared by the neighbours each cell keeps. 82 of the 152 have an entry. The other
-70 are:
+and Harmony are compared by the neighbours each cell keeps. The plots are compared by what they
+draw: places, groups, colours, values and curves. 127 of the 152 have an entry in the table, and the
+other 25 are classes, or names that only read or set what an object stores.
 
-- **results (4):** `RunLeiden`, which is checked against the same algorithm run by hand and not
-  against Seurat; `DietSeurat`, checked against 5.5.1 only; `Read10X_Image` and
-  `Read10X_ScaleFactors`;
-- **plots (19):** `DimPlot`, `PCAPlot`, `TSNEPlot`, `UMAPPlot`, `FeaturePlot`, `ImageFeaturePlot` and
-  `SpatialFeaturePlot` (the last three have their colour scales checked), `ImageDimPlot`,
-  `SpatialDimPlot`, `VlnPlot`, `RidgePlot`, `FeatureScatter`, `ElbowPlot`, `VariableFeaturePlot`,
-  `VizDimLoadings`, `DimHeatmap` with `PCHeatmap`, and Mixscape's two;
-- **the classes and the helpers that read or set a part of an object:** the rest, among them
-  `RenameCells`, `ReorderIdent` and `WhichCells`.
+Still open:
+
+- choosing cells by a condition, and the plot options most often used in Seurat scripts;
+- the violin of a gene that is 0 in most of a group, and the curves of `plot_perturb_score`,
+  which are not Seurat's ([why](https://genomicai.github.io/truecell/fidelity/#what-actually-differs)).
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
 same-named parameter for 309 Seurat arguments, many of which exist under another

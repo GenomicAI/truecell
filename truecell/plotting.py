@@ -2242,6 +2242,32 @@ def do_heatmap(
 # 9. ridge_plot — RidgePlot
 # ---------------------------------------------------------------------------
 
+# Rows the tallest curve reaches up, RidgePlot's geom_density_ridges(scale = 4).
+_RIDGE_SCALE = 4
+
+
+def _ridge_curves(values: np.ndarray, members: list[np.ndarray]) -> dict:
+    """``{group: (places, density)}``, the curves Seurat's ``RidgePlot`` draws of one feature.
+
+    ``members`` gives the positions in ``values`` of each group's cells. A group of fewer
+    than three cells has no curve, though one of two still counts for the shared bandwidth.
+    """
+    from ._r_random import RRandom, density_curve
+
+    drawn = np.concatenate(members)
+    if np.ptp(values[drawn]) > 0:
+        # The noise Seurat adds, from the same draws. It is too small to see, but it is
+        # what gives a group with mostly one value a bandwidth of almost nothing.
+        values = values + RRandom(42).normals(values.size) / 1e5
+    widths = [_bw_nrd0(values[own]) for own in members if own.size > 1]
+    if not widths:
+        return {}
+    width = float(np.mean(widths))
+    start, stop = values[drawn].min() - 3 * width, values[drawn].max() + 3 * width
+    return {j: density_curve(values[own], width, start, stop)
+            for j, own in enumerate(members) if own.size >= 3}
+
+
 @_closes_on_error
 def ridge_plot(
     obj,
@@ -2257,7 +2283,13 @@ def ridge_plot(
 
     Mirrors R's ``RidgePlot(pbmc, features = c("LYZ", "CD3D"))``.
 
-    Requires ``scipy`` for KDE smoothing.
+    The curves are Seurat's. All groups of a panel share one smoothing width, the mean of
+    their ``bw.nrd0``, every curve runs out to zero on both sides, and all have one height
+    scale, on which the tallest reaches four rows up and lies over the groups above it. A
+    group with a sharp peak is therefore the tallest. The width is taken after adding
+    Seurat's noise, about 1e-5, so a group in which more than three quarters of the cells
+    are 0 brings the shared width down, and a gene that sparse in every group is drawn as
+    thin peaks.
 
     Group labels sit outside the axes, so a panel needs more width than its axes
     alone. The default ``figsize`` allows for that. Passing one that is too small
@@ -2268,7 +2300,6 @@ def ridge_plot(
     fewer than three cells has no curve, as in Seurat. ``palette`` gives one colour per
     group, the first to the top one; too few is an error.
     """
-    from scipy.stats import gaussian_kde
     plt = _mpl()
 
     if isinstance(features, str):
@@ -2293,24 +2324,16 @@ def ridge_plot(
 
     for i, (feat, (expr, valued)) in enumerate(zip(features, drawn)):
         ax = axes_flat[i]
-        xmin, xmax = expr[valued].min(), expr[valued].max()
-        xs = np.linspace(xmin - 0.1, xmax + 0.1, 300)
-
-        for j, g in enumerate(unique):
-            vals = expr[(groups == g) & valued]
-            if len(vals) < 3:
-                continue
-            if vals.std() < 1e-9:
-                # One value in every cell, often 0, has no density of its own. Seurat
-                # smooths it with a bandwidth shared by the groups, a narrow peak; left
-                # out, a group that does not express the gene looked like one with no cells.
-                width = (xs[-1] - xs[0]) / 100
-                ys = np.exp(-0.5 * ((xs - vals[0]) / width) ** 2)
-            else:
-                ys = gaussian_kde(vals, bw_method="scott")(xs)
-            ys = ys / ys.max() * 0.9  # normalise height
-            ax.fill_between(xs, j + ys, j, alpha=0.8, color=colour_of[g])
-            ax.plot(xs, j + ys, color="white", linewidth=0.5)
+        curves = _ridge_curves(expr, [np.flatnonzero((groups == g) & valued) for g in unique])
+        # Seurat scales by the mean distance between the rows that have a curve.
+        step = np.ptp(list(curves)) / (len(curves) - 1) if len(curves) > 1 else 1.0
+        height = _RIDGE_SCALE * step / max((ys.max() for _, ys in curves.values()), default=1.0)
+        for j, (xs, ys) in curves.items():
+            ys = j + height * ys
+            depth = 2 + (len(unique) - j) / len(unique)     # over the rows above it
+            ax.fill_between(xs, ys, j, color=colour_of[unique[j]], linewidth=0, zorder=depth)
+            ax.plot(xs, ys, color="black", linewidth=0.5, zorder=depth)
+            ax.set_xlim(xs[0], xs[-1])
 
         ax.set_yticks(range(len(unique)))
         # Row j holds the density for unique[j] (see loop above), so the tick

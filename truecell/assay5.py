@@ -19,6 +19,7 @@ from ._utils import (
     frame_names,
     given_names,
     ident_name,
+    known_features,
     name_list,
     names_chosen,
     new_cell_names,
@@ -503,7 +504,7 @@ class StdAssay(KeyMixin, ABC):
 
     @variable_features.setter
     def variable_features(self, value: list[str]) -> None:
-        self._var_features = name_list(value)
+        self._var_features = known_features(value, self.meta_data.index)
         self._part_variable = {}
         # Also keep a boolean column for downstream use
         self.meta_data["highly_variable"] = self.meta_data.index.isin(self._var_features)

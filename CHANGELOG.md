@@ -187,6 +187,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`ridge_plot` draws Seurat's curves, so every ridge plot looks different.** (#534) All groups share
+  one smoothing width, the curves run out to zero, and all have one height scale, on which the
+  tallest reaches over the groups above it. Before, each group had its own width, was cut
+  at the lowest and highest value, and was stretched to the same height, which hid that a group
+  has a sharper peak than the others. No number changes.
+- **All 152 of Seurat's functions that truecell has are now accounted for in the
+  [parity table](https://genomicai.github.io/truecell/parity/).** (#530, #531, #532, #533) CI compares 127 with
+  Seurat 6.0.1, which is new for the helpers that pick or rename cells and identities, `diet_truecell`,
+  the spatial containers, Leiden and what the plots draw. The other 25 have no result to compare. The
+  comparison found that Seurat's default Leiden ignores the graph's weights, which truecell uses;
+  that and the smaller differences are in `docs/fidelity.md`.
+
 - **`scale_data` needs a third of the memory, and is faster.** (#517) It works on 200 genes at a time
   and stores the result where it was computed: 1.4 GB at the peak for 2,000 genes × 56,000 cells, where
   it was 4.5 GB, and 0.9 s where it was 2.4 s. The stored result alone is 1.3 GB. Counts on disk are read
@@ -229,6 +241,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   projected loadings have none of the features. Both were right; only the tests are new.
 
 ### Fixed
+
+- **An unknown gene in `variable_features` is no longer taken without a word.** (#530)
+  `assay.variable_features = [...]` leaves out names the assay does not have, with a warning, and
+  stops when it has none of them. Seurat does the same.
+- **`generics.is_matrix_empty` answers as Seurat's `IsMatrixEmpty`.** (#530) A matrix with rows and no
+  columns is not empty, and one missing value is. Sparse matrices are accepted.
 
 - **`glm_pca` works with numpy 2.0 and scipy 1.17**, where it stopped with a `TypeError`. (#478)
   Results are the same to the last bit.

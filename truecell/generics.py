@@ -174,7 +174,7 @@ def _register_all() -> None:
     from .spatial.centroids import Centroids
     from .spatial.fov import FOV
     from .spatial.segmentation import Segmentation
-    from ._sparse import is_matrix_empty as _ime
+    import pandas as pd
     import numpy as np
     import scipy.sparse as sp
 
@@ -342,8 +342,17 @@ def _register_all() -> None:
     def _ig_si(x): return x.is_global()
 
     # --- is_matrix_empty ---
+    # Seurat's answer: no rows and no columns, or one missing value. The package's own
+    # check in _sparse asks another question, whether there is anything to compute on.
     @is_matrix_empty.register(np.ndarray)
-    def _ime_nd(x): return _ime(x)
+    @is_matrix_empty.register(sp.spmatrix)
+    @is_matrix_empty.register(sp.sparray)
+    def _ime_matrix(x):
+        if x.ndim != 2:
+            return False
+        if x.shape == (1, 1):
+            return bool(pd.isna(x[0, 0]))
+        return x.shape == (0, 0)
 
     # --- rename_cells ---
     @rename_cells.register(Assay)

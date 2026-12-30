@@ -462,16 +462,18 @@ def test_a_cell_with_no_value_is_left_out_of_a_violin(unlabelled, plot, value):
         ax = plot(o, "score", group_by="z").axes[0]
     for drawn, expected in zip(ax.collections, without.collections, strict=True):
         for a, b in zip(drawn.get_paths(), expected.get_paths(), strict=True):
-            np.testing.assert_allclose(a.vertices, b.vertices)
+            # A ridge moves by the 1e-5 of Seurat's noise, drawn anew for 59 cells.
+            np.testing.assert_allclose(a.vertices, b.vertices, rtol=0,
+                                       atol=2e-4 if plot is tc.ridge_plot else 1e-7)
 
 
 # ---------------------------------------------------------------------------
 # ridge_plot: groups with one value
 # ---------------------------------------------------------------------------
 
-def test_a_group_with_one_value_is_a_narrow_ridge(unlabelled):
+def test_a_group_with_one_value_is_the_tallest_ridge(unlabelled):
     """A group that does not express the gene was left blank. In Seurat 6.0.1's RidgePlot
-    it is the tallest, narrowest peak; a group of one or two cells has no curve there."""
+    it is the tallest and narrowest curve; a group of one or two cells has no curve there."""
     o = unlabelled
     o.meta_data["v"] = [0.0] * 20 + list(np.linspace(0, 3, 38)) + [1.0, 2.0]
     o.meta_data["z"] = ["zero"] * 20 + ["some"] * 38 + ["two"] * 2
@@ -481,7 +483,9 @@ def test_a_group_with_one_value_is_a_narrow_ridge(unlabelled):
     assert _yticks(ax) == ["zero", "two", "some"]
     ridges = [c.get_paths()[0].vertices for c in ax.collections if isinstance(c, PolyCollection)]
     assert len(ridges) == 2
-    x, y = ridges[0].T                                          # row 0, "zero"
-    assert y.max() == pytest.approx(0.9)
+    (x, y), (_, other) = ridges[0].T, ridges[1].T               # rows 0 and 2
+    assert y.max() == pytest.approx(4 * 2)                      # 4 rows, 2 apart
+    assert other.max() - 2 < y.max() / 2
     assert abs(x[y.argmax()]) < 0.02                            # the peak sits at 0
-    assert 0 < np.ptp(x[y > 0.45]) < 0.15                       # and is narrow, on an axis 3.2 wide
+    sd = np.ptp(x[y > 4]) / 2.355                               # half its height
+    assert (x.min(), x.max()) == pytest.approx((-3 * sd, 3 + 3 * sd), rel=0.02)

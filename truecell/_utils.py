@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import re
 import warnings
 from collections.abc import Iterator, Mapping
@@ -323,6 +324,27 @@ def frame_by_name(frame: pd.DataFrame, features: list[str] | None, cells: list[s
 def name_list(names) -> list:
     """``names`` as a list. One name may be given as a string, which is not its letters."""
     return [names] if isinstance(names, str) else list(names)
+
+
+def known_features(chosen, names) -> list[str]:
+    """The variable features ``chosen``, without those the assay (``names``) lacks.
+
+    As in Seurat, the ones left out are named in a warning, and it is an error when none
+    is left.
+    """
+    chosen = name_list(chosen)
+    held = set(names)
+    known = [name for name in chosen if name in held]
+    if len(known) < len(chosen):
+        unknown = [str(name) for name in chosen if name not in held]
+        if not known:
+            raise ValueError("None of the variable features is in this assay: "
+                             + ", ".join(unknown[:10]) + ("..." if len(unknown) > 10 else ""))
+        warnings.warn(
+            "Variable features this assay does not have are left out: "
+            + ", ".join(unknown[:10]) + ("..." if len(unknown) > 10 else ""), UserWarning,
+            skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+    return known
 
 
 def names_chosen(chosen, names: list[str], kind: str) -> list | None:
