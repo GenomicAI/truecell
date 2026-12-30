@@ -218,6 +218,11 @@ object had the assay, subset to its cells first:
 - Every `split_by` group needs its own NT cells, or `calc_perturb_sig` stops, as Seurat does.
   With fewer than `num_neighbors` it warns, where Seurat stops: read that replicate's KO
   calls with caution, since a handful of controls makes unaffected cells look perturbed.
+- `run_mixscape(split_by="cell_type")` classifies each group against its own NT cells, with its
+  own DE genes: use it when a perturbation works in some cell types only. Give both calls the
+  same `split_by`. A group without NT cells is called NP throughout, with a warning.
+- `run_mixscape(fine_mode=True, fine_mode_labels="guide_ID")` looks for DE genes guide by
+  guide and pools them, for genes some of whose guides do not work.
 - `ndims` cannot be more than the reduction has.
 - `run_mixscape` and `mixscape_lda` stop when a cell has no value in `labels`. Drop those
   cells: `obj.subset(cells=list(obj.meta_data.index[obj.meta_data["gene"].notna()]))`.

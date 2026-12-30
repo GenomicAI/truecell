@@ -76,6 +76,7 @@ from scipy.special import digamma, gammaln, polygamma
 from ._glm_nb import MAX_ROUNDS, SMALLEST_MEAN, THETA_TOLERANCE, TOLERANCE
 from ._layers import in_order
 from ._r_random import RRandom, density_at
+from ._utils import name_list
 from .assay5 import (
     DROPPED_SCT_MODELS,
     Assay5,
@@ -84,7 +85,7 @@ from .assay5 import (
     read_joined,
     split_parts,
 )
-from .preprocessing import _consensus_features, _latent_design, _regress_out
+from .preprocessing import _consensus_features, _latent_design, _regress_out, _scale_rows
 
 # R scales ksmooth's normal kernel so its quartiles sit at +/-0.25*bandwidth.
 _KSMOOTH_SD = 0.3706506
@@ -1180,6 +1181,9 @@ def sctransform(
     sample_col: str | None = None,
     variance_cutoff: float = 1.3,
     fill_missing: bool = False,
+    return_only_var_genes: bool = True,
+    residual_features: str | list[str] | None = None,
+    do_scale: bool = False,
 ) -> "object":
     """Run SCTransform and attach a normalized assay.
 
@@ -1250,6 +1254,13 @@ def sctransform(
                   with a residual of 0 in that sample's cells. Default ``False``, as in
                   Seurat: the gene has no residuals in any sample, and a warning names it.
                   See Notes.
+    return_only_var_genes : keep the residuals of the variable genes only (default).
+                  ``False`` keeps those of every gene the models have, one number per gene
+                  and cell. :func:`get_residual` adds a few genes for much less memory.
+    residual_features : the genes to keep residuals of, in place of the variable ones. They
+                  become the variable features. See Notes for where Seurat differs.
+    do_scale    : divide each gene's residuals by their standard deviation, within each
+                  sample, so that every gene weighs the same in the PCA. Default ``False``.
 
     Returns
     -------
@@ -1279,6 +1290,11 @@ def sctransform(
     Each sample's residuals are centred on their mean, so 0 says that the gene does not
     vary within the sample, which is all that is known of it there. The few reads such a
     sample may have are not used.
+
+    **Naming the genes.** With ``residual.features`` Seurat stores the raw counts where the
+    corrected ones belong, and takes the floor on the variance from the named genes, so that a
+    gene's residuals depend on which others are named. Here the corrected counts, and each
+    gene's residuals, are what they are without ``residual_features``.
 
     **Corrected counts are not reads.** They are the counts the model expects had every
     cell been sequenced to the median depth. In a sample much shallower than the rest, a
@@ -1311,6 +1327,9 @@ def sctransform(
 
     umi_assay_name = _counts_assay_for_sctransform(seurat, assay)
     held_layers = _count_layers(seurat.assays[umi_assay_name], umi_assay_name)
+    chosen = None if residual_features is None else list(dict.fromkeys(name_list(residual_features)))
+    if chosen is not None and not any(set(chosen).intersection(own) for _, _, own, _ in held_layers):
+        raise ValueError(f"None of residual_features is in assay {umi_assay_name!r}.")
     held = {c for *_, cells in held_layers for c in cells}
     cell_names = [c for c in seurat.cell_names() if c in held]
 
@@ -1372,7 +1391,10 @@ def sctransform(
         _warn_zeros_filled("sctransform", filled, genes, sizes, sample_names)
 
     # ---- variable features by residual variance ----
-    lists = [fit.ranked(n_features, variance_cutoff) for fit in fits]
+    if chosen is None:
+        lists = [fit.ranked(n_features, variance_cutoff) for fit in fits]
+    else:
+        lists = _named_features(fits, chosen, by_variance=n_features is not None)
     if n_features is None:
         var_features = _features_past_cutoff(lists)
         if not var_features:
@@ -1380,21 +1402,22 @@ def sctransform(
                 f"No gene has a residual variance of {variance_cutoff} or more. Lower "
                 "variance_cutoff, or give n_features a number.")
     elif len(fits) == 1:
-        var_features = lists[0]
+        var_features = lists[0][:n_features]
     else:
         var_features = _consensus_features(lists, [], n_features)
 
-    # ---- scale.data: residuals for the variable features only ----
+    # ---- scale.data: residuals for the variable features, or for every gene ----
     # Those variable in any layer that every layer's model has, each layer's from its
     # own model. The clip follows the number of cells in the assay, not in the layer.
     if clip_range is None:
         c = np.sqrt(len(cell_names) / 30.0)
         clip_range = (-c, c)
     variable = {g for ranked in lists for g in ranked}
-    wanted = variable.intersection(*(fit.genes for fit in fits))
+    kept = variable if return_only_var_genes else {g for fit in fits for g in fit.genes}
+    wanted = kept.intersection(*(fit.genes for fit in fits))
     if fill_missing:
-        wanted = variable
-    elif len(wanted) < len(variable):
+        wanted = kept
+    elif not variable <= wanted:
         left_out = [g for g in dict.fromkeys(g for ranked in lists for g in ranked)
                     if g not in wanted]
         warnings.warn(
@@ -1412,7 +1435,12 @@ def sctransform(
         resid = _model_residuals(fit.counts[[row[g] for g in fitted]],
                                  fit.table.loc[fitted], fit.log10_umi, fit.min_variance,
                                  clip_range, center=do_center, gene_chunk=gene_chunk)
-        block = sp.csc_matrix(resid if design is None else _regress_out(resid, design))
+        if design is not None:
+            resid = _regress_out(resid, design)
+        if do_scale:
+            # As ScaleData after centring. Uncentred, it divides by the root mean square.
+            resid = _scale_rows(resid, do_center=False, scale_max=np.inf, out=resid)
+        block = sp.csc_matrix(resid)
         blocks.append(block if fitted == scale_feats else _rows_placed(block, fitted, scale_feats))
 
     # ---- the assay: every gene a layer's model has, 0 where another's lacks it ----
@@ -1457,6 +1485,28 @@ def sctransform(
         print(f"  SCT assay '{new_assay_name}' added: {len(genes)} genes, "
               f"{len(var_features)} variable features")
     return seurat
+
+
+def _named_features(fits: list[_Fit], named: list[str], by_variance: bool) -> list[list[str]]:
+    """Those of the genes ``named`` that each model has: by their residual variance, or as
+    they were given. Warns of the ones no model has."""
+    asked = set(named)
+    if by_variance:
+        lists = [[g for g in fit.ranked(None, -np.inf) if g in asked] for fit in fits]
+    else:
+        lists = [[g for g in named if g in own] for own in (set(fit.genes) for fit in fits)]
+    found = {g for own in lists for g in own}
+    if not found:
+        raise ValueError("No model has any of residual_features: too few cells have counts of them "
+                         "(min_cells).")
+    lost = [g for g in named if g not in found]
+    if lost:
+        warnings.warn(
+            f"{len(lost)} of residual_features are left out, because no model has them: "
+            f"{', '.join(lost[:10])}{' ...' if len(lost) > 10 else ''}. They are not in the assay, "
+            "or too few cells have counts of them (min_cells).",
+            skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
+    return lists
 
 
 def _genes_without_a_model(genes: list[str]) -> str:

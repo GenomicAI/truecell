@@ -95,6 +95,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   single hashtag, leverage scores, which are exact here and approximate in Seurat, and Moran's I
   with cells in the same place. The parity table now names the check of 82 of the 152 ported
   functions, and the roadmap lists the others.
+- **`sketch_data` and `leverage_score` take split layers.** (#525) `method="LeverageScore"` used to stop
+  and ask for `join_layers()`. Each layer is now scored by itself, on the variable genes
+  `find_variable_features` found in it, and `ncells` cells are drawn from each, the ones Seurat
+  6.0.1 draws. `ncells` can also be a list or a dict with a number for each layer. An
+  object left with one sample of a split assay is scored on that sample's variable genes too, as in
+  Seurat; it used the combined list.
+- **`run_mixscape(split_by=, fine_mode=, fine_mode_labels=)`** as in Seurat. (#526) `split_by` classifies
+  each cell type or replicate against its own controls. `fine_mode` looks for DE genes guide by guide.
+- **`sctransform(return_only_var_genes=False)` keeps the residuals of every gene,
+  `residual_features=[...]` those of the genes you name, and `do_scale=True` scales them.** (#526) With
+  named genes the corrected counts stay corrected; Seurat stores the raw counts there.
+- **`find_spatially_variable_features(x_cuts=, y_cuts=)` averages the cells over a grid first**, as in
+  Seurat. (#527) A slide with many cells becomes affordable, and Moran's I has an answer when cells share
+  a place. The error for such cells now says so.
 - **`sctransform` warns when cells have no counts, with how many they are.** (#523) Seurat's
   `SCTransform` stops there. truecell gave such cells corrected counts and residuals without a
   word. The result is the same as before.

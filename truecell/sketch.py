@@ -57,7 +57,7 @@ from __future__ import annotations
 
 import copy
 import warnings
-from collections.abc import Hashable
+from collections.abc import Hashable, Mapping, Sequence
 from typing import Optional, Union
 
 import numpy as np
@@ -114,7 +114,11 @@ def leverage_score(
     assay    : assay to use (default: active assay).
     layer    : layer to draw the data from. Defaults to ``"data"`` — the
                log-normalized values, which is what Seurat scores — *not*
-               ``"scale.data"``.
+               ``"scale.data"``. When it is split (``data.x``, ``data.y``), each part is
+               scored by itself, on the variable features
+               :func:`~truecell.find_variable_features` found in that part, as in Seurat.
+               Variable features you set yourself are used for every part, where Seurat
+               goes on using those it had found.
     var_name : if given, the scores are also written to ``obj.meta_data[var_name]``.
     eps      : Johnson–Lindenstrauss distortion, ``0 < eps <= 1`` (Seurat's 0.5).
                Smaller keeps more projected dimensions. Sketched regime only.
@@ -128,54 +132,88 @@ def leverage_score(
     """
     assay_name = assay or obj.active_assay
     assay_obj = obj.assays[assay_name]
-    feats = _default_features(assay_obj, features)
-
-    # (n_features × n_cells), left sparse when it already is: sketching exists to
-    # keep large data cheap, and densifying here would give that away up front.
     everyone, held = obj.cell_names(), set(assay_obj.cells())
-    cells = [c for c in everyone if c in held]
-    A = in_order(_leverage_matrix(assay_obj, feats, layer, assay_name),
-                 layer_names(assay_obj, layer),
-                 cells=cells, what=f"Layer {layer!r} of assay {assay_name!r}")
-    n_cells = A.shape[1]
-    # Seurat stops in both cases too, in its SVD or its projection.
-    if not (A.count_nonzero() if sp.issparse(A) else np.count_nonzero(A)):
-        raise ValueError(
-            f"leverage_score has nothing to score: the {A.shape[0]} feature(s) are 0 in every "
-            f"cell in layer {layer!r} of assay {assay_name!r}. Pass other features=.")
-    if n_cells < nsketch * 1.5:
-        if min(A.shape) < 2:
-            raise ValueError(
-                f"Cannot compute leverage scores from {A.shape[0]} feature(s) and {n_cells} "
-                "cell(s): at least two of each are needed.")
-        scores = _leverage_exact(A)
-    else:
-        try:
-            scores = _leverage_sketched(A, nsketch, ndims or n_cells, eps, seed)
-        except np.linalg.LinAlgError:
-            # Seurat's second try: without the genes that do not vary.
-            varies = np.flatnonzero(_row_ranges(A) > 0)
-            if len(varies) == A.shape[0]:
-                raise
-            warnings.warn(
-                f"leverage_score: {A.shape[0] - len(varies)} of the {A.shape[0]} genes do "
-                "not vary among the cells and are left out.",
-                stacklevel=2,
-            )
-            scores = _leverage_sketched(A[varies, :], nsketch, ndims or n_cells, eps, seed)
-
-    if len(cells) < len(everyone):
-        some = scores
-        scores = np.full(len(everyone), np.nan)
-        scores[[c in held for c in everyone]] = some
+    parts = split_parts(assay_obj, layer)
+    scores = np.full(len(everyone), np.nan)
+    for part in parts or [layer]:
+        own = set(assay_obj.cells(part)) if parts else held
+        at = [i for i, c in enumerate(everyone) if c in own]
+        if parts and features is None:
+            feats = assay_obj.variable_in_part(part) or assay_obj.features(part)
+        else:
+            feats = _default_features(assay_obj, features)
+        # (n_features × n_cells), left sparse when it already is: sketching exists to
+        # keep large data cheap, and densifying here would give that away up front.
+        A = in_order(_leverage_matrix(assay_obj, feats, part, assay_name),
+                     layer_names(assay_obj, part), cells=[everyone[i] for i in at],
+                     what=f"Layer {part!r} of assay {assay_name!r}")
+        # The width of the projection follows the cells of the assay, not of the layer.
+        scores[at] = _leverage(A, nsketch, ndims or len(held), eps, seed,
+                               f"layer {part!r} of assay {assay_name!r}")
     if var_name is not None:
         obj.meta_data[var_name] = scores
     return scores
 
 
+def _leverage(A, nsketch: int, ndims: int, eps: float, seed: int, where: str) -> np.ndarray:
+    """The leverage of the columns of ``A`` (features × cells), in Seurat's regime."""
+    n_cells = A.shape[1]
+    # Seurat stops in both cases too, in its SVD or its projection.
+    if not (A.count_nonzero() if sp.issparse(A) else np.count_nonzero(A)):
+        raise ValueError(
+            f"leverage_score has nothing to score: the {A.shape[0]} feature(s) are 0 in every "
+            f"cell in {where}. Pass other features=.")
+    if n_cells < nsketch * 1.5:
+        if min(A.shape) < 2:
+            raise ValueError(
+                f"Cannot compute leverage scores from {A.shape[0]} feature(s) and {n_cells} "
+                f"cell(s): at least two of each are needed, in {where}.")
+        return _leverage_exact(A)
+    try:
+        return _leverage_sketched(A, nsketch, ndims, eps, seed)
+    except np.linalg.LinAlgError:
+        # Seurat's second try: without the genes that do not vary.
+        varies = np.flatnonzero(_row_ranges(A) > 0)
+        if len(varies) == A.shape[0]:
+            raise
+        warnings.warn(
+            f"leverage_score: {A.shape[0] - len(varies)} of the {A.shape[0]} genes do "
+            "not vary among the cells and are left out.",
+            stacklevel=3,
+        )
+        return _leverage_sketched(A[varies, :], nsketch, ndims, eps, seed)
+
+
+def _cells_per_part(ncells, parts: list[str], layer: str) -> list[int]:
+    """How many cells to draw from each of ``parts``: one number for all, a list in their
+    order, or a dict by name (``"data.x"``, or ``"x"`` alone)."""
+    if isinstance(ncells, Mapping):
+        named = {name: key for key in parts for name in (key.removeprefix(f"{layer}."), key)}
+        given = {ident_name(name): number for name, number in ncells.items()}
+        unknown = [name for name in given if name not in named]
+        by_part = {named[name]: number for name, number in given.items() if name in named}
+        missing = [part for part in parts if part not in by_part]
+        if unknown or missing or len(by_part) < len(given):
+            raise ValueError(
+                f"ncells must have one number for each of {parts}, and it names {list(given)}.")
+        numbers = [by_part[part] for part in parts]
+    elif np.ndim(ncells):
+        numbers = list(ncells)
+        if len(numbers) != len(parts):
+            raise ValueError(f"ncells has {len(numbers)} numbers, and there are {len(parts)} "
+                             f"layers to draw from: {parts}.")
+    else:
+        numbers = [ncells] * len(parts)
+    for number in numbers:
+        if isinstance(number, bool) or not isinstance(number, (int, float, np.integer, np.floating)
+                                                      ) or number < 0 or number != int(number):
+            raise ValueError(f"ncells must be a whole number of cells, not {number!r}.")
+    return [int(number) for number in numbers]
+
+
 def sketch_data(
     obj,
-    ncells: int = 5000,
+    ncells: int | Sequence[int] | Mapping[str, int] = 5000,
     method: str = "LeverageScore",
     features: str | list[str] | None = None,
     assay: Optional[str] = None,
@@ -204,9 +242,10 @@ def sketch_data(
     ----------
     obj            : a :class:`~truecell.Truecell` object (normalized).
     ncells         : cells to keep (capped at the number available). When ``layer`` is
-                     split (``data.x``, ``data.y``), ``"Uniform"`` keeps ``ncells``
-                     from each part, as Seurat does; ``"LeverageScore"`` stops and
-                     asks for ``join_layers()``.
+                     split (``data.x``, ``data.y``), each part is scored and drawn from by
+                     itself, as in Seurat, and this many cells are kept from each. A list
+                     has a number for each part, in the order of the layers, and a dict
+                     has them by name: ``{"x": 50, "y": 90}``, or with ``"data.x"``.
     method         : ``"LeverageScore"`` (leverage-weighted) or ``"Uniform"``
                      (equal weights), as in Seurat. ``"Uniform"`` is the control
                      that shows what leverage weighting is buying.
@@ -234,6 +273,8 @@ def sketch_data(
     cell_names = assay_obj.cells()
     row = {c: i for i, c in enumerate(obj.cell_names())}
     n = len(cell_names)
+    parts = split_parts(assay_obj, layer)
+    numbers = _cells_per_part(ncells, parts or [layer], layer)
     if method == "Uniform":
         scores = np.ones(len(obj))
         if var_name is not None:
@@ -246,14 +287,15 @@ def sketch_data(
 
     # A draw per part of a split layer, each from the same seed.
     cells = []
-    for held in [assay_obj.cells(part) for part in split_parts(assay_obj, layer)] or [cell_names]:
-        if len(held) < ncells:
+    for part, wanted in zip(parts or [layer], numbers):
+        held = assay_obj.cells(part) if parts else cell_names
+        if len(held) < wanted:
             cells += held
             continue
         probs = scores[[row[c] for c in held]]
         if not probs.sum() > 0:
             probs = np.ones(len(held))
-        cells += [held[i] for i in np.sort(RRandom(seed).sample_prob(probs, ncells))]
+        cells += [held[i] for i in np.sort(RRandom(seed).sample_prob(probs, wanted))]
 
     view = copy.copy(obj)
     view.active_assay = source      # the assay sketched is the one renamed below

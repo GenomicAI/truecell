@@ -63,7 +63,7 @@ and Harmony are compared by the neighbours each cell keeps. 82 of the 152 have a
   `RenameCells`, `ReorderIdent` and `WhichCells`.
 
 Argument-level gaps are not in the table yet: the defaults checker finds no
-same-named parameter for 317 Seurat arguments, many of which exist under another
+same-named parameter for 309 Seurat arguments, many of which exist under another
 name; each is recorded in `tests/data/seurat_arguments_not_ported.json`.
 
 ### M0 leftovers

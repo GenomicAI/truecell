@@ -1159,7 +1159,7 @@
    "status": "ported",
    "truecell": "sctransform",
    "checked": {"test": "tests/test_awkward_results_vs_seurat.py", "seurat": "6.0.1", "agreement": "rounding"},
-   "note": "`keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat"
+   "note": "`keep_zeros=True`, which leaves raw zeros at zero in the corrected counts, is not in Seurat; with `residual_features` the counts stay corrected, where Seurat stores the raw ones"
   },
   "SVFInfo": {
    "status": "partial",
@@ -1260,7 +1260,7 @@
   "SketchData": {
    "status": "ported",
    "truecell": "sketch_data",
-   "checked": {"test": "tests/test_seurat_draws.py", "seurat": "6.0.1", "agreement": "exact"}
+   "checked": {"test": "tests/test_seurat_draws.py", "seurat": "6.0.1", "agreement": "exact"}, "note": "returns the sketch as an object of its own"
   },
   "SketchDataByGroup": {
    "status": "planned",

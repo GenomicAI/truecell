@@ -66,8 +66,18 @@ separate object**, matching its `subset` model. The sketch's active assay is
 renamed to `sketched_assay` (default `"sketch"`) so the provenance is visible, and
 `obj.misc["sketch"]` records how it was drawn.
 
-With `data` split into layers, `method="Uniform"` keeps `ncells` cells **of each layer**,
-as Seurat does. `"LeverageScore"` raises; run `join_layers()` first.
+With `data` split into layers, `sketch_data` scores each layer by itself, on its own
+variable genes, and keeps `ncells` cells **of each layer**, as Seurat does. This is the way to
+sketch several samples: joined, a small sample can end up with few cells. `ncells=[5000, 2000]`
+or `{"b1": 5000, "b2": 2000}` gives each its own number.
+
+```python
+obj.assays["RNA"] = obj.assays["RNA"].split_layers(obj.meta_data["batch"])
+truecell.normalize_data(obj)
+truecell.find_variable_features(obj)
+sketch = truecell.sketch_data(obj, ncells=5000)     # 5,000 of each batch
+obj.assays["RNA"] = obj.assays["RNA"].join_layers()  # one matrix again
+```
 
 ## `project_data` does three things
 

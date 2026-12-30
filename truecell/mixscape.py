@@ -275,6 +275,9 @@ def run_mixscape(
     de_test: str = "wilcox",
     seed: int = 1,
     verbose: bool = False,
+    split_by: str | None = None,
+    fine_mode: bool = False,
+    fine_mode_labels: str = "guide_ID",
 ):
     """Classify perturbed vs. escaping cells per guide (Seurat's ``RunMixscape``).
 
@@ -339,6 +342,15 @@ def run_mixscape(
                       (through ``WhichCells``) before each; the default 1
                       gives R's numbers.
     verbose         : print each gene's DE-gene count and final KO count.
+    split_by        : metadata column of cell types or replicates. Each is classified by
+                      itself: its cells against its own NT cells, with its own DE genes.
+                      In a group without NT cells every cell is NP, as in Seurat, with a
+                      warning. Give :func:`calc_perturb_sig` the same ``split_by``.
+    fine_mode       : look for DE genes guide by guide, and use those of all the target
+                      gene's guides together. It finds more when some of the guides do
+                      not work.
+    fine_mode_labels : with ``fine_mode``, the metadata column that says which guide each
+                      cell has (``labels`` says which gene the guide targets).
 
     Returns
     -------
@@ -375,98 +387,98 @@ def run_mixscape(
     if not genes:
         raise ValueError(f"No target genes to test in column {labels!r}.")
 
+    groups = _split_groups(seurat, split_by, cells)
+    names = [None] if split_by is None else [
+        ident_name(v) for v in pd.unique(_aligned_meta(seurat, split_by, cells))]
+    guides = _aligned_meta(seurat, fine_mode_labels, cells) if fine_mode else None
+
     n_cells = len(cells)
     mixscape_class = np.array(
         [str(x) for x in labels_vec], dtype=object
     )                                                # NT keeps its label; genes filled below
     global_class = np.where(labels_vec == nt_class, nt_class, "NP").astype(object)
     p_prtb = np.full(n_cells, np.nan, dtype=float)
-    bookkeeping: dict[str, dict] = {}
-    de_sets: dict[str, list[str]] = {}
+    # What is known of each target gene in each group, by (group, gene), in Seurat's order.
+    found: dict[tuple, dict[str, Any]] = {}
+    no_controls = []
+    for name, own in zip(names, groups):
+        nt_local = own[labels_vec[own] == nt_class]
+        present = [g for g in dict.fromkeys(labels_vec[own].tolist())
+                   if isinstance(g, str) and g != nt_class]
+        if present and not nt_local.size:
+            no_controls.append(f"{split_by} {name!r}")
+        for gene in present:
+            found[name, gene] = {"nt": nt_local, "cells": own[labels_vec[own] == gene],
+                                 "n_de": 0, "de": []}
+    if no_controls:
+        warnings.warn(
+            f"No {nt_class!r} cells in {', '.join(no_controls)}, so there is nothing to compare "
+            "the cells there with. They are all called non-perturbed, as in Seurat.",
+            stacklevel=2)
 
     # find_markers reads the active identity, so drive the gene-vs-NT DE off the
     # guide labels — restored afterwards.
     saved_ident = seurat.idents
-    # By name: the assay need not hold every cell, nor in the object's order.
-    seurat.idents = pd.Series(labels_vec, index=cells).reindex(seurat.cell_names())
     try:
         # Pass 1, as RunMixscape: every guide's DE genes first, a guide with
         # fewer than min_de_genes keeping none.
-        for gene in genes:
-            gene_local = np.where(labels_vec == gene)[0]
-            if gene_local.size < min_cells:
+        for (_, gene), info in found.items():
+            if info["cells"].size < min_cells or not info["nt"].size:
                 continue
-            de = _de_genes(
-                seurat, gene, nt_class, de_assay, de_test,
-                logfc_threshold, min_pct, pval_cutoff,
-            )
-            de_sets[gene] = de if len(de) >= min_de_genes else []
-            bookkeeping[gene] = {"n_de": len(de)}
+            sets = [info["cells"]]
+            if guides is not None:
+                mine = guides[info["cells"]]
+                sets = [info["cells"][mine == g] for g in pd.unique(mine)
+                        if not pd.isna(g) and g != nt_class]
+            de: dict[str, None] = {}
+            for tested in sets:
+                compared = np.full(n_cells, "not compared", dtype=object)
+                compared[info["nt"]], compared[tested] = nt_class, gene
+                # By name: the assay need not hold every cell, nor in the object's order.
+                seurat.idents = pd.Series(compared, index=cells).reindex(seurat.cell_names())
+                de.update(dict.fromkeys(_de_genes(
+                    seurat, gene, nt_class, de_assay, de_test,
+                    logfc_threshold, min_pct, pval_cutoff)))
+            info["n_de"] = len(de)
+            info["de"] = list(de) if len(de) >= min_de_genes else []
     finally:
         seurat.idents = saved_ident
 
     # GetMissingPerturb: a DE gene the signature does not hold yet gets its
     # signature computed now, on calc_perturb_sig's neighbours, and the assay
     # keeps it — RunMixscape returns the object with PRTB extended.
-    order = list(dict.fromkeys(g for g in labels_vec.tolist() if g in de_sets))
-    new_feats, new_rows = _get_missing_perturb(
-        seurat, assay, [f for g in order for f in de_sets[g]]
-    )
+    wanted = list(dict.fromkeys(f for info in found.values() for f in info["de"]))
+    new_feats, new_rows = _get_missing_perturb(seurat, assay, wanted)
     if new_feats:
         seurat.assays[assay] = _with_extra_rows(seurat.assays[assay], new_feats, new_rows)
     # Only the rows some guide uses are read, densified once.
-    sig_feats = list(dict.fromkeys(f for g in genes for f in de_sets.get(g, [])))
-    sig = _layer_rows(seurat.assays[assay], "data", sig_feats)
-    sig_feat_idx = {f: i for i, f in enumerate(sig_feats)}
+    sig = _layer_rows(seurat.assays[assay], "data", wanted)
+    sig_feat_idx = {f: i for i, f in enumerate(wanted)}
 
-    for gene in genes:
-        gene_local = np.where(labels_vec == gene)[0]
-        # Counts plus a "scores" DataFrame-or-None, so not dict[str, int].
-        info: dict[str, Any] = {
-            "n_cells": int(gene_local.size),
-            "n_de": bookkeeping.get(gene, {}).get("n_de", 0),
-            "n_iter": 0, "n_ko": 0,
-        }
-
-        if gene_local.size < min_cells:
+    for (name, gene), info in found.items():
+        gene_local, de_genes = info["cells"], info["de"]
+        where = gene if name is None else f"{gene} in {name}"
+        info.update(n_iter=0, n_ko=0, scores=None)
+        if gene_local.size < min_cells or not de_genes:
             _assign(mixscape_class, global_class, gene_local, gene, "NP", prtb_type)
-            info["scores"] = None
-            bookkeeping[gene] = info
             if verbose:
-                print(f"[mixscape] {gene}: {gene_local.size} cells < min_cells → NP")
+                print(f"[mixscape] {where}: " + (
+                    f"{gene_local.size} cells < min_cells" if gene_local.size < min_cells
+                    else f"{info['n_de']} DE genes < min") + " → NP")
             continue
 
-        de_genes = de_sets[gene]
-        if not de_genes:
-            _assign(mixscape_class, global_class, gene_local, gene, "NP", prtb_type)
-            info["scores"] = None
-            bookkeeping[gene] = info
-            if verbose:
-                print(f"[mixscape] {gene}: {info['n_de']} DE genes < min → NP")
-            continue
-
-        de_rows = [sig_feat_idx[g] for g in de_genes]
         state, post, n_iter, score = _mixscape_em(
-            sig, de_rows, nt_idx, gene_local, iter_num, min_cells, seed,
-            scale=layer == "scale.data",
+            sig, [sig_feat_idx[g] for g in de_genes], info["nt"], gene_local, iter_num,
+            min_cells, seed, scale=layer == "scale.data",
         )
-        info["n_iter"] = n_iter
-        info["n_ko"] = int((state == "KO").sum())
+        info["n_iter"], info["n_ko"] = n_iter, int((state == "KO").sum())
         # R's gv data.frame: one `pvec` column plus the guide-label column,
         # indexed by cell — what PlotPerturbScore reads back out.
-        if score is None:
-            info["scores"] = None
-        else:
-            score_cells = [
-                cells[i] for i in np.concatenate([nt_idx, gene_local])
-            ]
+        if score is not None:
+            both = np.concatenate([info["nt"], gene_local])
             info["scores"] = pd.DataFrame(
-                {
-                    "pvec": score,
-                    labels: [nt_class] * nt_idx.size + [gene] * gene_local.size,
-                },
-                index=score_cells,
-            )
+                {"pvec": score, labels: [nt_class] * info["nt"].size + [gene] * gene_local.size},
+                index=[cells[i] for i in both])
 
         for pos, cell in enumerate(gene_local):
             if state[pos] == "KO":
@@ -477,12 +489,13 @@ def run_mixscape(
                 mixscape_class[cell] = "NP" if state[pos] == "NP" else f"{gene} NP"
                 global_class[cell] = "NP"
             p_prtb[cell] = post[pos]
-        bookkeeping[gene] = info
         if verbose:
             print(
-                f"[mixscape] {gene}: {len(de_genes)} DE genes, "
+                f"[mixscape] {where}: {len(de_genes)} DE genes, "
                 f"{info['n_ko']}/{gene_local.size} {prtb_type} in {n_iter} iters"
             )
+    bookkeeping = {gene: _over_groups({name: info for (name, g), info in found.items()
+                                       if g == gene}, split_by) for gene in genes}
 
     target = seurat.cell_names()
 
@@ -1359,6 +1372,21 @@ def _lda_guide_block(sig, de_rows, nt_idx, gene_local, npcs, scale_max, seed):
     # through the reference feature loadings.
     _, _, vt = _truncated_svd(scaled[:, ref_cols].T, npcs, seed)
     return scaled.T @ vt.T
+
+
+def _over_groups(by_group: dict, split_by: str | None) -> dict:
+    """What ``misc["mixscape"]`` keeps of one target gene. With ``split_by``: the cells and KO
+    cells of all groups, the DE genes and rounds of the group with the most, the scores
+    together, as Seurat's plot reads them, and each group's own numbers under ``"groups"``."""
+    counts = {name: {"n_cells": int(info["cells"].size),
+                     **{k: info[k] for k in ("n_de", "n_iter", "n_ko")}}
+              for name, info in by_group.items()}
+    if split_by is None:
+        return {**counts[None], "scores": by_group[None]["scores"]}
+    scores = [info["scores"] for info in by_group.values() if info["scores"] is not None]
+    return {**{k: sum(own[k] for own in counts.values()) for k in ("n_cells", "n_ko")},
+            **{k: max(own[k] for own in counts.values()) for k in ("n_de", "n_iter")},
+            "groups": counts, "scores": pd.concat(scores) if scores else None}
 
 
 def _assign(mixscape_class, global_class, gene_local, gene, kind, prtb_type):
